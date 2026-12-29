@@ -3057,6 +3057,7 @@ class TemporaryCreatureFormTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import _card_payload
 
         cls.temporary = tempfile.TemporaryDirectory()
         root = Path(cls.temporary.name)
@@ -3138,6 +3139,15 @@ class TemporaryCreatureFormTests(InheritedNativeFixture, unittest.TestCase):
         }
         path = root / "creature-forms.json"
         path.write_text(json.dumps(payload), encoding="utf-8")
+        activation = next(c["oracle_text"] for c in cards if c["oracle_id"] == leader).splitlines()[-1]
+        cls.next_turn_form = record(
+            activation.replace("Until end of turn", "Until your next turn"), type_line="Creature — Human",
+        )
+        duration = root / "creature-form-duration.json"
+        duration.write_text(json.dumps({
+            "schema_version": 1, "source": "Constructed next-turn duration control",
+            "cards": [_card_payload(cls.next_turn_form)], "rulings": [],
+        }), encoding="utf-8")
         witnesses = [
             write_fixture_card_subset(fixtures, root, filename, names)
             for filename, names in (
@@ -3149,7 +3159,7 @@ class TemporaryCreatureFormTests(InheritedNativeFixture, unittest.TestCase):
             )
         ]
         database = root / "creature-forms.sqlite3"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, *witnesses], database)
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, duration, *witnesses], database)
         native_fixture.finish_bound_native_database(cls, database, deck_name="Temporary creature forms")
 
     def test_versioned_source_effect_is_untargeted_and_preserves_noncreature_types(self):
@@ -3189,7 +3199,8 @@ class TemporaryCreatureFormTests(InheritedNativeFixture, unittest.TestCase):
         for name, old, new in (
             (self.dragon, "a Dragon", "a Nonexistenttype"),
             (self.dragon, "flying, and haste", "flying, and ward {2}"),
-            (self.leader, "Until end of turn", "Until your next turn"),
+            (self.leader, "Until end of turn", "Until the end of your next turn"),
+            (self.leader, "Until end of turn", "Until its controller's next turn"),
             (self.leader, "is a Werewolf.", "is a Werewolf. Then draw the chosen number of cards."),
         ):
             with self.subTest(change=new):
@@ -3198,6 +3209,55 @@ class TemporaryCreatureFormTests(InheritedNativeFixture, unittest.TestCase):
                 ir = compile_oracle_card(changed, capability_registry=self.registry)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
+
+    def test_next_turn_form_survives_cleanup_and_expires_at_controller_turn_start(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+        from quorune.continuous_effects import ContinuousEffectDuration
+        from quorune.next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, NEXT_TURN_EFFECT_FIELD
+
+        # Only the duration composition may accept this text. The end-of-turn leaf must decline it.
+        self.assertIsNone(fixed_source_characteristics_effect_template(
+            self.next_turn_form.oracle_text.split(": ", 1)[1],
+            source_is_permanent=True, source_card_types=("creature",), source_name=self.next_turn_form.name,
+        ))
+        ir = self.assert_shared_capability_required(self.next_turn_form.oracle_id, NEXT_TURN_EFFECT_CAPABILITY)
+        self.assertEqual((), ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("fixed-resolution-characteristics-v2-next-turn", node.template_id)
+        effect, = node.effects
+        self.assertIs(effect[NEXT_TURN_EFFECT_FIELD], True)
+        printed = compile_oracle_card(self.db.lookup(self.leader), capability_registry=self.registry,
+                                      capability_profile="commander_review")
+        self.assertEqual("exact", printed.status, printed.material_residuals)
+        original, = (n for n in printed.faces[0].nodes if n.kind == "activated_ability")
+        self.assertNotIn(NEXT_TURN_EFFECT_CAPABILITY, original.capability_dependencies)
+        self.assertNotIn(NEXT_TURN_EFFECT_FIELD, original.effects[0])
+        self.assertEqual({**original.effects[0], NEXT_TURN_EFFECT_FIELD: True}, effect)
+
+        game = self.session(6134120)
+        source = self.add(game.engine, self.next_turn_form.name)
+        for i in range(4):
+            self.add(game.engine, "Forest", ref=f"duration-land-{i}")
+        scenario.prepare_checkpoint(self, game, source)
+        self._activate(game, source)
+        self.assertIsNone(self.resolve(game))
+        layers = [e for e in game.state.continuous_effects if e.source_id == source.object_id]
+        self.assertCountEqual([Layer.TYPE, Layer.ABILITY, Layer.POWER_TOUGHNESS], [e.layer for e in layers])
+        for layer in layers:
+            self.assertEqual(ContinuousEffectDuration.UNTIL_NEXT_TURN, layer.duration)
+            self.assertEqual("A", layer.expires_on_next_turn_of)
+        game = self.replay(game, load=True)
+        for active in "BCD":
+            OptionalResultFollowupFixture.finish_turn(self, game)
+            self.assertEqual(active, game.state.active_player)
+            self._check_permanent(game, source, stats=(5, 3), subtypes={"werewolf"})
+            self.assertIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual("A", game.state.active_player)
+        self._check_permanent(game, source, stats=(2, 2), subtypes={"human"})
+        self.assertNotIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.assertFalse(any(e.source_id == source.object_id for e in game.state.continuous_effects))
+        self.replay(game, load=True)
 
     def _activate(self, game, source, *, sacrifice=None, invalid=()):
         from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
