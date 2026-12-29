@@ -72,6 +72,14 @@ class Meter:
     turns: int = 0
     winner: str | None = None
     combat_check: dict | None = None
+    continuations: int = 0
+    plans: int = 0
+    native_nodes: int = 0
+    engine_payments: int = 0
+    combat_previews: int = 0
+    active_seats: set[str] = field(default_factory=set)
+    planning_seats: set[str] = field(default_factory=set)
+    probe: object | None = None
 
     def wrap(self, factory):
         def make(**options):
@@ -80,10 +88,24 @@ class Meter:
             choose = pilot.decide
 
             def measure(observation, decision, memory):
+                sample = self.probe.before(pilot, observation, decision, memory) if self.probe else None
                 before = perf_counter()
                 result = choose(observation, decision, memory)
                 elapsed = 1000 * (perf_counter() - before)
                 self.decisions.append(elapsed)
+                stats = getattr(pilot, "last_metrics", {})
+                self.continuations += stats.get("continuations", 0)
+                self.plans += stats.get("planned", 0)
+                self.native_nodes += stats.get("native_nodes", 0)
+                self.engine_payments += stats.get("mana_previews", 0)
+                self.combat_previews += stats.get("damage_previews", 0)
+                seat = observation.get("principal")
+                if isinstance(seat, str) and seat.startswith("pilot:"):
+                    self.active_seats.add(seat)
+                    if stats.get("continuations") or stats.get("combat_nodes") or stats.get("native_nodes"):
+                        self.planning_seats.add(seat)
+                if sample is not None:
+                    self.probe.after(sample, result, stats)
                 self.over_budget += int(elapsed > pilot.milliseconds)
                 self.fallback += int(bool(result.automatic_fallback))
                 return result
@@ -119,6 +141,9 @@ class Meter:
         return dict(seed=self.seed, setup_s=round(self.setup_s, 3), status=self.status,
                     turns=self.turns, winner=self.winner, pilots=self.pilots, combat_integrity=self.combat_check,
                     accepted=dict(self.accepted), rejected=self.rejected, decisions=len(self.decisions),
+                    seats_used=len(self.active_seats), planning_seats=len(self.planning_seats),
+                    continuations=self.continuations, planned=self.plans, native_nodes=self.native_nodes,
+                    engine_payments=self.engine_payments, combat_previews=self.combat_previews,
                     fallback=self.fallback, over_budget=self.over_budget,
                     matched_s=round(self.previous - start, 3) if self.previous else None,
                     policy_ms=distribution(self.decisions), command_ms=distribution(self.receipts),
@@ -143,7 +168,7 @@ def summary(tables, start, cpu, blocked):
                 same_table_gap_ms=distribution([v for t in tables for v in t.gap]))
 
 
-def _submit(client, decks, index, seed, level):
+def _submit(client, decks, index, seed, level, *, watchable=False):
     client.cookies.clear()
     headers = {"X-Commander-Tab": f"{index + 1:032x}"}
 
@@ -153,7 +178,7 @@ def _submit(client, decks, index, seed, level):
         return result.json()
 
     headers["X-CSRF-Token"] = call("POST", "guests", display_name=f"Observer {index + 1}")["csrf_token"]
-    room = call("POST", "rooms", seed=seed, player_count=4, visibility="invite")["room"]
+    room = call("POST", "rooms", seed=seed, player_count=4, visibility="public" if watchable else "invite")["room"]
     path = "rooms/" + room["room_id"]
     for seat in "BCDA":
         row = decks["ABCD".index(seat)]
@@ -179,6 +204,8 @@ async def _watch(actors, tables, start, cpu, args, save, blocked, stop):
                 table.status = "draw" if life["draw"] else "win"
                 if table.combat_check["violations"]:
                     table.status = "combat_integrity_failure"
+            elif getattr(args, "cancel", None) is not None and args.cancel.is_set():
+                table.status = "stopped"
             elif life["status"] != "active":
                 table.status = life["status"]
             elif life["commands"] >= args.commands:
@@ -190,7 +217,7 @@ async def _watch(actors, tables, start, cpu, args, save, blocked, stop):
             if table.status != "active":
                 stop.add(actor.game_id)
         finished = all(t.status != "active" for t in tables)
-        if finished or perf_counter() - checkpoint > 20:
+        if finished or perf_counter() - checkpoint > getattr(args, "checkpoint", 20):
             save(summary(tables, start, cpu, blocked))
             checkpoint = perf_counter()
         if finished:
@@ -198,28 +225,34 @@ async def _watch(actors, tables, start, cpu, args, save, blocked, stop):
         await asyncio.sleep(.25)
 
 
-def run(args, directory):
+def run(args, directory, *, group=None):
     from fastapi.testclient import TestClient
     from server import ServerSettings, create_app
     from server.game_performance import GamePerformance
+    from server.data import CardImageCache
     from server.local_ai import run_local_ai
 
     static = directory / "static"
     static.mkdir()
     (static / "index.html").write_text("<title>Capacity</title>", encoding="utf-8")
     settings = ServerSettings(card_db=args.db.resolve(strict=True), database=directory / "server.sqlite3",
-                              game_root=directory / "games", static_dir=static, image_cache=directory / "images",
+                              game_root=directory / "games", static_dir=getattr(args, "client", None) or static,
+                              allowed_origins=(group.origin,) if group and group.origin else (),
+                              image_cache=getattr(args, "images", None) or directory / "images",
                               card_snapshot_dir=directory / "snapshots", auto_pass_empty_priority=True,
                               local_ai_presets=DECKS[0])
     tables = [Meter(args.seed + i) for i in range(args.tables)]
     decks = read_json(DECKS[0])[:4]
+    if group is not None:
+        group.bind(tables)
     released = Event()
-    stop, blocked, meters = set(), [], {}
+    stop, blocked, meters = set(), group.blocked if group else [], {}
     metadata = dict(python=platform.python_version(), difficulty=args.level, table_count=args.tables,
                     deck_names=[r["name"] for r in decks], timeout_s=args.timeout, command_limit=args.commands,
                     files={**source_fingerprints(), "capacity": sha256_file(Path(__file__)),
                            "runner": sha256_file(ROOT / "server/local_ai.py"), "roster": sha256_file(DECKS[0])},
-                    transport="in-process HTTP, persisted rooms, no browser or card images")
+                    transport=("in-process HTTP with loopback viewer" if group and group.origin else
+                               "in-process HTTP, persisted rooms, no browser or card images"))
 
     measured = Workload()
     record = GamePerformance.observe
@@ -230,6 +263,8 @@ def run(args, directory):
         return record(profiler, game, turn, revision, payload)
 
     def save(row):
+        if group:
+            row = group.measure(row, tables, start)
         write_json(args.out, {**metadata, **row, **measured.report()}, atomic=True)
 
     async def watch():
@@ -249,7 +284,15 @@ def run(args, directory):
             await run_local_ai(actor, hub, seats, meter.wrap(factory), enrich=enrich,
                                bound=lambda: bound() and actor.game_id not in stop)
 
-    with patch("server.data.CardImageCache.prefetch", new_callable=AsyncMock), \
+    get_card = CardImageCache.get
+
+    async def cached_only(images, oracle_prefix, **kwargs):
+        # A viewer may reuse its installed art. Missing art follows the
+        # normal text fallback without any network attempt during a benchmark.
+        kwargs["cached_only"] = True
+        return await get_card(images, oracle_prefix, **kwargs)
+
+    with patch.object(CardImageCache, "get", cached_only), patch.object(CardImageCache, "prefetch", new_callable=AsyncMock), \
             patch.object(GamePerformance, "observe", collect), \
             patch("server.local_ai.run_local_ai", synchronized), TestClient(create_app(settings)) as client, \
             offline(blocked):
@@ -258,7 +301,8 @@ def run(args, directory):
         setup = perf_counter()
         for index, table in enumerate(tables):
             before = perf_counter()
-            game = _submit(client, decks, index, table.seed, args.level)
+            game = _submit(client, decks, index, table.seed, args.level,
+                           watchable=bool(group and group.origin))
             actors.append(runtime._game_actor(game))
             meters[game] = table
             table.setup_s = perf_counter() - before
@@ -266,13 +310,22 @@ def run(args, directory):
         metadata.update(setup_wall_s=round(perf_counter() - setup, 3), setup_peak_mib=peak_mib())
         if len(meters) != len(tables) or any(actor is None for actor in actors):
             raise RuntimeError("Expected separate active game actors")
+        if group:
+            group.synchronize(client, meters, metadata)
         start, cpu = perf_counter(), process_time()
         for table in tables:
             table.previous = start
         released.set()
-        client.portal.call(watch)
+        try:
+            client.portal.call(watch)
+            if group:
+                group.finish(args.out, tables, client)
+        finally:
+            if group:
+                group.close()
     report = read_json(args.out)
-    print({k: v for k, v in report.items() if k not in ("tables", "files")})
+    if group is None:
+        print({k: v for k, v in report.items() if k not in ("tables", "files")})
     return int(any(t.status not in {"win", "draw"} or t.rejected or t.pilots != 4 for t in tables)
                or bool(blocked))
 
