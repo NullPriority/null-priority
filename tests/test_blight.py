@@ -319,7 +319,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(734130)
         engine = session.engine
         source = self.add(engine, "Chaos Spewer", zone="hand")
-        payer = self.add(engine, "Generic Bound Body")
+        payer = self.add(engine, "Ancient Brontodon")
         season = self.add(engine, "Doubling Season")
         for card in (source, payer, season):
             self.assert_normal_admission(session, card)
@@ -372,7 +372,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(734135)
         engine = session.engine
         source = self.add(engine, "Chaos Spewer", zone="hand")
-        payer = self.add(engine, "Generic Bound Body")
+        payer = self.add(engine, "Ancient Brontodon")
         private = self.add(engine, "Generic Bound Growth", zone="hand", ref="hidden-growth")
         # Successive opposing halves reduce two counters to one, then zero.
         self.add(engine, "Vorinclex, Monstrous Raider", seat="B", ref="halver-b")
@@ -489,7 +489,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(734136)
         engine = session.engine
         source = self.add(engine, "Chaos Spewer", zone="hand")
-        payer = self.add(engine, "Generic Bound Body")
+        payer = self.add(engine, "Ancient Brontodon")
         scenario.prepare_checkpoint(self, session, mana={"C": 20, "B": 4, "R": 4})
         self._cast(session, source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -660,7 +660,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(737101)
         engine = session.engine
         source = self.add(engine, "Sting-Slinger")
-        payer = self.add(engine, "Generic Bound Body")
+        payer = self.add(engine, "Ancient Brontodon")
         foreign = self.add(engine, "Generic Bound Body", seat="B")
         private = self.add(engine, "Generic Bound Growth", seat="C", zone="hand")
         doc = self.add(engine, "Doc Samson, Super Psychiatrist")
@@ -944,7 +944,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(740104)
         engine = session.engine
         spell = self.add(engine, "Wild Unraveling", zone="hand")
-        payer = self.add(engine, "Generic Bound Body")
+        payer = self.add(engine, "Ancient Brontodon")
         reef = self.add(engine, "Shivan Reef")
         doc = self.add(engine, "Doc Samson, Super Psychiatrist")
         self.add(engine, "Vorinclex, Monstrous Raider")
