@@ -2255,3 +2255,302 @@ class EntryUntapSubtypeCounterTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.rules.conditional_artifact_results.object_matches_query", return_value=True):
             with self.assertRaisesRegex(AssertionError, r"^0 != 1$"):
                 witness()
+
+
+_LIFE_UNLESS_FORMATS = {
+    "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+    "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal", "legacy": "legal",
+    "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+    "paupercommander": "not_legal", "penny": "legal", "pioneer": "legal", "predh": "not_legal",
+    "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal",
+    "tlr": "not_legal", "vintage": "legal",
+}
+_LIFE_UNLESS_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "6dd887be-484b-4ecc-8c02-8cce7e43ec89", "name": "Reaver Drone",
+            "mana_cost": "{B}", "cmc": 1.0, "type_line": "Creature — Eldrazi Drone",
+            "oracle_text": "Devoid (This card has no color.)\nAt the beginning of your upkeep, "
+                           "you lose 1 life unless you control another colorless creature.",
+            "power": "2", "toughness": "1", "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2016-01-22", "colors": [], "color_identity": ["B"], "keywords": ["Devoid"],
+            "produced_mana": [], "faces": [],
+            "legalities": {
+                **_LIFE_UNLESS_FORMATS, "brawl": "not_legal", "competitivebrawl": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "penny": "not_legal",
+                "timeless": "not_legal", "tlr": "legal",
+            },
+        },
+        {
+            "oracle_id": "cffcd887-660c-4646-9333-bcc8549f6609", "name": "Fathom Fleet Boarder",
+            "mana_cost": "{2}{B}", "cmc": 3.0, "type_line": "Creature — Orc Pirate",
+            "oracle_text": "When this creature enters, you lose 2 life "
+                           "unless you control another Pirate.",
+            "power": "3", "toughness": "3", "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2018-01-19", "colors": ["B"], "color_identity": ["B"], "keywords": [],
+            "produced_mana": [], "faces": [],
+            "legalities": {
+                **_LIFE_UNLESS_FORMATS, "pauper": "legal", "paupercommander": "legal", "tlr": "legal",
+            },
+        },
+        {
+            "oracle_id": "e1e5ad8c-d425-44ad-a8f6-e9290667f6f5", "name": "Bellowing Saddlebrute",
+            "mana_cost": "{3}{B}", "cmc": 4.0, "type_line": "Creature — Orc Warrior",
+            "oracle_text": "Raid — When this creature enters, you lose "
+                           "4 life unless you attacked this turn.",
+            "power": "4", "toughness": "5", "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2014-09-26", "colors": ["B"], "color_identity": ["B"], "keywords": ["Raid"],
+            "produced_mana": [], "faces": [], "legalities": _LIFE_UNLESS_FORMATS,
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "6dd887be-484b-4ecc-8c02-8cce7e43ec89", "published_at": "2016-01-22", "source": "wotc",
+            "comment": "Whether you control another colorless creature is checked as the ability resolves. "
+                       "This check will happen even if Reaver Drone leaves the battlefield in response to the "
+                       "ability.",
+        },
+        {
+            "oracle_id": "cffcd887-660c-4646-9333-bcc8549f6609", "published_at": "2018-01-19", "source": "wotc",
+            "comment": "Fathom Fleet Boarder’s ability triggers regardless of whether you control another "
+                       "Pirate. Whether you control another Pirate is checked only as the ability resolves.",
+        },
+        {
+            "oracle_id": "e1e5ad8c-d425-44ad-a8f6-e9290667f6f5", "published_at": "2024-11-08", "source": "wotc",
+            "comment": "Raid abilities care only that you attacked with a creature. It doesn't matter how "
+                       "many creatures you attacked with or which player, planeswalker, or battle those "
+                       "creatures attacked.",
+        },
+        {
+            "oracle_id": "e1e5ad8c-d425-44ad-a8f6-e9290667f6f5", "published_at": "2024-11-08", "source": "wotc",
+            "comment": "Raid abilities evaluate the entire turn to see if you attacked with a creature. That "
+                       "creature doesn't have to still be on the battlefield. Similarly, the player, "
+                       "planeswalker, or battle it attacked doesn't have to still be in the game or on the "
+                       "battlefield.",
+        },
+    ],
+}
+
+
+class AttackHistoryLifeLossTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        source = folder / "life-unless.json"
+        source.write_text(json.dumps(_LIFE_UNLESS_FIXTURE), encoding="utf-8")
+        support = [
+            write_fixture_card_subset(fixtures, folder, filename + "-cards.json", names)
+            for filename, names in (
+                ("attack-history-draw-discard", {"Chart a Course"}),
+                ("activated-self-transform", {"Word of Seizing", "Mountain", "Swamp"}),
+                ("activation-paid-result-slot", {"Vedalken Orrery", "Island", "Boomerang"}),
+                ("declared-attacker-controller-life", {"Jace Beleren", "Invasion of Zendikar // Awakened Skyclave"}),
+            )
+        ]
+        path = folder / "attack-history.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", source, *support], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Attacks this turn")
+
+    def test_unconditional_entry_and_draw_share_only_the_resolving_controllers_history(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+        from test_controller_creature_keyword_absence import register_card
+
+        conditions = []
+        for name in ("Bellowing Saddlebrute", "Chart a Course"):
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(
+                    record, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual(record.oracle_text, record.oracle_text[node.span.start:node.span.end])
+                self.assertIsNone(node.target_schema)
+                binding, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                program, = semantics.programs_for_oracle(record.oracle_id)
+                if name == "Bellowing Saddlebrute":
+                    self.assertEqual("permanent.enter.self", program.event)
+                    self.assertNotIn("intervening_condition", node.runtime_coverage)
+                    wrapper, = program.effects
+                    loss, = wrapper["effects"]
+                    self.assertEqual(("lose_life", "$controller", 4), (loss["op"], loss["player"], loss["amount"]))
+                else:
+                    draw, wrapper = program.effects
+                    self.assertEqual(("draw", "$controller", 2), (draw["op"], draw["player"], draw["count"]))
+                    discard, = wrapper["effects"]
+                    self.assertEqual(("choose_cards_apnap", ["$controller"], 1, True),
+                                     (discard["op"], discard["players"], discard["count"], discard["hidden"]))
+                self.assertEqual((RESOLUTION_CONDITION_OPERATION, "$controller"), (wrapper["op"], wrapper["player"]))
+                condition = wrapper["condition"]
+                self.assertEqual(("history_count_at_most", 0), (condition["kind"], condition["amount"]))
+                query = condition["history_query"]
+                self.assertEqual(("controller", "creature_attacked"), (query["relation"], query["event"]))
+                conditions.append(condition)
+                for dependency in (RESOLUTION_CONDITION_CAPABILITY, PUBLIC_HISTORY_QUERY_CAPABILITY):
+                    self.assertIn(dependency, program.capability_dependencies)
+                    deps = tuple(d for d in program.capability_dependencies if d != dependency)
+                    closure = self.registry.closure(deps, profile="commander_review").to_dict()
+                    missing = replace(program, capability_dependencies=deps, capability_closure=closure)
+                    denied = bind_semantic_program_runtime(
+                        missing, capability_registry=self.registry, profile="commander_review",
+                    )
+                    self.assertFalse(denied["strict"], denied)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + dependency, denied["blockers"])
+        self.assertEqual(conditions[0], conditions[1])
+
+    def test_source_exclusion_and_unrelated_history_stay_outside_the_condition(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        record = self.db.lookup("Bellowing Saddlebrute")
+        variants = [
+            replace(record, oracle_text=record.oracle_text.replace("you attacked this turn", condition))
+            for condition in ("an opponent attacked this turn", "you attacked last turn",
+                              "you attacked with a Warrior this turn", "you control another Villain",
+                              "you control a BogusType", "you control a colorless creature")
+        ]
+        for card in (self.db.lookup("Reaver Drone"), self.db.lookup("Fathom Fleet Boarder"), *variants):
+            with self.subTest(text=card.oracle_text):
+                ir = compile_oracle_card(
+                    card, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(any(r.kind == "trigger_effect" and "unless" in r.text for r in ir.material_residuals))
+
+    def _lands(self, game, seat, name, count):
+        for i in range(count):
+            self.add(game.engine, name, seat=seat, ref=f"mana-{seat}-{name}-{i}")
+
+    def _reload(self, game):
+        loaded = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+        return loaded
+
+    def _enter(self, game, source):
+        life = game.state.players["A"].life
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual(life, game.state.players["A"].life)
+        return self._reload(game)
+
+    def test_opponents_attack_and_later_control_of_the_source_do_not_change_the_trigger(self):
+        game = self.session(603119001)
+        source = self.add(game.engine, "Bellowing Saddlebrute", zone="hand")
+        flash = self.add(game.engine, "Vedalken Orrery")
+        attacker = self.add(game.engine, "Grizzly Bears", seat="B")
+        attacker.acquired_control_turn_count = -1
+        take = self.add(game.engine, "Word of Seizing", seat="B", zone="hand")
+        self._lands(game, "A", "Swamp", 4)
+        self._lands(game, "B", "Mountain", 5)
+        scenario.prepare_checkpoint(self, game, source, flash, take, actor="B", active="B")
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "attack", "attackers": {attacker.ref: "C"},
+        })
+        self.assertEqual(["B"], [event.actor for event in game.engine._current_turn_history("creature_attacked")])
+        game = self._enter(game, source)
+        self.cast_for(game, "B", take, [game.state.cards[source.object_id].ref])
+        self.resolve_top(game)
+        game = self._reload(game)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((36, 40), (game.state.players["A"].life, game.state.players["B"].life))
+        self._reload(game)
+
+    def test_original_trigger_survives_departure_and_a_second_entry_has_its_own_trigger(self):
+        game = self.session(603119002)
+        source = self.add(game.engine, "Bellowing Saddlebrute", zone="hand")
+        flash = self.add(game.engine, "Vedalken Orrery")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self._lands(game, "A", "Swamp", 8)
+        self._lands(game, "B", "Island", 1)
+        scenario.prepare_checkpoint(self, game, source, flash, bounce)
+        game = self._enter(game, source)
+        self.priority(game, "B")
+        action = self.action(game, "B", game.state.cards[bounce.object_id])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {
+            "action_id": action["id"], "targets": ["mana-A-Swamp-0"], "pay": "auto",
+        })
+        original = game.state.cards[source.object_id]
+        first = original.logical_object_id
+        trigger = game.state.stack[-1].ref
+        self.cast_for(game, "B", bounce, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.cast_for(game, "A", game.state.cards[source.object_id])
+        self.resolve_top(game)
+        game = self._reload(game)
+        self.assertNotEqual(first, game.state.cards[source.object_id].logical_object_id)
+        self.assertEqual(2, self.trigger_count(game, source))
+        self.assertNotEqual(trigger, game.state.stack[-1].ref)
+        self.resolve_top(game)
+        self.assertEqual(36, game.state.players["A"].life)
+        self.assertEqual(trigger, game.state.stack[-1].ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(32, game.state.players["A"].life)
+        self._reload(game)
+
+    def test_committed_attacks_survive_lost_attackers_and_defenders_for_both_results(self):
+        for index, destination in enumerate(("player", "planeswalker", "battle", "multiple")):
+            with self.subTest(destination=destination):
+                game = self.session(603119010 + index)
+                source = self.add(game.engine, "Bellowing Saddlebrute", zone="hand")
+                chart = self.add(game.engine, "Chart a Course", zone="hand")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                attacker = self.add(game.engine, "Grizzly Bears", ref="first-attacker")
+                attacker.acquired_control_turn_count = -1
+                defender = None
+                if destination == "battle":
+                    defender = self.add(game.engine, "Invasion of Zendikar", seat="C")
+                    defender.counters["defense"], defender.battle_protector = 3, "B"
+                elif destination == "planeswalker":
+                    defender = self.add(game.engine, "Jace Beleren", seat="B")
+                    defender.counters["loyalty"] = 3
+                if defender is not None:
+                    remove = self.add(game.engine, "Boomerang", seat="B", zone="hand")
+                assignments = [(attacker, defender.ref if defender else "B")]
+                if destination == "multiple":
+                    other = self.add(game.engine, "Grizzly Bears", ref="second-attacker")
+                    other.acquired_control_turn_count = -1
+                    assignments.append((other, "C"))
+                self._lands(game, "A", "Swamp", 4)
+                self._lands(game, "A", "Island", 5)
+                self._lands(game, "B", "Island", 3)
+                cards = [self.add(game.engine, "Island", zone="library", ref=f"hidden-{i}") for i in range(2)]
+                scenario.prepare_checkpoint(self, game, source, chart, bounce)
+                self.attack(game, assignments)
+                self.cast_for(game, "B", bounce, [attacker.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[attacker.object_id].zone)
+                if defender is not None:
+                    self.cast_for(game, "B", remove, [defender.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[defender.object_id].zone)
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                history = game.engine._current_turn_history("creature_attacked")
+                self.assertEqual(["A"] * len(assignments), [event.actor for event in history])
+                game = self._enter(game, source)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(40, game.state.players["A"].life)
+                self.cast_for(game, "A", chart)
+                self.assertIsNone(self.resolve(game))
+                game = self._reload(game)
+                for card in cards:
+                    self.assertEqual("hand", game.state.cards[card.object_id].zone)
+                    self.assertIn(card.ref, json.dumps(game.packet("pilot:A", full=True)))
+                    for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn(card.ref, json.dumps(game.packet(viewer, full=True)))

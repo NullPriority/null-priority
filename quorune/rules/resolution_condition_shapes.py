@@ -926,7 +926,28 @@ def _versioned_resolution_program_dependencies(program):
     return dependencies
 
 
+def _bound_history_condition_dependencies(program):
+    """A history count supplies a fact, not the conditional instruction or its result."""
+    if not any(
+        effect.get("op") == RESOLUTION_CONDITION_OPERATION
+        and "schema_version" not in effect
+        and isinstance(effect.get("condition"), Mapping)
+        and "history_query" in effect["condition"]
+        for effect in program.effects
+    ):
+        return ()
+    required = resolution_condition_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema,
+        mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+    )
+    if RESOLUTION_CONDITION_CAPABILITY not in required:
+        raise ValueError("A history-conditioned result must retain the complete resolution instruction")
+    return required
+
+
 def bound_resolution_condition_runtime_dependencies(program):
+    if required := _bound_history_condition_dependencies(program):
+        return required
     if required := _removal_threshold_program_dependencies(program):
         return required
     for mod_name, resolver in _PROGRAM_DEPENDENCY_ROUTES:
