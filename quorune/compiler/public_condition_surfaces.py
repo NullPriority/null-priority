@@ -12,7 +12,15 @@ from ..rules.source_references import source_self_permanent_type
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
 
 
+_CONTROLLER_HAND_BOUNDS = {
+    "you have a card in hand": "you have 1 or more cards in hand",
+    "you have three or fewer cards in hand": "you have 3 or fewer cards in hand",
+}
+
+
 def normalize_public_condition_surface(text: str) -> str:
+    if hand := _CONTROLLER_HAND_BOUNDS.get(text.casefold()):
+        return hand
     text = re.sub(r"\bthere['’]s(?=\s)", 'there is', text, flags=re.I)
     entry = re.fullmatch(
         r'you had (?P<subject>another creature|a land|two or more creatures) '

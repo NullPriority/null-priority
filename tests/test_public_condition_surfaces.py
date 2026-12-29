@@ -996,5 +996,280 @@ class ConditionalArtifactGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
 
+_UPKEEP_HAND_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "939a0cdf-b5e8-4d7d-adb3-f7b2fd7aab8f",
+            "name": "Scalding Tongs", "mana_cost": "{2}", "cmc": 2.0, "type_line": "Artifact",
+            "oracle_text": (
+                "At the beginning of your upkeep, if you have three or fewer cards in hand, this artifact "
+                "deals 1 damage to target opponent or planeswalker."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "1997-10-14", "faces": [],
+            "colors": [], "color_identity": [], "keywords": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "afee3422-5490-411b-a36e-82e447c1bd0f",
+            "name": "Imaginary Pet", "mana_cost": "{1}{U}", "cmc": 2.0, "type_line": "Creature — Illusion",
+            "oracle_text": (
+                "At the beginning of your upkeep, if you have a card in hand, return this creature to its "
+                "owner's hand."
+            ),
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "1998-10-12", "faces": [],
+            "colors": ["U"], "color_identity": ["U"], "keywords": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "939a0cdf-b5e8-4d7d-adb3-f7b2fd7aab8f",
+            "published_at": "2004-10-04", "source": "wotc",
+            "comment": (
+                "It checks the number of cards in your hand at the beginning of upkeep and does not "
+                "trigger at all if you have more than three. It checks again on resolution and does not "
+                "deal damage unless you still have 3 or fewer cards."
+            ),
+        },
+        {
+            "oracle_id": "939a0cdf-b5e8-4d7d-adb3-f7b2fd7aab8f",
+            "published_at": "2004-10-04", "source": "wotc",
+            "comment": (
+                "You target one opposing player each time the ability triggers."
+            ),
+        },
+        {
+            "oracle_id": "afee3422-5490-411b-a36e-82e447c1bd0f",
+            "published_at": "2005-08-01", "source": "wotc",
+            "comment": (
+                "Imaginary Pet’s ability triggers only if you have cards in your hand as your upkeep "
+                "begins, and the ability checks again as it resolves. If your hand is empty at both those "
+                "times, Imaginary Pet stays on the battlefield."
+            ),
+        },
+    ],
+}
+
+
+class UpkeepHandConditionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = [shared[name] for name in (
+            "Plains", "Mountain", "Island", "Shock", "Inspiration", "Cloudshift", "Strionic Resonator", "Jace Beleren",
+        )]
+        file = root / "upkeep-hand.json"
+        file.write_text(json.dumps({
+            **_UPKEEP_HAND_FIXTURE, "cards": [*_UPKEEP_HAND_FIXTURE["cards"], *support],
+        }), encoding="utf-8")
+        path = root / "upkeep-hand.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", file], path)
+        finish_bound_native_database(cls, path, deck_name="Controller hand thresholds")
+
+    def trim_hand(self, game, size, seat="A"):
+        hand = game.state.players[seat].zones["hand"]
+        for oid in tuple(hand)[size:]:
+            game.engine.move_card(oid, "library", log=False)
+        self.assertEqual(size, len(game.state.players[seat].zones["hand"]))
+
+    def test_each_source_preserves_its_upkeep_threshold_and_independent_result(self):
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        cases = (
+            ("Scalding Tongs", "you have three or fewer cards in hand", "controller_hand_count_at_most", 3),
+            ("Imaginary Pet", "you have a card in hand", "controller_hand_count_at_least", 1),
+        )
+        for index, (name, clause, kind, amount) in enumerate(cases):
+            with self.subTest(name=name):
+                game = self.session(731500 + index)
+                source = self.add(game.engine, name)
+                card = self.db.by_oracle_id(source.oracle_id)
+                self.assertEqual(_UPKEEP_HAND_FIXTURE["cards"][index]["oracle_id"], card.oracle_id)
+                ir = compile_oracle_card(card, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual(card.oracle_text, node.text)
+                self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                self.assertEqual(("step.begin", "battlefield"), (node.event, node.active_zone))
+                self.assertIn("trigger.condition.fixed_public_state", node.capability_dependencies)
+                self.assertIn("intervening_condition", node.runtime_coverage)
+                fact, = (term for term in node.event_condition["all"] if term.get("field") == "fixed_public_state_condition")
+                test = FixedPublicStateConditionSpec.from_dict(fact["condition"])
+                self.assertEqual((kind, amount), (test.kind.value, test.amount))
+                self.assertEqual(test, fixed_public_state_condition(clause, source_name=name))
+                effect, = node.effects
+                if name == "Scalding Tongs":
+                    previous = "you have five or more cards in hand"
+                    self.assertIn("target.revalidate_resolution", node.capability_dependencies)
+                    self.assertIn("damage.source.stack_current_or_lki", node.capability_dependencies)
+                    self.assertEqual(("damage", "$source", "$target.0", 1),
+                                     (effect["op"], effect["source"], effect["target"], effect["amount"]))
+                    self.assertEqual(("player_or_planeswalker", "opponent", 1),
+                                     tuple(node.target_schema[key] for key in ("predicate", "player_relation", "count")))
+                else:
+                    previous = "you control seven or more permanents"
+                    self.assertIsNone(node.target_schema)
+                    self.assertIn("permanent.return.owner_hand", node.capability_dependencies)
+                    self.assertEqual({"op": "bounce", "card": "$source"}, effect)
+                sibling = replace(card, oracle_text=card.oracle_text.replace(clause, previous))
+                control = compile_oracle_card(sibling, **options)
+                self.assertEqual("exact", control.status, control.material_residuals)
+                existing, = control.faces[0].nodes
+                self.assertEqual((existing.effects, existing.target_schema), (node.effects, node.target_schema))
+                self.assert_closed(game, source)
+                status = card_semantic_status(card, game.engine.semantics, db=self.db, **options)
+                self.assertEqual("fully_playable", status["status"], status["unresolved"])
+                for qualifier in ("you have exactly three cards in hand", "you have a creature card in hand"):
+                    changed = replace(card, oracle_text=card.oracle_text.replace(clause, qualifier))
+                    self.assertTrue(compile_oracle_card(changed, **options).material_residuals, qualifier)
+
+    def test_three_or_fewer_prompts_once_for_an_opponent_or_any_planeswalker_and_four_never_triggers(self):
+        for size in (0, 3, 4):
+            with self.subTest(size=size):
+                game = self.session(731510 + size)
+                source = self.add(game.engine, "Scalding Tongs")
+                walker = self.add(game.engine, "Jace Beleren")
+                walker.counters["loyalty"] = 3
+                creature = self.add(game.engine, "Grizzly Bears", seat="B")
+                self.trim_hand(game, min(size, 3))
+                if size == 4:
+                    spend = self.add(game.engine, "Shock", zone="hand")
+                    self.add(game.engine, "Mountain")
+                self.assert_closed(game, source)
+                self.enter_owner_upkeep(game)
+                if size == 4:
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    self.assertEqual(0, self.trigger_count(game, source))
+                    self.cast_for(game, "A", spend, ["C"])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(3, len(game.state.players["A"].zones["hand"]))
+                    self.assertEqual(0, self.trigger_count(game, source))
+                else:
+                    self.assertEqual(("semantic.target", ["pilot:A"]),
+                                     (game.state.pending_decision.kind, game.pending_principals()))
+                    for wrong in ([], ["A"], [creature.ref], ["B", "C"]):
+                        reject_unchanged(self, game, "pilot:A", {"action_id": "choose", "targets": wrong})
+                    game = self.replay(game, load=True)
+                    self.target(game, "A", ["B" if size == 0 else walker.ref])
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual(39 if size == 0 else 40, game.state.players["B"].life)
+                self.assertEqual(2 if size == 3 else 3, game.state.cards[walker.object_id].counters["loyalty"])
+                self.replay(game, load=True)
+
+    def test_copied_tongs_deals_one_then_a_private_draw_turns_off_the_original(self):
+        game = self.session(731520)
+        self.trim_hand(game, 3)
+        source = self.add(game.engine, "Scalding Tongs")
+        copier = self.add(game.engine, "Strionic Resonator")
+        draw = self.add(game.engine, "Inspiration", seat="B", zone="hand")
+        top = [self.add(game.engine, "Generic Bound Growth", zone="library", ref=f"private-upkeep-{i}") for i in range(2)]
+        for seat, count in (("A", 2), ("B", 4)):
+            for i in range(count):
+                self.add(game.engine, "Island", seat=seat, ref=f"mana-{seat}-{i}")
+        for card in (source, copier, draw):
+            self.assert_closed(game, card)
+        self.enter_owner_upkeep(game)
+        self.target(game, "A", ["B"])
+        original, = game.state.stack
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = (row for row in actions if row["id"].startswith(f"activate:{copier.ref}:"))
+        scenario.accepted_action(self, game.act, "pilot:A",
+            {"action_id": ability["id"], "targets": [original.ref], "pay": "auto"})
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        command = {"action_id": "choose", "targets": ["C"]}
+        reject_unchanged(self, game, "pilot:C", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.resolve_top(game)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.assertEqual(39, game.state.players["C"].life)
+        self.cast_for(game, "B", draw, ["A"])
+        self.resolve_top(game)
+        self.assertEqual(5, len(game.state.players["A"].zones["hand"]))
+        game = self.replay(game, load=True)
+        for seat in "ABCD":
+            packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            for card in top:
+                self.assertEqual("A" == seat, card.ref in json.dumps(packet))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 40, 39, 40], [game.state.players[seat].life for seat in "ABCD"])
+        self.assertTrue(any(event.code == "stack.trigger.removed" and event.details.get("stack") == original.ref
+                            and event.details.get("reason") == "intervening_condition_false" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_pet_needs_a_nonempty_hand_at_both_times_and_does_not_follow_a_blink(self):
+        for index, case in enumerate(("empty", "one", "several", "last card", "blink")):
+            with self.subTest(case=case):
+                game = self.session(731530 + index)
+                source = self.add(game.engine, "Imaginary Pet")
+                self.trim_hand(game, {"empty": 0, "one": 1, "several": 4, "last card": 0, "blink": 1}[case])
+                if case in ("last card", "blink"):
+                    instant, land = ("Shock", "Mountain") if case == "last card" else ("Cloudshift", "Plains")
+                    reply = self.add(game.engine, instant, zone="hand")
+                    self.add(game.engine, land)
+                self.assert_closed(game, source)
+                self.enter_owner_upkeep(game)
+                self.assertEqual(0 if case == "empty" else 1, self.trigger_count(game, source))
+                self.assertEqual("priority", game.state.pending_decision.kind)
+                if case in ("last card", "blink"):
+                    original = source.logical_object_id
+                    self.cast_for(game, "A", reply, ["B" if case == "last card" else source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual(0 if case == "last card" else 1, len(game.state.players["A"].zones["hand"]))
+                    if case == "blink":
+                        self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand" if case in ("one", "several") else "battlefield",
+                                 game.state.cards[source.object_id].zone)
+                if case == "last card":
+                    self.assertTrue(any(event.code == "stack.trigger.removed"
+                                        and event.details.get("reason") == "intervening_condition_false"
+                                        for event in game.state.events))
+                self.replay(game, load=True)
+
+    def test_borrowed_pet_checks_controller_hand_returns_to_owner_and_ignores_other_upkeeps(self):
+        game = self.session(731540)
+        self.trim_hand(game, 1)
+        self.trim_hand(game, 0, seat="B")
+        pet = self.add(game.engine, "Imaginary Pet", seat="B", zone="hand")
+        game.engine.move_card(pet.object_id, "battlefield", controller="A", log=False)
+        other = self.add(game.engine, "Scalding Tongs", seat="B")
+        self.assert_closed(game, pet)
+        self.enter_owner_upkeep(game)
+        self.assertEqual((1, 0), (self.trigger_count(game, pet), self.trigger_count(game, other)))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([pet.object_id], game.state.players["B"].zones["hand"])
+        self.assertNotIn(pet.object_id, game.state.players["A"].zones["hand"])
+        self.replay(game, load=True)
+
+
 if __name__ == '__main__':
     unittest.main()
