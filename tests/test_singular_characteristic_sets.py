@@ -830,8 +830,15 @@ _CREATURE_SET_FIXTURE = {
 
 
 class ResolutionLockedCreaturePenaltyTests(InheritedNativeFixture, unittest.TestCase):
-    cleanup = SingularCharacteristicNativeTests.cleanup
     _assert_stats = QualifiedCreatureSetActivationTests._assert_stats
+
+    def cleanup(self, game):
+        from test_qualified_public_history import QualifiedPublicHistoryNativeTests
+
+        # The two returned Wolverines can put the active player above the hand limit.
+        turn = game.state.turn_sequence
+        QualifiedPublicHistoryNativeTests.until(self, game, lambda s: s.state.turn_sequence > turn)
+        self.assertEqual(turn + 1, game.state.turn_sequence)
 
     @classmethod
     def setUpClass(cls):
