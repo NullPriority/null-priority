@@ -990,6 +990,39 @@ def capability_dependencies_for_node(
         )
         if first and second:
             return tuple(sorted({*first, *second}))
+    if (
+        cost_schema is None
+        and target_schema is not None
+        and len(effects) == 2
+        and effects[0].get("op") == "damage"
+        and effects[1].get("op") == "damage"
+        and effects[0].get("source") == "$source"
+        and effects[1].get("source") == "$source"
+        and effects[0].get("target") == "$target.0"
+        and effects[1].get("target") == "$target.current_controller.0"
+        and type(effects[1].get("amount")) is int
+        and effects[1]["amount"] > 0
+        and set(effects[1]) == {"op", "source", "target", "amount"}
+    ):
+        first = capability_dependencies_for_node(
+            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanic_values,
+        )
+        if first:
+            return tuple(sorted({*first, "damage.result.player_life"}))
+    if (
+        cost_schema is None
+        and target_schema is not None
+        and len(effects) == 1
+        and effects[0].get("op") == "damage"
+        and effects[0].get("source") == "$source"
+        and effects[0].get("unpreventable") is True
+    ):
+        inner = {key: value for key, value in effects[0].items() if key != "unpreventable"}
+        closed = capability_dependencies_for_node(
+            effects=(inner,), target_schema=target_schema, mechanic_ids=mechanic_values,
+        )
+        if closed:
+            return closed
 
     all_operations = _nested_effect_operations(effects)
     if (shape_context := _query.public_query_amount_shape_context(effects, mechanics,target_schema=target_schema)) is None: return ()
