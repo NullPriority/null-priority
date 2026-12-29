@@ -215,3 +215,194 @@ class FixedDualDamageNativeTests(InheritedNativeFixture,unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,'ability controller damage must survive'):
                 self.borrowed_artillery_witness(994160)
         self.assertTrue(observed)
+
+
+_BELLOWING_FIEND_FIXTURE = {
+    "oracle_id": "37331d0e-edda-4791-8bcc-fb457f984877",
+    "name": "Bellowing Fiend",
+    "mana_cost": "{4}{B}",
+    "cmc": 5.0,
+    "type_line": "Creature \u2014 Spirit",
+    "oracle_text": "Flying\nWhenever this creature deals damage to a creature, this creature deals 3 damage to that creature's controller and 3 damage to you.",
+    "power": "3",
+    "toughness": "3",
+    "loyalty": None,
+    "defense": None,
+    "colors": ["B"],
+    "color_identity": ["B"],
+    "keywords": ["Flying"],
+    "produced_mana": [],
+    "layout": "normal",
+    "released_at": "1997-10-14",
+    "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal",
+    },
+}
+
+
+class BellowingFiendDualDamageTests(unittest.TestCase):
+    def test_schema_v3_compiler_and_descriptor_validation(self):
+        from quorune.damage_recipient_model import DAMAGE_PERMANENT_CAPABILITY, DAMAGE_PERMANENT_OBJECT
+        template = fixed_dual_damage_template(
+            "This creature deals 3 damage to that creature's controller and 3 damage to you.",
+            card_name="Bellowing Fiend",
+            source_is_permanent=True,
+        )
+        self.assertIsNotNone(template)
+        template_id, effects, target_schema, mechanics = template.compiled()
+        self.assertEqual("damage-fixed-damaged-creature-controller-v1", template_id)
+        self.assertIsNone(target_schema)
+        self.assertEqual(1, len(effects))
+        effect = effects[0]
+        self.assertEqual("damage_fixed_set", effect["op"])
+        self.assertEqual(6, effect["amount"])
+        descriptor = effect[FIELD]
+        self.assertEqual(3, descriptor["schema_version"])
+        self.assertEqual("damaged_creature_controller", descriptor["recipient"])
+        self.assertEqual(DAMAGE_PERMANENT_OBJECT, descriptor["damaged_object"])
+        caps = fixed_dual_damage_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanics)
+        self.assertIn(CAPABILITY, caps)
+        self.assertIn(DAMAGE_PERMANENT_CAPABILITY, caps)
+        self.assertIn("damage.batch.fixed_set", caps)
+        self.assertIn("damage.result.player_life", caps)
+        self.assertIsNone(fixed_dual_damage_template(
+            "This creature deals 3 damage to that creature's controller and 3 damage to you.",
+            card_name="Bellowing Fiend",
+            source_is_permanent=False,
+        ))
+        for bad in (
+            {"schema_version": 3, "target_amount": 3, "controller_amount": 3, "recipient": "wrong", "damaged_object": DAMAGE_PERMANENT_OBJECT},
+            {"schema_version": 3, "target_amount": 3, "controller_amount": 3, "recipient": "damaged_creature_controller", "damaged_object": "$target.0"},
+            {"schema_version": 3, "target_amount": 3, "controller_amount": 3, "recipient": "damaged_creature_controller"},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                FixedTargetControllerDamageSpec.from_dict(bad)
+        with self.assertRaises(ValueError):
+            FixedTargetControllerDamageSpec(3, 3, target_controller=True, damaged_creature_controller=True)
+
+    def test_schema_v3_binding_handles_opponent_self_collision_and_missing_context(self):
+        from quorune.damage_recipient_model import DAMAGE_PERMANENT_CONTEXT
+        spec = FixedTargetControllerDamageSpec(3, 3, damaged_creature_controller=True)
+        effect = {"op": "damage_fixed_set", "source": "$source", "amount": 6, FIELD: spec.to_dict()}
+        opp_card = SimpleNamespace(ref="OPP_CREATURE", logical_object_id="opp@1", zone="battlefield", controller="B")
+        own_card = SimpleNamespace(ref="OWN_CREATURE", logical_object_id="own@1", zone="battlefield", controller="A")
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards={"opp": opp_card, "own": own_card}, players={"A": object(), "B": object()}),
+            _effective_card_data=lambda card: {"controller": card.controller},
+        )
+        # Opponent's creature -> two player recipients (3 to B, 3 to A)
+        opp_item = SimpleNamespace(controller="A", targets=[], context={
+            DAMAGE_PERMANENT_CONTEXT: {"reference": "OPP_CREATURE", "logical_object_id": "opp@1"},
+        })
+        bound_opp = bind_fixed_dual_damage(host, effect, opp_item)
+        self.assertEqual(
+            [("B", None, 3), ("A", None, 3)],
+            [(r["ref"], r["logical_object_id"], r["amount"]) for r in bound_opp["recipients"]],
+        )
+        # Pending continuation retains sealed recipients without targets_revalidated
+        self.assertEqual(bound_opp, bind_fixed_dual_damage(host, {**effect, FIELD: bound_opp}, opp_item))
+        # Own creature -> single combined 6-damage event to A (CR 120.4)
+        own_item = SimpleNamespace(controller="A", targets=[], context={
+            DAMAGE_PERMANENT_CONTEXT: {"reference": "OWN_CREATURE", "logical_object_id": "own@1"},
+        })
+        bound_own = bind_fixed_dual_damage(host, effect, own_item)
+        self.assertEqual(
+            [("A", None, 6)],
+            [(r["ref"], r["logical_object_id"], r["amount"]) for r in bound_own["recipients"]],
+        )
+        # Departed creature uses target_controller LKI fallback
+        dead_item = SimpleNamespace(controller="A", targets=[], context={
+            DAMAGE_PERMANENT_CONTEXT: {"reference": "DEAD_CREATURE", "logical_object_id": "dead@1"},
+            "target_controller": "B",
+        })
+        bound_dead = bind_fixed_dual_damage(host, effect, dead_item)
+        self.assertEqual(
+            [("B", None, 3), ("A", None, 3)],
+            [(r["ref"], r["logical_object_id"], r["amount"]) for r in bound_dead["recipients"]],
+        )
+        # Missing damaged creature context fails closed
+        with self.assertRaises(ValueError):
+            bind_fixed_dual_damage(host, effect, SimpleNamespace(controller="A", targets=[], context={}))
+        # Malformed bound recipients rejected
+        for rows in (
+            [{"ref": "B", "logical_object_id": None, "amount": 6}],
+            [{"ref": "B", "logical_object_id": "opp@1", "amount": 3}, {"ref": "A", "logical_object_id": None, "amount": 3}],
+            [{"ref": "A", "logical_object_id": None, "amount": 3}, {"ref": "A", "logical_object_id": None, "amount": 3}],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                bound_fixed_dual_damage_recipients({**spec.to_dict(), "recipients": rows}, actor="A", amount=6)
+
+class BellowingFiendNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "bellowing-fiend.sqlite3"
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        base["cards"] = [row for row in base["cards"] if row["name"] == "Generic Bound Plains"]
+        base["rulings"] = []
+        basic = Path(cls.temporary.name) / "basic.json"
+        basic.write_text(json.dumps(base), encoding="utf-8")
+        fiend_doc = Path(cls.temporary.name) / "bellowing-fiend.json"
+        fiend_doc.write_text(
+            json.dumps({"schema_version": 1, "cards": [_BELLOWING_FIEND_FIXTURE], "rulings": []}),
+            encoding="utf-8",
+        )
+        build_fixture_database(
+            [basic, ROOT / "tests/fixtures/fixed-target-controller-damage-cards.json", fiend_doc],
+            path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Bellowing Fiend deck",
+            [DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Sliver Hivelord"],
+        )
+
+    def test_bellowing_fiend_compiles_exact_and_resolves_via_engine_with_replay(self):
+        record = self.db.lookup("Bellowing Fiend")
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        session = self.session(994170)
+        fiend = self.add(session.engine, "Bellowing Fiend")
+        bear = self.add(session.engine, "Grizzly Bears", seat="B")
+        self.assert_closed(session, fiend)
+        self.prepare(session)
+        self.checkpoint(session)
+        # Positive: damage from Bellowing Fiend to opponent B's creature triggers 3 to B + 3 to A
+        session.engine.deal_damage_to_permanent(fiend, bear, 3, combat=False, reason="test")
+        session.engine.pump()
+        self.assertTrue(session.state.stack)
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(37, session.state.players["B"].life)
+        self.assertEqual(37, session.state.players["A"].life)
+        # Negative: damage directly to player B does NOT trigger creature-damage ability
+        session.engine.deal_damage_to_player(fiend, "B", 3, combat=False, reason="test")
+        session.engine.pump()
+        self.assertEqual([], session.state.stack)
+        self.assertEqual(34, session.state.players["B"].life)
+        self.assertEqual(37, session.state.players["A"].life)
+        self.replay(session, load=True)
