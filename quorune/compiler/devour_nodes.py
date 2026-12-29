@@ -69,26 +69,45 @@ def _devour_result_node(*, node_id, line, span, card_name, trusted_mechanics,
                         capability_registry, capability_profile, residuals, ordinary_effect,
                         material_line=None, **_ignored):
     source = SourceReferenceSpec(card_name).regex_pattern
+    text = material_line or line
+    subtype = None
     match = re.fullmatch(
         rf"When (?:this creature|{source}) enters, (?P<body>.+?) for each creature it devoured\.?",
-        material_line or line, re.I,
+        text, re.I,
     )
-    if match is None:
-        return None
-    body = match["body"]
-    if re.fullmatch(r"draw a card", body, re.I):
-        field, coefficient = "count", 1
-    elif re.fullmatch(r"target player discards a card", body, re.I):
-        field, coefficient = "count", 1
-    elif (life := re.fullmatch(r"you gain ([123]) life", body, re.I)) is not None:
-        field, coefficient = "delta", int(life[1])
+    if match is not None:
+        body = match["body"]
+        if re.fullmatch(r"draw a card", body, re.I):
+            field, coefficient = "count", 1
+        elif re.fullmatch(r"target player discards a card", body, re.I):
+            field, coefficient = "count", 1
+        elif (life := re.fullmatch(r"you gain ([123]) life", body, re.I)) is not None:
+            field, coefficient = "delta", int(life[1])
+        else:
+            return None
+        ordinary_body = body + "."
     else:
-        return None
+        damage_match = re.fullmatch(
+            rf"When (?:this creature|{source}) enters, it deals damage to any target equal to "
+            r"(?:(?P<mult>twice|three times) )?the number of (?P<subtype>[A-Z][A-Za-z'’-]+) it devoured\.?",
+            text, re.I,
+        )
+        if damage_match is None:
+            return None
+        from ..creature_subtypes import canonical_creature_subtype_surface
 
-    template, fixed, schema, leaf_mechanics = ordinary_effect(body + ".", card_name=card_name)
+        subtype = canonical_creature_subtype_surface(damage_match["subtype"])
+        if subtype is None:
+            return None
+        mult_word = (damage_match["mult"] or "").casefold()
+        coefficient = {"": 1, "twice": 2, "three times": 3}[mult_word]
+        field = "amount"
+        ordinary_body = f"It deals {coefficient} damage to any target."
+
+    template, fixed, schema, leaf_mechanics = ordinary_effect(ordinary_body, card_name=card_name)
     if template is None or len(fixed) != 1 or field not in fixed[0]:
         return None
-    effects = ({**fixed[0], field: DevourEntryAmount(coefficient).to_dict()},)
+    effects = ({**fixed[0], field: DevourEntryAmount(coefficient, subtype=subtype).to_dict()},)
     mechanics = ("cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change", *leaf_mechanics)
     required = devour_entry_result_node_capabilities(effects=effects, target_schema=schema, mechanic_ids=mechanics)
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=schema,

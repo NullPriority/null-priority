@@ -103,28 +103,59 @@ class DevourEntryReceipt:
     object_id: str
     logical_object_id: str
     count: int
+    subtype_counts: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self):
         if any(type(value) is not str or not value for value in (self.object_id, self.logical_object_id)):
             raise ValueError("A Devour entry receipt requires one exact entrant incarnation")
         if type(self.count) is not int or self.count < 0:
             raise ValueError("A Devour entry receipt requires an exact nonnegative creature count")
+        normalized: list[tuple[str, int]] = []
+        seen: set[str] = set()
+        for entry in self.subtype_counts:
+            if not isinstance(entry, tuple) or len(entry) != 2:
+                raise ValueError("A Devour subtype count entry must be a (subtype, count) pair")
+            subtype, value = entry
+            if type(subtype) is not str or not subtype or subtype != subtype.casefold() or subtype in seen:
+                raise ValueError("A Devour subtype count requires unique lowercase subtype names")
+            if type(value) is not int or value < 0 or value > self.count:
+                raise ValueError("A Devour subtype count must be an exact integer within the devoured count")
+            seen.add(subtype)
+            normalized.append((subtype, value))
+        object.__setattr__(self, "subtype_counts", tuple(sorted(normalized)))
+
+    def count_for_subtype(self, subtype: str) -> int:
+        key = subtype.casefold()
+        for name, value in self.subtype_counts:
+            if name == key:
+                return value
+        return 0
 
     def to_dict(self):
-        return {
+        result = {
             "schema_version": 1, "object_id": self.object_id,
             "logical_object_id": self.logical_object_id, "count": self.count,
         }
+        if self.subtype_counts:
+            result["subtype_counts"] = {name: value for name, value in self.subtype_counts}
+        return result
 
     @classmethod
     def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {
-            "schema_version", "object_id", "logical_object_id", "count",
-        }:
+        if not isinstance(value, Mapping):
+            raise ValueError("A Devour entry receipt has closed fields")
+        allowed = {"schema_version", "object_id", "logical_object_id", "count"}
+        if set(value) not in (allowed, allowed | {"subtype_counts"}):
             raise ValueError("A Devour entry receipt has closed fields")
         if type(value["schema_version"]) is not int or value["schema_version"] != 1:
             raise ValueError("Unsupported Devour entry receipt version")
-        return cls(value["object_id"], value["logical_object_id"], value["count"])
+        raw_subtypes = value.get("subtype_counts")
+        subtype_counts: tuple[tuple[str, int], ...] = ()
+        if raw_subtypes is not None:
+            if not isinstance(raw_subtypes, Mapping):
+                raise ValueError("Devour subtype counts must be a mapping")
+            subtype_counts = tuple(sorted((name, count) for name, count in raw_subtypes.items()))
+        return cls(value["object_id"], value["logical_object_id"], value["count"], subtype_counts)
 
 
 def devour_entry_context(card, logical_object_id):
@@ -140,22 +171,35 @@ def devour_entry_context(card, logical_object_id):
 @dataclass(frozen=True, slots=True)
 class DevourEntryAmount:
     coefficient: int = 1
+    subtype: str | None = None
 
     def __post_init__(self):
         if type(self.coefficient) is not int or self.coefficient not in (1, 2, 3):
             raise ValueError("A Devour entry amount requires a supported positive coefficient")
+        if self.subtype is not None:
+            from .creature_subtypes import canonical_creature_subtype
+
+            canonical = canonical_creature_subtype(self.subtype) if type(self.subtype) is str else None
+            if canonical is None or canonical != self.subtype:
+                raise ValueError("A Devour entry amount subtype must be one canonical lowercase creature subtype")
 
     def to_dict(self):
-        return {"kind": DEVOUR_ENTRY_RESULT_KIND, "schema_version": 1, "coefficient": self.coefficient}
+        result = {"kind": DEVOUR_ENTRY_RESULT_KIND, "schema_version": 1, "coefficient": self.coefficient}
+        if self.subtype is not None:
+            result["subtype"] = self.subtype
+        return result
 
     @classmethod
     def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {"kind", "schema_version", "coefficient"}:
+        if not isinstance(value, Mapping):
+            raise ValueError("A Devour entry amount has closed fields")
+        allowed = {"kind", "schema_version", "coefficient"}
+        if set(value) not in (allowed, allowed | {"subtype"}):
             raise ValueError("A Devour entry amount has closed fields")
         if (value["kind"] != DEVOUR_ENTRY_RESULT_KIND
                 or type(value["schema_version"]) is not int or value["schema_version"] != 1):
             raise ValueError("Unsupported Devour entry amount identity")
-        return cls(value["coefficient"])
+        return cls(value["coefficient"], value.get("subtype"))
 
 
 def resolve_devour_entry_amount(value, item):
@@ -166,4 +210,5 @@ def resolve_devour_entry_amount(value, item):
             or receipt.object_id != item.source_object_id
             or receipt.logical_object_id != context.get("card_object_identity")):
         raise ValueError("A Devour result must read its original committed entrant")
-    return spec.coefficient * receipt.count
+    count = receipt.count if spec.subtype is None else receipt.count_for_subtype(spec.subtype)
+    return spec.coefficient * count

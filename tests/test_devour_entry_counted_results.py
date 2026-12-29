@@ -225,3 +225,251 @@ class DevourEntryCountedResultsTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.zone_devour.devoured_entry_creature_count", return_value=0):
             with self.assertRaisesRegex(AssertionError, "44 != 40"):
                 self.marrow_result(2)
+
+
+class VoraciousDragonDevourDamageTests(InheritedNativeFixture, unittest.TestCase):
+    choose_devour = native_devour.DevourRuntimeTests.choose_devour
+    devour_legal_refs = native_devour.DevourRuntimeTests.devour_legal_refs
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((FIXTURES / "bound-effect-program-cards.json").read_bytes())
+        base["cards"] = [row for row in base["cards"] if row["name"] == "Generic Bound Plains"]
+        base["rulings"] = []
+        basic = folder / "base.json"
+        basic.write_text(json.dumps(base), encoding="utf-8")
+        dragon_fixture = folder / "voracious-dragon.json"
+        dragon_fixture.write_text(json.dumps({
+            "cards": [
+                {
+                    "oracle_id": "7f39bbae-6c84-4cb3-9a58-d746a723ad35",
+                    "name": "Voracious Dragon",
+                    "mana_cost": "{3}{R}{R}",
+                    "mana_value": 5.0,
+                    "cmc": 5.0,
+                    "type_line": "Creature \u2014 Dragon",
+                    "oracle_text": "Flying\nDevour 1 (As this creature enters, you may sacrifice any number of creatures. It enters with that many +1/+1 counters on it.)\nWhen this creature enters, it deals damage to any target equal to twice the number of Goblins it devoured.",
+                    "power": "4",
+                    "toughness": "4",
+                    "loyalty": None,
+                    "defense": None,
+                    "colors": ["R"],
+                    "color_identity": ["R"],
+                    "keywords": ["Flying", "Devour"],
+                    "produced_mana": [],
+                    "layout": "normal",
+                    "released_at": "2009-02-06",
+                    "legalities": {
+                        "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                        "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                        "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                        "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                        "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                        "pioneer": "not_legal", "predh": "legal", "premodern": "not_legal",
+                        "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                        "tlr": "not_legal", "vintage": "legal",
+                    },
+                    "faces": [],
+                },
+                {
+                    "oracle_id": "30997b43-fc13-41d3-8064-1ccc2cb6fd2b",
+                    "name": "Raging Goblin",
+                    "mana_cost": "{R}",
+                    "mana_value": 1.0,
+                    "cmc": 1.0,
+                    "type_line": "Creature \u2014 Goblin Berserker",
+                    "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)",
+                    "power": "1",
+                    "toughness": "1",
+                    "loyalty": None,
+                    "defense": None,
+                    "colors": ["R"],
+                    "color_identity": ["R"],
+                    "keywords": ["Haste"],
+                    "produced_mana": [],
+                    "layout": "normal",
+                    "released_at": "2003-07-28",
+                    "legalities": {
+                        "alchemy": "legal", "brawl": "legal", "commander": "legal",
+                        "competitivebrawl": "legal", "duel": "legal", "future": "not_legal",
+                        "gladiator": "legal", "historic": "legal", "legacy": "legal",
+                        "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                        "pauper": "legal", "paupercommander": "legal", "penny": "legal",
+                        "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                        "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal",
+                        "tlr": "legal", "vintage": "legal",
+                    },
+                    "faces": [],
+                },
+                {
+                    "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+                    "name": "Grizzly Bears",
+                    "mana_cost": "{1}{G}",
+                    "mana_value": 2.0,
+                    "cmc": 2.0,
+                    "type_line": "Creature \u2014 Bear",
+                    "oracle_text": "",
+                    "power": "2",
+                    "toughness": "2",
+                    "loyalty": None,
+                    "defense": None,
+                    "colors": ["G"],
+                    "color_identity": ["G"],
+                    "keywords": [],
+                    "produced_mana": [],
+                    "layout": "normal",
+                    "released_at": "1999-04-21",
+                    "legalities": {
+                        "alchemy": "not_legal", "brawl": "legal", "commander": "legal",
+                        "competitivebrawl": "legal", "duel": "legal", "future": "not_legal",
+                        "gladiator": "legal", "historic": "legal", "legacy": "legal",
+                        "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                        "pauper": "legal", "paupercommander": "legal", "penny": "not_legal",
+                        "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                        "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal",
+                        "tlr": "legal", "vintage": "legal",
+                    },
+                    "faces": [],
+                },
+            ],
+            "rulings": [
+                {
+                    "oracle_id": "7f39bbae-6c84-4cb3-9a58-d746a723ad35",
+                    "published_at": "2009-02-01",
+                    "source": "wotc",
+                    "comment": '"The number of Goblins it devoured" means "The number of Goblins sacrificed as a result of its devour ability as it entered." For each creature that Voracious Dragon devoured, this ability checks its creature type as it last existed on the battlefield to see if it was a Goblin at that time.',
+                },
+                {
+                    "oracle_id": "7f39bbae-6c84-4cb3-9a58-d746a723ad35",
+                    "published_at": "2009-02-01",
+                    "source": "wotc",
+                    "comment": "Voracious Dragon can devour any type of creatures, not just Goblins.",
+                },
+            ],
+        }), encoding="utf-8")
+        path = folder / "voracious-dragon.sqlite3"
+        build_fixture_database([basic, dragon_fixture], path)
+        native_fixture.finish_native_database(cls, path, deck_name="Voracious Dragon witness", land="Generic Bound Plains")
+
+    def test_voracious_dragon_compiles_exact_and_rejects_adjacent_grammars(self):
+        original = self.db.lookup("Voracious Dragon", fuzzy=False)
+        compiled = compile_oracle_card(original, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        self.assertEqual((), compiled.material_residuals)
+        result, semantics = register_card(self.db, self.registry, "Voracious Dragon")
+        self.assertTrue(result["strict_capability_ready"], result["blockers"])
+        programs = semantics.programs_for_oracle(original.oracle_id)
+        entry, = [p for p in programs if DEVOUR_ENTRY_RESULT_CAPABILITY in p.capability_dependencies]
+        effect, = entry.effects
+        self.assertEqual("damage", effect["op"])
+        self.assertEqual(DevourEntryAmount(2, subtype="goblin"), DevourEntryAmount.from_dict(effect["amount"]))
+        for bad_text in (
+            original.oracle_text.replace("twice the number of Goblins", "the number of Artifacts"),
+            original.oracle_text.replace("twice the number of Goblins", "four times the number of Goblins"),
+            original.oracle_text.replace("Devour 1", "Devour artifact 1"),
+        ):
+            bad = compile_oracle_card(
+                replace(original, oracle_text=bad_text),
+                capability_registry=self.registry, capability_profile=PROFILE,
+            )
+            self.assertFalse(any(DEVOUR_ENTRY_RESULT_CAPABILITY in n.capability_dependencies
+                                 for face in bad.faces for n in face.nodes), bad_text)
+
+    def test_subtype_devour_receipt_and_amount_codecs_remain_closed(self):
+        from types import SimpleNamespace
+
+        receipt = DevourEntryReceipt("src", "src@2", 2, (("goblin", 1),))
+        self.assertEqual(receipt, DevourEntryReceipt.from_dict(json.loads(json.dumps(receipt.to_dict()))))
+        amount = DevourEntryAmount(2, subtype="goblin")
+        item = SimpleNamespace(kind="triggered_ability", source_object_id="src", context={
+            "event": "permanent.enter", "card_object_identity": "src@2",
+            DEVOUR_ENTRY_RECEIPT_FIELD: receipt.to_dict(),
+        })
+        self.assertEqual(2, resolve_devour_entry_amount(amount.to_dict(), item))
+        self.assertEqual(0, resolve_devour_entry_amount(DevourEntryAmount(2, subtype="elf").to_dict(), item))
+        for bad_receipt in (
+            {"schema_version": 1, "object_id": "src", "logical_object_id": "src@2", "count": 1, "subtype_counts": {"goblin": 2}},
+            {"schema_version": 1, "object_id": "src", "logical_object_id": "src@2", "count": 1, "subtype_counts": {"Goblin": 1}},
+            {"schema_version": 1, "object_id": "src", "logical_object_id": "src@2", "count": 1, "subtype_counts": {"goblin": True}},
+        ):
+            with self.subTest(bad_receipt=bad_receipt), self.assertRaises(ValueError):
+                DevourEntryReceipt.from_dict(bad_receipt)
+        for bad_subtype in ("Goblin", "notatype", "", True):
+            with self.subTest(bad_subtype=bad_subtype), self.assertRaises(ValueError):
+                DevourEntryAmount(2, subtype=bad_subtype)
+
+    def test_actual_voracious_dragon_counts_only_goblins_and_preserves_replay(self):
+        game = self.session(702820401)
+        dragon = self.add(game.engine, "Voracious Dragon", zone="hand")
+        goblin = self.add(game.engine, "Raging Goblin")
+        bear = self.add(game.engine, "Grizzly Bears")
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
+        self.cast_for(game, "A", dragon, [])
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+        self.choose_devour(game, [goblin.ref, bear.ref])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "target", "targets": ["B"]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", ["B"])
+        self.assertIsNone(self.resolve(game))
+        entrant = game.state.cards[dragon.object_id]
+        self.assertEqual(2, entrant.counters["+1/+1"])
+        receipt = DevourEntryReceipt.from_dict(entrant.annotations[DEVOUR_ENTRY_RECEIPT_FIELD])
+        self.assertEqual(2, receipt.count)
+        self.assertEqual(1, receipt.count_for_subtype("goblin"))
+        self.assertEqual(38, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_actual_voracious_dragon_devouring_only_non_goblin_deals_zero(self):
+        game = self.session(702820402)
+        dragon = self.add(game.engine, "Voracious Dragon", zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears")
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
+        self.cast_for(game, "A", dragon, [])
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+        self.choose_devour(game, [bear.ref])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        self.target(game, "A", ["B"])
+        self.assertIsNone(self.resolve(game))
+        entrant = game.state.cards[dragon.object_id]
+        self.assertEqual(1, entrant.counters["+1/+1"])
+        receipt = DevourEntryReceipt.from_dict(entrant.annotations[DEVOUR_ENTRY_RECEIPT_FIELD])
+        self.assertEqual(0, receipt.count_for_subtype("goblin"))
+        self.assertEqual(40, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_actual_voracious_dragon_uses_last_known_battlefield_subtype(self):
+        from quorune.continuous_effects import ContinuousEffect, ContinuousEffectDuration, ContinuousOperation, Layer
+
+        game = self.session(702820403)
+        dragon = self.add(game.engine, "Voracious Dragon", zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears")
+        game.state.continuous_effects.append(ContinuousEffect(
+            effect_id="test:bear-is-goblin",
+            source_object_id=bear.object_id,
+            source_logical_object_id=bear.logical_object_id,
+            controller="A",
+            layer=Layer.TYPE,
+            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+            timestamp=game.engine._next_zone_timestamp(),
+            operations=(ContinuousOperation(field="subtypes", mode="add", value="Goblin"),),
+            target_object_ids=(bear.object_id,),
+        ))
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
+        self.cast_for(game, "A", dragon, [])
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+        self.choose_devour(game, [bear.ref])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        self.target(game, "A", ["B"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["B"].life)
+        self.replay(game, load=True)
