@@ -1355,7 +1355,7 @@ _RESPONSE_RESURGENCE_RECORD = {
     "produced_mana": [],
     "layout": "split",
     "released_at": "2024-01-12",
-    "faces": [
+    "card_faces": [
         {
             "defense": None,
             "loyalty": None,
@@ -1407,7 +1407,7 @@ _RESPONSE_RESURGENCE_RECORD = {
     },
 }
 
-_RESURGENCE_TEXT = _RESPONSE_RESURGENCE_RECORD["faces"][1]["oracle_text"]
+_RESURGENCE_TEXT = _RESPONSE_RESURGENCE_RECORD["card_faces"][1]["oracle_text"]
 
 
 class ControlledKeywordsMainCombatTests(InheritedNativeFixture, unittest.TestCase):
@@ -1417,6 +1417,7 @@ class ControlledKeywordsMainCombatTests(InheritedNativeFixture, unittest.TestCas
         folder = Path(cls.temporary.name)
         support = {
             "activation-restriction-material-cards.json": {"Grizzly Bears", "Plains"},
+            "activation-paid-creature-subtype-cards.json": {"Isamaru, Hound of Konda"},
             "bound-effect-program-cards.json": {"Generic Bound Plains"},
         }
         pieces = []
@@ -1480,6 +1481,16 @@ class ControlledKeywordsMainCombatTests(InheritedNativeFixture, unittest.TestCas
         report, _ = register_card(self.db, self.registry, "Response // Resurgence")
         self.assertTrue(report["strict_capability_ready"], report["blockers"])
 
+    def _cast_resurgence(self, game, spell):
+        self.priority(game, "A")
+        offers = [
+            action for action in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            if action.get("card") == spell.ref
+        ]
+        resurgence = next(action for action in offers if action.get("face") == "Resurgence")
+        result = game.act("pilot:A", {"action_id": resurgence["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+
     def test_resurgence_grants_keywords_without_untapping_and_schedules_main_phase_combat(self):
         game = self.session(934301)
         spell = self.add(game.engine, "Response // Resurgence", zone="hand")
@@ -1490,7 +1501,7 @@ class ControlledKeywordsMainCombatTests(InheritedNativeFixture, unittest.TestCas
         self.assert_closed(game, spell)
         scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1, "W": 1})
         self.assertEqual(("precombat_main", "main"), (game.state.phase, game.state.step))
-        self.cast_for(game, "A", spell, face="Resurgence")
+        self._cast_resurgence(game, spell)
         self.assertIsNone(self.resolve(game))
         for own in (untapped, tapped):
             keywords = self._keywords(game, own)
@@ -1521,8 +1532,9 @@ class ControlledKeywordsMainCombatTests(InheritedNativeFixture, unittest.TestCas
         own.tapped = True
         self.assert_closed(game, spell)
         scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1, "W": 1})
-        self.cast_for(game, "A", spell, face="Resurgence")
+        self._cast_resurgence(game, spell)
         set_phase_step(game.engine, "A", phase="combat", step="beginning_combat")
+        self.checkpoint(game)
         self.assertIsNone(self.resolve(game))
         keywords = self._keywords(game, own)
         self.assertIn("first strike", keywords)

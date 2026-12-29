@@ -44,13 +44,13 @@ def finite_damage_redirection_any_creature_target():
 
 def finite_damage_redirection_legendary_creature_you_control_target():
     return DirectPermanentTargetSpec(
-        types_any=("creature",), supertypes_all=("legendary",), controller_relation="you",
+        types_any=("creature",), supertypes_any=("legendary",), controller_relation="you",
     ).to_target_schema()
 
 
 def finite_damage_redirection_white_creature_target():
     return DirectPermanentTargetSpec(
-        types_any=("creature",), colors_all=("W",),
+        types_any=("creature",), colors_any=("W",),
     ).to_target_schema()
 
 

@@ -423,6 +423,7 @@ def extra_combat_effect_capabilities(value: Mapping[str, Any]) -> tuple[str, ...
     if untap is ExtraCombatUntap.CONTROLLED_KEYWORDS_MAIN_PAIR:
         return (
             EXTRA_COMBAT_MAIN_CAPABILITY,
+            tap_capability,
             "continuous.resolution.fixed_characteristics_until_end_of_turn",
             *(cap for keyword in CONTROLLED_MAIN_COMBAT_KEYWORDS for cap in FIXED_KEYWORD_CAPABILITIES[keyword]),
         )
