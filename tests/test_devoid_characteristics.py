@@ -505,6 +505,8 @@ class DevoidRuntimeTests(unittest.TestCase):
         engine.state.cards[aura.object_id] = aura
         engine.state.players["A"].zones["hand"].append(aura.object_id)
         self.assertEqual([], engine._effective_card_data(aura)["colors"])
+        self.assertIn(DEVOID_FRAGMENT, engine._effective_card_data(aura)["ability_fragments"])
+        self.assertEqual(("B",), record.color_identity)
 
         moved = engine.move_card(
             aura.object_id,

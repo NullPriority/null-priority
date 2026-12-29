@@ -140,18 +140,15 @@ def _bound_source_return_result(binding, body, *, card_name):
 
 
 def _enchanted_damage_life_result(binding, body):
-    if body.casefold() != "its controller loses that much life.":
+    if (not _is_binding(binding, body, "damage.received", "received_enchanted_creature")
+            or body.casefold() != "its controller loses that much life."):
         return None
     from ..rules.event_player_result_shapes import enchanted_damage_controller_loss, enchanted_damage_loss_condition
     from .event_player_results import EVENT_PLAYER_RESULT_MECHANIC
 
-    event = binding.event.value
-    variant = {"damage.dealt": "enchanted_creature_damage",
-               "damage.received": "received_enchanted_creature"}.get(event)
-    if (variant is None or not _is_binding(binding, body, event, variant)
-            or binding.event_condition != enchanted_damage_loss_condition(event)):
+    if binding.event_condition != enchanted_damage_loss_condition():
         return None
-    return (("enchanted-damage-controller-loss-v1", (enchanted_damage_controller_loss(event),), None,
+    return (("enchanted-damage-controller-loss-v1", (enchanted_damage_controller_loss(),), None,
              (EVENT_PLAYER_RESULT_MECHANIC, "cr-119-life")), True)
 
 

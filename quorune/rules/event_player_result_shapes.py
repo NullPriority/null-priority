@@ -32,8 +32,7 @@ from ..scalar_effect_amount_model import (
     ScalarAmountOrigin,
     ScalarEffectAmountSpec,
 )
-from ..received_damage_model import RECEIVED_DAMAGE_EVENT
-from ..target_controller_reference import damage_dealer_controller_reference, is_damage_dealer_controller_reference
+from ..received_damage_model import RECEIVED_DAMAGE_CAPABILITY, RECEIVED_DAMAGE_EVENT
 from ..target_controller_information import (
     OCCURRENCE_CONTROLLER_ENTRY_EVENTS, OCCURRENCE_CONTROLLER_GRAVEYARD_EVENTS,
     TARGET_CONTROLLER_INFORMATION_CAPABILITY, is_occurrence_controller_reference, occurrence_controller_reference,
@@ -626,80 +625,58 @@ def unblocked_source_control_program_capabilities(program):
     return _unblocked_source_control_capabilities(program.effects, program.target_schema, program.coverage)
 
 
-def enchanted_damage_controller_loss(event):
-    """Use the committed damage amount and read the creature's controller at resolution."""
-
-    if event == RECEIVED_DAMAGE_EVENT:
-        player = occurrence_controller_reference()
-    elif event == "damage.dealt":
-        player = damage_dealer_controller_reference(version=2)
-    else:
-        raise ValueError("Enchanted creature life loss requires a damage occurrence")
-    return {"op": "lose_life", "player": player,
+def enchanted_damage_controller_loss():
+    """Use the committed receipt and read that creature's controller at resolution."""
+    return {"op": "lose_life", "player": occurrence_controller_reference(),
             "amount": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict()}
 
 
-def enchanted_damage_loss_event(effects):
-    """Recognize only a single loss of the full committed amount."""
-    if len(effects) != 1 or not isinstance(effects[0], Mapping) or effects[0].get("op") != "lose_life":
-        return None
+def _is_enchanted_damage_loss(effects):
+    if len(effects) != 1 or not isinstance(effects[0], Mapping):
+        return False
     effect, = effects
-    if (set(effect) != {"op", "player", "amount"} or not isinstance(effect["player"], Mapping)
-            or not isinstance(effect["amount"], Mapping) or effect["amount"].get("kind") != "scalar_effect_amount"):
-        return None
+    if (effect.get("op") != "lose_life" or set(effect) != {"op", "player", "amount"}
+            or not is_occurrence_controller_reference(effect["player"])
+            or not isinstance(effect["amount"], Mapping) or effect["amount"].get("kind") != SCALAR_AMOUNT_KIND):
+        return False
     try:
-        amount = ScalarEffectAmountSpec.from_dict(effect["amount"])
+        return ScalarEffectAmountSpec.from_dict(effect["amount"]) == ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT)
     except (TypeError, ValueError):
-        return None
-    if amount != ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT):
-        return None
-    if is_occurrence_controller_reference(effect["player"]):
-        return RECEIVED_DAMAGE_EVENT
-    if is_damage_dealer_controller_reference(effect["player"], version=2):
-        return "damage.dealt"
-    return None
+        return False
 
 
-def enchanted_damage_loss_condition(event):
-    if event == "damage.dealt":
-        return {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"}
-    if event == "damage.received":
-        return {"all": [
-            {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
-            {"field": "target_kind", "op": "eq", "value": "permanent"},
-            {"field": "target_types", "op": "contains_any", "value": ["creature"]},
-        ]}
-    raise ValueError("Enchanted damage loss requires the original creature damage event")
+def enchanted_damage_loss_condition():
+    return {"all": [
+        {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+        {"field": "target_kind", "op": "eq", "value": "permanent"},
+        {"field": "target_types", "op": "contains_any", "value": ["creature"]},
+    ]}
 
 
-def _enchanted_damage_loss_capabilities(event):
-    from ..received_damage_model import RECEIVED_DAMAGE_CAPABILITY
-
-    return (EVENT_PLAYER_RESULT_CAPABILITY, TARGET_CONTROLLER_INFORMATION_CAPABILITY, SCALAR_AMOUNT_CAPABILITY,
-            "life.change.effect", "attachment.reference.current_or_lki", "trigger.event.normalized_damage",
-            "trigger.effect.fixed_event", "trigger.placement.apnap",
-            *((RECEIVED_DAMAGE_CAPABILITY,) if event == "damage.received" else ()))
+_ENCHANTED_DAMAGE_LOSS_DEPENDENCIES = (
+    EVENT_PLAYER_RESULT_CAPABILITY, TARGET_CONTROLLER_INFORMATION_CAPABILITY, SCALAR_AMOUNT_CAPABILITY,
+    "life.change.effect", "attachment.reference.current_or_lki", "trigger.event.normalized_damage",
+    "trigger.effect.fixed_event", "trigger.placement.apnap", RECEIVED_DAMAGE_CAPABILITY,
+)
 
 
 def enchanted_damage_loss_runtime_dependencies(program):
-    event = enchanted_damage_loss_event(program.effects)
-    if event is None:
+    if not _is_enchanted_damage_loss(program.effects):
         if (len(program.effects) == 1 and isinstance(program.effects[0], Mapping)
-                and program.effects[0].get("op") == "lose_life"
-                and program.event in {"damage.received", "damage.dealt"}
+                and program.effects[0].get("op") == "lose_life" and program.event == RECEIVED_DAMAGE_EVENT
                 and EVENT_PLAYER_RESULT_MECHANIC in program.coverage
-                and _mapping_matches(program.event_condition, enchanted_damage_loss_condition(program.event))):
+                and _mapping_matches(program.event_condition, enchanted_damage_loss_condition())):
             raise ValueError("Enchanted damage loss lost its committed amount or controller reference")
         return ()
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
-    if ((program.event, program.active_zone) != (event, "battlefield")
+    if ((program.event, program.active_zone) != (RECEIVED_DAMAGE_EVENT, "battlefield")
             or not _has_plain_trigger_envelope(program, require_no_limit=True, require_no_target=True)
-            or not _mapping_matches(program.event_condition, enchanted_damage_loss_condition(event))
+            or not _mapping_matches(program.event_condition, enchanted_damage_loss_condition())
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
             or {"one_or_more_event_batch", "intervening_condition"} & set(program.coverage)):
-        raise ValueError("Enchanted damage loss requires the exact attached dealer or recipient occurrence")
-    return _enchanted_damage_loss_capabilities(event)
+        raise ValueError("Enchanted damage loss requires the exact attached creature damage receipt")
+    return _ENCHANTED_DAMAGE_LOSS_DEPENDENCIES
 
 
 def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic_ids):
@@ -730,8 +707,8 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
     if EVENT_PLAYER_DAMAGE_MECHANIC in set(mechanic_ids):
         return fixed_event_player_damage_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
     if EVENT_PLAYER_RESULT_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
-    if event := enchanted_damage_loss_event(effects):
-        return _enchanted_damage_loss_capabilities(event)
+    if _is_enchanted_damage_loss(effects):
+        return _ENCHANTED_DAMAGE_LOSS_DEPENDENCIES
     if native.native_has_opponent_land_counter_effects(effects):
         return (EVENT_PLAYER_RESULT_CAPABILITY, "life.change.effect", "counter.producer.fixed_effect",
                 "trigger.event.normalized_zone_change", "trigger.placement.apnap")
@@ -813,7 +790,7 @@ def is_closed_fixed_event_player_result_program(program):
     required=fixed_event_player_result_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not _program_satisfies(program, required):return False
-    if enchanted_damage_loss_event(program.effects):
+    if _is_enchanted_damage_loss(program.effects):
         return _program_dependencies_satisfied(program, enchanted_damage_loss_runtime_dependencies)
     if native.native_has_opponent_land_counter_effects(program.effects):
         return (_has_plain_trigger_envelope(program)
