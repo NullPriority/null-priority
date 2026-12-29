@@ -134,6 +134,8 @@ class SwirlingSandstormResolutionTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     session = actions.SpreeModeCostRuntimeTests.session
     add = actions.SpreeModeCostRuntimeTests.add
+    prepare = actions.SpreeModeCostRuntimeTests.prepare
+    checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
     replay = actions.SpreeModeCostRuntimeTests.replay
     resolve = actions.SpreeModeCostRuntimeTests.resolve
     assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
@@ -233,8 +235,8 @@ class SwirlingSandstormResolutionTests(unittest.TestCase):
                 accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
                 self.assertTrue(accepted.ok, accepted.summary)
                 self.resolve(session)
-                self.assertEqual(expected_ground_damage, session.state.cards[ground.object_id].damage_marked)
-                self.assertEqual(0, session.state.cards[flyer.object_id].damage_marked)
+                self.assertEqual(expected_ground_damage, session.state.cards[ground.object_id].marked_damage)
+                self.assertEqual(0, session.state.cards[flyer.object_id].marked_damage)
                 before = authoritative_state_hash(session.state)
                 session = self.replay(session, load=True)
                 self.assertEqual(before, authoritative_state_hash(session.state))

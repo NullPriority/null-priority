@@ -522,6 +522,25 @@ def validate_upkeep_power_counter_stage(effect):
     return condition, (counter,)
 
 
+def _fixed_set_damage_result_is_fixed(effects, mechanic_ids, *, resolved: bool = False):
+    if len(effects) != 1 or tuple(mechanic_ids) != ("cr-120-damage",):
+        return False
+    child = effects[0]
+    source = child.get("source")
+    valid_source = (
+        type(source) is str and bool(source) and not source.startswith("$")
+        if resolved
+        else source == "$source"
+    )
+    return (
+        isinstance(child, Mapping)
+        and child.get("op") == "damage_fixed_set"
+        and type(child.get("amount")) is int
+        and child["amount"] > 0
+        and valid_source
+    )
+
+
 def validate_resolution_condition_instruction(
     effect: Mapping[str, Any],
     *,
@@ -659,6 +678,7 @@ def validate_resolution_condition_instruction(
         and (
             spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
             or controller_damage_result_is_fixed(nested, effect["mechanic_ids"], player=effect["player"])
+            or _fixed_set_damage_result_is_fixed(nested, effect["mechanic_ids"], resolved=resolved)
         )
     ):
         raise ValueError("Derived or source-relative results require a separate binding and timing boundary")
