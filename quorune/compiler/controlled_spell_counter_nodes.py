@@ -18,7 +18,7 @@ from .optional_effect_templates import fixed_optional_effect_template
 from .public_event_binding_spec import public_event_all_conditions
 from .spell_cast_predicates import (
     FixedSpellCastCharacteristicKind, FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject,
-    _spell_cast_characteristic_term,
+    _spell_cast_characteristic_query, _spell_cast_characteristic_term,
 )
 from .spell_history_transform_nodes import paid_noncreature_counter_transform_node
 
@@ -56,6 +56,37 @@ def _two_color_cast_binding(material_line):
             caster.event_condition, *(term.event_condition for term in colors),
         ),
     )
+
+
+def _opposing_cast_damage_binding(material_line):
+    head, _, body = material_line.partition(", ")
+    head = head.casefold()
+    if not head.startswith("whenever an opponent casts "):
+        return None
+    caster = FixedSpellCastController.OPPONENT
+    event = FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST
+    if (head == "whenever an opponent casts a white or blue instant or sorcery spell"
+            and body.casefold() == "this creature deals 2 damage to that player."):
+        colors = _spell_cast_characteristic_query("white or blue")
+        if colors is None:
+            return None
+        subject = FixedSpellCastSubject(caster, FixedSpellCastQuality.INSTANT_OR_SORCERY,
+                                        characteristic_query=colors)
+        return FixedCounterTriggerBinding(event=event, variant=subject.variant, body=body, spell_subject=subject)
+    if (head == "whenever an opponent casts an instant spell other than the first instant spell "
+                "that player casts each turn"
+            and body.casefold() == "this creature deals 4 damage to that player."):
+        instant = FixedSpellCastSubject(caster, FixedSpellCastQuality.INSTANT)
+        first = replace(instant, qualified_spell_number=1).qualified_ordinal_spec
+        # A nonmatching spell has ordinal zero. Require an instant independently of the exclusion.
+        return FixedCounterTriggerBinding(
+            event=event, variant="opponent_casts_nonfirst_instant", body=body,
+            public_mechanic="trigger-event-normalized-spell-cast",
+            public_template_id="fixed-counter-spell-cast-characteristic-trigger-v1",
+            public_condition=public_event_all_conditions(instant.event_condition, {"not": first.to_condition()}),
+            public_capabilities=first.capability_dependencies,
+        )
+    return None
 
 
 def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechanics,
@@ -131,8 +162,9 @@ def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, bindi
     if match is not None:
         return _controlled_spell_counter_node(match, **kwargs)
     if binding is None:
-        if pair := _two_color_cast_binding(material_line):
-            node = fixed_typed_event_effect_trigger_node(material_line=material_line, binding=pair, **kwargs)
+        cast = _two_color_cast_binding(material_line) or _opposing_cast_damage_binding(material_line)
+        if cast is not None:
+            node = fixed_typed_event_effect_trigger_node(material_line=material_line, binding=cast, **kwargs)
             if node is None or CURRENT_ABILITY_FRAGMENT_COVERAGE in node.runtime_coverage:
                 return node
             return replace(node, runtime_coverage=(*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))

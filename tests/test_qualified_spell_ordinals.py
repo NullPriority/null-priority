@@ -11,6 +11,12 @@ from unittest.mock import patch
 from common import ROOT
 from test_qualified_zone_event_queries import query_record
 import test_qualified_public_history as native
+import scenario_protocol_fixture as scenario
+from fixture_db_support import write_fixture_card_subset
+from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from test_controller_creature_keyword_absence import register_card
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import TurnHistory,TurnHistoryEvent
@@ -22,7 +28,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
-from native_database_fixture import native_database_teardown
+from native_database_fixture import finish_native_database, native_database_teardown
 
 
 class QualifiedSpellOrdinalCompilerTests(unittest.TestCase):
@@ -521,3 +527,291 @@ class QualifiedSpellOrdinalNativeTests(unittest.TestCase):
         self.until(session,lambda s:s.state.phase=='postcombat_main' and s.state.step=='main')
         self.assertEqual(life-2,session.state.players['A'].life)
         current=session.state.cards.get(token.object_id);self.assertTrue(current is None or current.zone!='battlefield');self.replay(session,load=True)
+
+
+class OpposingCastDamageTests(InheritedNativeFixture, unittest.TestCase):
+    names = ("Mindsparker", "Ichneumon Druid")
+    profile = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = (
+            "Isamaru, Hound of Konda", "Plains", "Forest", "Island", "Swamp", "Grizzly Bears",
+            "Merfolk of the Pearl Trident", "Jump", "Twincast", "Reach Through Mists", "Giant Growth",
+            "Divination", "Cloudshift", "Counterspell", "Unsummon",
+        )
+        cards = folder / "cast-support.json"
+        cards.write_text(json.dumps({
+            "schema_version": 1, "source": "shared-card-records.json",
+            "cards": [shared[name] for name in support], "rulings": [],
+        }), encoding="utf-8")
+        database = folder / "caster-damage.sqlite3"
+        build_fixture_database([
+            cards,
+            write_fixture_card_subset(fixtures, folder, "event-player-fixed-damage-cards.json", cls.names),
+            write_fixture_card_subset(fixtures, folder, "fixed-emblem-event-cards.json", {"Void Rend"}),
+            write_fixture_card_subset(fixtures, folder, "linked-instant-copy-cards.json", {"Isochron Scepter"}),
+        ], database)
+        finish_native_database(cls, database, deck_name="Damage to the original caster")
+
+    def fund(self, game, seat, colors):
+        lands = {"W": "Plains", "U": "Island", "G": "Forest", "B": "Swamp"}
+        for index, color in enumerate(colors):
+            self.add(game.engine, lands[color], seat=seat, ref=f"land-{seat}-{index}")
+
+    def test_one_qualified_cast_and_one_untargeted_damage_instruction(self):
+        opponent = {"field": "controller", "op": "ne", "value": "$source.controller"}
+        first = QualifiedSpellOrdinalSpec(PublicHistoryQuerySpec("spell_cast", types_all=("instant",)), 1)
+        cases = (
+            ("Mindsparker", 2, {"all": [
+                opponent, {"field": "types", "op": "contains_any", "value": ["instant", "sorcery"]},
+                {"any": [{"field": "colors", "op": "contains_any", "value": [color]} for color in "UW"]},
+            ]}, ("white or blue", "white and blue")),
+            ("Ichneumon Druid", 4, {"all": [
+                {"all": [opponent, {"field": "types", "op": "contains_any", "value": ["instant"]}]},
+                {"not": first.to_condition()},
+            ]}, ("each turn", "each game")),
+        )
+        options = {"capability_registry": self.registry, "capability_profile": self.profile}
+        for name, amount, condition, changed in cases:
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = [n for n in ir.faces[0].nodes if n.event == "spell.cast"]
+                self.assertEqual(("battlefield", None, condition),
+                                 (node.active_zone, node.target_schema, node.event_condition))
+                self.assertEqual(({"op": "damage", "source": "$source", "target": "$context.player",
+                                   "amount": amount},), tuple(node.effects))
+                owners = {"trigger.event.normalized_spell_cast", "resolution.event_player.fixed_damage",
+                          "damage.source.stack_current_or_lki", "damage.result.player_life"}
+                if name == "Ichneumon Druid":
+                    owners.update(first.capability_dependencies)
+                self.assertTrue(owners <= set(node.capability_closure), node.capability_closure)
+                binding, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                program, = [p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "spell.cast"]
+                result = bind_semantic_program_runtime(
+                    program, capability_registry=self.registry, profile=self.profile,
+                )
+                self.assertTrue(result["strict"], result)
+                for old, new in (changed, ("to that player.", "to that player's neighbor.")):
+                    altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                    self.assertTrue(compile_oracle_card(altered, **options).material_residuals)
+
+    def test_verified_withdrawals_of_cast_history_event_and_damage_fail_closed(self):
+        withdraw = self.verified_dependency_withdrawal()
+        for owner in (CAPABILITY, "trigger.event.normalized_spell_cast", "resolution.event_player.fixed_damage"):
+            registry = withdraw(owner)
+            self.assertIn(f"status:{owner}:blocked", registry.closure((owner,), profile=self.profile).blockers)
+            for name in self.names:
+                with self.subTest(name=name, owner=owner):
+                    bound, _ = register_card(self.db, registry, name)
+                    self.assertEqual(owner == CAPABILITY and name == "Mindsparker",
+                                     bound["strict_capability_ready"], bound)
+
+    def resolve_hit(self, game, source, spell, seat, amount):
+        original, trigger = game.state.stack[-2:]
+        self.assertEqual(spell.object_id, original.card_object_id)
+        self.assertEqual(("triggered_ability", source.object_id, "A", []),
+                         (trigger.kind, trigger.source_object_id, trigger.controller, trigger.targets))
+        self.assertEqual(("spell.cast", original.ref, seat),
+                         (trigger.context["event"], trigger.context["stack"], trigger.context["player"]))
+        before = {actor: game.state.players[actor].life for actor in "ABCD"}
+        self.resolve_top(game)
+        self.assertEqual(original.ref, game.state.stack[-1].ref)
+        before[seat] -= amount
+        self.assertEqual(before, {actor: game.state.players[actor].life for actor in "ABCD"})
+
+    def test_opposing_spell_type_and_either_color_on_one_cast_before_resolution(self):
+        game = self.session(60340900)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Mindsparker")
+        bear = self.add(game.engine, "Grizzly Bears", seat="C")
+        creature = self.add(game.engine, "Merfolk of the Pearl Trident", seat="B", zone="hand")
+        sorcery = self.add(game.engine, "Divination", seat="B", zone="hand")
+        green = self.add(game.engine, "Giant Growth", seat="C", zone="hand")
+        white = self.add(game.engine, "Cloudshift", seat="C", zone="hand")
+        both = self.add(game.engine, "Void Rend", seat="D", zone="hand")
+        self.fund(game, "B", "UUUU")
+        self.fund(game, "C", "GW")
+        self.fund(game, "D", "WUB")
+        scenario.prepare_checkpoint(self, game, source, actor="B", active="B")
+        self.cast_for(game, "B", creature)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "C", green, [bear.ref])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        for seat, spell, targets in (("B", sorcery, []), ("C", white, [bear.ref]), ("D", both, [creature.ref])):
+            self.cast_for(game, seat, spell, targets)
+            self.assertEqual(1, self.trigger_count(game, source))
+            if spell is both:
+                self.assertEqual({"W", "U", "B"}, set(game.state.stack[-1].context["colors"]))
+                game = self.replay(game, load=True)
+            self.resolve_hit(game, source, spell, seat, 2)
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
+        self.assertEqual([40, 38, 38, 38], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_countered_spell_still_damages_its_caster_then_first_strike_kills_a_blocker(self):
+        game = self.session(60340901)
+        source = self.add(game.engine, "Mindsparker")
+        source.acquired_control_turn_count = -1
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        draw = self.add(game.engine, "Reach Through Mists", seat="B", zone="hand")
+        counter = self.add(game.engine, "Counterspell", zone="hand", ref="private-answer")
+        self.fund(game, "B", "U")
+        self.fund(game, "A", "UU")
+        scenario.prepare_checkpoint(self, game, source)
+        self.cast_for(game, "B", draw)
+        original, trigger = game.state.stack
+        self.priority(game, "A")
+        self.assertIn(counter.ref, json.dumps(game.packet("pilot:A", full=True)))
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(counter.ref, json.dumps(game.packet(principal, full=True)))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "cast:" + counter.ref, "targets": [trigger.ref], "pay": "auto",
+        })
+        self.cast_for(game, "A", counter, [original.ref])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[draw.object_id].zone)
+        self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["B"].life)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {bear.ref: source.ref}})
+        self.until(game, lambda g: g.state.phase == "postcombat_main")
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.assertEqual(38, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_countered_first_instant_before_entry_and_later_responses_count_separately_by_caster(self):
+        game = self.session(60340902)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Ichneumon Druid", zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears")
+        counter = self.add(game.engine, "Counterspell", zone="hand")
+        own = self.add(game.engine, "Giant Growth", zone="hand", ref="own-growth")
+        first = self.add(game.engine, "Reach Through Mists", seat="B", zone="hand")
+        second = self.add(game.engine, "Jump", seat="B", zone="hand")
+        third = self.add(game.engine, "Giant Growth", seat="B", zone="hand")
+        other = self.add(game.engine, "Jump", seat="C", zone="hand", ref="other-jump")
+        bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        self.fund(game, "A", "UUGGGG")
+        self.fund(game, "B", "UUG")
+        self.fund(game, "C", "UU")
+        scenario.prepare_checkpoint(self, game, source)
+        self.cast_for(game, "B", first)
+        self.cast_for(game, "A", counter, [game.state.stack[-1].ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "C", other, [bear.ref])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "B", second, [bear.ref])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast_for(game, "C", bounce, [source.ref])
+        self.assertEqual(2, self.trigger_count(game, source))
+        self.cast_for(game, "B", third, [bear.ref])
+        self.assertEqual(3, self.trigger_count(game, source))
+        self.cast_for(game, "A", own, [bear.ref])
+        self.assertEqual(3, self.trigger_count(game, source))
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.resolve_hit(game, source, third, "B", 4)
+        self.resolve_top(game)
+        self.resolve_hit(game, source, bounce, "C", 4)
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.resolve_hit(game, source, second, "B", 4)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 32, 36, 40], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_noninstants_do_not_consume_first_or_trigger_and_the_next_turn_starts_over(self):
+        game = self.session(60340903)
+        source = self.add(game.engine, "Ichneumon Druid")
+        first, second, next_turn = [
+            self.add(game.engine, "Jump", seat="B", zone="hand", ref=f"jump-{i}") for i in range(3)
+        ]
+        creatures = [self.add(game.engine, "Merfolk of the Pearl Trident", seat="B", zone="hand",
+                              ref=f"merfolk-{i}") for i in range(2)]
+        self.fund(game, "B", "UUUUU")
+        game.engine.move_card(game.state.players["B"].zones["hand"][0], "library", log=False)
+        scenario.prepare_checkpoint(self, game, source, actor="B", active="B")
+        for spell in (creatures[0], first, second, creatures[1], next_turn):
+            if spell is next_turn:
+                self.until(game, lambda g: g.state.active_player == "C" and g.state.phase == "precombat_main")
+            self.cast_for(game, "B", spell, [] if spell in creatures else [source.ref])
+            self.assertEqual(int(spell is second), self.trigger_count(game, source))
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual(36, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_stack_copy_is_not_cast_but_casting_an_imprinted_card_copy_counts(self):
+        for i, name in enumerate(self.names):
+            with self.subTest(name=name):
+                game = self.session(60340904 + i)
+                source = self.add(game.engine, name)
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                jump = self.add(game.engine, "Jump", zone="hand")
+                scepter = self.add(game.engine, "Isochron Scepter", seat="B", zone="hand")
+                blue = self.add(game.engine, "Reach Through Mists", seat="B", zone="hand", ref="hidden-imprint")
+                twin = self.add(game.engine, "Twincast", seat="B", zone="hand")
+                self.fund(game, "A", "U")
+                self.fund(game, "B", "UUUUUU")
+                scenario.prepare_checkpoint(self, game, source, scepter, actor="B", active="B")
+                self.cast_for(game, "B", scepter)
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn(blue.ref, json.dumps(game.packet(principal, full=True)))
+                imprint = {"action_id": "choose", "cards": [blue.ref]}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", imprint)
+                scenario.accepted_action(self, game.act, "pilot:B", imprint)
+                self.cast_for(game, "A", jump, [source.ref])
+                original, = game.state.stack
+                self.cast_for(game, "B", twin, [original.ref])
+                if name == "Mindsparker":
+                    self.resolve_hit(game, source, twin, "B", 2)
+                else:
+                    self.assertEqual(0, self.trigger_count(game, source))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": [bear.ref]})
+                self.assertEqual(("spell_copy", "B"), (game.state.stack[-1].kind, game.state.stack[-1].controller))
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(38 if name == "Mindsparker" else 40, game.state.players["B"].life)
+                self.priority(game, "B")
+                actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                activation, = [r for r in actions if r["id"].startswith(f"activate:{scepter.ref}:")]
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": activation["id"], "pay": "auto"})
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "copy"})
+                self.assertEqual(0, self.trigger_count(game, source))
+                option, = game.packet("pilot:B", full=True)["decision"]["ctx"]["cast_options"]
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "choose", "choice": "cast", "cast": {"cost_option": option["id"], "targets": []},
+                })
+                cast = game.state.cards[game.state.stack[0].card_object_id]
+                self.assertTrue(cast.is_card_copy)
+                self.resolve_hit(game, source, cast, "B", 2 if name == "Mindsparker" else 4)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(36, game.state.players["B"].life)
+                self.assertEqual("exile", game.state.cards[blue.object_id].zone)
+                self.replay(game, load=True)
