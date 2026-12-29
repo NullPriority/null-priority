@@ -42,28 +42,24 @@ def _owned_damage_result_replacement(material_line, *, spell, compile_effect, so
     return bool(body and DAMAGE_DEATH_EXILE_MECHANIC in compile_effect(body, card_name=source_name)[3])
 
 
-def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
-        spell,permanent,record,oracle_text,compile_effect,residuals):
-    if not _REPLACEMENT_MARKERS.search(material_line):
-        if not _REPLACEMENT_MARKERS.search(line) or _balanced_reminder_delimiters(line):
-            return None
-    if spell:
-        from .mythos_keep_types import mythos_template
+def _is_owned_spell_replacement(
+    *, line, material_line, source_name, record, oracle_text, compile_effect,
+):
+    from .mythos_keep_types import mythos_template
 
-        if mythos_template(material_line) is not None:
-            return None
-    if spell and material_line.casefold().startswith(("choose a creature or planeswalker you control.",
-                                                      "choose target creature you control.")):
+    if mythos_template(material_line) is not None:
+        return True
+    if material_line.casefold().startswith(("choose a creature or planeswalker you control.",
+                                            "choose target creature you control.")):
         from .controller_damage_redirection import (
             chosen_controller_damage_redirection_template, targeted_controller_damage_redirection_template,
         )
 
         if chosen_controller_damage_redirection_template(line) or targeted_controller_damage_redirection_template(line):
-            return None
-    if spell and printed_bargain_spec(record) is not None:
+            return True
+    if printed_bargain_spec(record) is not None:
         from .declared_effect_amounts import declared_spell_effect_compiler
 
-        # Probe with the same printed casting declarations as the spell node.
         declared = declared_spell_effect_compiler(
             record, is_spell=True, oracle_text=oracle_text, compile_effect=compile_effect,
             face_name=source_name if record.faces else None,
@@ -71,15 +67,27 @@ def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
         if declared(material_line, card_name=source_name)[0] in {
             "linked-bargain-same-target-v1", "linked-bargain-procedure-replacement-v1",
         }:
-            return None
-    if spell and "revolt" in material_line.casefold():
+            return True
+    if "revolt" in material_line.casefold():
         from ..rules.revolt_destruction import TEMPLATE, revolt_destruction_node_capabilities
 
         template, effects, targets, mechanics = compile_effect(material_line, card_name=source_name)
         if template == TEMPLATE and revolt_destruction_node_capabilities(effects, targets, mechanics):
+            return True
+    return is_fixed_spell_self_replacement(
+        material_line, source_name, compile_effect, has_faces=bool(record.faces),
+    )
+
+
+def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
+        spell,permanent,record,oracle_text,compile_effect,residuals):
+    if not _REPLACEMENT_MARKERS.search(material_line):
+        if not _REPLACEMENT_MARKERS.search(line) or _balanced_reminder_delimiters(line):
             return None
-    if spell and is_fixed_spell_self_replacement(material_line,source_name,
-            compile_effect,has_faces=bool(record.faces)):
+    if spell and _is_owned_spell_replacement(
+        line=line, material_line=material_line, source_name=source_name,
+        record=record, oracle_text=oracle_text, compile_effect=compile_effect,
+    ):
         return None
     if spell and material_line.casefold().startswith("draw x cards."):
         from ..rules.announced_x_draw_replacement import TEMPLATE

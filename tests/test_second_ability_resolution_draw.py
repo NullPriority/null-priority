@@ -486,7 +486,7 @@ class LandfallResolutionTests(SelectedCatalogFixture, unittest.TestCase):
         altered = deepcopy(pending)
         altered.context["event"] = "permanent.enter"
         self.assertFalse(pending_landfall_ordinal(altered, program))
-        self.assertFalse(pending_landfall_ordinal(pending, replace(program, capability_dependencies=())))
+        self.assertFalse(pending_landfall_ordinal(pending, replace(program, capability_dependencies=(), capability_closure=None)))
         self.cast_for(game, "B", deny, [pending.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual([], self._events(game))

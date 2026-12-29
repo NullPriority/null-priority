@@ -1263,6 +1263,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.mana.linked-graveyard-colors",
                 "ability.activated.mana.exert-source",
                 "ability.activated.mana.forage-combination",
+                "casting.flashback.owned_commander_reduction",
                 "ability.activated.mana.whole-hand-sacrifice",
                 "ability.activated.mana.commander-entry-counters",
                 "ability.activated.mana.commander-identity",

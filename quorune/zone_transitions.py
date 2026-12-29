@@ -96,6 +96,7 @@ from .zone_trigger_processing import (
 from .day_night import synchronize_day_night
 from .permanent_transform import physical_entry_plan
 from .zone_transition_model import (
+    synchronize_simultaneous_world_entrants,
     library_insertion_index, replacement_library_position,
     batch_putting_players, capture_simultaneous_departures, entry_controller, entry_putting_player,
     filter_prohibited_zone_transitions, validate_simultaneous_controllers,
@@ -2079,6 +2080,7 @@ class ZoneTransitionOwner:
                 from .rules.graveyard_attached_return import commit_equipment_entry_attachments
 
                 commit_equipment_entry_attachments(self.host, snapshots, equipment_entry_targets, reason)
+        synchronize_simultaneous_world_entrants(snapshots)
         if entry_stamps:
             from .zone_transition_journal import journal_entry_timestamps
 

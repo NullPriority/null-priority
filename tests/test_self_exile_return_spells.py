@@ -582,8 +582,14 @@ class TerminalMoveCompositionNativeTests(SelectedCatalogFixture, unittest.TestCa
             self.assertEqual("return_graveyard_targets_to_owner_hand", effect["op"])
             self.assertIs(True, effect["announced_target_count"])
             self.assertEqual("up_to", node.target_schema["count_parameter"]["selection"])
+        separate = compile_oracle_card(
+            replace(card, oracle_text=card.oracle_text.replace("Exile ", "Draw a card. Exile ")),
+            capability_registry=self.registry,
+            capability_profile="commander_review",
+        )
+        self.assertEqual(2, len([n for n in separate.faces[0].nodes if n.effects]))
         for invalid in (card.oracle_text.replace("Exile Divergent Equation.", "Exile Some Other Spell."),
-                        card.oracle_text.replace("Exile ", "Draw a card. Exile "),
+                        card.oracle_text.replace("Exile ", "Phase out target creature. Exile "),
                         card.oracle_text + "\nPerform an unrepresented instruction."):
             with self.subTest(text=invalid):
                 ir = compile_oracle_card(replace(card, oracle_text=invalid), capability_registry=self.registry,

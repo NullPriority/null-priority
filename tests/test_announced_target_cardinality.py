@@ -87,7 +87,7 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         from test_declared_effect_amounts import generic_spell
 
         source = self.add(session.engine, 'Divergent Equation', zone='hand')
-        self.assertFalse(self.binding(session, source)['strict_capability_ready'])
+        self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         linked = generic_spell(
             'Tap X target creatures. Draw a card for each creature tapped this way.',
             mana_cost='{X}{U}',

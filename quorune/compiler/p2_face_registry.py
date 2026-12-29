@@ -894,12 +894,38 @@ def dispatch_face_handlers(
                 f"P2 face handler {handler.source!r} changed face structure: "
                 f"expected {expected_names!r}, got {tuple(f.face_name for f in result_tuple)!r}"
             )
-        current = _enforce_required_capabilities_fail_closed(
-            result_tuple,
+        reconciled: list[OracleFaceIR] = []
+        for prev, face in zip(current, result_tuple):
+            blocked_spans = {
+                r.span for r in prev.residuals if r.kind == "dependency_contract" and r.material
+            }
+            if (
+                blocked_spans
+                and len(prev.nodes) == len(face.nodes)
+                and any(
+                    old.lowerable and old.template_id and old.span in blocked_spans and new != old
+                    for old, new in zip(prev.nodes, face.nodes)
+                )
+            ):
+                reconciled.append(prev)
+            else:
+                reconciled.append(face)
+        result_tuple = tuple(reconciled)
+        handled_faces = tuple(
+            face for prev, face in zip(current, result_tuple)
+            if not (prev.exact and not prev.residuals and face == prev)
+        )
+        if not handled_faces:
+            current = result_tuple
+            continue
+        enforced = _enforce_required_capabilities_fail_closed(
+            handled_faces,
             handler=handler,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
+        enforced_by_name = {face.face_name: face for face in enforced}
+        current = tuple(enforced_by_name.get(face.face_name, face) for face in result_tuple)
     return current
 
 

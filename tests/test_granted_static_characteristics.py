@@ -391,7 +391,7 @@ class GrantedStaticCharacteristicNativeTests(unittest.TestCase):
         current=session.state.cards[card.object_id]
         offered=self.action(session,seat,current)
         result=session.act('pilot:'+seat,{'action_id':offered['id'],'targets':list(targets),
-            'pay':'auto','reserve':reserve or {}})
+            'pay':'auto',**({'reserve':reserve} if reserve else {})})
         self.assertTrue(result.ok,result.summary)
 
     def test_original_evening_changes_target_legality_and_loses_it_on_departure(self):

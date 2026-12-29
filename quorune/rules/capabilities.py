@@ -945,6 +945,57 @@ def _registry_preparation_policy():
 _STOCK_REGISTRY_PREPARATION_POLICY = _registry_preparation_policy()
 
 
+def _compound_damage_or_destroy_capabilities(
+    *,
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_values: tuple[str, ...],
+    cost_schema: Mapping[str, Any] | None,
+) -> tuple[str, ...] | None:
+    if cost_schema is not None or target_schema is None:
+        return None
+    if (
+        len(effects) == 2
+        and effects[0].get("op") == "destroy"
+        and effects[1].get("op") == "damage_fixed_set"
+    ):
+        first = capability_dependencies_for_node(
+            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanic_values,
+        )
+        second = capability_dependencies_for_node(
+            effects=(effects[1],), target_schema=None, mechanic_ids=mechanic_values,
+        )
+        return tuple(sorted({*first, *second})) if first and second else None
+    if (
+        len(effects) == 2
+        and effects[0].get("op") == "damage"
+        and effects[1].get("op") == "damage"
+        and effects[0].get("source") == "$source"
+        and effects[1].get("source") == "$source"
+        and effects[0].get("target") == "$target.0"
+        and effects[1].get("target") == "$target.current_controller.0"
+        and type(effects[1].get("amount")) is int
+        and effects[1]["amount"] > 0
+        and set(effects[1]) == {"op", "source", "target", "amount"}
+    ):
+        first = capability_dependencies_for_node(
+            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanic_values,
+        )
+        return tuple(sorted({*first, "damage.result.player_life"})) if first else None
+    if (
+        len(effects) == 1
+        and effects[0].get("op") == "damage"
+        and effects[0].get("source") == "$source"
+        and effects[0].get("unpreventable") is True
+    ):
+        inner = {key: value for key, value in effects[0].items() if key != "unpreventable"}
+        closed = capability_dependencies_for_node(
+            effects=(inner,), target_schema=target_schema, mechanic_ids=mechanic_values,
+        )
+        return closed or None
+    return None
+
+
 def capability_dependencies_for_node(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -975,54 +1026,12 @@ def capability_dependencies_for_node(
     if any(uses_paired_token_creators(effect) for effect in effects):
         return paired_token_node_capabilities(effects, target_schema, cost_schema)
 
-    if (
-        cost_schema is None
-        and target_schema is not None
-        and len(effects) == 2
-        and effects[0].get("op") == "destroy"
-        and effects[1].get("op") == "damage_fixed_set"
-    ):
-        first = capability_dependencies_for_node(
-            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanic_values,
-        )
-        second = capability_dependencies_for_node(
-            effects=(effects[1],), target_schema=None, mechanic_ids=mechanic_values,
-        )
-        if first and second:
-            return tuple(sorted({*first, *second}))
-    if (
-        cost_schema is None
-        and target_schema is not None
-        and len(effects) == 2
-        and effects[0].get("op") == "damage"
-        and effects[1].get("op") == "damage"
-        and effects[0].get("source") == "$source"
-        and effects[1].get("source") == "$source"
-        and effects[0].get("target") == "$target.0"
-        and effects[1].get("target") == "$target.current_controller.0"
-        and type(effects[1].get("amount")) is int
-        and effects[1]["amount"] > 0
-        and set(effects[1]) == {"op", "source", "target", "amount"}
-    ):
-        first = capability_dependencies_for_node(
-            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanic_values,
-        )
-        if first:
-            return tuple(sorted({*first, "damage.result.player_life"}))
-    if (
-        cost_schema is None
-        and target_schema is not None
-        and len(effects) == 1
-        and effects[0].get("op") == "damage"
-        and effects[0].get("source") == "$source"
-        and effects[0].get("unpreventable") is True
-    ):
-        inner = {key: value for key, value in effects[0].items() if key != "unpreventable"}
-        closed = capability_dependencies_for_node(
-            effects=(inner,), target_schema=target_schema, mechanic_ids=mechanic_values,
-        )
-        if closed:
-            return closed
+    compound = _compound_damage_or_destroy_capabilities(
+        effects=effects, target_schema=target_schema,
+        mechanic_values=mechanic_values, cost_schema=cost_schema,
+    )
+    if compound is not None:
+        return compound
 
     all_operations = _nested_effect_operations(effects)
     if (shape_context := _query.public_query_amount_shape_context(effects, mechanics,target_schema=target_schema)) is None: return ()

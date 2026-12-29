@@ -224,21 +224,18 @@ class P2WireDeathtouchSaboteurTests(unittest.TestCase):
         self.assertTrue(ready["strict_capability_ready"], ready)
         ability, = (p for p in semantics.programs_for_oracle(record.oracle_id) if p.event == "damage.dealt.self")
         deps = tuple(cap for cap in ability.capability_dependencies if cap != "target.revalidate_resolution")
-        missing = replace(ability, capability_dependencies=deps, capability_closure=self.reg_with_caps.closure(
-            deps, profile="commander_review").to_dict())
-        binding = bind_semantic_program_runtime(missing, capability_registry=self.reg_with_caps,
-                                               profile="commander_review")
-        self.assertIn("capability:undeclared_runtime_dependency:target.revalidate_resolution", binding["blockers"])
-        for changed in (
-            replace(ability, event_condition=None),
-            replace(ability, active_zone="graveyard"),
-            replace(ability, target_schema={**ability.target_schema, "owner": "opponent"}),
-            replace(ability, target_schema={**ability.target_schema, "count": 2}),
-            replace(ability, effects=({**ability.effects[0], "without_mana_cost": True},)),
+        with self.assertRaisesRegex(ValueError, "combat_damage_zone_result"):
+            replace(ability, capability_dependencies=deps, capability_closure=self.reg_with_caps.closure(
+                deps, profile="commander_review").to_dict())
+        for field, changes in (
+            ("event_condition", {"event_condition": None}),
+            ("active_zone", {"active_zone": "graveyard"}),
+            ("target_owner", {"target_schema": {**ability.target_schema, "owner": "opponent"}}),
+            ("target_count", {"target_schema": {**ability.target_schema, "count": 2}}),
+            ("without_mana_cost", {"effects": ({**ability.effects[0], "without_mana_cost": True},)}),
         ):
-            result = bind_semantic_program_runtime(changed, capability_registry=self.reg_with_caps,
-                                                   profile="commander_review")
-            self.assertFalse(result["strict"], result)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "combat_damage_zone_result"):
+                replace(ability, **changes)
         text = record.oracle_text.splitlines()[1].replace("Silas Renn", "this creature")
         generic = compile_oracle_card(query_record(text), **options)
         self.assertEqual(trigger.template_id, generic.faces[0].nodes[0].template_id)

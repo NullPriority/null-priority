@@ -514,6 +514,7 @@ class DeliriumSelfEntryTests(SelectedCatalogFixture, unittest.TestCase):
         finality = next(row for row in raw['capabilities'] if row['id'] == 'counter.rule.finality')
         finality.update(status='blocked', blockers=['Independent finality requirement test'])
         registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for name, allowed in (('Resurrected Cultist', False), ('Retrofitted Transmogrant', True)):
             with self.subTest(name=name):
                 card = self.db.lookup(name, fuzzy=False)

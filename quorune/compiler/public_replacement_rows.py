@@ -47,47 +47,40 @@ def public_replacement_material_rows(rows, *, oracle_text, source_name, compile_
     return _compile_public_replacement_rows(compile_effect, oracle_text, rows, source_name)
 
 
+def _merge_public_replacement_prefix(compile_effect, oracle_text, previous, row, source_name):
+    material = row[1]
+    lower = material.casefold()
+    combined = previous[1] + " " + material
+    if lower.startswith(("revolt — ", "revolt - ")):
+        from ..rules.revolt_destruction import TEMPLATE as REVOLT_DESTRUCTION_TEMPLATE
+        matched = compile_effect(combined, card_name=source_name)[0] == REVOLT_DESTRUCTION_TEMPLATE
+    elif lower.endswith(", exile that creature."):
+        from .resolution_condition_templates import CONTROLLED_ARTIFACT_TAP_EXILE_TEMPLATE
+        matched = compile_effect(combined, card_name=source_name)[0] == CONTROLLED_ARTIFACT_TAP_EXILE_TEMPLATE
+    elif lower.startswith("ferocious — that creature gains indestructible"):
+        from .resolution_condition_templates import BLOCKER_PROTECTION_TEMPLATE
+        matched = compile_effect(combined, card_name=source_name)[0] == BLOCKER_PROTECTION_TEMPLATE
+    elif lower.startswith("exile ") and previous[1].casefold().startswith("exile all opponents"):
+        from ..rules.opponents_graveyards_exile_cast import TEMPLATE
+        from ..rules.spell_self_exile import SELF_EXILE
+        matched = compile_effect(combined, card_name=source_name)[0] == f"{SELF_EXILE.template}+{TEMPLATE}"
+    else:
+        matched = False
+    if not matched:
+        return None
+    span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
+    return (oracle_text[span.start:span.end], combined, span)
+
+
 def _compile_public_replacement_rows(compile_effect, oracle_text, rows, source_name):
     result=[]
     for row in rows:
         material = row[1]
-        if result and material.casefold().startswith(("revolt — ", "revolt - ")):
-            from ..rules.revolt_destruction import TEMPLATE as REVOLT_DESTRUCTION_TEMPLATE
-
-            previous = result[-1]
-            combined = previous[1] + " " + material
-            if compile_effect(combined, card_name=source_name)[0] == REVOLT_DESTRUCTION_TEMPLATE:
-                span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
-                result[-1] = (oracle_text[span.start:span.end], combined, span)
-                continue
-        if result and material.casefold().endswith(", exile that creature."):
-            from .resolution_condition_templates import CONTROLLED_ARTIFACT_TAP_EXILE_TEMPLATE
-
-            previous = result[-1]
-            combined = previous[1] + " " + material
-            if compile_effect(combined, card_name=source_name)[0] == CONTROLLED_ARTIFACT_TAP_EXILE_TEMPLATE:
-                span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
-                result[-1] = (oracle_text[span.start:span.end], combined, span)
-                continue
-        if result and material.casefold().startswith("ferocious — that creature gains indestructible"):
-            from .resolution_condition_templates import BLOCKER_PROTECTION_TEMPLATE
-
-            previous = result[-1]
-            combined = previous[1] + " " + material
-            if compile_effect(combined, card_name=source_name)[0] == BLOCKER_PROTECTION_TEMPLATE:
-                span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
-                result[-1] = (oracle_text[span.start:span.end], combined, span)
-                continue
-        if result and material.casefold().startswith("exile ") and result[-1][1].casefold().startswith("exile all opponents"):
-            from ..rules.opponents_graveyards_exile_cast import TEMPLATE
-            from ..rules.spell_self_exile import SELF_EXILE
-
-            previous = result[-1]
-            combined = previous[1] + " " + material
-            if compile_effect(combined, card_name=source_name)[0] == f"{SELF_EXILE.template}+{TEMPLATE}":
-                span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
-                result[-1] = (oracle_text[span.start:span.end], combined, span)
-                continue
+        if result and (merged := _merge_public_replacement_prefix(
+            compile_effect, oracle_text, result[-1], row, source_name,
+        )) is not None:
+            result[-1] = merged
+            continue
 
         if result and (
             material.casefold().startswith("ferocious — that creature also gains ")

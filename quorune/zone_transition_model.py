@@ -327,3 +327,16 @@ def prepare_move_entry_characteristics(host, card, enter_face, library_face_down
 
 def prepare_move_entry_life_payment(host, replacement):
     return ZoneTransitionModel.entry_life(host, replacement)
+
+
+def synchronize_simultaneous_world_entrants(snapshots):
+    """CR 704.5k: simultaneously entering World permanents share one timestamp."""
+    world_entrants = [
+        card for card, departure in snapshots
+        if departure.origin != "battlefield" and card.zone == "battlefield"
+        and card.world_supertype_timestamp is not None
+    ]
+    if len(world_entrants) > 1:
+        shared_world_stamp = max(card.world_supertype_timestamp for card in world_entrants)
+        for card in world_entrants:
+            card.world_supertype_timestamp = shared_world_stamp

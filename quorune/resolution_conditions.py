@@ -564,13 +564,7 @@ def _fixed_set_damage_result_is_fixed(effects, mechanic_ids, *, resolved: bool =
     )
 
 
-def validate_resolution_condition_instruction(
-    effect: Mapping[str, Any],
-    *,
-    resolved: bool = False,
-) -> tuple[FixedPublicStateConditionSpec | KickedCastCondition | ManaSpentCondition | DeclaredCastCostCondition | PaidSacrificeCharacteristicCondition | CastOriginCondition, tuple[Mapping[str, Any], ...]]:
-    if not isinstance(effect, Mapping):
-        raise ValueError("Resolution condition instructions require an object")
+def _validate_versioned_resolution_condition(effect: Mapping[str, Any]):
     if ORDERED_UPKEEP_POWER_COUNTER_FIELD in effect:
         return validate_upkeep_power_counter_stage(effect)
     from .temporary_all_blocker_model import BLOCKER_PROTECTION_CONDITION_VERSION
@@ -579,7 +573,6 @@ def validate_resolution_condition_instruction(
         from .temporary_all_blocker_model import validate_blocker_protection_condition
 
         return validate_blocker_protection_condition(effect)
-
     if effect.get("schema_version") == CONTROLLED_ARTIFACT_TAP_EXILE_VERSION:
         return _validate_controlled_artifact_tap_exile(effect)
     if is_other_blue_permanent_draw(effect):
@@ -592,6 +585,18 @@ def validate_resolution_condition_instruction(
         return condition, alternate
     if effect.get("schema_version") in CAST_ORIGIN_REPLACEMENT_VERSIONS:
         return validate_cast_origin_replacement(effect, bound=type(effect.get("cast_fact")) is bool)
+    return None
+
+
+def validate_resolution_condition_instruction(
+    effect: Mapping[str, Any],
+    *,
+    resolved: bool = False,
+) -> tuple[FixedPublicStateConditionSpec | KickedCastCondition | ManaSpentCondition | DeclaredCastCostCondition | PaidSacrificeCharacteristicCondition | CastOriginCondition, tuple[Mapping[str, Any], ...]]:
+    if not isinstance(effect, Mapping):
+        raise ValueError("Resolution condition instructions require an object")
+    if (versioned := _validate_versioned_resolution_condition(effect)) is not None:
+        return versioned
     if effect.get('schema_version') == 18:
         from .paid_alternative_cast_model import validate_paid_alternative_instruction
         return validate_paid_alternative_instruction(effect,allow_bound=True)

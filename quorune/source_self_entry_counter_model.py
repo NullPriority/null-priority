@@ -77,7 +77,5 @@ def source_self_entry_counter_payload_dependencies(value):
         return ()
     counter = source_self_entry_counter_from_effect(value)
     if counter.counter_name == 'finality':
-        from .rules.finality_counters import FINALITY_COUNTER_CAPABILITY
-
-        return (*DEPENDENCIES, FINALITY_COUNTER_CAPABILITY)
+        return (*DEPENDENCIES, 'counter.rule.finality')
     return DEPENDENCIES

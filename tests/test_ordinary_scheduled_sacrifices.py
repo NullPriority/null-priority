@@ -160,6 +160,15 @@ class ScheduledLandSacrificeTests(SelectedCatalogFixture, unittest.TestCase):
         private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="flow-private")
         self.assert_closed(game, source)
         self.prepare(game, mana={"B": 1, "R": 1, "G": 1, "U": 1, "C": 2})
+        keep_ids = {source.object_id, gift.object_id, removal.object_id, private.object_id}
+        for seat in "ABCD":
+            hand = game.state.players[seat].zones["hand"]
+            library = game.state.players[seat].zones["library"]
+            while len(hand) > 6:
+                oid = next(x for x in hand if x not in keep_ids)
+                hand.remove(oid)
+                library.append(oid)
+                game.state.cards[oid].zone = "library"
         self.checkpoint(game)
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
@@ -205,6 +214,14 @@ class ScheduledLandSacrificeTests(SelectedCatalogFixture, unittest.TestCase):
         game.state.last_normal_turn_player = "D"
         self.assert_closed(game, source)
         self.prepare(game, actor="D", active="D")
+        for seat in "ABCD":
+            hand = game.state.players[seat].zones["hand"]
+            library = game.state.players[seat].zones["library"]
+            while len(hand) > 6:
+                oid = next(x for x in hand if x != private.object_id)
+                hand.remove(oid)
+                library.append(oid)
+                game.state.cards[oid].zone = "library"
         self.checkpoint(game)
         self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "upkeep")
         self.assertEqual(1, self.trigger_count(game, source))

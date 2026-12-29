@@ -1170,6 +1170,19 @@ def _controlled_creature_subtype_choice(phrase: str) -> AffectedPermanentSetSpec
     )
 
 
+def _fixed_counter_set_special_subject(
+    phrase: str,
+) -> tuple[AffectedPermanentSetSpec, str | None] | None:
+    if phrase.startswith("non") and phrase.endswith(" creature"):
+        if color := native.counter_set_excluded_creature_color(phrase):
+            return _color_excluded_creature_counter_set(color), None
+    if "vehicle" in phrase and native.native_artifact_creature_or_vehicle_counter_receiver(phrase):
+        return _controlled_artifact_creature_or_vehicle_counter_set(), None
+    if subtype_choice := _controlled_creature_subtype_choice(phrase):
+        return subtype_choice, None
+    return None
+
+
 def _fixed_counter_set_query(
     subject: str,
 ) -> tuple[AffectedPermanentSetSpec, str | None] | None:
@@ -1179,18 +1192,8 @@ def _fixed_counter_set_query(
     if not phrase.startswith("each "):
         return None
     phrase = phrase[5:]
-    if phrase.startswith("non") and phrase.endswith(" creature"):
-        counter_set_excluded_creature_color = native.counter_set_excluded_creature_color
-
-        if color := counter_set_excluded_creature_color(phrase):
-            return _color_excluded_creature_counter_set(color), None
-    if "vehicle" in phrase:
-        native_artifact_creature_or_vehicle_counter_receiver = native.native_artifact_creature_or_vehicle_counter_receiver
-
-        if native_artifact_creature_or_vehicle_counter_receiver(phrase):
-            return _controlled_artifact_creature_or_vehicle_counter_set(), None
-    if subtype_choice := _controlled_creature_subtype_choice(phrase):
-        return subtype_choice, None
+    if special := _fixed_counter_set_special_subject(phrase):
+        return special
     combat=re.fullmatch(r'(?P<state>attacking|blocking) (?P<body>creature(?: .+)?)',phrase)
     combat_state=None
     if combat is not None:

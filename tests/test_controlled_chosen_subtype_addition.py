@@ -155,11 +155,11 @@ class ControlledChosenSubtypeAdditionTests(SelectedCatalogFixture, unittest.Test
         descriptor, = program.handlers
         self.assertEqual(CROSS_ZONE_CHOSEN_CREATURE_TYPE_HANDLER, descriptor["handler_id"])
         self.assertEqual("sliver", descriptor["subtype_or_nontoken_creature"])
+        from quorune.semantic_runtime.context import SemanticNodeError
+
         for invalid in (None, "artifact", "sliver wizard", True):
-            changed = replace(program, handlers=[{**descriptor, "subtype_or_nontoken_creature": invalid}])
-            self.assertFalse(bind_semantic_program_runtime(
-                changed, capability_registry=self.registry, profile=PROFILE,
-            )["strict"])
+            with self.subTest(invalid=invalid), self.assertRaises(SemanticNodeError):
+                replace(program, handlers=[{**descriptor, "subtype_or_nontoken_creature": invalid}])
         for old, new in (("Slivers", "Vehicles"), ("nontoken", "token"),
                          ("you own", "you control"), ("creature spells", "spells")):
             changed = static.text.replace(old, new)

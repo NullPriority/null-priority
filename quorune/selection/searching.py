@@ -1544,16 +1544,8 @@ class HiddenSearchOwnerMixin:
         )
 
     def _complete_search_before_combined_entry(self, context, selected) -> None:
-        from ..rules.exiled_target_search import stage_combined_entry_selection
-
-        stage_combined_entry_selection(self, context.item, context.effect, selected)
-        self._continue_resolution(
-            stack_ref=context.stack_ref,
-            effects=context.continuation["remaining"],
-            destination=context.continuation.get("destination"),
-            note=str(context.continuation.get("note") or ""),
-            instruction_pointer=int(context.frame["instruction_pointer"]) + 1,
-        )
+        from ..rules.exiled_target_search import stage_and_continue_combined_entry
+        stage_and_continue_combined_entry(self, context, selected)
 
     def _complete_semantic_search(self, decision: Any) -> None:
         context = self._semantic_search_completion_context(decision)

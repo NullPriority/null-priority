@@ -326,7 +326,7 @@ class AnnouncedArtifactRevealTests(SelectedCatalogFixture, unittest.TestCase):
                         if capability in p.capability_dependencies)
             remaining = tuple(key for key in program.capability_dependencies if key != capability)
             stripped = replace(program, capability_dependencies=remaining,
-                               capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict())
+                               capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict() if remaining else None)
             self.assertFalse(bind_semantic_program_runtime(
                 stripped, capability_registry=self.registry, profile=PROFILE,
             )["strict"])

@@ -214,6 +214,10 @@ class PublicHistoryQuerySpec:
         if receipt_query and (self.relation != 'any_player' or not self.source_only
                               or self.types_all or self.types_any or self.excluded_types):
             raise ValueError("A counter receipt query requires only the exact source incarnation")
+        self._validate_nonbattlefield_graveyard_arrival_query()
+        self._validate_spell_color_query()
+
+    def _validate_nonbattlefield_graveyard_arrival_query(self):
         if self.schema_version == NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION:
             if (
                 self.event != "card_arrived_graveyard"
@@ -229,6 +233,8 @@ class PublicHistoryQuerySpec:
                 raise ValueError("Non-battlefield graveyard arrival queries require only excluded_origin='battlefield'")
         elif self.excluded_origin is not None:
             raise ValueError("Excluded origin requires graveyard arrival query version 15")
+
+    def _validate_spell_color_query(self):
         if self.schema_version == CONTROLLER_SPELL_COLOR_QUERY_VERSION:
             if (self.event != "spell_cast" or self.relation != "controller" or self.reduction != "count"
                     or self.types_all or self.types_any or self.excluded_types
