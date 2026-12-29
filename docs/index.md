@@ -86,6 +86,7 @@ belongs in the changelog or `docs/history/`.
 
 ## Optional clients
 
+- [Commander Campaign](product/browser.md#play-commander-campaign) · [Campaign storage and results](adr/0183-commander-campaign.md)
 - [Local Commander demo](operations/local-app.md#local-commander-demo) · [Pilot decision](adr/0182-local-commander-pilot.md)
 
 - [Provider adapters](optional-clients/providers.md)

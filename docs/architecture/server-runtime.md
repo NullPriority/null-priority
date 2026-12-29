@@ -309,6 +309,37 @@ replay follow their own retention boundary.
 See [local configuration](../operations/local-app.md#configure-administration-and-codex)
 and [browser administration](../product/browser.md#account-and-match-administration).
 
+## Commander Campaign ownership
+
+[CampaignService](../../server/campaign_service.py) loads chapter content
+once per runtime and uses one local lock per guest with an in-flight command.
+The authenticated save and revision are checked again in the immediate
+SQLite transaction after validation. Two browsers cannot both buy an item
+against the same version. Exiting a browser leaves a committed encounter
+intact. Settlement requires its authoritative completed match and applies
+each reward, flag, change in gold and progression update atomically.
+
+[The startup boundary](../../server/campaign_match.py) uses the same
+`RoomRulesWarmup`, `ServerRuntime.start_game` and `GameActor` as a
+multiplayer match. Preparation work runs outside the event loop. The
+private review key includes the campaign and the ordered deck definition,
+including the name. The normal database pin, metadata, capability evidence,
+roster and program fingerprints still limit reuse. A miss performs a fresh
+review. The exact locked deck is never rebuilt from a newer shop inventory.
+A private solo-room association prevents public discovery and rematch.
+The local system seat is excluded from practice scripts and provider seats.
+
+Terminal index writes record the result key with the durable game ID and
+revision. Reconciliation consumes that key once. If an interrupted launch
+has no game, a new room can carry the same frozen specification. A
+recoverable game reloads its Game Record. A technical restart requires
+confirmation and retains the two decks, seed and contract. An acknowledged
+result cannot take that path. Live progression and earlier archived saves
+remain owned by the guest identity after linking.
+
+See [the HTTP contract](../reference/protocol.md#commander-campaign)
+and [the chapter decision](../adr/0183-commander-campaign.md).
+
 ## Local AI seats
 
 The [controller decision](../adr/0182-local-commander-pilot.md) keeps the

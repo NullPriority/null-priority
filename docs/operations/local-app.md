@@ -67,6 +67,61 @@ same data root.
 See [playing with Local AI](../product/browser.md#play-with-local-ai) and
 [offline trials](../testing/strategy.md#local-ai-evaluation).
 
+## Commander Campaign
+
+Open [The Ember March](http://127.0.0.1:8131/campaign) on the same
+[local server](#local-commander-demo). Use a CPython 3.12 environment
+with the [current native extension](../../CONTRIBUTING.md) and pinned card
+data. Rebuild the extension in a separate installation after changes to
+Rust. Do not replace a loaded module under running games.
+
+The browser build includes the map, editor and Three.js pack. The
+application serves the UI and runs the authoritative game and local
+pilot on the server CPU. The guest's browser stores the session, while
+the server stores the campaign. A loopback URL is private to this machine.
+To share a deployed game, use the approved host's `/campaign` path. No
+guest identifier, session or save link is needed.
+
+This release adds the `campaign_saves` and `campaign_encounters` tables.
+The ordinary application initializes them on a development store. A managed
+release does not run ad hoc schema changes at startup. Treat an earlier
+installation as a [storage change](#one-time-offline-migration-from-a-legacy-installation).
+Rehearse backup, initialization and rollback on an isolated copy. Verify
+the app, catalog, record readers and storage contract before the approved
+migration and cutover. An image-only or browser-only refresh cannot
+install the match or settlement logic.
+
+### Author and verify a chapter
+
+Keep the chapter file and the card descriptors together under
+[`server/campaign_data`](../../server/campaign_data/). The chapter maps
+player starts, available allies, enemy libraries, town roles, environment
+names and signatures. A starter describes the commander separately from
+the library. Card descriptors map each exact printed name to a canonical
+Oracle ID, one primary role and an acquisition tier. Resolve new names
+against the pinned catalog. Check both color identity and copy limits.
+Reserve cards must be different from the starter's existing nonbasic cards.
+A new commander available only through an alliance belongs in the leader
+catalog with allowed origins, outside `initial_starters`.
+
+Assign each occupation its own three original slots and replacements.
+Keep the garrison playable without a doctrine. Check the union of packages,
+including every boss combination, before playtesting. The script below
+checks actual compositions and emits a local evidence file. Choose a fresh
+path for each run. Do not add private lists to source control.
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py -m scripts.campaign_content_audit --db $env:MTG_CARD_DB --report local/chapter-audit.json
+& $py -m scripts.campaign_balance --db $env:MTG_CARD_DB --samples 16
+```
+
+The structural trial uses assumed duel probabilities to compare routes.
+The campaign playthrough exercises actual game outcomes. Review both
+before changing the reward schedule. When modifying live content, preserve
+prior IDs and saved offers, and test recovery from a committed encounter.
+Breaking changes require a version change and a migration rehearsal.
+
 ## Useful modes
 
 ```powershell

@@ -128,10 +128,44 @@ would still be useful. If the plan was to put a sword on a creature and
 the last creature dies, the sword loses that extra weight. The pilot
 looks again before spending mana.
 
+One way to make this concrete is to imagine two piles. The first has cards
+that do something, like making small creatures. The second has cards
+that reward that action, like strengthening a whole team. Navigator
+looks for *both* piles. It keeps several possible plans at once.
+Making a Treasure can help pay for a spell. It does not automatically
+mean you have another creature ready for a team attack.
+
+A plan affects which hand to keep, which card to search for and which
+to put back. There are more specific checks for important sequences.
+Suppose your creature wins the game if your library is small enough.
+You hold an instant that can empty it. The pilot should first check
+that it can pay both costs. Then it should wait until the creature's
+winning ability actually appears on the stack. If a rival stops the
+creature before that point, emptying your library can cost you the
+game. The same visible sequence can be a reason to spend a counterspell
+against someone else at a four-player table.
+
 That is a useful place to criticize the design. A card that *can* make
 creatures might require an opponent to cooperate. The computer can
 overrate that connection. An unusual combination of three cards might
 matter more than all the obvious pairs. The pilot can miss it entirely.
+
+When a play creates a choice later, the pilot has to wait for permission
+to make that choice. For example, an enchantment can remove a threat
+when it enters play. The opponent may respond while the enchantment
+is still a spell. Navigator estimates which threats it could answer,
+casts the enchantment with no premature target and then checks the
+choices the game actually offers. If the original threat has gone,
+it can change its mind.
+
+One weakness we found in a duel was an attack that looked too risky.
+The pilot had a 5/5 flier with lifelink. The opponent had nine life
+and no flying blocker. Attacking could put the opponent at four while
+gaining five life. The old safety check still used nine to decide
+whether a second attack could finish the game. It also assumed the one
+important blocker would be safe if it stayed home. The newer check asks
+whether that same blocker is holding the whole defense together. It
+cannot tell if the opponent actually has a removal spell.
 
 ## How far ahead does it look?
 
@@ -145,6 +179,23 @@ whether you have the right colors of mana. It adds their scores and
 gives extra weight to a finish. Navigator can also sketch the board
 that might result. A sketch can remove a destroyed creature or add two
 to a hand count after a draw. It doesn't predict the drawn cards.
+
+Think of a row of index cards, one per move you can make right now.
+The computer can give each move a number and draw an arrow from a
+creature to a spell that would trigger it. A small Rust routine checks
+orders of up to five moves. It favors a good first move, gives less
+credit to distant moves and drops orders that spend the same resource
+twice. It keeps a few different first moves so one attractive sequence
+doesn't crowd out all the alternatives.
+
+The game already knows how to calculate some of the hard parts. Navigator
+asks that code whether the visible mana can cover a proposed price and
+how damage would be assigned in a possible block. It can check what
+happens if a first-strike creature kills its blocker before the blocker
+can hit back. It supplies a little diagram of that fight, with no hands
+or libraries attached. Surprise spells and later triggers can still
+make the result different. The pilot makes one move, looks again and
+changes course if necessary.
 
 Suppose you have three lands and can spend two mana to put a card
 on the table that draws a card whenever you cast an artifact. Your
@@ -364,10 +415,28 @@ account usage. Local pilots still make their own choices, including on
 retries. You can [play with Local AI](browser.md#play-with-local-ai)
 without connecting a model provider.
 
+## Sources of the pressure in a game
+
+There are two separate kinds of waiting. In one, a pilot thinks about
+a choice. In the other, the server checks how the world changes and
+who can act next. When a land is already tapped, its normal tap ability
+is unusable. We can rule out that particular payment early. The same
+land may have a different ability that sacrifices it. We still have
+to check that ability. This small example shows why a fast shortcut
+needs a test for the move it could accidentally hide.
+
+The [table measurement tool](../../scripts/local_ai_parallel.py)
+spreads rooms across processes. Its second exercise gives every seat
+a copy of a decision it really received, at the same time. It measures
+how long the last person in each queue waits. Those replays cannot
+change a game. The [testing guide](../testing/strategy.md#local-ai-evaluation)
+explains how to run it and how to read the results.
+
 ## Where to look in the code
 
 - [Choosing one move](../../quorune/local_ai.py) and [giving it points](../../quorune/local_ai_scoring.py)
 - [Reading a deck](../../quorune/local_ai_profile.py) and [adjusting the plan](../../quorune/local_ai_strategy.py)
+- [Ordering projected offers in Rust](../../rust/rules-runtime/src/navigator_search.rs) and [checking the results](../../quorune/local_ai_preview.py)
 - [Comparing sequences](../../quorune/local_ai_lines.py) and [anticipating a return attack](../../quorune/local_ai_race.py)
 - [Paying for a plan](../../quorune/local_ai_budget.py) and [checking the next turn](../../quorune/local_ai_horizon.py)
 - [Choosing attacks and blocks](../../quorune/local_ai_next_combat.py) and [checking rival attacks](../../quorune/local_ai_replies.py)

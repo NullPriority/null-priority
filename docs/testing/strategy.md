@@ -272,6 +272,50 @@ heartbeat measures extra delay in waking a task on the server event loop.
 The command and phase percentiles cover overlapping periods. Do not add
 them. An interrupted checkpoint establishes only observed progress.
 
+For the chapter, run the focused `test_campaign_*`, `test_local_ai_preview`
+and `test_local_ai_native` modules on an installation with the current
+extension. Keep the unmodified public and private deck inputs separate
+from campaign content.
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py -m scripts.campaign_content_audit --help
+& $py -m scripts.campaign_balance --help
+& $py -m scripts.campaign_playthrough --starter goreclaw --route mixed --seed 530701
+& $py -m scripts.campaign_playthrough --starter isamaru --ally selesnya --siege --route raid --seed 530787
+& $py -m scripts.local_ai_parallel --tables 10 --workers 4 --replay-rounds 50
+& $py -m scripts.local_ai_corpus --manifest web/src/localAiDecks.json --commands 48
+```
+
+The playthrough uses an isolated real HTTP guest, persisted games and
+a projected local policy in place of the visitor. It exercises only
+server interfaces. Keep human playtest observations, scripted rewards,
+actual game results and structural scheduler trials in separate reports.
+For the full browser journey use the pinned catalog and an isolated
+headless context. Set `MTG_CAMPAIGN_LIVE=1` for the opt-in game test.
+
+```powershell
+npm --prefix web run e2e -- campaign.spec.ts campaign-presentation.spec.ts --workers=1 --trace off
+```
+
+The parallel harness creates independent application processes with
+separate stores. Add `--port 8150` and supply a current `web/dist` for
+the optional loopback observer. Each worker needs one additional port.
+Use Ctrl+C or a `STOP` file in the printed run directory to end the viewer.
+Without a viewer the process exits after the last receipt. At most one
+seat commits a granted move at a time in an ordinary game. The separate
+planning stress test releases all captured seat requests together. It
+measures waiting time, computation, mismatches and missed budgets without
+submitting the replays. The optional `--replay-mode threaded` instead
+measures unbounded thread contention. Interpret `games_clean` and the
+combined `clean` flag separately.
+
+For a private collection, substitute `--store <offline-copy-of-server.sqlite3>`
+for a manifest. The scanner uses a read-only query on deck definitions,
+deduplicates by roster, and emits aggregate numbers. Removed entries are
+excluded unless explicitly requested with `--include-removed`. A bounded
+opening checks decision coverage. Do not count a command limit as a game win.
+
 Training is optional. `python -m scripts.train_local_ai collect --games 30 --workers 2 --out local/checks/training`
 generates public numeric rows from development self-play. Verify clean
 engine outcomes and source consistency before running

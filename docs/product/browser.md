@@ -384,6 +384,91 @@ the client separately. Your provider may keep shared content and charge
 for its use. Server-funded generation requires a separate grant, including
 on servers configured to use OpenAI for artwork.
 
+### Play Commander Campaign
+
+Open **Commander Campaign** from Home or visit `/campaign`. A new
+guest chooses a name and a commander. Use **Deck & reserves** to inspect
+the starting list and **Preview a pack** to see the reveal without
+collecting anything. Choose **Begin campaign** to start *The Ember March*.
+
+- Isamaru equips a cheap commander and attacks early.
+- Goreclaw develops mana for large creatures that can trample over blockers.
+- Talrand rewards well-timed instants and sorceries with flying Drakes.
+- Ayara trades creatures for cards and life swings.
+- Torbran rewards repeated red damage.
+- Tatyova uses green and blue to turn land drops into more cards and life.
+
+The campaign uses one-on-one Commander with 40 life. You take the first
+turn and skip its draw. London mulligans have no free redraw. Your
+commander and 99 library cards obey the normal construction checks.
+
+**Frontier.** Compare both fronts before you commit. Expand a town's
+occupation risk to see exactly which cards the boss gains. Ignoring a
+friendly town loses it even if you win elsewhere. A successful rescue
+protects the town from the next crisis. Between crises you can reclaim
+a town, raid for a focused pack or take a themed expedition. Free
+practice keeps the current choice open and pays no rewards.
+
+**Deck.** Start with a complete deck and twelve reserves. Select a card,
+choose a replacement, check the pair and save it to Field, Siege or Boss.
+You can mark flexible cards for later changes. These names are saved
+configurations of one collection. Basic lands and editing are free.
+The collection never limits your ordinary multiplayer decks.
+
+**Rewards.** Pack contents are already saved. Open the wrapper, skip the
+animation or use reduced motion. Inspect the cards and go straight to
+the editor. Extra copies beyond your allowed supply turn into gold once.
+Finish any pending card choice to unlock the next expedition. Replaying
+an opening doesn't reroll it. The essentials shop at Emberwatch stays open
+when all four towns are occupied.
+
+**Return.** Closing the tab does not concede. Reopen the campaign in the
+same browser profile and resume the duel. A confirmed surrender or a
+rules draw spends a scheduled expedition and earns the one-time defeat
+stipend. A technical interruption preserves the expedition. Use the
+offered recovery action before choosing another encounter.
+
+**Siege.** After six expeditions you can prepare and retry the final
+assault. No new expeditions or repeat stipends are available. Inspect
+every enemy substitution. The assisted attempt removes all occupation
+packages for that attempt and records an assisted clear. Restoring the
+starter and practicing are free.
+
+Campaign progress lives on this server under your guest identity.
+Keep the browser sign-in or link an account before clearing browser
+storage. Opening the link as a different guest starts a separate
+adventure. Account recovery depends on the sign-in methods enabled
+on that installation.
+
+### Recruiting a second color
+
+After your second expedition, visit Emberwatch with a mono-color commander.
+Each leader has two possible allies. Inspect the color, mana base and cards
+that would enter or leave the deck. You can wait or continue with your
+current commander. Confirming a recruit chooses one ally for this chapter.
+
+The new commander makes the additional color legal. Your original leader
+keeps all three saved decks. You can switch freely between leaders in the
+refuge once pending choices are settled. A switch never awards a second
+kit or refills the shop. Future rewards follow your active commander.
+Starting as Tatyova already gives you two colors.
+
+After recruiting, your ally starts with **Field**, a complete deck built
+around the new plan. **Siege** is a gradual rebuild when one is available.
+It starts with the deck you were using, changes some basic lands and adds
+a few spells of similar cost and role. Review the listed swaps first.
+The suggested spells leave your own edits and flex marks intact. If that
+mana base or card combination cannot be adapted safely, use Field and
+make the changes yourself. Your original deck stays available either way.
+
+| Start | One possible ally | Another possible ally |
+| --- | --- | --- |
+| Isamaru | Elas il-Kor adds black | Emmara adds green |
+| Goreclaw | Emmara adds white | Tatyova adds blue |
+| Talrand | Tatyova adds green | Balmor adds red |
+| Torbran | Balmor adds blue | Juri adds black |
+| Ayara | Juri adds red | Elas il-Kor adds white |
+
 ### Play with Local AI
 
 Open the [local demo](../operations/local-app.md#local-commander-demo)

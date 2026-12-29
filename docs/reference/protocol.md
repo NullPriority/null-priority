@@ -697,6 +697,42 @@ Only the owner receives the additional practice field `lesson` with value
 owner’s projection and at command submission. Other seats make their own
 decisions using the existing practice runner. No Codex grant is needed.
 
+### Commander Campaign
+
+`GET /campaign` redirects to `/#/campaign`. `GET /api/v1/campaign/catalog`
+returns the public starter gallery, scouting information, authorized
+card pool and preset. It does not create a guest. The campaign API has
+no parameter for another owner. `GET /api/v1/campaign` returns only
+the authenticated guest's current chapter with private no-store headers.
+
+`POST /api/v1/campaign` uses the existing browser session and CSRF guard.
+Send `{campaign_id, revision, action}` with the exact values from the last
+read. A new guest begins with a null ID and revision zero. The server
+returns the same envelope as a read, including the updated revision,
+`state`, `game_id`, `status` and any recovery `issue`. On a conflict, read
+the current chapter before making another decision. Do not replay a purchase
+against a different revision.
+
+| Action op | Fields | Effect |
+| --- | --- | --- |
+| `new` | `starter`, optional `confirm` | Create an adventure. A confirmed restart archives the prior save outside an encounter. |
+| `focus`, `buy` | `focus` or stock `id` | Set the preference for future packs or spend gold on a current offer. |
+| `save_loadout` | `name`, `deck`, `flex` | Validate ownership, quantities, commander identity and engine support, then select this configuration. |
+| `select_loadout`, `restore_starter` | `name` for selection only | Select a saved deck or restore the active slot. |
+| `recruit`, `lead` | `starter` | Recruit one eligible ally or switch between unlocked commanders and their saved decks. |
+| `commit` | `choice_id`, optional `assisted` | Lock one announced encounter. Only the final siege accepts assistance. |
+| `sync` | None | Reconcile the existing match. No client result is accepted. |
+| `resume` | Optional `restart` | Recover the committed encounter or explicitly recheck the installed catalog. |
+| `present` | pack `id` | Record that the player has seen the already granted pack. |
+| `claim` | offer `id`, `cards` | Select the required number of distinct eligible cards from the pending offer. |
+
+Deck card keys are canonical Oracle IDs. A collection is local to its
+campaign. Public scenario links contain neither save credentials nor
+future seeds. The actor receives the ordinary engine command envelope.
+A campaign game carries `campaign: true` on the owner's lifecycle view.
+A true terminal result, an administrative pause and an interrupted
+launch have distinct recovery paths. See [the settlement decision](../adr/0183-commander-campaign.md).
+
 ## Command envelope
 
 [`schemas/command-envelope.schema.json`](../../schemas/command-envelope.schema.json)
