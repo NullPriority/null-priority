@@ -5,6 +5,8 @@ import json
 import tempfile
 import unittest
 from unittest import mock
+import test_other_equipment_equip_reduction as equip
+from inherited_composition_fixture import InheritedNativeFixture
 from common import advance_fixture_turn, keep_all, make_session, load_fixture_decks
 from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
 from quorune.card_programs import bind_card_program_runtime, compile_card_program
@@ -1529,3 +1531,306 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"a": "pass"})
         replay = assert_saved_fixture_replay(self, session, "public-state-characteristic-replay")
+
+
+class TurnEquipmentKeywordTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 301.5d and 611.3. The Equipment and wearer can have different controllers."""
+
+    _actions = equip.OtherEquipmentEquipReductionTests._actions
+    _activation_offer = equip.OtherEquipmentEquipReductionTests._activation_offer
+    _reject = equip.OtherEquipmentEquipReductionTests._reject
+    _submit = equip.OtherEquipmentEquipReductionTests._submit
+    champion = "Cloud, Planet's Champion"
+    equipment = "Hunter's Blowgun"
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        path = root / "turn-equipment.json"
+        cloud_id = "8512bd08-ecba-4e0e-b65c-8209764a65e5"
+        common = {"layout": "normal", "loyalty": None, "defense": None, "produced_mana": [], "faces": []}
+        legalities = {
+            "brawl": "legal", "commander": "legal", "competitivebrawl": "legal", "duel": "legal",
+            "gladiator": "legal", "historic": "legal", "legacy": "legal", "modern": "legal", "oathbreaker": "legal",
+            "oldschool": "not_legal", "penny": "not_legal", "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+            "standard": "legal", "standardbrawl": "legal", "timeless": "legal", "vintage": "legal",
+        }
+        cards = [
+            {
+                **common, "oracle_id": cloud_id, "name": cls.champion,
+                "type_line": "Legendary Creature — Human Soldier Mercenary", "mana_cost": "{3}{R}{W}", "cmc": 5.0,
+                "released_at": "2025-06-13", "power": "4", "toughness": "4", "keywords": [],
+                "colors": ["R", "W"], "color_identity": ["R", "W"],
+                "legalities": {
+                    **legalities, "alchemy": "legal", "future": "legal", "pauper": "not_legal",
+                    "paupercommander": "not_legal", "tlr": "not_legal",
+                },
+                "oracle_text": (
+                    "During your turn, as long as Cloud is equipped, it has double strike and indestructible. "
+                    "(This creature deals both first-strike and regular combat damage. Damage and effects that say "
+                    "\"destroy\" don't destroy this creature.)\n"
+                    "Equip abilities you activate that target Cloud cost {2} less to activate."
+                ),
+            },
+            {
+                **common, "oracle_id": "a0292e0b-7bb3-46d3-a29f-b54bce5b20f0", "name": cls.equipment,
+                "type_line": "Artifact — Equipment", "mana_cost": "{1}", "cmc": 1.0, "released_at": "2023-11-17",
+                "power": None, "toughness": None, "keywords": ["Equip"], "colors": [], "color_identity": [],
+                "legalities": {
+                    **legalities, "alchemy": "not_legal", "future": "not_legal", "pauper": "legal",
+                    "paupercommander": "legal", "tlr": "legal",
+                },
+                "oracle_text": (
+                    "Equipped creature gets +1/+1.\n"
+                    "Equipped creature has deathtouch during your turn. Otherwise, it has reach.\n"
+                    "Equip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)"
+                ),
+            },
+        ]
+        rulings = [
+            {
+                "oracle_id": cloud_id, "published_at": "2025-06-06", "source": "wotc",
+                "comment": (
+                    "Cloud's last ability reduces only the amount of generic mana you pay for equip abilities that "
+                    "target Cloud. For example, it will reduce {2} to {0}, but it will have no effect on an equip cost of {G}."
+                ),
+            },
+            {
+                "oracle_id": cloud_id, "published_at": "2025-06-06", "source": "wotc",
+                "comment": (
+                    "Some Equipment creature cards in other sets have reconfigure, a different ability that attaches "
+                    "them to a creature. Reconfigure is not an equip ability, and reconfigure costs are not reduced by "
+                    "Cloud's last ability. Equip variants or equip abilities with restrictions, like the \"equip legendary "
+                    "creature\" ability of Wrecking Ball Arm, are still equip abilities, and their costs will be reduced "
+                    "by Cloud's last ability."
+                ),
+            },
+        ]
+        payload = {
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": rulings,
+        }
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        witnesses = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("self-spell-cost-reduction-cards.json", ["Excalibur, Sword of Eden"]),
+                ("fixed-attachment-actions-cards.json", ["Mirrodin Harness Fixture"]),
+                ("reconfigure-cards.json", ["Lizard Blades"]),
+                ("chosen-type-event-cards.json", ["Confiscate"]),
+                ("recipient-control-cards.json", ["Island", "Mountain", "Wall of Stone"]),
+                ("activation-public-state-cards.json", ["Swamp"]),
+                ("declared-attack-recipient-damage-cards.json", ["Dragon Hatchling"]),
+            )
+        ]
+        database = root / "turn-equipment.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, *witnesses], database)
+        finish_bound_native_database(cls, database, deck_name="Equipment and turn-dependent keywords")
+
+    def test_grants_and_cost_modifier_bind_the_printed_subjects(self):
+        from quorune.activation_cost_modifiers import TARGETED_ACTIVATION_COST_CAPABILITY
+        from quorune.continuous_conditions import FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID as handler_id
+        from quorune.semantic_runtime.activation_costs import TargetedActivationCostModifierHandler
+        from public_state_condition_support import CAPABILITY_ID
+
+        cloud = self.db.lookup(self.champion, fuzzy=False)
+        gun = self.db.lookup(self.equipment, fuzzy=False)
+        source = self.assert_shared_capability_required(cloud.oracle_id, CAPABILITY_ID)
+        attached = self.assert_shared_capability_required(gun.oracle_id, CAPABILITY_ID)
+        for card, ir in ((cloud, source), (gun, attached)):
+            self.assertEqual((), ir.material_residuals)
+            self.assertEqual(card.oracle_text.splitlines(), [
+                card.oracle_text[n.span.start:n.span.end] for n in ir.faces[0].nodes
+            ])
+        grant, discount = source.faces[0].nodes
+        descriptor, = grant.handlers
+        self.assertEqual((handler_id, "source"), (descriptor["handler_id"], descriptor["target"]["kind"]))
+        condition = FixedPublicStateConditionSpec.from_dict(descriptor["source_condition"])
+        self.assertEqual((6, "all"), (condition.schema_version, condition.kind.value))
+        turn, equipped = condition.terms
+        self.assertEqual(("controller_turn", "source_matches_query"), (turn.kind.value, equipped.kind.value))
+        self.assertIs(equipped.predicate.state_predicate.equipped, True)
+        self.assertEqual(["Double Strike", "Indestructible"], descriptor["modifier"]["add_abilities"])
+        self.assertIn(TARGETED_ACTIVATION_COST_CAPABILITY, discount.capability_dependencies)
+        price = TargetedActivationCostModifierHandler().validate(discount.handlers[0])
+        self.assertEqual((-2, "equip", "source_controller", "source"),
+                         (price.generic_adjustment, price.ability_scope, price.controller_relation,
+                          price.target_condition.relation))
+        stats, keywords, activation = attached.faces[0].nodes
+        self.assertIn("continuous.attached.fixed_characteristics", stats.capability_dependencies)
+        self.assertIn("attachment.equip.fixed_mana", activation.capability_dependencies)
+        self.assertEqual([
+            (handler_id, "attached", "controller_turn", ["Deathtouch"]),
+            (handler_id, "attached", "other_turn", ["Reach"]),
+        ], [(h["handler_id"], h["target"]["kind"], h["source_condition"]["kind"],
+             h["modifier"]["add_abilities"]) for h in keywords.handlers])
+
+    def test_wrong_source_missing_branch_and_unrepresented_timing_stay_residual(self):
+        from dataclasses import replace
+        from quorune.oracle_ir import compile_oracle_card
+
+        for name, old, new in (
+            (self.champion, "Cloud is equipped", "another creature is equipped"),
+            (self.champion, "During your turn", "During your first combat phase"),
+            (self.champion, "and indestructible", "and an unrepresented ability"),
+            (self.equipment, "Otherwise, it has reach.", "Otherwise, you gain 1 life."),
+            (self.equipment, "Otherwise, it has reach.", "Otherwise, it has reach. Draw a card."),
+        ):
+            with self.subTest(source=name, replacement=new):
+                card = self.db.lookup(name, fuzzy=False)
+                changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+
+    def _attach(self, game, equipment, wearer):
+        action = self._activation_offer(game, equipment)
+        self._submit(game, "A", {"action_id": action["id"], "targets": [wearer.ref], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(wearer.object_id, game.state.cards[equipment.object_id].attached_to)
+
+    def _characteristics(self, game, creature, size, *keywords):
+        current = game.state.cards[creature.object_id]
+        self.assertEqual((size, size), tuple(game.engine._numeric_stat(current.object_id, stat)
+                                            for stat in ("power", "toughness")))
+        self.assertEqual(set(keywords), game.engine._combat_keywords(current))
+
+    def test_free_equip_and_paid_reattachment_move_both_stats_and_keywords(self):
+        game = self.session(6113051)
+        champion = self.add(game.engine, self.champion)
+        equipment = self.add(game.engine, self.equipment)
+        other = self.add(game.engine, "Grizzly Bears")
+        lands = [self.add(game.engine, "Forest", ref=f"equip-{i}") for i in range(2)]
+        private = self.add(game.engine, "Murder", seat="D", zone="hand", ref="private-equip-answer")
+        scenario.prepare_checkpoint(self, game, champion, equipment)
+        self._characteristics(game, champion, 4)
+        self._attach(game, equipment, champion)
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in lands))
+        self._characteristics(game, champion, 5, "double strike", "indestructible", "deathtouch")
+        self._attach(game, equipment, other)
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        self._characteristics(game, champion, 4)
+        self._characteristics(game, other, 3, "deathtouch")
+        game = self.replay(game, load=True)
+        offer = self._activation_offer(game, equipment)
+        self.assertEqual([champion.ref], offer["target_schema"]["legal_refs"])
+        command = {"action_id": offer["id"], "pay": "auto", "targets": [champion.ref]}
+        self._reject(game, "B", command)
+        self._reject(game, "A", {**command, "targets": [other.ref]})
+        self._attach(game, equipment, champion)
+        self._characteristics(game, other, 2)
+        self._characteristics(game, champion, 5, "double strike", "indestructible", "deathtouch")
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
+        self.replay(game, load=True)
+
+    def test_controller_turn_is_independent_for_the_wearer_and_equipment(self):
+        for take_equipment in (False, True):
+            with self.subTest(take_equipment=take_equipment):
+                game = self.session(6113052 + take_equipment)
+                champion = self.add(game.engine, self.champion)
+                equipment = self.add(game.engine, self.equipment)
+                control = self.add(game.engine, "Confiscate", seat="B", zone="hand")
+                for i in range(6):
+                    self.add(game.engine, "Island", seat="B", ref=f"control-{i}")
+                scenario.prepare_checkpoint(self, game, champion, equipment, control)
+                self._attach(game, equipment, champion)
+                self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+                self._characteristics(game, champion, 5, "reach")
+                stolen = equipment if take_equipment else champion
+                self.cast(game, "B", control, [stolen.ref])
+                self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                self.assertEqual("B", game.state.cards[stolen.object_id].controller)
+                self.assertEqual(champion.object_id, game.state.cards[equipment.object_id].attached_to)
+                if take_equipment:
+                    self._characteristics(game, champion, 5, "deathtouch")
+                else:
+                    self._characteristics(game, champion, 5, "double strike", "indestructible", "reach")
+
+    def test_discount_obeys_restricted_equip_colored_mana_and_reconfigure(self):
+        for index, (name, lands) in enumerate((
+            ("Excalibur, Sword of Eden", ()),
+            ("Mirrodin Harness Fixture", ("Mountain",)),
+            ("Lizard Blades", ("Forest", "Forest")),
+        )):
+            with self.subTest(equipment=name):
+                game = self.session(6113060 + index)
+                champion = self.add(game.engine, self.champion)
+                equipment = self.add(game.engine, name)
+                bear = self.add(game.engine, "Grizzly Bears")
+                payment = [self.add(game.engine, land, ref=f"fund-{i}") for i, land in enumerate(lands)]
+                scenario.prepare_checkpoint(self, game, champion, equipment)
+                offer = self._activation_offer(game, equipment)
+                command = {"action_id": offer["id"], "targets": [champion.ref], "pay": "auto"}
+                if not payment:
+                    self._reject(game, "A", {**command, "targets": [bear.ref]})
+                else:
+                    self._reject(game, "A", {**command, "pay": "manual", "payment": {}})
+                self._attach(game, equipment, champion)
+                self.assertTrue(all(game.state.cards[c.object_id].tapped for c in payment))
+                self.replay(game, load=True)
+
+    def test_indestructible_survives_destroy_and_double_strike_deals_both_steps(self):
+        game = self.session(6113070)
+        champion = self.add(game.engine, self.champion)
+        champion.acquired_control_turn_count = -1
+        equipment = self.add(game.engine, self.equipment)
+        destroy = self.add(game.engine, "Murder", seat="B", zone="hand")
+        for i in range(3):
+            self.add(game.engine, "Swamp", seat="B", ref=f"destroy-{i}")
+        scenario.prepare_checkpoint(self, game, champion, equipment)
+        self._attach(game, equipment, champion)
+        self.cast(game, "B", destroy, [champion.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[champion.object_id].zone)
+        self.attack(game, [(champion, "B")])
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(30, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_wearer_deathtouch_kills_a_larger_blocker(self):
+        game = self.session(6113071)
+        wearer = self.add(game.engine, "Grizzly Bears")
+        wearer.acquired_control_turn_count = -1
+        equipment = self.add(game.engine, self.equipment)
+        blocker = self.add(game.engine, "Wall of Stone", seat="B")
+        for i in range(2):
+            self.add(game.engine, "Forest", ref=f"equip-{i}")
+        scenario.prepare_checkpoint(self, game, equipment)
+        self._attach(game, equipment, wearer)
+        self.attack(game, [(wearer, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        self._submit(game, "B", {"action_id": "block", "blocks": {blocker.ref: wearer.ref}})
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[wearer.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_other_turn_reach_allows_a_flying_block_but_equip_still_requires_sorcery_timing(self):
+        game = self.session(6113072)
+        champion = self.add(game.engine, self.champion)
+        equipment = self.add(game.engine, self.equipment)
+        flyer = self.add(game.engine, "Dragon Hatchling", seat="B")
+        flyer.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, champion, equipment)
+        action = self._activation_offer(game, equipment)
+        self._attach(game, equipment, champion)
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        self.priority(game, "A")
+        self._reject(game, "A", {"action_id": action["id"], "targets": [champion.ref], "pay": "auto"})
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        self._submit(game, "B", {"action_id": "attack", "attackers": {flyer.ref: "A"}})
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        self._submit(game, "A", {"action_id": "block", "blocks": {champion.ref: flyer.ref}})
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[flyer.object_id].zone)
+        self.replay(game, load=True)

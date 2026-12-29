@@ -27,11 +27,49 @@ def graveyard_quoted_source_parts(text):
     return (tail[2:],False) if tail.startswith(', ') else ('As long as '+tail[5:],True)
 
 
+def _equipment_turn_keywords(text: str, *, source_name: str):
+    """Read the turn relative to the granting source, including when the wearer changes control."""
+    equipped = re.fullmatch(
+        r"During your turn, as long as (?P<source>.+?) is equipped, it has "
+        r"(?P<keywords>[A-Za-z]+(?: [A-Za-z]+)? and [A-Za-z]+(?: [A-Za-z]+)?)\.",
+        text, re.I,
+    )
+    if equipped is not None:
+        from ..rules.source_references import SourceReferenceSpec
+
+        subject = equipped["source"]
+        if subject.casefold() != "this creature" and not (source_name and SourceReferenceSpec(source_name).matches(subject)):
+            return None
+        return fixed_public_state_characteristics_handler(
+            f"As long as it's your turn and this creature is equipped, it has {equipped['keywords']}.",
+            source_name=source_name,
+        )
+
+    pair = re.fullmatch(
+        r"Equipped creature has (?P<own>[A-Za-z ]+) during your turn\. Otherwise, it has (?P<other>[A-Za-z ]+)\.",
+        text, re.I,
+    )
+    if pair is None:
+        return None
+    own = fixed_public_state_characteristics_handler(
+        f"During your turn, equipped creature has {pair['own']}.", source_name=source_name,
+    )
+    other = fixed_public_state_characteristics_handler(
+        f"During turns other than yours, equipped creature has {pair['other']}.", source_name=source_name,
+    )
+    if own is None or other is None or own[1]["target"] != other[1]["target"] or own[1]["target"]["kind"] != "attached":
+        return None
+    return ("attached-turn-keywords-v1", (own[1], other[1]), tuple(sorted(set(own[2]) | set(other[2]))))
+
+
 def conditional_typed_keyword_handler(text: str, *, source_name: str):
     """Gate an existing complete keyword modifier without discarding fragments."""
     from .public_state_queries import fixed_public_state_parts
     from .continuous_templates import _TRAILING_REMINDER, _conditional_target, bind_conditional_subject
     from ..continuous_conditions import FixedPublicStateConditionKind
+    if text.casefold().startswith(("during your turn, as long as ", "equipped creature has ")):
+        if equipment := _equipment_turn_keywords(_TRAILING_REMINDER.sub('', text.strip()), source_name=source_name):
+            return equipment
     parts = fixed_public_state_parts(text, source_name=source_name)
     if parts is None:
         return None
