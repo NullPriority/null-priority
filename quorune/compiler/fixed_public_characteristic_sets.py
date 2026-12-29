@@ -10,6 +10,7 @@ from ..rules.same_name_creature_modifiers import (
 from ..rules.target_player_stat_untap import ControllerSubtypeStatUntapSpec, TargetPlayerStatUntapSpec
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .continuous_templates import controlled_characteristic_until_end_of_turn_effect
+from .descriptor_template_common import player_target_schema
 from .fixed_resolution_characteristic_queries import (
     CONTROLLED_FLYING_CREATURES_QUERY, fixed_resolution_characteristic_query_is_closed,
 )
@@ -33,8 +34,11 @@ def _supported_resolution_query(query):
 
 def _public_query(subject):
     normalized = " ".join(subject.casefold().split())
+    opponent_only = normalized == "creatures target opponent controls"
     qualifier = None
-    if normalized == "each 1/1 creature you control":
+    if opponent_only:
+        subject = normalized = "creatures target player controls"
+    elif normalized == "each 1/1 creature you control":
         qualifier = {"numeric_characteristic": TargetNumericCharacteristicSpec(
             TargetNumericCharacteristic.POWER_AND_TOUGHNESS, TargetNumericComparison.EQUAL, 1,
         )}
@@ -47,9 +51,13 @@ def _public_query(subject):
         fixed_characteristic_battlefield_query_subject, _numeric_stat, replace,
         _supported_resolution_query, CONTROLLED_FLYING_CREATURES_QUERY,
     )
-    if scope is None or qualifier is None:
-        return scope
+    if scope is None:
+        return None
     query, target = scope
+    if opponent_only:
+        return (query, player_target_schema("opponent")) if target == player_target_schema() else None
+    if qualifier is None:
+        return scope
     qualified = replace(query, **qualifier)
     return (qualified, target) if _supported_resolution_query(qualified) else None
 

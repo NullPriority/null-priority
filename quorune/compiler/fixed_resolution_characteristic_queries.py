@@ -7,6 +7,7 @@ from dataclasses import fields,replace
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+from .descriptor_template_common import player_target_schema
 
 
 CONTROLLED_FLYING_CREATURES_QUERY = ObjectQuerySpec(
@@ -41,12 +42,7 @@ CONTROLLED_TREEFOLK_AND_FORESTS_QUERY = ObjectQuerySpec(
     ),
 )
 
-_PLAYER_TARGET_SCHEMA = {
-    "zones": ["player"],
-    "categories": ["player"],
-    "player_relation": "any",
-    "count": 1,
-}
+_PLAYER_TARGET_SCHEMAS = (player_target_schema(), player_target_schema("opponent"))
 
 
 def _public_state_is_closed(
@@ -72,9 +68,9 @@ def _public_state_is_closed(
 def _target_schema_is_closed(
     target_schema: Mapping[str, Any] | None,
 ) -> bool:
-    return isinstance(target_schema, Mapping) and dict(target_schema) == (
-        _PLAYER_TARGET_SCHEMA
-    )
+    return (isinstance(target_schema, Mapping)
+            and type(target_schema.get("count")) is int
+            and dict(target_schema) in _PLAYER_TARGET_SCHEMAS)
 
 
 def fixed_resolution_characteristic_query_is_closed(
