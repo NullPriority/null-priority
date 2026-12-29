@@ -32,6 +32,14 @@ _THRESHOLD_UNPREVENTABLE_DAMAGE_RE = re.compile(
     r"and the damage can't be prevented\.$",
     re.I,
 )
+_THRESHOLD_DAMAGE_ROLES_RE = re.compile(
+    r"^(?P<base>(?P<src>.+?) deals (?P<base_amt>[1-9][0-9]*) damage to each of up to "
+    r"(?P<count>two|three|four|five|six) (?P<kind>targets|target creatures(?: and/or planeswalkers)?)\.) "
+    r"If (?P<condition>there are seven or more cards in your graveyard), "
+    r"(?:instead (?P<alt_src>.+?) deals (?P<alt_amt>[1-9][0-9]*) damage to each of those permanents and/or players"
+    r"|(?P<alt_src2>.+?) deals (?P<alt_amt2>[1-9][0-9]*) damage to each of those permanents and/or players instead)\.$",
+    re.I,
+)
 
 
 def _targeted_threshold_stat_destroy(normalized, source_name, compile_component):
@@ -153,8 +161,44 @@ def _targeted_threshold_unpreventable_damage(normalized, source_name, compile_co
             tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *normal_ids))))
 
 
+def _targeted_threshold_damage_roles(normalized, source_name, compile_component):
+    match = _THRESHOLD_DAMAGE_ROLES_RE.fullmatch(normalized)
+    if match is None:
+        return None
+    source_spec = SourceReferenceSpec(source_name)
+    alt_src = match["alt_src"] or match["alt_src2"]
+    alt_amt = match["alt_amt"] or match["alt_amt2"]
+    if (not source_spec.matches(match["src"])
+            or not (source_spec.matches(alt_src) or alt_src.casefold() == "it")):
+        return None
+    query = fixed_public_state_condition(match["condition"], source_name=source_name)
+    normal_id, normal_effects, normal_schema, normal_ids = compile_component(match["base"])
+    alt_base = f"{match['src']} deals {alt_amt} damage to each of up to {match['count']} {match['kind']}."
+    alt_id, alt_effects, alt_schema, alt_ids = compile_component(alt_base)
+    if (query is None or normal_id != "fixed-target-role-damage-v1" or alt_id != "fixed-target-role-damage-v1"
+            or normal_schema is None or normal_schema != alt_schema
+            or len(normal_effects) != 1 or len(alt_effects) != 1
+            or normal_effects[0].get("op") != "damage_fixed_set"
+            or alt_effects[0].get("op") != "damage_fixed_set"):
+        return None
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION, "schema_version": 8,
+        "player": "$controller", "condition": query.to_dict(),
+        "target_binding": deepcopy(normal_schema),
+        "effects": deepcopy(list(alt_effects)),
+        "mechanic_ids": list(alt_ids),
+        "otherwise_effects": deepcopy(list(normal_effects)),
+        "otherwise_mechanic_ids": list(normal_ids),
+        "prefix_mechanic_ids": [],
+    }
+    return ("public-same-target-self-replacement-v1", (wrapper,), deepcopy(normal_schema),
+            tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *normal_ids, *alt_ids))))
+
+
 def threshold_destruction(text, source_name, compile_component):
-    normalized = " ".join(text.split()).replace(". Threshold — If ", ". If ")
+    from .public_self_replacement_templates import normalize_public_replacement_text
+
+    normalized = normalize_public_replacement_text(" ".join(text.split()).replace(". Threshold — If ", ". If "))
     base = "Destroy all creatures. They can't be regenerated."
     condition = "there are seven or more cards in your graveyard"
     reward = "create two 1/1 white Spirit creature tokens with flying"
@@ -165,6 +209,7 @@ def threshold_destruction(text, source_name, compile_component):
             _targeted_threshold_land_damage,
             _targeted_threshold_creature_and_controller_damage,
             _targeted_threshold_unpreventable_damage,
+            _targeted_threshold_damage_roles,
         ):
             targeted = handler(normalized, source_name, compile_component)
             if targeted is not None:

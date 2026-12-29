@@ -526,16 +526,17 @@ def _fixed_set_destroy_result_is_fixed(effects, mechanic_ids, *, resolved: bool 
     if len(effects) != 1 or set(mechanic_ids) != {"destroy", "destroy-fixed-set"} or len(mechanic_ids) != 2:
         return False
     child = effects[0]
+    if not isinstance(child, Mapping):
+        return False
     source = child.get("source")
     valid_source = (
         type(source) is str and bool(source) and not source.startswith("$")
         if resolved
         else source == "$source"
     )
-    set_spec = child.get("set") if isinstance(child, Mapping) else None
+    set_spec = child.get("set")
     return (
-        isinstance(child, Mapping)
-        and child.get("op") == "destroy_all"
+        child.get("op") == "destroy_all"
         and set(child) == {"op", "source", "set"}
         and valid_source
         and isinstance(set_spec, Mapping)
@@ -549,6 +550,8 @@ def _fixed_set_damage_result_is_fixed(effects, mechanic_ids, *, resolved: bool =
     if len(effects) != 1 or tuple(mechanic_ids) != ("cr-120-damage",):
         return False
     child = effects[0]
+    if not isinstance(child, Mapping):
+        return False
     source = child.get("source")
     valid_source = (
         type(source) is str and bool(source) and not source.startswith("$")
@@ -556,8 +559,7 @@ def _fixed_set_damage_result_is_fixed(effects, mechanic_ids, *, resolved: bool =
         else source == "$source"
     )
     return (
-        isinstance(child, Mapping)
-        and child.get("op") == "damage_fixed_set"
+        child.get("op") == "damage_fixed_set"
         and type(child.get("amount")) is int
         and child["amount"] > 0
         and valid_source
