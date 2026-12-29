@@ -494,7 +494,8 @@ class RedirectDamage:
                 "Damage redirection requires a player or permanent snapshot"
             )
         if self.maximum_damage is not None and (
-            type(self.maximum_damage) is not int or self.maximum_damage <= 0 or target_kind != "permanent"
+            type(self.maximum_damage) is not int or self.maximum_damage <= 0
+            or (self.maximum_damage != 1 and target_kind != "permanent")
         ):
             raise ReplacementOperationError("Finite redirection requires positive damage and a permanent recipient")
         object_id = str(self.target_object_id or "") or None
