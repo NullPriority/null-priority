@@ -154,6 +154,7 @@ def _read_state_based_action_inputs(host) -> StateBasedActionRead:
 def prepare_state_based_pass(host) -> tuple[StateBasedActionBatch, StateBasedExecutionPlan | None] | None:
     """Synchronize observers and prepare one state-based pass before committing it."""
 
+    from .conditional_exile_return import conditional_return_choice_pending
     from .day_night import synchronize_day_night
     from .preparation import synchronize_preparation_copies
     from .rules.city_blessing import synchronize_citys_blessing
@@ -161,6 +162,11 @@ def prepare_state_based_pass(host) -> tuple[StateBasedActionBatch, StateBasedExe
     from .soulbond_state import reconcile_soulbond_pairs
     from .state_based_replacement_coordination import prepare_state_based_execution_or_choice
     from .transform_order_model import TransformTimestampOrderRequired
+
+    # CR 117.5. Finish the previous pass's return before taking another
+    # snapshot or placing triggers. Its continuation resumes stabilization.
+    if conditional_return_choice_pending(getattr(host.state, "pending_decision", None)):
+        return None
 
     synchronize_preparation_copies(host)
     reconcile_soulbond_pairs(host)
@@ -554,7 +560,10 @@ def commit_principal_pass(host: StateBasedPrincipalHost, plan: PrincipalPass) ->
         consume_prevented_empty_draws(host.state, plan.prevented)
     if plan.outcome is None or not plan.outcome.losses:
         return False
-    _commit_outcome_batch(host, plan.outcome, reason="state-based loss")
+    from .conditional_exile_return import finish_departure_before_return_choice
+
+    with finish_departure_before_return_choice(host):
+        _commit_outcome_batch(host, plan.outcome, reason="state-based loss")
     return True
 
 
