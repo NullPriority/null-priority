@@ -500,6 +500,31 @@ def _public_query_condition(text: str) -> ActivationCondition | None:
     )
 
 
+def _controlled_subtype_entry_alternatives(text: str):
+    """Require one qualifying permanent entry, using its recorded controller and subtypes."""
+
+    match = re.fullmatch(
+        r"(?:you had an? ([a-z]+) or ([a-z]+) enter|"
+        r"an? ([a-z]+), ([a-z]+), ([a-z]+), or ([a-z]+) entered)"
+        r" the battlefield under your control this turn",
+        text,
+    )
+    if match is None:
+        return None
+    subtypes = tuple(canonical_creature_subtype(word) for word in match.groups() if word)
+    if None in subtypes or len(set(subtypes)) != len(subtypes):
+        return None
+
+    from .compiler.descriptor_template_common import history_count_condition
+    from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+    from .public_history_query_model import controlled_subtype_entry_query
+
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.ANY, schema_version=6,
+        terms=tuple(history_count_condition(controlled_subtype_entry_query(subtype)) for subtype in subtypes),
+    )
+
+
 def activation_restriction_spec(text: str, *, source_name: str | None = None) -> ActivationRestrictionSpec | None:
     """Parse one complete activation restriction without interpreting an effect."""
 
@@ -627,7 +652,9 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
     if query is None and normalized.startswith('if '):
         from .compiler.public_state_queries import fixed_public_state_condition
         clauses = native.activation_history_material(normalized[3:]).replace(" or if ", " or ")
-        shared = fixed_public_state_condition(clauses, source_name=source_name or "Source")
+        shared = _controlled_subtype_entry_alternatives(normalized[3:]) or fixed_public_state_condition(
+            clauses, source_name=source_name or "Source",
+        )
         if shared is not None:return ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.FIXED_PUBLIC_STATE,public_state=shared),))
     return (
         ActivationRestrictionSpec(conditions=(query,))
