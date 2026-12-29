@@ -159,6 +159,122 @@ class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual((37, "exile"), (game.state.players["B"].life, game.state.cards[blaze.object_id].zone))
         self.replay(game, load=True)
 
+
+class SphinxOfForgottenLoreFlashbackTests(InheritedNativeFixture, unittest.TestCase):
+    SPHINX = {
+        "oracle_id": "ddb7e868-8f1d-4d57-9ee2-ebadb17b398a",
+        "name": "Sphinx of Forgotten Lore",
+        "mana_cost": "{2}{U}{U}",
+        "cmc": 4.0,
+        "type_line": "Creature \u2014 Sphinx",
+        "oracle_text": (
+            "Flash (You may cast this spell any time you could cast an instant.)\n"
+            "Flying\n"
+            "Whenever this creature attacks, target instant or sorcery card in your graveyard gains flashback "
+            "until end of turn. The flashback cost is equal to that card's mana cost. "
+            "(You may cast that card from your graveyard for its flashback cost. Then exile it.)"
+        ),
+        "power": "3",
+        "toughness": "3",
+        "loyalty": None,
+        "defense": None,
+        "colors": ["U"],
+        "color_identity": ["U"],
+        "keywords": ["Flying", "Flash"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2024-11-15",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        parts = []
+        for filename, names in (
+            ("flashback-cards.json", {"Think Twice"}),
+            ("targeted-graveyard-exile-cards.json", {"Sol Ring"}),
+            ("bound-effect-program-cards.json", {"Generic Bound Commander", "Generic Bound Plains"}),
+        ):
+            document = read_card_fixture(fixtures / filename)
+            document["cards"] = [card for card in document["cards"] if card["name"] in names]
+            assert {card["name"] for card in document["cards"]} == names, filename
+            document["rulings"] = []
+            part = folder / filename
+            part.write_text(json.dumps(document), encoding="utf-8")
+            parts.append(part)
+        base = read_card_fixture(fixtures / "bound-effect-program-cards.json")
+        legalities = base["cards"][0]["legalities"]
+        sphinx_part = folder / "sphinx.json"
+        sphinx_part.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "Pinned Sphinx of Forgotten Lore",
+            "cards": [{**cls.SPHINX, "legalities": legalities}],
+            "rulings": [],
+        }), encoding="utf-8")
+        parts.append(sphinx_part)
+        path = folder / "sphinx-flashback.sqlite3"
+        build_fixture_database(parts, path)
+        native_fixture.finish_native_database(cls, path, deck_name="Sphinx Flashback", land="Generic Bound Plains")
+
+    def test_sphinx_of_forgotten_lore_compiles_exact_and_rejects_bad_attack_condition(self):
+        card = self.db.lookup("Sphinx of Forgotten Lore", fuzzy=False)
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        self.assertEqual("capability_closed", report["trust_basis"])
+        attack_program, = (p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "creature.attacks")
+        self.assertEqual(set(DEPENDENCIES), set(target_graveyard_flashback_runtime_dependencies(attack_program)))
+        self.assertEqual(TARGET_SCHEMA, FrozenMap(attack_program.target_schema))
+        # Negative: wrong event condition fails closed.
+        with self.assertRaises(ValueError):
+            target_graveyard_flashback_runtime_dependencies(
+                replace(attack_program, event_condition={"field": "card", "op": "eq", "value": "$target.0"})
+            )
+
+    def test_sphinx_attack_grants_printed_flashback_excludes_nonspells_and_replays(self):
+        game = self.session(1649101)
+        sphinx = self.add(game.engine, "Sphinx of Forgotten Lore")
+        target = self.add(game.engine, "Think Twice", zone="graveyard", ref="own-think-twice")
+        nonspell = self.add(game.engine, "Sol Ring", zone="graveyard", ref="own-sol-ring")
+        opp_spell = self.add(game.engine, "Think Twice", seat="B", zone="graveyard", ref="opp-think-twice")
+        for card in (sphinx, target):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
+
+        # Declare Sphinx attacking opponent B -> triggers target graveyard instant/sorcery.
+        self.attack(game, [(sphinx, "B")], resolve=False)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+        self.assertIn(target.ref, legal)
+        self.assertNotIn(nonspell.ref, legal)
+        self.assertNotIn(opp_spell.ref, legal)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target.ref]})
+        self.assertIsNone(self.resolve(game))
+
+        # Cast Think Twice from graveyard using granted printed cost {1}{U} (not native {2}{U}).
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [a for a in actions if a["id"] == f"cast:{target.ref}"]
+        granted, = [o for o in offer["cost_options"] if o["id"].startswith("granted-flashback:")]
+        native, = [o for o in offer["cost_options"] if o["id"] == FLASHBACK_CAST_OPTION_ID]
+        self.assertEqual((1, 1), (granted["requirements"]["GENERIC"], granted["requirements"]["U"]))
+        self.assertEqual((2, 1), (native["requirements"]["GENERIC"], native["requirements"]["U"]))
+        before_hand = len(game.state.players["A"].zones["hand"])
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": offer["id"], "cost_option": granted["id"], "targets": [], "pay": "auto",
+        })
+        self.assertTrue(game.state.cards[target.object_id].annotations.get(FLASHBACK_CAST_ANNOTATION))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[target.object_id].zone)
+        self.assertEqual(before_hand + 1, len(game.state.players["A"].zones["hand"]))
+        before_hash = authoritative_state_hash(game.state)
+        game = self.replay(game, load=True)
+        self.assertEqual(before_hash, authoritative_state_hash(game.state))
+
     def test_actual_sorcery_does_not_gain_opponent_turn_timing_and_expiration_replays(self):
         game = self.session(1649004)
         spell = self.add(game.engine, CARD, seat="B", zone="hand")

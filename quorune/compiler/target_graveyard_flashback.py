@@ -7,7 +7,7 @@ from ..temporary_graveyard_flashback import MECHANIC
 
 
 _PRINTED = re.compile(r"Target instant or sorcery card in your graveyard gains flashback until end of turn\."
-                      r" The flashback cost is equal to its mana cost\."
+                      r" The flashback cost is equal to (?:its|that card['’]s) mana cost\."
                       r"(?: \(You may cast that card from your graveyard for its flashback cost\. Then exile it\.\))?",
                       re.IGNORECASE)
 
