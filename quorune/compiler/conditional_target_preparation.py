@@ -43,6 +43,8 @@ def fixed_target_color_result_template(text):
 
 def preparation_predicate(text):
     if text.casefold() in {"it's night", 'it is night'}:return PreparationCondition('night')
+    if re.fullmatch(r"(?:it|that creature|the(?: chosen)? creature you control) entered this turn", text, re.I):
+        return PreparationCondition('target', FixedPublicStateConditionSpec(FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN))
     numeric = re.fullmatch(r"(?:its power is|it has power) (?P<number>[0-9]+)(?P<bound> or greater)?", text, re.I)
     if numeric is not None:
         comparisons = (TargetNumericComparison.AT_LEAST,) if numeric['bound'] else (TargetNumericComparison.AT_LEAST, TargetNumericComparison.AT_MOST)
@@ -55,7 +57,10 @@ def preparation_predicate(text):
     condition = fixed_public_state_condition(text, source_name='Preparation target')
     if condition is None:return None
     try:
-        return PreparationCondition('target' if condition.kind is FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY else 'controller', condition)
+        return PreparationCondition('target' if condition.kind in {
+            FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
+            FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN,
+        } else 'controller', condition)
     except ValueError:return None
 
 
@@ -91,6 +96,7 @@ def conditional_prepared_power_template(text, *, source_name, compile_atomic):
     if predicate is None:return None
     def compile_branch(body):
         body = re.sub(r'\b(?:the chosen creature you control|the creature you control)\b', 'target creature you control', body, flags=re.I)
+        body = re.sub(r'\bon it\b', 'on target creature you control', body, flags=re.I)
         return compile_atomic(body)
     prepared = compile_branch(positive)
     alternate = compile_branch(otherwise) if otherwise else (None, (), None, ())

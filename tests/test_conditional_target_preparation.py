@@ -187,3 +187,198 @@ class ConditionalPreparationNativeTests(InheritedNativeFixture, unittest.TestCas
         self.changed_power()
         with patch('quorune.conditional_target_preparation.preparation_condition_matches', return_value=True):
             with self.assertRaisesRegex(AssertionError, 'current-preparation-predicate'):self.changed_power()
+
+
+MALAMET_BATTLE_GLYPH_CARD = {
+    'oracle_id': '483a0caa-e912-41e9-aaa3-bcea9369ec06',
+    'name': 'Malamet Battle Glyph',
+    'mana_cost': '{G}',
+    'mana_value': 1.0,
+    'cmc': 1.0,
+    'type_line': 'Sorcery',
+    'oracle_text': (
+        "Choose target creature you control and target creature you don't control. "
+        "If the creature you control entered this turn, put a +1/+1 counter on it. "
+        "Then those creatures fight each other."
+    ),
+    'power': None,
+    'toughness': None,
+    'loyalty': None,
+    'defense': None,
+    'layout': 'normal',
+    'released_at': '2023-11-17',
+    'colors': ['G'],
+    'color_identity': ['G'],
+    'keywords': ['Fight'],
+    'produced_mana': [],
+    'legalities': {
+        'alchemy': 'not_legal',
+        'brawl': 'legal',
+        'commander': 'legal',
+        'competitivebrawl': 'legal',
+        'duel': 'legal',
+        'future': 'not_legal',
+        'gladiator': 'legal',
+        'historic': 'legal',
+        'legacy': 'legal',
+        'modern': 'legal',
+        'oathbreaker': 'legal',
+        'oldschool': 'not_legal',
+        'pauper': 'not_legal',
+        'paupercommander': 'not_legal',
+        'penny': 'not_legal',
+        'pioneer': 'legal',
+        'predh': 'not_legal',
+        'premodern': 'not_legal',
+        'standard': 'legal',
+        'standardbrawl': 'legal',
+        'timeless': 'legal',
+        'tlr': 'legal',
+        'vintage': 'legal',
+    },
+    'faces': [],
+    'rulings': [
+        {
+            'published_at': '2023-11-10',
+            'source': 'wotc',
+            'comment': (
+                "If the target creature you control entered the battlefield this turn and is still a legal target "
+                "as Malamet Battle Glyph resolves but the target creature you don't control isn't, you will still "
+                "put a +1/+1 counter on the creature you control. The creatures will not fight each other."
+            ),
+        }
+    ],
+}
+
+
+class EnteredThisTurnPreparationTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json, tempfile
+        from pathlib import Path
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.record import authoritative_state_hash
+        from scripts.build_test_database import build_fixture_database
+
+        cls._authoritative_state_hash = staticmethod(authoritative_state_hash)
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        root = Path(cls._tmpdir.name)
+        cards = [MALAMET_BATTLE_GLYPH_CARD]
+        fixture_path = ROOT / 'tests' / 'fixtures' / 'prepared-power-damage-cards.json'
+        existing = json.loads(fixture_path.read_text(encoding='utf-8'))['cards']
+        needed = {'Grizzly Bears', 'Wall of Stone', 'Boomerang', 'Cloudshift', 'Sliver Hivelord', 'Generic Bound Plains'}
+        cards.extend(c for c in existing if c.get('name') in needed)
+        present = {c['name'] for c in cards}
+        for name in ('recipient-control-cards.json', 'bound-effect-program-cards.json', 'power-damage-recipient-cards.json'):
+            extra_path = ROOT / 'tests' / 'fixtures' / name
+            if extra_path.exists():
+                for c in json.loads(extra_path.read_text(encoding='utf-8')).get('cards', ()):
+                    if c.get('name') in needed - present:
+                        cards.append(c)
+                        present.add(c['name'])
+        db_path = root / 'malamet-battle-glyph.sqlite3'
+        cards_path = root / 'malamet-battle-glyph-cards.json'
+        cards_path.write_text(json.dumps({'cards': cards}), encoding='utf-8')
+        build_fixture_database([cards_path], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            'Entered this turn preparation',
+            [DeckEntry('Sliver Hivelord', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
+            ['Sliver Hivelord'],
+        )
+        cls.temporary = cls._tmpdir
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmpdir.cleanup()
+
+    def test_malamet_battle_glyph_compiles_exact_with_entry_turn_target_scope(self):
+        ir = compile_oracle_card(
+            MALAMET_BATTLE_GLYPH_CARD,
+            capability_registry=self.registry,
+            capability_profile='commander_review',
+        )
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node = ir.faces[0].nodes[0]
+        wrapper, damage = node.effects
+        self.assertEqual('target', wrapper['condition']['scope'])
+        self.assertEqual('source_entered_this_turn', wrapper['condition']['condition']['kind'])
+        self.assertEqual('$target.0', wrapper['condition_target'])
+        self.assertEqual('fight', damage['kind'])
+        self.assertEqual(('$target.0', '$target.1'), (damage['source'], damage['target']))
+        self.assertEqual(validate_preparation_instruction(wrapper)[0], validate_preparation_instruction(freeze_value(wrapper))[0])
+        self.assertIn(CAP, conditional_prepared_power_capabilities(effects=node.effects, target_schema=node.target_schema, mechanic_ids=node.mechanics))
+        self.assertIn(CAP, conditional_preparation_runtime_dependencies(SimpleNamespace(effects=node.effects, target_schema=node.target_schema)))
+        with self.assertRaises(ValueError):
+            PreparationCondition.from_dict({
+                'kind': 'bound_preparation_condition',
+                'schema_version': 1,
+                'scope': 'controller',
+                'condition': {'kind': 'source_entered_this_turn'},
+            })
+
+    def _board(self, *, entered_this_turn):
+        s = self.session(17 if entered_this_turn else 18)
+        spell = self.add(s.engine, 'Malamet Battle Glyph', zone='hand', ref='malamet-glyph')
+        own = self.add(s.engine, 'Grizzly Bears', ref='malamet-own')
+        other = self.add(s.engine, 'Wall of Stone', seat='B', ref='malamet-other')
+        bounce = self.add(s.engine, 'Boomerang', seat='B', zone='hand', ref='malamet-bounce')
+        blink = self.add(s.engine, 'Cloudshift', zone='hand', ref='malamet-blink')
+        own.entered_battlefield_turn_sequence = s.state.turn_sequence if entered_this_turn else max(0, s.state.turn_sequence - 1)
+        s.state.players['A'].mana_pool['G'] = 4
+        s.state.players['A'].mana_pool['W'] = 4
+        s.state.players['B'].mana_pool['U'] = 4
+        self.assert_closed(s, spell)
+        return s, spell, own, other, bounce, blink
+
+    def _cast(self, s, spell, own, other):
+        self.priority(s, 'A')
+        row = self.action(s, 'A', spell)
+        command = {'action_id': row['id'], 'targets': [own.ref, other.ref], 'pay': 'auto'}
+        before = self._authoritative_state_hash(s.state)
+        self.assertFalse(s.act('pilot:B', command).ok)
+        self.assertEqual(before, self._authoritative_state_hash(s.state))
+        self.assertFalse(s.act('pilot:A', {**command, 'targets': [other.ref, own.ref]}).ok)
+        self.assertEqual(before, self._authoritative_state_hash(s.state))
+        self.assertFalse(s.act('pilot:A', {**command, 'targets': [own.ref]}).ok)
+        self.assertEqual(before, self._authoritative_state_hash(s.state))
+        result = s.act('pilot:A', command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_malamet_battle_glyph_entered_this_turn_true_and_false_paths(self):
+        for entered_this_turn in (False, True):
+            with self.subTest(entered_this_turn=entered_this_turn):
+                s, spell, own, other, _bounce, _blink = self._board(entered_this_turn=entered_this_turn)
+                self._cast(s, spell, own, other)
+                s = self.replay(s, load=True)
+                self.assertIsNone(self.resolve(s))
+                live_own = s.state.cards[own.object_id]
+                live_other = s.state.cards[other.object_id]
+                expected_power = 3 if entered_this_turn else 2
+                self.assertEqual(int(entered_this_turn), live_own.counters.get('+1/+1', 0))
+                self.assertEqual(expected_power, live_other.marked_damage)
+                self.assertEqual(0, live_own.marked_damage)
+                self.assertEqual([expected_power], [n for e in s.state.events if e.code == 'effect.creature_power_damage' for n in e.details['dealt_amounts']])
+                self.assertEqual(self._authoritative_state_hash(s.state), self._authoritative_state_hash(self.replay(s, load=True).state))
+
+    def test_malamet_battle_glyph_partial_target_legality_keeps_counter_when_opponent_leaves(self):
+        for first_invalid in (False, True):
+            with self.subTest(first_invalid=first_invalid):
+                s, spell, own, other, bounce, blink = self._board(entered_this_turn=True)
+                self._cast(s, spell, own, other)
+                if first_invalid:
+                    old = own.logical_object_id
+                    self.cast(s, 'A', blink, [own.ref])
+                    self.resolve_top(s)
+                    self.assertNotEqual(old, s.state.cards[own.object_id].logical_object_id)
+                else:
+                    self.cast(s, 'B', bounce, [other.ref])
+                    self.resolve_top(s)
+                s = self.replay(s, load=True)
+                self.assertIsNone(self.resolve(s))
+                self.assertEqual([], [n for e in s.state.events if e.code == 'effect.creature_power_damage' for n in e.details['dealt_amounts']])
+                self.assertEqual(0 if first_invalid else 1, s.state.cards[own.object_id].counters.get('+1/+1', 0))
+                self.assertEqual(self._authoritative_state_hash(s.state), self._authoritative_state_hash(self.replay(s, load=True).state))

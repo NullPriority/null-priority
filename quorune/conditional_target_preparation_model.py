@@ -49,11 +49,14 @@ class PreparationCondition:
                     or any(not resolution_condition_is_closed(c) for c in self.condition.leaf_conditions())):
                 raise ValueError('Preparation controller predicate must be closed')
         elif self.scope == 'target':
+            allowed = {
+                FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
+                FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN,
+            }
             if (not isinstance(self.condition, FixedPublicStateConditionSpec)
-                    or self.condition.kind not in {FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY, FixedPublicStateConditionKind.ALL}
-                    or any(c.kind is not FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY
-                        for c in self.condition.leaf_conditions())):
-                raise ValueError('Preparation target predicate must be a public characteristic query')
+                    or self.condition.kind not in {*allowed, FixedPublicStateConditionKind.ALL}
+                    or any(c.kind not in allowed for c in self.condition.leaf_conditions())):
+                raise ValueError('Preparation target predicate must be a public characteristic or entry-turn query')
         else:raise ValueError('Preparation condition scope is unsupported')
 
     def to_dict(self):
