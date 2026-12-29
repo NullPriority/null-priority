@@ -192,6 +192,12 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
             "Crater's Claws": ('fixture:changed-subject-in-x-damage', 'instead', 'to each opponent instead'),
         }
         newly_closed = {
+            'Arrow Storm': (
+                'resolution.effect.public_same_target_self_replacement', 'damage.source.stack_current_or_lki'),
+            'Lightning Surge': (
+                'resolution.effect.public_same_target_self_replacement', 'damage.source.stack_current_or_lki'),
+            "Kamahl's Sledge": (
+                'resolution.effect.public_same_target_self_replacement', 'damage.source.stack_current_or_lki'),
             'Invasion of Karsus // Refraction Elemental': (
                 'trigger.event.normalized_spell_cast', 'damage.source.stack_current_or_lki'),
             'Summary Judgment': (

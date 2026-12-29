@@ -497,9 +497,37 @@ class Batch1F4Tests(unittest.TestCase):
         self.assertTrue(static.exact)
         self.assertEqual(static.template_id, "global-source-controller-attack-v1")
         trig = next(n for n in ir.faces[0].nodes if n.kind == "triggered_ability")
-        self.assertEqual(trig.template_id, "combat-calligrapher-inkling-attack-trigger-v1")
+        self.assertTrue(trig.exact and trig.lowerable, ir.material_residuals)
+        self.assertEqual(trig.template_id, "fixed-typed-effect-direct-player-attack-v1")
+        self.assertEqual(trig.event, DIRECT_PLAYER_ATTACK_EVENT)
+        self.assertEqual(trig.event_condition, direct_player_attack_condition(addt.VARIANT))
         self.assertEqual(
             set(trig.capability_dependencies),
+            {
+                addt.CAPABILITY,
+                "combat.block.flying",
+                "token.creation.fixed_definition",
+                "trigger.effect.fixed_event",
+                "trigger.event.direct_player_attack",
+                "trigger.event.normalized_public_action",
+                "trigger.placement.apnap",
+            },
+        )
+        self.assertEqual(trig.effects[0]["controller"], "$context.player")
+        self.assertTrue(trig.effects[0]["tapped"])
+        self.assertEqual(trig.effects[0]["name"], "Inkling Token")
+        self.assertEqual(trig.effects[0]["characteristics"]["colors"], ["W", "B"])
+        self.assertEqual(trig.effects[0]["characteristics"]["keywords"], ["Flying"])
+
+        # A wire can still fill an unclaimed row without displacing the typed trigger.
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
+        legacy = dispatch_unclaimed_nodes(
+            ir.faces[0], (2,), registry=self.registry, profile="commander_review",
+        ).nodes[2]
+        self.assertEqual(legacy.template_id, "combat-calligrapher-inkling-attack-trigger-v1")
+        self.assertEqual(
+            set(legacy.capability_dependencies),
             {
                 addt.CAPABILITY,
                 "token.creation.combat_calligrapher_inkling_attack",
@@ -507,10 +535,10 @@ class Batch1F4Tests(unittest.TestCase):
                 "trigger.placement.apnap",
             },
         )
-        self.assertEqual(trig.effects[0]["controller"], "$context.player")
-        self.assertTrue(trig.effects[0]["tapped"])
-        self.assertEqual(trig.effects[0]["name"], "Inkling")
-        self.assertEqual(trig.effects[0]["characteristics"]["colors"], ["W", "B"])
+        self.assertEqual(legacy.effects[0]["controller"], "$context.player")
+        self.assertTrue(legacy.effects[0]["tapped"])
+        self.assertEqual(legacy.effects[0]["name"], "Inkling")
+        self.assertEqual(legacy.effects[0]["characteristics"]["colors"], ["W", "B"])
 
         # Negative compiler mutations must not match Combat Calligrapher's trigger owner.
         for old, new in (

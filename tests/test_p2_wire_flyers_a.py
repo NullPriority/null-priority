@@ -264,13 +264,62 @@ class P2WireFlyersATests(unittest.TestCase):
         )
 
     def test_p2_wire_flyers_a_combat_calligrapher_exact_and_fail_closed(self) -> None:
-        self._assert_wired_exact_and_fail_closed(
-            COMBAT_CALLIGRAPHER_NAME,
-            COMBAT_CALLIGRAPHER_CAPABILITY,
-            expected_node_count=3,
-            expected_exact_node_indices=(0, 1),
-            expected_wired_node_indices=(2,),
+        from quorune.rules.attacker_declared_defender_token import CAPABILITY
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
+        rec = self.db.lookup(COMBAT_CALLIGRAPHER_NAME)
+        ir = compile_oracle_card(rec, capability_registry=self.reg_with_caps, capability_profile=PROFILE)
+        self.assertEqual(ir.status, "exact", ir.material_residuals)
+        self.assertEqual(ir.material_residuals, ())
+        face, = ir.faces
+        self.assertTrue(face.exact)
+        self.assertEqual(len(face.nodes), 3)
+        for node in face.nodes:
+            self.assertTrue(node.exact and node.lowerable)
+            self.assertEqual(node.residual_ids, ())
+        self.assertIn(CAPABILITY, face.nodes[2].capability_dependencies)
+        self.assertNotIn(COMBAT_CALLIGRAPHER_CAPABILITY, face.nodes[2].capability_dependencies)
+        programs = generated_programs(
+            self.db, rec, capability_registry=self.reg_with_caps, capability_profile=PROFILE,
         )
+        self.assertIsInstance(programs, list)
+        self.assertTrue(any(CAPABILITY in p.capability_dependencies for p in programs))
+
+        # Remove the real production authority, preserving the historical wire.
+        from copy import deepcopy
+        data = deepcopy(self.base_data)
+        row = next(c for c in data["capabilities"] if c["id"] == CAPABILITY)
+        row.update(status="blocked", blockers=["Withdraw the defender binding"])
+        blocked = CapabilityRegistry(data)
+        blocked.mark_evidence_verified(self._evidence_fingerprint)
+        denied = compile_oracle_card(rec, capability_registry=blocked, capability_profile=PROFILE)
+        self.assertNotEqual(denied.status, "exact")
+        self.assertTrue(denied.material_residuals)
+        self.assertFalse(denied.faces[0].nodes[2].exact)
+        self.assertEqual(denied.faces[0].nodes[2].template_id, face.nodes[2].template_id)
+        self.assertTrue(any(CAPABILITY in b for r in denied.material_residuals for b in r.blockers))
+
+        def fallback(registry):
+            return dispatch_unclaimed_nodes(face, (2,), registry=registry, profile=PROFILE)
+
+        wired = fallback(self.reg_with_caps)
+        self.assertTrue(wired.exact, wired.residuals)
+        self.assertEqual(wired.nodes[:2], face.nodes[:2])
+        node = wired.nodes[2]
+        self.assertTrue(node.exact)
+        self.assertFalse(node.lowerable)
+        self.assertEqual(node.residual_ids, ())
+        self.assertIn(COMBAT_CALLIGRAPHER_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(node.capability_dependencies, tuple(sorted(node.capability_dependencies)))
+        for registry in (self._reg_without_cap(COMBAT_CALLIGRAPHER_CAPABILITY), None):
+            with self.subTest(registry_present=registry is not None):
+                failed = fallback(registry)
+                self.assertFalse(failed.exact)
+                blockers = {b for residual in failed.residuals if residual.material for b in residual.blockers}
+                expected = {f"capability:{COMBAT_CALLIGRAPHER_CAPABILITY}"}
+                if registry is not None:
+                    expected.add(f"capability:missing:{COMBAT_CALLIGRAPHER_CAPABILITY}")
+                self.assertTrue(expected & blockers, blockers)
 
     def test_p2_wire_flyers_a_conundrum_sphinx_exact_and_fail_closed(self) -> None:
         self._assert_wired_exact_and_fail_closed(
