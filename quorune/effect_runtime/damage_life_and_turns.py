@@ -1879,6 +1879,12 @@ HANDLERS = {
         operation=operation,
         reason=reason,
     ),
+    'schedule_next_loyalty_ability_copy': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.next_loyalty_ability_copy', fromlist=('schedule_next_loyalty_ability_copy',),
+    ).schedule_next_loyalty_ability_copy(host, effect, actor=actor, operation=operation, reason=reason),
+    'resolve_next_loyalty_ability_copy': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.next_loyalty_ability_copy', fromlist=('resolve_next_loyalty_ability_copy',),
+    ).resolve_next_loyalty_ability_copy(host, effect, actor=actor, operation=operation, reason=reason),
     'etb_each_opponent_declaration_token': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_each_opponent_effect', fromlist=('resolve_etb_opponent_declaration_token',),
     ).resolve_etb_opponent_declaration_token(

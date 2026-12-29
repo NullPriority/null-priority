@@ -275,6 +275,7 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
     from .next_spell_cost_templates import recurring_attack_spell_cost_template
     from .temporary_cast_restrictions import attacked_defender_cast_restriction
     from .turn_died_gy_batch_return_templates import turn_died_gy_batch_return_trigger_template
+    from ..rules.next_loyalty_ability_copy import next_loyalty_ability_copy_result
 
     return (attacked_defender_cast_restriction(binding, body)
             or attacked_defender_exile_result(binding, body)
@@ -282,4 +283,5 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
             or keyword_filtered_gy_return_result(binding, body)
             or turn_died_gy_batch_return_trigger_template(binding, body)
             or recurring_attack_spell_cost_template(binding, body)
-            or most_lands_attack_sacrifice_result(binding, body))
+            or most_lands_attack_sacrifice_result(binding, body)
+            or next_loyalty_ability_copy_result(binding, body))

@@ -6,7 +6,7 @@ Target cards (non-stub mat1 pair, refs=0):
    - front:n2: Whenever this creature deals combat damage to a player or
      planeswalker, copy the next loyalty ability you activate this turn when
      you activate it. You may choose new targets for the copy.
-     (partial residual: trigger_effect; hub_patches reported separately)
+     (exact, fixed-typed-effect-public-damage-trigger-v1; trusted)
    - front:n3: Whenever you cast a planeswalker spell, you may return this
      card from your graveyard to the battlefield.
      (exact, fixed-typed-effect-graveyard-self-return-v1; trusted)
@@ -173,27 +173,36 @@ class CombatDamageValueE2ETests(InheritedNativeFixture, unittest.TestCase):
     def test_combat_damage_value_e2e_jayas_phoenix_compile_audit(self) -> None:
         record = require_catalog_card(self, self.db, "Jaya's Phoenix")
         self.assertEqual(record.oracle_id, JAYAS_PHOENIX_ORACLE_ID)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-        )
-        self.assertEqual(ir.status, "partial")
-        self.assertEqual(len(ir.material_residuals), 1)
-        residual = ir.material_residuals[0]
-        self.assertEqual(residual.kind, "trigger_effect")
-        self.assertEqual(residual.text, JAYAS_PHOENIX_TRIGGER_TEXT)
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            ir = compile_oracle_card(
+                record,
+                capability_registry=self.registry,
+                capability_profile=profile,
+            )
+            self.assertEqual(ir.status, "exact", profile)
+            self.assertEqual(len(ir.material_residuals), 0, profile)
 
-        nodes = {node.node_id: node for node in ir.faces[0].nodes}
-        self.assertTrue(nodes["front:n1"].exact)
-        self.assertTrue(nodes["front:n1"].lowerable)
-        self.assertEqual(nodes["front:n1"].template_id, "printed-keyword-list-v1")
-        self.assertFalse(nodes["front:n2"].exact)
-        self.assertFalse(nodes["front:n2"].lowerable)
-        self.assertEqual(nodes["front:n2"].event, "damage.dealt")
-        self.assertTrue(nodes["front:n3"].exact)
-        self.assertTrue(nodes["front:n3"].lowerable)
-        self.assertEqual(nodes["front:n3"].template_id, "fixed-typed-effect-graveyard-self-return-v1")
+            nodes = {node.node_id: node for node in ir.faces[0].nodes}
+            self.assertTrue(nodes["front:n1"].exact, profile)
+            self.assertTrue(nodes["front:n1"].lowerable, profile)
+            self.assertEqual(nodes["front:n1"].template_id, "printed-keyword-list-v1", profile)
+            self.assertTrue(nodes["front:n2"].exact, profile)
+            self.assertTrue(nodes["front:n2"].lowerable, profile)
+            self.assertEqual(nodes["front:n2"].template_id, "fixed-typed-effect-public-damage-trigger-v1", profile)
+            self.assertEqual(nodes["front:n2"].event, "damage.dealt", profile)
+            self.assertEqual(
+                set(nodes["front:n2"].capability_dependencies),
+                {
+                    "trigger.event.normalized_damage",
+                    "trigger.effect.fixed_event",
+                    "trigger.placement.apnap",
+                    "target.revalidate_resolution",
+                },
+                profile,
+            )
+            self.assertTrue(nodes["front:n3"].exact, profile)
+            self.assertTrue(nodes["front:n3"].lowerable, profile)
+            self.assertEqual(nodes["front:n3"].template_id, "fixed-typed-effect-graveyard-self-return-v1", profile)
 
         sem = SemanticRegistry()
         register_generated_programs(
@@ -204,10 +213,11 @@ class CombatDamageValueE2ETests(InheritedNativeFixture, unittest.TestCase):
             capability_profile="commander_review",
             promote_exact_trigger_programs=True,
         )
-        trigger_program = sem.get(f"{JAYAS_PHOENIX_ORACLE_ID}:trigger:front:n3")
-        self.assertIsNotNone(trigger_program)
-        self.assertEqual(trigger_program.trust_level, "trusted")
-        self.assertFalse(trigger_program.requires_arbiter)
+        for node_id in ("front:n2", "front:n3"):
+            trigger_program = sem.get(f"{JAYAS_PHOENIX_ORACLE_ID}:trigger:{node_id}")
+            self.assertIsNotNone(trigger_program, node_id)
+            self.assertEqual(trigger_program.trust_level, "trusted", node_id)
+            self.assertFalse(trigger_program.requires_arbiter, node_id)
 
     def test_combat_damage_value_e2e_fiend_of_the_shadows_compile_audit(self) -> None:
         record = require_catalog_card(self, self.db, "Fiend of the Shadows")
@@ -303,6 +313,185 @@ class CombatDamageValueE2ETests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(res.ok, res.summary)
         self.assertIn(returned.object_id, game.state.combat.attackers)
         assert_replay_hash_match(self, self, game)
+
+    def test_combat_damage_value_e2e_jayas_phoenix_combat_damage_copies_next_loyalty_and_retargets(self) -> None:
+        require_catalog_card(self, self.db, "Jaya's Phoenix")
+        require_catalog_card(self, self.db, "Chandra, Flame's Fury")
+        sentinel = make_unique_sentinel("combat-damage-value", "jaya-copy-hand")
+
+        game = self.session(11280205)
+        phoenix = self.add(game.engine, "Jaya's Phoenix", seat="A", zone="battlefield", ref="jp-cp-src")
+        phoenix.acquired_control_turn_count = -1
+        chandra = self.add(game.engine, "Chandra, Flame's Fury", seat="A", zone="battlefield", ref="jp-cp-pw")
+        chandra.acquired_control_turn_count = -1
+        chandra.counters["loyalty"] = 4
+        self.add(game.engine, "Counterspell", seat="B", zone="hand", ref=sentinel)
+        self._trim_hands_before_checkpoint(game, keep_refs=(sentinel,))
+        self.prepare(game)
+        self.checkpoint(game)
+
+        life_b_before = game.state.players["B"].life
+        life_c_before = game.state.players["C"].life
+
+        # Attack player B with Jaya's Phoenix; combat damage triggers front:n2.
+        self.attack(game, [(phoenix, "B")])
+        self.until(game, lambda s: s.state.phase == "postcombat_main" and s.state.active_player == "A")
+        self.assertEqual(game.state.players["B"].life, life_b_before - 3)
+        self.assertEqual(len(game.state.delayed_triggers), 1)
+        dt = game.state.delayed_triggers[0]
+        self.assertTrue(dt.active)
+        self.assertEqual(dt.event_kind, "ability.loyalty.next_activated_copy")
+        self.assertEqual(dt.expires_turn_sequence, game.state.turn_sequence)
+        assert_sentinel_hidden(self, game, sentinel, ("pilot:A", "pilot:C", "pilot:D"))
+
+        # Activate Chandra, Flame's Fury +1 via legal catalog action targeting B.
+        self.priority(game, "A")
+        packet = game.packet("pilot:A", full=True)
+        plus_one = find_legal_action(
+            packet,
+            predicate=lambda a: (
+                a.get("kind") == "activate"
+                and a.get("source") == chandra.ref
+                and (a.get("cost_summary") or {}).get("loyalty") == 1
+            ),
+        )
+        self.assertIsNotNone(plus_one, f"Expected +1 loyalty activation on {chandra.ref!r}")
+        res = game.act("pilot:A", {"action_id": plus_one["id"], "targets": ["B"]})
+        self.assertTrue(res.ok, res.summary)
+        self.assertFalse(dt.active, "Delayed loyalty copy trigger must be consumed on first activation")
+        self.assertEqual(game.state.cards[chandra.object_id].counters.get("loyalty", 0), 5)
+
+        # Wait for the copy trigger's optional retarget choice while copy trigger sits above original.
+        self.assertGreaterEqual(len(game.state.stack), 2)
+        self.assertEqual(game.state.stack[-1].kind, "triggered_ability")
+        self.assertEqual(game.state.stack[-2].kind, "activated_ability")
+        self.until(
+            game,
+            lambda s: (
+                s.state.pending_decision is not None
+                and s.state.pending_decision.kind == "semantic.choice"
+            ),
+        )
+        assert_sentinel_hidden(self, game, sentinel, ("pilot:A", "pilot:C", "pilot:D"))
+
+        # Negative rollback control: illegal retarget selection leaves authoritative state unchanged.
+        assert_rollback_unchanged(
+            self,
+            game,
+            lambda: game.act("pilot:A", {"a": "choose", "target": "no-such-target"}),
+        )
+
+        # Positive flow: retarget the copy to seat C.
+        choice_res = game.act("pilot:A", {"a": "choose", "target": "C"})
+        self.assertTrue(choice_res.ok, choice_res.summary)
+        self.assertEqual(game.state.stack[-1].targets, ["C"])
+        self.assertEqual(game.state.stack[-2].targets, ["B"])
+
+        # Copy resolves BEFORE original (Ruling 2): C loses 2, then B loses 2; loyalty stays 5 (Ruling 1).
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(game.state.players["C"].life, life_c_before - 2)
+        self.assertEqual(game.state.players["B"].life, life_b_before - 5)
+        self.assertEqual(game.state.cards[chandra.object_id].counters.get("loyalty", 0), 5)
+        self.assertEqual(len([row for row in game.state.delayed_triggers if row.active]), 0)
+
+        assert_sentinel_hidden(self, game, sentinel, ("pilot:A", "pilot:C", "pilot:D"))
+        game = assert_replay_hash_match(self, self, game)
+        reloaded = self.replay(game, load=True)
+        self.assertEqual(reloaded.state.players["C"].life, life_c_before - 2)
+        self.assertEqual(reloaded.state.players["B"].life, life_b_before - 5)
+
+    def test_combat_damage_value_e2e_jayas_phoenix_planeswalker_damage_and_negative_controls(self) -> None:
+        require_catalog_card(self, self.db, "Jaya's Phoenix")
+        require_catalog_card(self, self.db, "Chandra, Flame's Fury")
+        require_catalog_card(self, self.db, "Giant Spider")
+        sentinel = make_unique_sentinel("combat-damage-value", "jaya-pw-neg-hand")
+
+        # Part 1: Combat damage to a planeswalker triggers front:n2 and expires at end of turn.
+        game = self.session(11280206)
+        phoenix = self.add(game.engine, "Jaya's Phoenix", seat="A", zone="battlefield", ref="jp-pw-src")
+        phoenix.acquired_control_turn_count = -1
+        opp_pw = self.add(game.engine, "Chandra, Flame's Fury", seat="B", zone="battlefield", ref="jp-opp-pw")
+        opp_pw.acquired_control_turn_count = -1
+        opp_pw.counters["loyalty"] = 4
+        own_pw = self.add(game.engine, "Chandra, Flame's Fury", seat="A", zone="battlefield", ref="jp-own-pw")
+        own_pw.acquired_control_turn_count = -1
+        own_pw.counters["loyalty"] = 4
+        self.add(game.engine, "Counterspell", seat="C", zone="hand", ref=sentinel)
+        self._trim_hands_before_checkpoint(game, keep_refs=(sentinel,))
+        self.prepare(game)
+        self.checkpoint(game)
+
+        self.attack(game, [(phoenix, opp_pw.ref)])
+        self.until(game, lambda s: s.state.phase == "postcombat_main" and s.state.active_player == "A")
+        self.assertEqual(game.state.cards[opp_pw.object_id].counters.get("loyalty", 0), 1)
+        self.assertEqual(len(game.state.delayed_triggers), 1)
+        dt = game.state.delayed_triggers[0]
+        self.assertTrue(dt.active)
+        created_turn = dt.expires_turn_sequence
+
+        # Advance to A's next turn without activating loyalty: delayed trigger has expired.
+        for _ in range(400):
+            if (
+                game.state.active_player == "A"
+                and game.state.phase == "precombat_main"
+                and game.state.turn_sequence > created_turn
+            ):
+                break
+            principals = list(game.pending_principals())
+            self.assertTrue(principals, "Game stalled before advancing to A's next turn")
+            principal = principals[0]
+            pkt = game.packet(principal, full=True)
+            kind = (pkt.get("decision") or {}).get("kind")
+            if kind == "priority":
+                res = game.act(principal, {"action_id": "pass"})
+            elif kind == "combat.attackers":
+                res = game.act(principal, {"action_id": "attack", "attackers": {}})
+            elif kind == "combat.blockers":
+                res = game.act(principal, {"action_id": "block", "blocks": {}})
+            else:
+                self.fail(f"Unexpected decision kind {kind!r} while advancing turn")
+            self.assertTrue(res.ok, res.summary)
+        else:
+            self.fail("Did not reach A's next turn within 400 steps")
+        self.priority(game, "A")
+        packet = game.packet("pilot:A", full=True)
+        plus_one = find_legal_action(
+            packet,
+            predicate=lambda a: (
+                a.get("kind") == "activate"
+                and a.get("source") == own_pw.ref
+                and (a.get("cost_summary") or {}).get("loyalty") == 1
+            ),
+        )
+        self.assertIsNotNone(plus_one)
+        life_b_before = game.state.players["B"].life
+        res = game.act("pilot:A", {"action_id": plus_one["id"], "targets": ["B"]})
+        self.assertTrue(res.ok, res.summary)
+        self.assertEqual(len(game.state.stack), 1, "Expired delayed trigger must not copy next turn")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(game.state.players["B"].life, life_b_before - 2)
+        assert_sentinel_hidden(self, game, sentinel, ("pilot:A", "pilot:B", "pilot:D"))
+        assert_replay_hash_match(self, self, game)
+
+        # Part 2: Combat damage solely to a blocking creature does NOT trigger front:n2.
+        blocked_game = self.session(11280207)
+        b_phoenix = self.add(blocked_game.engine, "Jaya's Phoenix", seat="A", zone="battlefield", ref="jp-blk-src")
+        b_phoenix.acquired_control_turn_count = -1
+        spider = self.add(blocked_game.engine, "Giant Spider", seat="B", zone="battlefield", ref="jp-blk-sp")
+        spider.acquired_control_turn_count = -1
+        self.add(blocked_game.engine, "Counterspell", seat="B", zone="hand", ref=sentinel)
+        self._trim_hands_before_checkpoint(blocked_game, keep_refs=(sentinel,))
+        self.prepare(blocked_game)
+        self.checkpoint(blocked_game)
+
+        self.attack(blocked_game, [(b_phoenix, "B")])
+        self.until(blocked_game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        res = blocked_game.act("pilot:B", {"action_id": "block", "blocks": {spider.ref: b_phoenix.ref}})
+        self.assertTrue(res.ok, res.summary)
+        self.until(blocked_game, lambda s: s.state.phase == "postcombat_main" and s.state.active_player == "A")
+        self.assertEqual(len(blocked_game.state.delayed_triggers), 0)
+        assert_sentinel_hidden(self, blocked_game, sentinel, ("pilot:A", "pilot:C", "pilot:D"))
+        assert_replay_hash_match(self, self, blocked_game)
 
     def test_combat_damage_value_e2e_fiend_of_the_shadows_no_human_rollback_control(self) -> None:
         require_catalog_card(self, self.db, "Fiend of the Shadows")

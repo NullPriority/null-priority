@@ -639,6 +639,13 @@ def _domain_capabilities(operation):
         from ..rules.etb_mill_return_type_or_counter import DEPENDENCIES
 
         return DEPENDENCIES
+    if operation in {"schedule_next_loyalty_ability_copy", "resolve_next_loyalty_ability_copy"}:
+        return (
+            "trigger.event.normalized_damage",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution",
+        )
     if operation == "etb_or_attack_distinct_powers_double_strike":
         return (
             "trigger.effect.fixed_event",
@@ -869,5 +876,6 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "upkeep_each_mill_exile_copy",
                          "opponent_choose_lone_blocker",
                          "search_opp_lib_onto_bf",
-                         "search_lib_any_number_exile"}
+                         "search_lib_any_number_exile",
+                         "resolve_next_loyalty_ability_copy"}
 )

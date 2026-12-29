@@ -94,6 +94,16 @@ def special_or_modal_node_capabilities(
             return ()
         return etb_mill_return_type_or_counter_node_capabilities(effects, target_schema)
 
+    from .next_loyalty_ability_copy import (
+        MECHANIC as NEXT_LOYALTY_COPY_MECH,
+        next_loyalty_ability_copy_node_capabilities,
+    )
+
+    if NEXT_LOYALTY_COPY_MECH in mechanics:
+        return next_loyalty_ability_copy_node_capabilities(
+            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
+
     from .etb_each_opponent_effect import (
         OPPONENT_TOKEN_MECHANIC as ETB_OPP_TOKEN_MECH,
         PARTY_DRAIN_MECHANIC as ETB_PARTY_DRAIN_MECH,

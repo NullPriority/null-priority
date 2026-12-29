@@ -181,6 +181,10 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
     from .search_opp_lib_onto_bf import DEPENDENCIES as SOLB_DEPS, MECHANIC as SOLB_MECH
     from .search_lib_any_number_exile import DEPENDENCIES as SLNE_DEPS, MECHANIC as SLNE_MECH
+    from .next_loyalty_ability_copy import (
+        DEPENDENCIES as NEXT_LOYALTY_COPY_DEPS,
+        MECHANIC as NEXT_LOYALTY_COPY_MECH,
+    )
     from .etb_each_opponent_effect import (
         OPPONENT_TOKEN_DEPENDENCIES as ETB_OPP_TOKEN_DEPS,
         OPPONENT_TOKEN_MECHANIC as ETB_OPP_TOKEN_MECH,
@@ -190,6 +194,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     for deps, mech in (
         (ETB_OPP_TOKEN_DEPS, ETB_OPP_TOKEN_MECH),
         (ETB_PARTY_DRAIN_DEPS, ETB_PARTY_DRAIN_MECH),
+        (NEXT_LOYALTY_COPY_DEPS, NEXT_LOYALTY_COPY_MECH),
         (RH_DRAW_DEPS, RH_DRAW_MECH),
         (PAD_DEPS, PAD_MECH),
         (MAL_DEPS, MAL_MECH),

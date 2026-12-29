@@ -499,6 +499,7 @@ def _named_selection_and_replacement_handlers():
     from .combat_triggers_09_choices import LonisRevealPutChoiceHandler
     from .static_control_01_choices import P2_B1_16_CHOICE_HANDLERS
     from ..rules.exile_count_reveal import CountedCreatureEntry
+    from ..rules.next_loyalty_ability_copy import ResolveNextLoyaltyCopyChoiceHandler
     from .tokens_counters_13_choices import T45UpkeepPayAndCounterChoiceHandler
     from .draw_library_08_choices import P2_B2_16_CHOICE_HANDLERS
     from .draw_library_02_choices import DispersalBounceAndDiscardChoiceHandler
@@ -587,6 +588,7 @@ def _named_selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler(),
         InnocuousResearcherEndStepChoiceHandler(),
         RenegadeSilentEndStepChoiceHandler(),
+        ResolveNextLoyaltyCopyChoiceHandler(),
     )
 
 

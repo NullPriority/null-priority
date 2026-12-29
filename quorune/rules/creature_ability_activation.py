@@ -58,11 +58,14 @@ def loyalty_ability_activator_condition():
 def publish_loyalty_ability_activation(host, item, ability):
     """Publish an actual paid loyalty activation before normal trigger placement."""
     from .event_subscriptions import event_has_capability_subscriber
+    from .next_loyalty_ability_copy import enqueue_next_loyalty_copy_triggers
 
-    if (ability.loyalty_delta is None and not ability.loyalty_x
-            or not event_has_capability_subscriber(
-                host, LOYALTY_ABILITY_ACTIVATED, LOYALTY_ABILITY_ACTIVATION_CAPABILITY,
-            )):
+    if ability.loyalty_delta is None and not ability.loyalty_x:
+        return
+    enqueue_next_loyalty_copy_triggers(host, item, ability)
+    if not event_has_capability_subscriber(
+        host, LOYALTY_ABILITY_ACTIVATED, LOYALTY_ABILITY_ACTIVATION_CAPABILITY,
+    ):
         return
     host._dispatch_semantic_event(
         LOYALTY_ABILITY_ACTIVATED, {"event_id": item.stack_id, "player": item.controller, "stack": item.ref},
