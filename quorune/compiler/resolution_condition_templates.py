@@ -477,6 +477,23 @@ def _conditional_optional_draw_discard_template(text: str, *, source_name: str, 
     )
 
 
+def _fixed_set_damage_result_is_fixed(effects, mechanic_ids) -> bool:
+    """Permit one fixed-amount damage_fixed_set attributed to the resolving source."""
+    if tuple(mechanic_ids) != ("cr-120-damage",) or len(effects) != 1:
+        return False
+    damage, = effects
+    source = damage.get("source")
+    amount = damage.get("amount")
+    return (
+        damage.get("op") == "damage_fixed_set"
+        and set(damage) == {"op", "source", "groups", "amount"}
+        and source == "$source"
+        and type(amount) is int and amount > 0
+        and isinstance(damage.get("groups"), (list, tuple))
+        and bool(damage["groups"])
+    )
+
+
 def _compile_resolution_condition_candidate(
     prefix: str,
     condition_text: str,
@@ -535,6 +552,7 @@ def _compile_resolution_condition_candidate(
     if not resolution_result_is_fixed(conditional[1], conditional[3]) and not (
         mastery and not otherwise and spell_mastery_mana_result_is_fixed(condition, conditional[1], conditional[3])
         or not otherwise and controller_damage_result_is_fixed(conditional[1], conditional[3])
+        or not otherwise and _fixed_set_damage_result_is_fixed(conditional[1], conditional[3])
     ):
         return None
     if "fixed-next-turn-upkeep-draw" in (*mandatory[3], *conditional[3]):

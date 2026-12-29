@@ -128,3 +128,113 @@ class GraveyardResolutionConditionTests(unittest.TestCase):
         self.assertEqual(40, session.state.players['A'].life)
         self.assertEqual(2, len(session.state.players['A'].zones['graveyard']))
         self.replay(session, load=True)
+
+
+class SwirlingSandstormResolutionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = actions.SpreeModeCostRuntimeTests.session
+    add = actions.SpreeModeCostRuntimeTests.add
+    replay = actions.SpreeModeCostRuntimeTests.replay
+    resolve = actions.SpreeModeCostRuntimeTests.resolve
+    assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
+
+    SWIRLING_SANDSTORM = {
+        "oracle_id": "dc5cb229-82c9-4a87-9a10-490350cbdfc0",
+        "name": "Swirling Sandstorm",
+        "mana_cost": "{3}{R}",
+        "cmc": 4.0,
+        "type_line": "Sorcery",
+        "oracle_text": (
+            "Threshold \u2014 Swirling Sandstorm deals 5 damage to each creature without flying "
+            "if there are seven or more cards in your graveyard."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["R"],
+        "color_identity": ["R"],
+        "keywords": ["Threshold"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2002-05-27",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = Path(cls.temp.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        keep = [row for row in base["cards"] if row["name"] in {
+            "Generic Bound Commander", "Generic Bound Plains", "Generic Bound Growth",
+        }]
+        legalities = keep[0]["legalities"]
+
+        def creature(index, name, keywords):
+            return {
+                **keep[0],
+                "oracle_id": f"00000000-0000-4000-8000-{928100 + index:012d}",
+                "name": name,
+                "mana_cost": "{2}{G}",
+                "cmc": 3.0,
+                "type_line": "Creature — Beast",
+                "oracle_text": "\n".join(keywords),
+                "power": "2",
+                "toughness": "6",
+                "colors": ["G"],
+                "color_identity": ["G"],
+                "keywords": list(keywords),
+                "faces": [],
+            }
+
+        cards = [
+            *keep,
+            {**cls.SWIRLING_SANDSTORM, "legalities": legalities},
+            creature(1, "Test Ground Six", []),
+            creature(2, "Test Flyer Six", ["Flying"]),
+        ]
+        fixture = folder / "swirling-sandstorm.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "swirling-sandstorm.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Swirling Sandstorm", land_count=20)
+
+    tearDownClass = native_database_teardown(temporary_attribute="temp")
+
+    def test_swirling_sandstorm_compiles_with_threshold_guarded_fixed_set_damage(self):
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+        card = self.db.lookup("Swirling Sandstorm")
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("fixed-resolution-public-condition-v1", node.template_id)
+        wrapper, = node.effects
+        self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
+        damage, = wrapper["effects"]
+        self.assertEqual("damage_fixed_set", damage["op"])
+        self.assertEqual("$source", damage["source"])
+        self.assertEqual(5, damage["amount"])
+
+    def test_swirling_sandstorm_runtime_threshold_and_flying_controls_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        for graveyard_count, expected_ground_damage in ((6, 0), (7, 5)):
+            with self.subTest(graveyard_count=graveyard_count):
+                session = self.session(928100 + graveyard_count)
+                spell = self.add(session.engine, "Swirling Sandstorm", zone="hand")
+                ground = self.add(session.engine, "Test Ground Six", seat="B", ref="ground-target")
+                flyer = self.add(session.engine, "Test Flyer Six", seat="B", ref="flyer-target")
+                for i in range(graveyard_count):
+                    self.add(session.engine, "Generic Bound Growth", zone="graveyard", ref=f"gy-{i}")
+                scenario.prepare_checkpoint(self, session, mana={"C": 3, "R": 1})
+                self.assert_closed(session, spell)
+                accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.resolve(session)
+                self.assertEqual(expected_ground_damage, session.state.cards[ground.object_id].damage_marked)
+                self.assertEqual(0, session.state.cards[flyer.object_id].damage_marked)
+                before = authoritative_state_hash(session.state)
+                session = self.replay(session, load=True)
+                self.assertEqual(before, authoritative_state_hash(session.state))
