@@ -13,7 +13,12 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
+from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+import scenario_protocol_fixture as scenario
 from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
+from quorune.creature_subtypes import CREATURE_SUBTYPES
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -1005,6 +1010,344 @@ class StaticSettingRuntimeTests(unittest.TestCase):
             return tuple(effect for effect in original(node,context,common=common) if effect.sublayer!='7b')
         with patch.object(owner,'fixed_characteristic_effects',side_effect=omitted):
             with self.assertRaises(AssertionError):self.test_actual_kudo_changes_other_creatures_across_controllers_with_replay()
+
+
+_LIVE_FIELDS = {"faces": [], "layout": "normal", "loyalty": None, "defense": None}
+_LIVE_LEGALITIES = {
+    "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+    "duel": "legal", "future": "legal", "gladiator": "legal", "historic": "legal", "legacy": "legal",
+    "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "legal",
+    "paupercommander": "legal", "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+    "standard": "legal", "standardbrawl": "legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+}
+_ANIMATION_RULING = {"oracle_id": "0fd27f59-36ec-4235-8e1f-4a4a14972f4a", "published_at": "2013-07-01", "source": "wotc"}
+_LIVE_SETTING_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            **_LIVE_FIELDS, "name": "Awaken the Ancient", "oracle_id": "0fd27f59-36ec-4235-8e1f-4a4a14972f4a",
+            "type_line": "Enchantment — Aura", "mana_cost": "{1}{R}{R}{R}", "cmc": 4.0,
+            "oracle_text": ("Enchant Mountain\nEnchanted Mountain is a 7/7 red Giant creature with haste. "
+                            "It's still a land."),
+            "power": None, "toughness": None, "colors": ["R"], "color_identity": ["R"],
+            "keywords": ["Enchant"], "produced_mana": [], "released_at": "2013-07-19",
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal",
+                "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+        {
+            **_LIVE_FIELDS, "name": "Undercover Skrull", "oracle_id": "33b1379f-b329-42cd-92ed-4811d44ed8dd",
+            "type_line": "Creature — Skrull Shapeshifter Villain", "mana_cost": "{1}{G}", "cmc": 2.0,
+            "oracle_text": ("As long as there are two or more creature cards in your graveyard, this creature "
+                            "gets +2/+2 and is all creature types.\n{T}: Add one mana of any color."),
+            "power": "1", "toughness": "1", "colors": ["G"], "color_identity": ["G"],
+            "keywords": [], "produced_mana": ["B", "G", "R", "U", "W"], "released_at": "2026-06-26",
+            "legalities": {**_LIVE_LEGALITIES, "penny": "not_legal"},
+        },
+        {
+            **_LIVE_FIELDS, "name": "Midnight Mangler", "oracle_id": "c9f8651a-4118-4d80-902e-60473e81d3a9",
+            "type_line": "Artifact — Vehicle", "mana_cost": "{1}{U}", "cmc": 2.0,
+            "oracle_text": ("During turns other than yours, this Vehicle is an artifact creature.\n"
+                            "Crew 2 (Tap any number of creatures you control with total power 2 or more: "
+                            "This Vehicle becomes an artifact creature until end of turn.)"),
+            "power": "3", "toughness": "3", "colors": ["U"], "color_identity": ["U"],
+            "keywords": ["Crew"], "produced_mana": [], "released_at": "2025-02-14",
+            "legalities": {**_LIVE_LEGALITIES, "penny": "legal"},
+        },
+    ],
+    "rulings": [
+        {**_ANIMATION_RULING, "comment": (
+            "Awaken the Ancient can enchant any land with the subtype Mountain, not just one named Mountain.")},
+        {**_ANIMATION_RULING, "comment": (
+            "Copies of the enchanted Mountain won't be 7/7 red Giant creatures with haste. For example, if "
+            "Awaken the Ancient is enchanting a basic Mountain, a copy of that creature would just be a basic Mountain.")},
+        {**_ANIMATION_RULING, "comment": (
+            "If the enchanted Mountain stops being a Mountain for any reason, Awaken the Ancient will be put "
+            "into its owner's graveyard as a state-based action.")},
+        {**_ANIMATION_RULING, "comment": (
+            "The enchanted Mountain retains any other types or subtypes it may have. You can still tap it to "
+            "add {R}. It can be affected by anything that affects either a land or a creature.")},
+        {**_ANIMATION_RULING, "comment": (
+            "This doesn't count as a creature entering the battlefield. The Mountain was already on the "
+            "battlefield; it only changed types.")},
+    ],
+}
+
+
+class LiveTypeSettingTests(InheritedNativeFixture, unittest.TestCase):
+    """Follow an existing land, a changing graveyard count and a Vehicle's current controller."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "live-settings.json"
+        fixture.write_text(json.dumps(_LIVE_SETTING_FIXTURE), encoding="utf-8")
+        fixtures = ROOT / "tests/fixtures"
+        support = [
+            write_fixture_card_subset(fixtures, folder, name, cards)
+            for name, cards in (
+                ("target-player-query-amount-cards.json",
+                 {"Island", "Mountain", "Swamp", "Steam Vents", "Spreading Seas", "Memnite"}),
+                ("activated-self-transform-cards.json", {"Cremate", "Word of Seizing"}),
+                ("counter-prohibition-cards.json", {"Clone"}),
+                ("announced-populate-cards.json", {"Soul Warden"}),
+                ("recipient-control-cards.json", {"Donate"}),
+            )
+        ]
+        database = folder / "live-settings.sqlite3"
+        build_fixture_database([fixture, fixtures / "bound-effect-program-cards.json", *support], database)
+        finish_bound_native_database(cls, database, deck_name="Live type settings")
+
+    def test_complete_sources_bind_the_setting_and_each_printed_sibling(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.continuous_effect_model import Layer
+        from quorune.semantic_runtime.continuous_components import default_continuous_effect_component_registry
+
+        game = self.session(718801)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        settings = default_continuous_effect_component_registry()
+        owner = "continuous.characteristics.fixed_public_setting"
+        for original in _LIVE_SETTING_FIXTURE["cards"]:
+            name = original["name"]
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(original["oracle_id"], record.oracle_id)
+                self.assertEqual(original["oracle_text"], record.oracle_text)
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                face, = ir.faces
+                node, = (n for n in face.nodes if owner in n.capability_dependencies)
+                sibling, = (n for n in face.nodes if n is not node)
+                self.assertEqual(node.text, record.oracle_text[node.span.start:node.span.end])
+                descriptor, = node.handlers
+                self.assertEqual(Layer.TYPE, settings.source_component_layer(descriptor))
+                modifier = descriptor["modifier"]
+                if name == "Awaken the Ancient":
+                    self.assertEqual("Enchant Mountain", sibling.text)
+                    self.assertIn("attachment.aura.typed_restriction", sibling.capability_dependencies)
+                    self.assertEqual("attached", descriptor["target"]["kind"])
+                    self.assertEqual(["Haste"], modifier["add_abilities"])
+                    self.assertEqual((7, 7), (modifier["base_power"], modifier["base_toughness"]))
+                elif name == "Undercover Skrull":
+                    self.assertIn("mana.activated.fixed_output", sibling.capability_dependencies)
+                    self.assertEqual((2, 2), (modifier["power"], modifier["toughness"]))
+                    operation, = modifier["type_operations"]
+                    self.assertEqual(("add_types", "subtypes"), (operation["op"], operation["field"]))
+                    self.assertEqual(sorted(s.title() for s in CREATURE_SUBTYPES), operation["values"])
+                    self.assertEqual("query_count_at_least", descriptor["source_condition"]["kind"])
+                else:
+                    self.assertIn("activation.crew.fixed_power", sibling.capability_dependencies)
+                    self.assertEqual(2, sibling.cost["crew"])
+                    self.assertEqual("other_turn", descriptor["source_condition"]["kind"])
+                    self.assertIsNone(modifier["base_power"])
+                    self.assertEqual([{"op": "add_types", "field": "card_types", "values": ["Artifact", "Creature"]}],
+                                     modifier["type_operations"])
+                card = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, card)
+                program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id)
+                            if owner in p.capability_dependencies)
+                deps = tuple(d for d in program.capability_dependencies if d != owner)
+                stripped = replace(program, capability_dependencies=deps,
+                                   capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                self.assertFalse(bind_semantic_program_runtime(
+                    stripped, capability_registry=self.registry, profile="commander_review")["strict"])
+                changed = replace(record, oracle_text=record.oracle_text.replace(node.text, node.text + " Rewrite history."))
+                self.assertTrue(compile_oracle_card(changed, **options).material_residuals)
+
+    def test_battlefield_dependent_type_gates_and_unowned_settings_stay_closed(self):
+        for text in (
+            "As long as you control two or more creatures, this creature gets +2/+2 and is all creature types.",
+            "As long as you control three or more artifacts, this Vehicle is an artifact creature.",
+            "During turns other than yours, this Vehicle is an artifact creature until end of turn.",
+            "During your turn, this creature gets +X/+X and is all creature types.",
+            "As long as there are two or more lands in your graveyard, this creature gets +2/+2 and is all creature types.",
+            "All creatures are every creature type.",
+            "Enchanted Desert is a 7/7 red Giant creature with haste. It's still a land.",
+            "Enchanted Mountain is a 7/7 red Giant creature with haste. It's still a land. Draw a card.",
+        ):
+            self.assertIsNone(fixed_characteristic_setting_handler(text, source_name="Setting Witness"), text)
+
+    def _game(self, seed):
+        game = self.session(seed)
+        self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="live-setting-private")
+        return game
+
+    def _lands(self, game, seat, name, count):
+        for index in range(count):
+            self.add(game.engine, name, seat=seat, ref=f"payment-{seat}-{name}-{index}")
+
+    def _reload(self, game):
+        loaded = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertEqual(viewer == "pilot:D", "live-setting-private" in json.dumps(loaded.packet(viewer, full=True)))
+        return loaded
+
+    def _parts(self, game, source):
+        data = game.engine._effective_card_data(game.state.cards[source.object_id])
+        return game.engine._type_parts(data["type_line"])
+
+    def _stats(self, game, source):
+        return tuple(game.engine._numeric_stat(source.object_id, stat) for stat in ("power", "toughness"))
+
+    def _activation(self, game, seat, source, *, ability=None):
+        self.priority(game, seat)
+        prefix = "activate:" + game.state.cards[source.object_id].ref + ":"
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        match, = (row for row in actions if row["id"].startswith(prefix)
+                  and (ability is None or row["id"] == prefix + ability))
+        return match
+
+    def test_nonbasic_mountain_retains_mana_and_type_until_losing_mountain(self):
+        game = self._game(718802)
+        aura = self.add(game.engine, "Awaken the Ancient", zone="hand")
+        seas = self.add(game.engine, "Spreading Seas", zone="hand")
+        land = self.add(game.engine, "Steam Vents", seat="B")
+        invalid = self.add(game.engine, "Island", seat="B")
+        watcher = self.add(game.engine, "Soul Warden", seat="C")
+        self._lands(game, "A", "Mountain", 4)
+        self._lands(game, "A", "Island", 2)
+        original = land.logical_object_id
+        scenario.prepare_checkpoint(self, game, aura, seas, watcher)
+        offer = self.action(game, "A", aura)
+        self.assertIn(land.ref, offer["target_schema"]["legal_refs"])
+        self.assertNotIn(invalid.ref, offer["target_schema"]["legal_refs"])
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": offer["id"], "targets": [invalid.ref], "pay": "auto"})
+        self.cast_for(game, "A", aura, [land.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        current = game.state.cards[land.object_id]
+        self.assertEqual(original, current.logical_object_id)
+        self.assertEqual(land.object_id, game.state.cards[aura.object_id].attached_to)
+        self.assertEqual(40, game.state.players["C"].life)
+        self.assertEqual(({"land", "creature"}, {"island", "mountain", "giant"}, set()), self._parts(game, land))
+        self.assertEqual((7, 7), self._stats(game, land))
+        self.assertEqual({"R"}, set(game.engine._effective_card_data(current)["colors"]))
+        self.assertIn("haste", game.engine._combat_keywords(current))
+        mana = self._activation(game, "B", land, ability="intrinsic_mountain")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": mana["id"]})
+        self.assertTrue(game.state.cards[land.object_id].tapped)
+        self.assertEqual(1, game.state.players["B"].mana_pool["R"])
+        self.cast_for(game, "A", seas, [land.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertEqual(({"land"}, {"island"}, set()), self._parts(game, land))
+        self.assertEqual(land.object_id, game.state.cards[seas.object_id].attached_to)
+
+    def test_a_creature_copy_of_the_animated_mountain_is_only_a_basic_land(self):
+        game = self._game(718803)
+        aura = self.add(game.engine, "Awaken the Ancient", zone="hand")
+        clone = self.add(game.engine, "Clone", zone="hand")
+        land = self.add(game.engine, "Mountain", seat="B", ref="animated-mountain")
+        self._lands(game, "A", "Mountain", 4)
+        self._lands(game, "A", "Island", 4)
+        scenario.prepare_checkpoint(self, game, aura, clone)
+        self.cast_for(game, "A", aura, [land.ref])
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", clone)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        game = self._reload(game)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        copy = next(choice for choice in options if land.ref in choice["id"] and not choice["id"].startswith("decline:"))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": copy["id"]})
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        copied = game.state.cards[clone.object_id]
+        self.assertEqual("battlefield", copied.zone)
+        self.assertEqual(({"land"}, {"mountain"}, {"basic"}), self._parts(game, copied))
+        self.assertFalse(game.engine._effective_card_data(copied)["colors"])
+        self.assertNotIn("haste", game.engine._combat_keywords(copied))
+        self.assertEqual((7, 7), self._stats(game, land))
+
+    def test_graveyard_threshold_tracks_creature_cards_and_the_new_controller_and_keeps_mana(self):
+        game = self._game(718804)
+        creature = self.add(game.engine, "Undercover Skrull", zone="hand")
+        grave = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="first-grave-creature")
+        self.add(game.engine, "Swamp", zone="graveyard", ref="not-a-creature-card")
+        for i in range(2):
+            self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref=f"other-grave-{i}")
+        victim = self.add(game.engine, "Generic Bound Body")
+        remove = self.add(game.engine, "Murder", zone="hand")
+        exile = self.add(game.engine, "Cremate", seat="C", zone="hand")
+        steal = self.add(game.engine, "Word of Seizing", seat="B", zone="hand")
+        self._lands(game, "A", "Forest", 2)
+        self._lands(game, "A", "Swamp", 3)
+        self._lands(game, "C", "Swamp", 1)
+        self._lands(game, "B", "Mountain", 5)
+        scenario.prepare_checkpoint(self, game, creature, remove, exile, steal)
+        self.cast_for(game, "A", creature)
+        self.assertIsNone(self.resolve(game))
+        printed = {"skrull", "shapeshifter", "villain"}
+        self.assertEqual(printed, self._parts(game, creature)[1])
+        self.assertEqual((1, 1), self._stats(game, creature))
+        self.cast_for(game, "A", remove, [victim.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertLessEqual(CREATURE_SUBTYPES, self._parts(game, creature)[1])
+        self.assertEqual((3, 3), self._stats(game, creature))
+        self.cast_for(game, "C", exile, [grave.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(printed, self._parts(game, creature)[1])
+        self.assertEqual((1, 1), self._stats(game, creature))
+        self.cast_for(game, "B", steal, [creature.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertEqual("B", game.state.cards[creature.object_id].controller)
+        self.assertEqual((3, 3), self._stats(game, creature))
+        self.assertLessEqual(CREATURE_SUBTYPES, self._parts(game, creature)[1])
+        offer = self._activation(game, "B", creature)
+        options = offer["choice_schema"]["mana_output"]["options"]
+        self.assertEqual({frozenset({(color, 1)}) for color in "WUBRG"},
+                         {frozenset(option["value"].items()) for option in options})
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": offer["id"], "mana_output": {"C": 1}})
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "mana_output": {"U": 1}})
+        self.assertEqual(1, game.state.players["B"].mana_pool["U"])
+        self.assertTrue(game.state.cards[creature.object_id].tapped)
+        self._reload(game)
+
+    def test_vehicle_uses_current_controllers_turn_and_independent_crew_two_payment(self):
+        game = self._game(718805)
+        vehicle = self.add(game.engine, "Midnight Mangler", zone="hand")
+        donate = self.add(game.engine, "Donate", zone="hand")
+        small = self.add(game.engine, "Memnite", seat="B")
+        pilot = self.add(game.engine, "Grizzly Bears", seat="B")
+        self._lands(game, "A", "Island", 5)
+        scenario.prepare_checkpoint(self, game, vehicle, donate)
+        self.cast_for(game, "A", vehicle)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(({"artifact"}, {"vehicle"}, set()), self._parts(game, vehicle))
+        self.cast_for(game, "A", donate, ["B", vehicle.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertEqual("B", game.state.cards[vehicle.object_id].controller)
+        self.assertEqual(({"artifact", "creature"}, {"vehicle"}, set()), self._parts(game, vehicle))
+        self.assertEqual((3, 3), self._stats(game, vehicle))
+        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
+        self.assertEqual(({"artifact"}, {"vehicle"}, set()), self._parts(game, vehicle))
+        action = self._activation(game, "B", vehicle)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": action["id"], "cost_cards": [small.ref]})
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": action["id"], "cost_cards": [pilot.ref]})
+        self.assertEqual(2, game.state.stack[-1].context["crew"]["threshold"])
+        self.assertTrue(game.state.cards[pilot.object_id].tapped)
+        self.assertFalse(game.state.cards[small.object_id].tapped)
+        self.assertNotIn("creature", self._parts(game, vehicle)[0])
+        game = self._reload(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(({"artifact", "creature"}, {"vehicle"}, set()), self._parts(game, vehicle))
+        self.assertEqual((3, 3), self._stats(game, vehicle))
+        self._reload(game)
 
 
 if __name__=='__main__':unittest.main()

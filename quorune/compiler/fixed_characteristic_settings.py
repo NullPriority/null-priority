@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
+from ..characteristic_fragments import CharacteristicQuantityScope
+from ..continuous_conditions import FixedPublicStateConditionKind
 from ..object_predicate import ObjectQuerySpec
 from ..creature_subtypes import CREATURE_SUBTYPES
 from .continuous_templates import (
     _CARD_TYPE_WORDS,
-    _attached_modifier, _attached_definition, _grant_attached_abilities,
+    _attached_modifier, _attached_definition, _add_attached_type_phrase, _grant_attached_abilities,
     _attached_ability_capabilities,_attached_abilities,
 )
 from .descriptor_template_common import descriptor_envelope
@@ -48,6 +50,19 @@ def _definition(modifier, text, *, addition):
             operations.append(operation)
     modifier['type_operations']=operations
     return not any(op["field"] == "subtypes" and any(v.casefold() in {"plains", "island", "swamp", "mountain", "forest"} for v in op["values"]) for op in modifier["type_operations"])
+
+
+def _creature_type_bonus_body(modifier, body, condition):
+    """Separate the layer-four subtype phrase from its layer-seven stat modifier."""
+    match = re.fullmatch(r"(gets [+-]\d+/[+-]\d+) and is (all creature types)", body, re.I)
+    if not match:
+        return body
+    if (condition is None or condition.kind is not FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST
+            or condition.quantity is None or condition.quantity.scope is not CharacteristicQuantityScope.CONTROLLER_ZONE
+            or condition.quantity.query != ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)):
+        return None
+    # Consume the whole phrase before the ordinary definition parser separates card types.
+    return match[1] if _add_attached_type_phrase(modifier, match[2], addition=True) else None
 
 
 def _setting_part(modifier, part):
@@ -277,7 +292,6 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
             if unless:
                 from dataclasses import replace
                 from .public_state_queries import fixed_public_state_condition
-                from ..continuous_conditions import FixedPublicStateConditionKind
                 condition = fixed_public_state_condition(unless.group('condition'), source_name=source_name)
                 if condition is None or condition.kind is not FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST:
                     return None
@@ -320,7 +334,13 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
         return None
     subject, body = match["subject"], match["body"]
     attached = re.fullmatch(r"(?:Enchanted|Equipped) (artifact|battle|creature|enchantment|land|permanent|planeswalker)", subject, re.I)
-    source = source_name is not None and re.fullmatch(
+    turn_vehicle = (
+        subject.casefold() == "this vehicle" and body.casefold() == "is an artifact creature"
+        and source_condition is not None and source_condition.kind in {
+            FixedPublicStateConditionKind.CONTROLLER_TURN, FixedPublicStateConditionKind.OTHER_TURN,
+        }
+    )
+    source = turn_vehicle or source_name is not None and re.fullmatch(
         rf'(?:This (?:creature|artifact|permanent)|{SourceReferenceSpec(source_name).regex_pattern})', subject, re.I
     )
     if source and re.fullmatch(r'is all colors',body,re.I):return None
@@ -347,6 +367,10 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
         if creature_definition[4]:
             body += ' and has ' + creature_definition[4]
     modifier = _attached_modifier()
+    if source and subject.casefold() == "this creature":
+        body = _creature_type_bonus_body(modifier, body, source_condition)
+        if body is None:
+            return None
     parts = re.split(r",\s*(?:and )?| and (?=(?:are|is|have|has|lose|loses|get|gets)\b)", body, flags=re.I)
     removes=[part for part in parts if re.fullmatch(r'(?:and )?(?:lose|loses) all(?: other)? abilities',part.strip(),re.I)]
     if len(removes)>1 or (removes and re.search(r'\b(?:have|has) (?!base )',body,re.I) and not re.search(r'\b(?:lose|loses) all other abilities\b',body,re.I)):

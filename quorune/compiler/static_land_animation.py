@@ -22,8 +22,11 @@ _BASIC_LAND_SUBTYPES = {
     "mountains": "mountain",
     "forests": "forest",
 }
+# Enchant supplies the subtype restriction for targeting and ongoing attachment.
+# The animation remains on the same land, including a nonbasic or multitype land.
 _ATTACHED_LAND_ANIMATION = re.compile(
-    r"Enchanted land is (?:a|an) (?P<power>\d+)/(?P<toughness>\d+) "
+    rf"Enchanted (?:land|{'|'.join(_BASIC_LAND_SUBTYPES.values())}) is "
+    r"(?:a|an) (?P<power>\d+)/(?P<toughness>\d+) "
     r"(?P<color>white |blue |black |red |green |colorless )?"
     r"(?:(?P<subtypes>[A-Za-z]+(?: [A-Za-z]+)*) )?creature"
     r"(?: with (?P<abilities>[^.]+?))?(?:\. It['’]s| that['’]s) still a land\.",
