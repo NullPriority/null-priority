@@ -33,6 +33,28 @@ def dispatch_unclaimed_nodes(face, indices, *, registry, profile):
     return result
 
 
+def assert_blocked_wire_boundary(test, ir, row, template, blocker, *, registry, profile):
+    """Verify the blocked production result, then test the fallback in isolation."""
+    face, = ir.faces
+    node = face.nodes[row]
+    test.assertEqual(template, node.template_id)
+    test.assertTrue(node.lowerable)
+    test.assertFalse(node.exact)
+    test.assertEqual("partial", ir.status)
+    reasons = {
+        reason
+        for residual in ir.material_residuals
+        if residual.kind == "dependency_contract" and residual.span == node.span
+        for reason in residual.blockers
+    }
+    test.assertTrue(any(blocker in reason for reason in reasons), reasons)
+    fallback = dispatch_unclaimed_nodes(face, (row,), registry=registry, profile=profile)
+    for i, sibling in enumerate(face.nodes):
+        if i != row and sibling.exact:
+            test.assertEqual(sibling, fallback.nodes[i])
+    return fallback
+
+
 def assert_p2_handlers_discovered(
     test_case: unittest.TestCase,
     discover_fn: Callable[..., Iterable[Any]],

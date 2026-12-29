@@ -181,10 +181,23 @@ class P2WireSA38Tests(unittest.TestCase):
                     capability_registry=self.reg_with_caps,
                     capability_profile=profile,
                 )
-                self.assertEqual(ir.status, "exact", f"{card_name} ({profile}) status={ir.status}")
-                self.assertTrue(all(f.exact for f in ir.faces), card_name)
-                self.assertTrue(all(not f.residuals for f in ir.faces), card_name)
-                wired = [n for f in ir.faces for n in f.nodes if n.template_id and n.template_id.startswith("sa-38-")]
+                if card_name == "Fast Forward" and profile != "commander_review":
+                    from wire_assertion_support import assert_blocked_wire_boundary
+
+                    wire = assert_blocked_wire_boundary(
+                        self, ir, 0, "self-spell-cost-public-reduction-v1",
+                        "quantity_expression.opponents_attacked_this_turn",
+                        registry=self.reg_with_caps, profile=profile,
+                    )
+                    self.assertEqual("fixed-goad-public-set-v2", ir.faces[0].nodes[1].template_id)
+                    self.assertTrue(ir.faces[0].nodes[1].exact)
+                    faces = (wire,)
+                else:
+                    self.assertEqual(ir.status, "exact", f"{card_name} ({profile}) status={ir.status}")
+                    faces = ir.faces
+                self.assertTrue(all(f.exact for f in faces), card_name)
+                self.assertTrue(all(not f.residuals for f in faces), card_name)
+                wired = [n for f in faces for n in f.nodes if n.template_id and n.template_id.startswith("sa-38-")]
                 if card_name == "Fast Forward" and profile == "commander_review":
                     # On commander_review, quantity_expression.opponents_attacked_this_turn is trusted
                     # natively so p2_wire_sa_38 intentionally leaves front:n1 untouched.

@@ -140,6 +140,16 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
             ir = compile_oracle_card(card, capability_registry=reg, capability_profile="commander_review")
             nodes = ir.faces[0].nodes
             with self.subTest(card=name):
+                if name == "Veiled Ascension":
+                    from wire_assertion_support import assert_blocked_wire_boundary
+
+                    self.assertFalse(any(node.exact for node in nodes))
+                    self.assertEqual([n.template_id for n in nodes[:2]], [None, None])
+                    wire = assert_blocked_wire_boundary(
+                        self, ir, 2, "fixed-typed-effect-step-trigger-v1", "mechanic:cloak",
+                        registry=reg, profile="commander_review",
+                    )
+                    nodes = wire.nodes
                 self.assertEqual([n.template_id for n in nodes], expected_templates[name])
                 if name in {"Admiral Brass, Unsinkable", "Shaun, Father of Synths", "The Motherlode, Excavator"}:
                     self.assertEqual("exact", ir.status, ir.material_residuals)

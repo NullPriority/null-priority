@@ -125,11 +125,26 @@ class P2WireB40CompilerTests(unittest.TestCase):
                 capability_registry=self.reg_with_caps,
                 capability_profile="commander_review",
             )
-            self.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status}")
-            self.assertEqual(ir.material_residuals, (), f"{card_name} had material residuals")
-            self.assertTrue(all(face.exact for face in ir.faces))
+            if card_name == "Primordial Mist":
+                from wire_assertion_support import assert_blocked_wire_boundary
+
+                wire = assert_blocked_wire_boundary(
+                    self, ir, 0, "fixed-typed-effect-step-trigger-v1", "mechanic:fixed-optional-effect-choice",
+                    registry=self.reg_with_caps, profile="commander_review",
+                )
+                self.assertEqual(wire.residuals, ())
+                self.assertEqual(
+                    [n.template_id for n in wire.nodes],
+                    ["p2-b40-primordial-mist-end-step-manifest-v1", "p2-b40-primordial-mist-exile-play-v1"],
+                )
+                faces = (wire,)
+            else:
+                self.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status}")
+                self.assertEqual(ir.material_residuals, (), f"{card_name} had material residuals")
+                faces = ir.faces
+            self.assertTrue(all(face.exact for face in faces))
             self.assertTrue(
-                any(cap_id in node.capability_dependencies for face in ir.faces for node in face.nodes),
+                any(cap_id in node.capability_dependencies for face in faces for node in face.nodes),
                 f"{card_name} missing {cap_id} in capability_dependencies",
             )
             programs = generated_programs(

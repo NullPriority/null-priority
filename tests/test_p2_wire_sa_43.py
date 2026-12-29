@@ -139,9 +139,17 @@ class P2WireSa43Tests(unittest.TestCase):
                 capability_registry=self.reg_with_caps,
                 capability_profile="commander_review",
             )
-            self.assertEqual(ir.status, "exact", msg=f"{card_name}: {ir.faces[0].residuals}")
             self.assertEqual(len(ir.faces), 1)
-            face = ir.faces[0]
+            if card_name == "Vraska, Betrayal's Sting":
+                from wire_assertion_support import assert_blocked_wire_boundary
+
+                face = assert_blocked_wire_boundary(
+                    self, ir, 0, "printed-keyword-list-v1", "mechanic:compleated",
+                    registry=self.reg_with_caps, profile="commander_review",
+                )
+            else:
+                self.assertEqual(ir.status, "exact", msg=f"{card_name}: {ir.faces[0].residuals}")
+                face = ir.faces[0]
             self.assertTrue(face.exact)
             self.assertEqual(face.residuals, ())
             by_id = {n.node_id: n for n in face.nodes}

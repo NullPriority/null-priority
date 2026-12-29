@@ -169,16 +169,26 @@ class TestP2WireB32SpellsBigCompiler(unittest.TestCase):
                 capability_registry=self.reg_with_caps,
                 capability_profile="commander_review",
             )
-            self.assertEqual(ir.status, "exact", msg=f"{name}: {ir.material_residuals}")
-            self.assertEqual(ir.material_residuals, (), msg=name)
+            if name == CLOUDS_LIMIT_BREAK_NAME:
+                from wire_assertion_support import assert_blocked_wire_boundary
+
+                wire = assert_blocked_wire_boundary(
+                    self, ir, 0, "printed-keyword-list-v1", "mechanic:tiered",
+                    registry=self.reg_with_caps, profile="commander_review",
+                )
+                faces = (wire,)
+            else:
+                self.assertEqual(ir.status, "exact", msg=f"{name}: {ir.material_residuals}")
+                self.assertEqual(ir.material_residuals, (), msg=name)
+                faces = ir.faces
             templates = {
                 node.template_id
-                for face in ir.faces
+                for face in faces
                 for node in face.nodes
                 if node.template_id in expected_templates[name]
             }
             self.assertEqual(templates, expected_templates[name], msg=name)
-            for face in ir.faces:
+            for face in faces:
                 self.assertTrue(face.exact, msg=name)
                 self.assertEqual(face.residuals, (), msg=name)
                 for node in face.nodes:

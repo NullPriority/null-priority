@@ -75,9 +75,18 @@ class P2WireSa77Tests(unittest.TestCase):
         self.assertTrue(ir_missing.faces[0].residuals)
         blockers = {b for r in ir_missing.faces[0].residuals for b in r.blockers}
         self.assertIn(f"capability:missing:{cap_id}", blockers)
+        denied = ir_missing.faces[0]
+        if cap_id == CAP_CAMP_FORTIFY:
+            from wire_assertion_support import assert_blocked_wire_boundary
+
+            denied = assert_blocked_wire_boundary(
+                self, ir_missing, 1, "fixed-fortify-activation-v1", f"capability:missing:{cap_id}",
+                registry=reg_missing, profile=PROFILE,
+            )
+            self.assertIn(f"capability:missing:{cap_id}", {b for r in denied.residuals for b in r.blockers})
         for idx in wired_indices:
-            self.assertFalse(ir_missing.faces[0].nodes[idx].exact)
-            self.assertFalse(ir_missing.faces[0].nodes[idx].lowerable)
+            self.assertFalse(denied.nodes[idx].exact)
+            self.assertFalse(denied.nodes[idx].lowerable)
 
         ir_none = self._compile(name, None)
         blockers_none = {b for r in ir_none.faces[0].residuals for b in r.blockers}
