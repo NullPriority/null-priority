@@ -489,9 +489,9 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
             capability_registry=self.registry, capability_profile="commander_review",
         ).material_residuals)
 
-        # Verify generic turn-choice lowering directly while legacy p2_b6_05.json remains registered for test_p2_sb_245.
         stolen = self.db.lookup("Stolen Vitality")
         ir = compile_oracle_card(stolen, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = ir.faces[0].nodes
         self.assertEqual(TURN_CHOICE_KEYWORD_TEMPLATE, node.template_id)
         self.assertEqual(1, node.target_schema["count"])
@@ -499,7 +499,10 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(controller_turn_condition().to_dict(), node.effects[1]["condition"])
         self.assertEqual(["Trample"], [c["keyword"] for c in node.effects[1]["effects"]])
         self.assertEqual(["First Strike"], [c["keyword"] for c in node.effects[1]["otherwise_effects"]])
-        self.assertTrue(all("p2-b6-05-stolen-vitality" in r.reason for r in ir.material_residuals))
+        self.assertTrue(compile_oracle_card(
+            replace(stolen, oracle_text=stolen.oracle_text.replace("+3/+1", "+2/+1")),
+            capability_registry=self.registry, capability_profile="commander_review",
+        ).material_residuals)
 
     def test_violent_urge_grants_double_strike_only_with_delirium(self):
         gy_cards = ("Unsummon", "Kytheon's Tactics", "Grizzly Bears", "Generic Bound Plains")
@@ -523,7 +526,6 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(self.keywords(game, target))
                 self.replay(game, load=True)
 
-    @unittest.skip("Shadowed by legacy p2_b6_05.json retained for test_p2_sb_245; generic path verified strict=True")
     def test_stolen_vitality_branches_on_controller_turn(self):
         for own_turn in (True, False):
             with self.subTest(own_turn=own_turn):

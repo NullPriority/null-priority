@@ -762,6 +762,122 @@ class HymnOfTheFallerResolutionTests(unittest.TestCase):
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(hand_before - 1 + expected_draws, len(session.state.players["A"].zones["hand"]))
                 self.assertEqual(life_before - 1, session.state.players["A"].life)
+
+
+class ShowerOfCoalsResolutionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = actions.SpreeModeCostRuntimeTests.session
+    add = actions.SpreeModeCostRuntimeTests.add
+    prepare = actions.SpreeModeCostRuntimeTests.prepare
+    checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
+    replay = actions.SpreeModeCostRuntimeTests.replay
+    resolve = actions.SpreeModeCostRuntimeTests.resolve
+    assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
+
+    SHOWER_OF_COALS = {
+        "oracle_id": "08261613-1af3-4bd7-9a4d-a366fd508d5f",
+        "name": "Shower of Coals",
+        "mana_cost": "{3}{R}{R}",
+        "cmc": 5.0,
+        "type_line": "Sorcery",
+        "oracle_text": (
+            "Shower of Coals deals 2 damage to each of up to three targets.\n"
+            "Threshold \u2014 Shower of Coals deals 4 damage to each of those permanents "
+            "and/or players instead if there are seven or more cards in your graveyard."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["R"],
+        "color_identity": ["R"],
+        "keywords": ["Threshold"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2001-10-01",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = Path(cls.temp.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        keep = [row for row in base["cards"] if row["name"] in {
+            "Generic Bound Commander", "Generic Bound Plains", "Generic Bound Growth",
+        }]
+        legalities = keep[0]["legalities"]
+
+        def creature(index, name):
+            return {
+                **keep[0],
+                "oracle_id": f"00000000-0000-4000-8000-{931100 + index:012d}",
+                "name": name,
+                "mana_cost": "{2}{G}",
+                "cmc": 3.0,
+                "type_line": "Creature — Beast",
+                "oracle_text": "",
+                "power": "2",
+                "toughness": "6",
+                "colors": ["G"],
+                "color_identity": ["G"],
+                "keywords": [],
+                "faces": [],
+            }
+
+        cards = [
+            *keep,
+            {**cls.SHOWER_OF_COALS, "legalities": legalities},
+            creature(1, "Test Coals Target A"),
+            creature(2, "Test Coals Target B"),
+        ]
+        fixture = folder / "shower-of-coals.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "shower-of-coals.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Shower of Coals", land_count=20)
+
+    tearDownClass = native_database_teardown(temporary_attribute="temp")
+
+    def test_shower_of_coals_compiles_with_threshold_multi_target_replacement(self):
+        from quorune.fixed_damage_role_model import FIXED_DAMAGE_ROLE_FIELD
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+        card = self.db.lookup("Shower of Coals")
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("public-same-target-self-replacement-v1", node.template_id)
+        wrapper, = node.effects
+        self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
+        self.assertEqual(8, wrapper["schema_version"])
+        self.assertEqual((4,), tuple(wrapper["effects"][0][FIXED_DAMAGE_ROLE_FIELD]["amounts"]))
+        self.assertEqual((2,), tuple(wrapper["otherwise_effects"][0][FIXED_DAMAGE_ROLE_FIELD]["amounts"]))
+
+    def test_shower_of_coals_runtime_threshold_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        for graveyard_count, expected_damage in ((6, 2), (7, 4)):
+            with self.subTest(graveyard_count=graveyard_count):
+                session = self.session(931100 + graveyard_count)
+                spell = self.add(session.engine, "Shower of Coals", zone="hand")
+                first = self.add(session.engine, "Test Coals Target A", seat="B", ref="coals-a")
+                second = self.add(session.engine, "Test Coals Target B", seat="C", ref="coals-b")
+                for i in range(graveyard_count):
+                    self.add(session.engine, "Generic Bound Growth", zone="graveyard", ref=f"gy-{i}")
+                life_before = session.state.players["B"].life
+                scenario.prepare_checkpoint(self, session, mana={"C": 3, "R": 2})
+                self.assert_closed(session, spell)
+                accepted = session.act("pilot:A", {
+                    "action_id": "cast:" + spell.ref,
+                    "targets": [first.ref, second.ref, "B"],
+                    "pay": "auto",
+                })
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.resolve(session)
+                self.assertEqual(expected_damage, session.state.cards[first.object_id].marked_damage)
+                self.assertEqual(expected_damage, session.state.cards[second.object_id].marked_damage)
+                self.assertEqual(life_before - expected_damage, session.state.players["B"].life)
                 before = authoritative_state_hash(session.state)
                 session = self.replay(session, load=True)
                 self.assertEqual(before, authoritative_state_hash(session.state))

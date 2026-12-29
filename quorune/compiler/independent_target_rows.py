@@ -44,6 +44,7 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
 
         blocks = add_haunt_context_nodes(
             blocks, material_rows, type_line=type_line, face_id=face_id, oracle_text=oracle_text,
+            card_name=card_name, effect_template=effect_template,
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
         blocks = add_linked_card_type_context_nodes(

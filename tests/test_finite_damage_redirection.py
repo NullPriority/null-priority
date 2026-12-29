@@ -737,7 +737,6 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual([], game.state.damage_redirections)
         self.replay(game, load=True)
 
-    @unittest.skip("Blocked on astra26-hub: quorune/compiler/activated_mana_nodes.py does not pass source_name")
     def test_daughter_of_autumn_redirects_one_damage_from_white_creature_to_self_and_replays(self):
         game = self.session(6145605)
         source = self.add(game.engine, "Daughter of Autumn")
@@ -762,15 +761,18 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
         inquisitor = self.db.lookup("Zealous Inquisitor")
         crusader = self.db.lookup("Zhalfirin Crusader")
         vassal = self.db.lookup("Vassal's Duty")
+        daughter = self.db.lookup("Daughter of Autumn")
         self.assertEqual("exact", compile_oracle_card(inquisitor, capability_registry=self.registry).status)
         self.assertEqual("exact", compile_oracle_card(crusader, capability_registry=self.registry).status)
         self.assertEqual("exact", compile_oracle_card(vassal, capability_registry=self.registry).status)
+        self.assertEqual("exact", compile_oracle_card(daughter, capability_registry=self.registry).status)
         for source, text in (
             (inquisitor, inquisitor.oracle_text.replace("next 1", "next 2")),
             (inquisitor, inquisitor.oracle_text.replace("{1}{W}", "{0}")),
             (inquisitor, inquisitor.oracle_text.replace("{1}{W}", "{T}")),
             (crusader, crusader.oracle_text.replace("{1}{W}", "{0}")),
             (vassal, vassal.oracle_text.replace("{1}", "{0}")),
+            (daughter, daughter.oracle_text.replace("{W}", "{0}")),
         ):
             with self.subTest(name=source.name, text=text):
                 ir = compile_oracle_card(replace(source, oracle_text=text), capability_registry=self.registry)

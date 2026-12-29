@@ -496,5 +496,15 @@ def special_shape_activation_gate(
     target_schema: Mapping[str, Any] | None,
 ) -> DependencyGate | None:
     """Handle closed special-shape activation gates before capability fallback."""
+    from ..rules.opponents_graveyards_exile_cast import (
+        TARGET_REQUIREMENTS, exile_pool_node_capabilities,
+    )
+
+    if active_zone == "battlefield" and exile_pool_node_capabilities(effects, target_schema, mechanics) == TARGET_REQUIREMENTS:
+        return explicit_capabilities_gate(
+            TARGET_REQUIREMENTS,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
     args = (effects, active_zone, capability_profile, capability_registry, cost_schema, mechanics, target_schema)
     return _mechanic_and_copy_activation_gate(*args) or _result_shape_activation_gate(*args)

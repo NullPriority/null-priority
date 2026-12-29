@@ -314,6 +314,12 @@ class StormTargetChoiceOwnerMixin:
                             "copy_permanent_name": characteristics.get("name") or template["label"]}
                            if bestowed or template.get("copy_permanent_spell") is True else {}),
                         **({"copy_permanent_spell": True} if template.get("copy_permanent_spell") is True else {}),
+                        **({"aura_spell": True,
+                            "aura_enchant_spec": copy.deepcopy(dict(template["aura_enchant_spec"])),
+                            **({"target_schema_override": copy.deepcopy(dict(template["target_schema_override"]))}
+                               if isinstance(template.get("target_schema_override"), Mapping) else {})}
+                           if (not bestowed and template.get("aura_spell")
+                               and isinstance(template.get("aura_enchant_spec"), Mapping)) else {}),
                         "target_groups": grouped,
                         "target_snapshots": thaw_value(assignment.snapshots),
                         "targets_revalidated": False,

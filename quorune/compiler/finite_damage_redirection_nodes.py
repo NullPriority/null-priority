@@ -44,8 +44,14 @@ _BODY_SPECS = {
 }
 
 
-def finite_damage_redirection_template(text):
-    spec = _BODY_SPECS.get(text.strip().removesuffix(".").casefold())
+def finite_damage_redirection_template(text, *, source_name: str = ""):
+    normalized = text.strip().removesuffix(".")
+    if source_name:
+        from ..rules.source_references import SourceReferenceSpec
+        import re
+        pattern = SourceReferenceSpec(source_name).regex_pattern
+        normalized = re.sub(rf"\b(?:{pattern})\b", "this creature", normalized, flags=re.I)
+    spec = _BODY_SPECS.get(normalized.casefold())
     if spec is None:
         return None
     subject, destination, target_factory = spec

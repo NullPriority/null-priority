@@ -588,8 +588,9 @@ def _ordinary_scope_is_closed(
     ):
         return False
     if same_target:
-        if (prefix or target_schema is None or type(target_schema.get("count")) is not int
-                or target_schema["count"] != 1
+        single_count = type(target_schema.get("count")) is int and target_schema["count"] == 1 if target_schema is not None else False
+        group_role = wrapper.get("schema_version") == 8 and isinstance(target_schema, Mapping) and "groups" in target_schema
+        if (prefix or target_schema is None or not (single_count or group_role)
                 or not _same_target_condition_branches_closed(wrapper, conditional, otherwise, target_schema)):
             return False
     elif wrapper.get("schema_version") == GREATEST_POWER_TARGET_DISCARD_VERSION:

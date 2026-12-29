@@ -889,7 +889,7 @@ def _activated_search_and_sequence_effect(
         return qualified_cast
     if proliferate := fixed_proliferate_sequence_template(text):
         return proliferate
-    if redirection := finite_damage_redirection_template(text):
+    if redirection := finite_damage_redirection_template(text, source_name=card_name):
         return redirection
     if text.strip().removesuffix(".").casefold() == (
         "the next time a source of your choice would deal damage to target creature this turn, "

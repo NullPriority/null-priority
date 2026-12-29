@@ -262,7 +262,7 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
     def test_original_replicate_cards_require_complete_normal_admission(self):
         expected = {'Lose Focus', 'Super Combo', 'Train of Thought', 'Pyromatics', 'Gigadrowse',
             'Leap of Flame', 'Vacuumelt', 'Shattering Spree','Consign to Memory','Thunderheads',
-            'Exterminate!', 'Hatchery Sliver'}
+            'Exterminate!', 'Hatchery Sliver', 'Changing Loyalty'}
         # Psionic Ritual has trusted capability declarations in shard-02, so an empty
         # SemanticRegistry binds it capability_closed, while register_generated_programs
         # keeps spell:front provisional until a closed effect proof recognizes p2_b3_41.
@@ -288,13 +288,46 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
                     self.assertFalse(session_binding['strict_capability_ready'], session_binding)
                     self.assertIn('trust_basis:unresolved', session_binding['blockers'])
                     continue
-                if row['name'] == 'Changing Loyalty':
-                    self.assertIn('trust_basis:unresolved', binding['blockers'])
                 self.assertEqual(row['name'] in expected, binding['strict_capability_ready'], binding)
                 if row['name'] in expected:
                     session = self.session(70256007)
                     source = self.add(session.engine, row['name'], zone='hand', ref='replicate-original-table')
                     self.assert_closed(session, source)
+
+    def test_actual_changing_loyalty_replicates_aura_token_copies_and_retargets(self):
+        session = self.session(70256009)
+        engine = session.engine
+        source = self.add(engine, 'Changing Loyalty', zone='hand', ref='cl-aura')
+        first = self.add(engine, 'Generic Bound Body', seat='B', ref='cl-target-1')
+        second = self.add(engine, 'Generic Bound Body', seat='C', ref='cl-target-2')
+        self.assert_closed(session, source)
+        self.prepare(session, mana={'C': 3, 'B': 1})
+        self.checkpoint(session)
+        self.reject(session, 'cast:' + source.ref, replicate_count=2, targets=[first.ref], pay='auto')
+        self.reject(session, 'cast:' + source.ref, replicate_count=1, targets=['D'], pay='auto')
+        self.replicated_cast(session, source, 1, [first.ref])
+        self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
+        self.assertEqual(2, len(session.state.stack))
+        original, trigger = session.state.stack
+        self.assertEqual('builtin:replicate', trigger.semantic_key)
+        self.assertTrue(trigger.context['copy_template'].get('copy_permanent_spell'))
+        pending = self.resolve(session)
+        self.assertEqual('semantic.storm', pending.kind)
+        self.reject(session, 'choose', copy_targets=[['D']])
+        result = session.act('pilot:A', {'action_id': 'choose', 'copy_targets': [[second.ref]]})
+        self.assertTrue(result.ok, result.summary)
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        orig_card = session.state.cards[source.object_id]
+        self.assertEqual('battlefield', orig_card.zone)
+        self.assertFalse(orig_card.is_token)
+        self.assertEqual(first.object_id, orig_card.attached_to)
+        tokens = [card for card in session.state.cards.values()
+            if card.is_token and card.zone == 'battlefield' and card.printed_name == 'Changing Loyalty']
+        self.assertEqual(1, len(tokens))
+        self.assertEqual(second.object_id, tokens[0].attached_to)
+        self.assertFalse(session.state.stack)
+        self.replay(session)
 
     def test_replicate_repeat_price_omission_preserves_admission_but_changes_native_payment(self):
         from quorune.rules.casting import replicate_costs as owner

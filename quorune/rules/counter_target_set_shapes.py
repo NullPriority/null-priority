@@ -277,9 +277,9 @@ def counter_distribution_program_dependencies(program):
     ):
         return ()
     if (program.active_zone != "battlefield" or not isinstance(program.event, str)
-            or not program.event.startswith("saga.chapter.")
+            or not (program.event.startswith("saga.chapter.") or program.event == "permanent.enter.self")
             or program.handlers or program.cost_schema is not None):
-        raise ValueError("Announced three-counter distribution requires its ordinary Saga trigger")
+        raise ValueError("Announced three-counter distribution requires its ordinary Saga or ETB trigger")
     required = quantified_counter_target_capabilities(
         effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
     )

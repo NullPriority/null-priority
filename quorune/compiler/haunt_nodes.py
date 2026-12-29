@@ -18,6 +18,7 @@ _LINKED_TRIGGER_PREFIX = "When this creature enters or the creature it haunts di
 
 def _add_linked_effect_haunt_nodes(
     blocks, rows, *, card_name, face_id, oracle_text, capability_registry, capability_profile,
+    effect_template=None,
 ):
     if not card_name:
         return blocks
@@ -41,6 +42,10 @@ def _add_linked_effect_haunt_nodes(
     compiled = typed_resolution_effect_template(
         effect_text, card_name=card_name, source_is_permanent=True,
     )
+    if compiled is None and effect_template is not None:
+        candidate = effect_template(effect_text, card_name=card_name)
+        if candidate is not None and candidate[0] is not None:
+            compiled = candidate
     if compiled is None:
         return blocks
     _, effects, target_schema, mechanics = compiled
@@ -95,7 +100,7 @@ def _add_linked_effect_haunt_nodes(
 
 def add_haunt_context_nodes(
     blocks, rows, *, type_line, face_id, oracle_text, capability_registry, capability_profile,
-    card_name="",
+    card_name="", effect_template=None,
 ):
     """Leave other keyword forms and incomplete modal bodies to the residual owner."""
     if (blocks.nodes or blocks.consumed_rows
@@ -108,6 +113,7 @@ def add_haunt_context_nodes(
         return _add_linked_effect_haunt_nodes(
             blocks, rows, card_name=card_name, face_id=face_id, oracle_text=oracle_text,
             capability_registry=capability_registry, capability_profile=capability_profile,
+            effect_template=effect_template,
         )
     nodes = {}
 
