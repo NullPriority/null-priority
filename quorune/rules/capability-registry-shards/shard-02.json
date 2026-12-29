@@ -3,74 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "other card types",
-          "target announcements",
-          "exile effects"
-        ],
-        "inputs": [
-          "the resolving controller's chosen represented permanent type"
-        ],
-        "outputs": [
-          "one current battlefield query and simultaneous destruction"
-        ],
-        "summary": "Choose artifact or enchantment during resolution and destroy all matching current permanents through the ordinary simultaneous destruction owner."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "The compiler and stored payload validator require the complete typed choice and result.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.chosen_type_set",
-      "implementation_components": [
-        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_choice",
-        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_result",
-        "quorune.semantic_choices.scalar.ChooseOptionHandler"
-      ],
-      "implementation_mutation_rationale": "Using the artifact filter for the second actual choice leaves the selected enchantment in play.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "multiplayer_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "negative_tests": [
-        "test_original_and_separate_choices_have_exact_owned_shapes",
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "official_rules": [
-        "205.2a",
-        "608.2c",
-        "608.2d",
-        "701.8a"
-      ],
-      "positive_tests": [
-        "test_original_and_separate_choices_have_exact_owned_shapes",
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Noncombat, prevented or permanent damage, other source incarnations, and mismatched current control or mana value"
         ],
         "inputs": [
@@ -268,15 +200,15 @@
       "implementation_mutation_rationale": "Skipping Layer 4 subtype evaluation or failing to bypass destruction shields breaks CR 614.1a / 701.7b.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_indestructible_and_regeneration_bypassed_only_when_replaced_by_exile",
-        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_effective_subtype_change_and_all_creature_types_are_respected"
+        "tests.test_conditional_exile_destroy.ConditionalSubtypeExileRuntimeTests.test_indestructible_and_regeneration_bypassed_only_when_replaced_by_exile",
+        "tests.test_conditional_exile_destroy.ConditionalSubtypeExileRuntimeTests.test_effective_subtype_change_and_all_creature_types_are_respected"
       ],
       "multiplayer_tests": [
-        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_rollback_determinism_multiplayer_and_privacy"
+        "tests.test_conditional_exile_destroy.ConditionalSubtypeExileRuntimeTests.test_rollback_determinism_multiplayer_and_privacy"
       ],
       "negative_tests": [
-        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileCompilerTests.test_nearby_unsupported_wordings_are_rejected",
-        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_malformed_followup_raises_game_rule_error"
+        "tests.test_conditional_exile_destroy.ConditionalSubtypeExileCompilerTests.test_nearby_unsupported_wordings_are_rejected",
+        "tests.test_conditional_exile_destroy.ConditionalSubtypeExileRuntimeTests.test_malformed_followup_raises_game_rule_error"
       ],
       "official_rules": [
         "115.1a",
@@ -289,12 +221,12 @@
         "701.10a"
       ],
       "positive_tests": [
-        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileCompilerTests.test_exact_attacking_and_generic_creature_clauses_compile",
-        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_matching_subtype_exiled_and_non_matching_destroyed"
+        "tests.test_conditional_exile_destroy.ConditionalSubtypeExileCompilerTests.test_exact_attacking_and_generic_creature_clauses_compile",
+        "tests.test_conditional_exile_destroy.ConditionalSubtypeExileRuntimeTests.test_matching_subtype_exiled_and_non_matching_destroyed"
       ],
       "privacy_tests": [],
       "replay_tests": [
-        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_rollback_determinism_multiplayer_and_privacy"
+        "tests.test_conditional_exile_destroy.ConditionalSubtypeExileRuntimeTests.test_rollback_determinism_multiplayer_and_privacy"
       ],
       "required_evidence": [
         "positive",
@@ -71625,6 +71557,131 @@
       ],
       "replay_tests": [
         "test_destroy_with_artifact_deals_3_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures"
+        ],
+        "summary": "Stage B verified capability spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures (p2_sb_275)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_275.TestP2Sb275.test_unseal_return_rejects_noncreature_and_auto_continues_empty_p2_sb_275.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures",
+      "implementation_components": [
+        "quorune.semantic_runtime.tokens_counters_unseal_elrond_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_275.TestP2Sb275.test_unseal_mill_and_return_two_creatures_p2_sb_275.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_unseal_mill_and_return_two_creatures_p2_sb_275",
+        "test_unseal_return_rejects_noncreature_and_auto_continues_empty_p2_sb_275"
+      ],
+      "multiplayer_tests": [
+        "test_unseal_mill_and_return_two_creatures_p2_sb_275"
+      ],
+      "negative_tests": [
+        "test_unseal_return_rejects_noncreature_and_auto_continues_empty_p2_sb_275"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_unseal_mill_and_return_two_creatures_p2_sb_275"
+      ],
+      "privacy_tests": [
+        "test_unseal_mill_and_return_two_creatures_p2_sb_275"
+      ],
+      "replay_tests": [
+        "test_unseal_mill_and_return_two_creatures_p2_sb_275"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.unstable_experiment.target_draw_optional_connive"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.unstable_experiment.target_draw_optional_connive"
+        ],
+        "summary": "Stage B verified capability spell.unstable_experiment.target_draw_optional_connive (p2_sb_198)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_198.TestP2Sb198.test_unstable_experiment_draw_and_connive_nonland_p2_sb_198.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.unstable_experiment.target_draw_optional_connive",
+      "implementation_components": [
+        "quorune.semantic_runtime.static_control_06_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_198.TestP2Sb198.test_unstable_experiment_connive_land_no_counter_p2_sb_198.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_unstable_experiment_connive_land_no_counter_p2_sb_198",
+        "test_unstable_experiment_draw_and_connive_nonland_p2_sb_198",
+        "test_unstable_experiment_opponent_draw_no_creature_p2_sb_198"
+      ],
+      "multiplayer_tests": [
+        "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
+      ],
+      "negative_tests": [
+        "test_unstable_experiment_draw_and_connive_nonland_p2_sb_198"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
+      ],
+      "privacy_tests": [
+        "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
+      ],
+      "replay_tests": [
+        "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
       ],
       "required_evidence": [
         "positive",

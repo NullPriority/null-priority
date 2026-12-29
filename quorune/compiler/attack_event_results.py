@@ -301,6 +301,9 @@ def qualified_attack_characteristic_result(binding, body, *, effect_template, ca
                     (ATTACKING_TOKEN_MECHANIC, "cr-111-tokens", "flying")), True
         if damage := occurrence_power_damage_result(binding, body):
             return damage
+        from .equipped_attack_bite_templates import equipped_attack_bite_result
+        if bite := equipped_attack_bite_result(binding, body):
+            return bite
     if ((binding.event.value, binding.active_zone, binding.variant) == ("creature.attacks", "battlefield", "source_attacks")
             and body == binding.body):
         if binding.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"}:

@@ -151,6 +151,7 @@ _LAZY_MODULE_SPECS: tuple[tuple[str, str], ...] = (
     ("_m2_rules_per_player_target_sets", "quorune.rules.per_player_target_sets"),
     ("_m2_rules_reanimation_entry_counters", "quorune.rules.reanimation_entry_counters"),
     ("_m2_rules_keyword_counter_choice", "quorune.rules.keyword_counter_choice"),
+    ("_m2_rules_all_kind_counter_shapes", "quorune.rules.all_kind_counter_shapes"),
     ("_m2_rules_eot_subtype_combat_damage", "quorune.rules.eot_subtype_combat_damage"),
     ("_m2_compiler_turned_face_up_effects", "quorune.compiler.turned_face_up_effect_templates"),
     ("_m2_rules_opponent_ability_sweep", "quorune.rules.opponent_ability_sweep"),

@@ -413,6 +413,7 @@ def _early_typed_event_imports():
         from .death_toughness_return import death_toughness_return_node
         from .entry_death_shrink import entry_death_shrink_node
         from .first_multicolored_cast_draw import first_multicolored_cast_draw_node
+        from .multicolored_cast_scry_templates import multicolored_cast_scry_all_colors_token_node
         from .fixed_self_entry_counter_templates import other_subtype_entry_counter_node
         from .landfall_quest_counter import landfall_quest_counter_node
         from ..rules.grouped_tapped_merfolk import grouped_tap_node
@@ -445,7 +446,7 @@ def _early_typed_event_imports():
             _conditional_search_templates, _combat_return_search, _departure_land_search,
             _counter_threshold_reset, off_turn_cast_damage_node, off_turn_cast_draw_node,
             death_toughness_return_node, entry_death_shrink_node, _fixed_public_multi_event_bindings,
-            first_multicolored_cast_draw_node, other_subtype_entry_counter_node, _hand_entry_templates,
+            first_multicolored_cast_draw_node, multicolored_cast_scry_all_colors_token_node, other_subtype_entry_counter_node, _hand_entry_templates,
             landfall_quest_counter_node, grouped_tap_node, night_shift_token_node,
             noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node,
             one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node,
@@ -466,7 +467,7 @@ def _ordered_typed_event_builders():
         cast_spell_color_counter_node, _class_context_nodes, _conditional_search_templates,
         _combat_return_search, _departure_land_search, _counter_threshold_reset, off_turn_cast_damage_node,
         off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node,
-        _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, other_subtype_entry_counter_node,
+        _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, multicolored_cast_scry_all_colors_token_node, other_subtype_entry_counter_node,
         _hand_entry_templates, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node,
         noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node,
         one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node,
@@ -553,6 +554,7 @@ def _ordered_typed_event_builders():
         (_first_occurrence_result_node, False),
         (cast_spell_color_counter_node, True),
         (first_multicolored_cast_draw_node, False),
+        (multicolored_cast_scry_all_colors_token_node, False),
         (convoke_cast_trigger_node, False),
         (treasure_paid_cast_node, False),
         (paired_kicker_trigger_node, False),

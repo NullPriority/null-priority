@@ -606,6 +606,7 @@ def _has_committed_followup(text):
         or "if that land was nonbasic, untap this creature" in text
         or text.startswith("exile all attacking creatures target player controls.")
         or text.startswith("exile up to one target non-salamander creature.")
+        or text.startswith("exile up to one target creature card from an opponent")
     )
 
 
@@ -678,7 +679,9 @@ def _destruction_and_followup_composition(
 
         committed_followup = (
             destruction_followup_template(text, compile_literal=compile_literal, source_name=source_name)
-            or public_exile_followup_template(text, compile_literal=compile_literal)
+            or public_exile_followup_template(
+                text, compile_literal=compile_literal, source_name=source_name, source_is_permanent=True,
+            )
             or targeted_exile_token_template(text, compile_literal=compile_literal, cast_x_available=cast_x_available)
         )
         if committed_followup is not None:

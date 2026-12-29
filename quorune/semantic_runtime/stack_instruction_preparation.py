@@ -476,6 +476,15 @@ def _prepare_immediate_source_bound(host, item, raw_effect, instruction_pointer)
             return True, bind_first_multicolored_draw(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.cast_spell_all_colors_bonus import (
+        FIELD as CAST_SPELL_ALL_COLORS_BONUS,
+        bind_cast_spell_all_colors_token,
+    )
+    if CAST_SPELL_ALL_COLORS_BONUS in raw_effect:
+        try:
+            return True, bind_cast_spell_all_colors_token(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
 
     if raw_effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TABLE_DRAW_LIFE_VERSION or TABLE_DRAW_LIFE_PHASE in raw_effect:
         from ..drawing.transaction import prepare_selected_draw_life_resolution

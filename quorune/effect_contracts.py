@@ -111,6 +111,7 @@ EFFECT_FAMILY_CONTRACTS = (
         operations=frozenset(
             {
                 "control_next_turn",
+                "bounce_power_counters",
                 "counter_opponent_abilities",
                 "counter_or_destroy_blue",
                 "counter_stack",

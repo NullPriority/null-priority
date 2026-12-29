@@ -3470,15 +3470,15 @@
       "implementation_mutation_rationale": "Mutating descriptor shape, options, magnitude, or missing continuous_effects ledger fails closed and preserves authoritative state hash.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.AlternatePtPumpTests.test_m28_alternate_pt_pump_choose_option_handler_integration"
+        "tests.test_opponent_ability_and_alt_pump.AlternatePtPumpTests.test_alternate_pt_pump_choose_option_handler_integration"
       ],
       "multiplayer_tests": [],
       "negative_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.AlternatePtPumpTests.test_m28_alternate_pt_pump_template_strict_and_fail_closed",
-        "tests.test_opponent_ability_and_alt_pump_m28.AlternatePtPumpTests.test_m28_alternate_pt_pump_capabilities_and_descriptor_fail_closed",
-        "tests.test_opponent_ability_and_alt_pump_m28.AlternatePtPumpTests.test_m28_alternate_pt_pump_no_silent_default_and_wrong_actor_preserves_hash",
-        "tests.test_opponent_ability_and_alt_pump_m28.AlternatePtPumpTests.test_m28_alternate_pt_pump_fizzles_on_departed_phased_or_noncreature",
-        "tests.test_opponent_ability_and_alt_pump_m28.AlternatePtPumpTests.test_m28_alternate_pt_pump_requires_canonical_continuous_effects_ledger"
+        "tests.test_opponent_ability_and_alt_pump.AlternatePtPumpTests.test_alternate_pt_pump_template_strict_and_fail_closed",
+        "tests.test_opponent_ability_and_alt_pump.AlternatePtPumpTests.test_alternate_pt_pump_capabilities_and_descriptor_fail_closed",
+        "tests.test_opponent_ability_and_alt_pump.AlternatePtPumpTests.test_alternate_pt_pump_no_silent_default_and_wrong_actor_preserves_hash",
+        "tests.test_opponent_ability_and_alt_pump.AlternatePtPumpTests.test_alternate_pt_pump_fizzles_on_departed_phased_or_noncreature",
+        "tests.test_opponent_ability_and_alt_pump.AlternatePtPumpTests.test_alternate_pt_pump_requires_canonical_continuous_effects_ledger"
       ],
       "official_rules": [
         "115.1",
@@ -3489,11 +3489,11 @@
         "613.4c"
       ],
       "positive_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.AlternatePtPumpTests.test_m28_alternate_pt_pump_both_branches_layer7c_and_eot_expiry"
+        "tests.test_opponent_ability_and_alt_pump.AlternatePtPumpTests.test_alternate_pt_pump_both_branches_layer7c_and_eot_expiry"
       ],
       "privacy_tests": [],
       "replay_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.AlternatePtPumpTests.test_m28_alternate_pt_pump_replay_load_and_rollback_hash"
+        "tests.test_opponent_ability_and_alt_pump.AlternatePtPumpTests.test_alternate_pt_pump_replay_load_and_rollback_hash"
       ],
       "required_evidence": [
         "positive",
@@ -27178,15 +27178,15 @@
       "implementation_mutation_rationale": "Bypassing place_counters or skipping target revalidation breaks replacements, events, and fizzle rules.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_target_each_kind_increment_m28.TargetEachKindIncrementRuntimeTests.test_canonical_place_counters_is_invoked_not_direct_mutation"
+        "tests.test_target_each_kind_increment.TargetEachKindIncrementRuntimeTests.test_canonical_place_counters_is_invoked_not_direct_mutation"
       ],
       "multiplayer_tests": [
-        "tests.test_target_each_kind_increment_m28.TargetEachKindIncrementRuntimeTests.test_player_with_multiple_counter_kinds_in_multiplayer_increments_only_target"
+        "tests.test_target_each_kind_increment.TargetEachKindIncrementRuntimeTests.test_player_with_multiple_counter_kinds_in_multiplayer_increments_only_target"
       ],
       "negative_tests": [
-        "tests.test_target_each_kind_increment_m28.TargetEachKindIncrementCompilerTests.test_each_kind_increment_nearby_unsupported_wording_remains_residual",
-        "tests.test_target_each_kind_increment_m28.TargetEachKindIncrementRuntimeTests.test_illegal_targets_fizzle_cleanly_without_mutation",
-        "tests.test_target_each_kind_increment_m28.TargetEachKindIncrementRuntimeTests.test_rejected_handler_input_preserves_state_hash"
+        "tests.test_target_each_kind_increment.TargetEachKindIncrementCompilerTests.test_each_kind_increment_nearby_unsupported_wording_remains_residual",
+        "tests.test_target_each_kind_increment.TargetEachKindIncrementRuntimeTests.test_illegal_targets_fizzle_cleanly_without_mutation",
+        "tests.test_target_each_kind_increment.TargetEachKindIncrementRuntimeTests.test_rejected_handler_input_preserves_state_hash"
       ],
       "official_rules": [
         "115.1a",
@@ -27196,11 +27196,11 @@
         "701.34a"
       ],
       "positive_tests": [
-        "tests.test_target_each_kind_increment_m28.TargetEachKindIncrementRuntimeTests.test_permanent_with_multiple_counter_kinds_increments_each_by_one_and_replays"
+        "tests.test_target_each_kind_increment.TargetEachKindIncrementRuntimeTests.test_permanent_with_multiple_counter_kinds_increments_each_by_one_and_replays"
       ],
       "privacy_tests": [],
       "replay_tests": [
-        "tests.test_target_each_kind_increment_m28.TargetEachKindIncrementRuntimeTests.test_permanent_with_multiple_counter_kinds_increments_each_by_one_and_replays"
+        "tests.test_target_each_kind_increment.TargetEachKindIncrementRuntimeTests.test_permanent_with_multiple_counter_kinds_increments_each_by_one_and_replays"
       ],
       "required_evidence": [
         "positive",
@@ -81673,6 +81673,74 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "other card types",
+          "target announcements",
+          "exile effects"
+        ],
+        "inputs": [
+          "the resolving controller's chosen represented permanent type"
+        ],
+        "outputs": [
+          "one current battlefield query and simultaneous destruction"
+        ],
+        "summary": "Choose artifact or enchantment during resolution and destroy all matching current permanents through the ordinary simultaneous destruction owner."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.fixed_set"
+      ],
+      "dependency_fail_closed_rationale": "The compiler and stored payload validator require the complete typed choice and result.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.chosen_type_set",
+      "implementation_components": [
+        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_choice",
+        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_result",
+        "quorune.semantic_choices.scalar.ChooseOptionHandler"
+      ],
+      "implementation_mutation_rationale": "Using the artifact filter for the second actual choice leaves the selected enchantment in play.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "multiplayer_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "negative_tests": [
+        "test_original_and_separate_choices_have_exact_owned_shapes",
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "official_rules": [
+        "205.2a",
+        "608.2c",
+        "608.2d",
+        "701.8a"
+      ],
+      "positive_tests": [
+        "test_original_and_separate_choices_have_exact_owned_shapes",
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
       "status": "trusted",

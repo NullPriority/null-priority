@@ -347,6 +347,7 @@ def _zone_move_counter_and_return_resolvers():
         targeted_graveyard_cast_runtime_dependencies,
     )
     from ..rules.controlled_return import controlled_return_runtime_dependencies
+    from ..rules.bounce_power_counters import bounce_power_counters_runtime_dependencies
     from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
     from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
     from ..rules.commander_return_choice import commander_return_runtime_dependencies
@@ -403,6 +404,7 @@ def _zone_move_counter_and_return_resolvers():
         (source_power_reanimation_runtime_dependencies, 'source_power_reanimation'),
         (checked_entry_return_runtime_dependencies, 'checked_entry_return'),
         (controlled_return_runtime_dependencies, 'controlled_return'),
+        (bounce_power_counters_runtime_dependencies, 'bounce_power_counters'),
         (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
         (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
         (commander_return_runtime_dependencies, 'commander_return'),

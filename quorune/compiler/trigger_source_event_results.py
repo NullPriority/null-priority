@@ -141,6 +141,11 @@ def _bound_source_return_result(binding, body, *, card_name):
         )
         if relative is not None:
             return relative
+    if body == binding.body and body.casefold().startswith(("you may return ", "return ")):
+        from .bounce_power_counters_templates import bounce_power_counters_trigger_template
+        selected = bounce_power_counters_trigger_template(binding, body)
+        if selected is not None:
+            return selected
     if body == binding.body and body.casefold().startswith('you may return '):
         from .controlled_return_templates import controlled_return_trigger_template
         selected = controlled_return_trigger_template(binding, body)

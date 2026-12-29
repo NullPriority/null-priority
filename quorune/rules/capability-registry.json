@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4450,
+  "capability_count": 4453,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -307,39 +307,39 @@
   "shard_count": 5,
   "shards": [
     {
-      "count": 890,
+      "count": 891,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.station_symbols",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "867d1fcdaa6a7918e9993a6ecec80a68a6ae118f61213edfc55b540596bb9e90"
+      "sha256": "98105f889a83ae8dd9ec81268205a7433d2f0211ec0cf81d38a78862d275cd9b"
     },
     {
-      "count": 890,
+      "count": 891,
       "first_id": "continuous.color.all_cards_spells_permanents_colorless",
-      "last_id": "permanent.destroy.chosen_creature_type_set",
+      "last_id": "permanent.destroy.chosen_type_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "b993ae3657783516356fd5e9b3cfe40fa73bc4f7dc4b4d7ff29a54690d339126"
+      "sha256": "b83e0bf6a45f62e8b569e9c0b7608664d56ffdc9f507975c923639ed00e1290a"
     },
     {
-      "count": 890,
-      "first_id": "permanent.destroy.chosen_type_set",
-      "last_id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
+      "count": 891,
+      "first_id": "permanent.destroy.combat_damaged_controller_mana_value",
+      "last_id": "spell.unstable_experiment.target_draw_optional_connive",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "0583a5496077ff0e3e0966865e41ad6d55ff087794347e5b0c0c37462cecf622"
+      "sha256": "0afbe2b25c2da5c4627f34b4b938866741c44088cd8ae267d0668300f06f6e71"
     },
     {
       "count": 890,
-      "first_id": "spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures",
-      "last_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
+      "first_id": "spell.untap.all_creatures_optional_end_combat",
+      "last_id": "trigger.etb.sentry_bot_energy_per_attacker",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "d2f9db9f5a99f8813e1570a4fbb8835b14e24672b24ff0997c7bf5451e2ec90b"
+      "sha256": "7f991deb28c69a7842d98d84172ac583c6af274f2fecbd27cc5bad2c41c30142"
     },
     {
       "count": 890,
-      "first_id": "trigger.etb.sentry_bot_energy_per_attacker",
+      "first_id": "trigger.etb.splinter_leo_choose_one_or_both_distinct_players",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "bf3e673f2f08af537eb00b093e7a46912dab2822b05e3008c8c4d44b41ce711c"
+      "sha256": "b4b25d1412c1450e8315b5851c8458957c97ddfff693f6308de99a618c1cc064"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

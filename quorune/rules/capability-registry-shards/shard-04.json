@@ -3,75 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "creatures attacking other players or removed from combat before resolution"
-        ],
-        "inputs": [
-          "resolving Sentry Bot ETB triggered ability stack item"
-        ],
-        "outputs": [
-          "canonical player energy counter gain matching current attacker count"
-        ],
-        "summary": "When Sentry Bot enters, controller gets {E} equal to the number of creatures attacking them as the ability resolves (ruling 66166)."
-      },
-      "blockers": [],
-      "dependencies": [
-        "counter.producer.fixed_player_effect",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_combat_energy_auto_continues_when_below_3_p2_sb_60.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sentry_bot_energy_per_attacker",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.p2_b2_53",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyHandler",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyIntent",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.execute_sentry_bot_etb_energy_intent"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_etb_energy_counts_attackers_at_resolution_p2_sb_60.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "multiplayer_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "negative_tests": [
-        "test_combat_energy_auto_continues_when_below_3_p2_sb_60"
-      ],
-      "official_rules": [
-        "107.14",
-        "122.1c",
-        "603.2",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "privacy_tests": [
-        "test_wire_spec_oracle_hashes_and_registry_registration_p2_sb_60"
-      ],
-      "replay_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -32717,6 +32648,92 @@
     {
       "applicability": {
         "exclusions": [
+          "monocolor or colorless spells",
+          "opponent spells",
+          "non-five-color token creation"
+        ],
+        "inputs": [
+          "spell.cast event with controller == $source.controller and len(colors) >= 2",
+          "positive integer scry count and closed fixed creature token definition"
+        ],
+        "outputs": [
+          "scry N followed by conditional create_token when cast-event color snapshot contains all five colors"
+        ],
+        "summary": "Whenever you cast a multicolored spell, scry N; if that spell was all colors at cast snapshot, create a fixed creature token."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.scry.fixed_controller",
+        "token.creation.fixed_definition",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Requires scry, fixed token creation, cast event, fixed trigger effect, and APNAP placement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.spell_cast.multicolored_scry_all_colors_token",
+      "implementation_components": [
+        "quorune.compiler.multicolored_cast_scry_templates.multicolored_cast_scry_template",
+        "quorune.compiler.multicolored_cast_scry_templates.multicolored_cast_scry_all_colors_token_node",
+        "quorune.rules.cast_spell_all_colors_bonus.cast_spell_all_colors_bonus_node_capabilities",
+        "quorune.rules.cast_spell_all_colors_bonus.cast_spell_all_colors_bonus_runtime_dependencies",
+        "quorune.rules.cast_spell_all_colors_bonus.bind_cast_spell_all_colors_token"
+      ],
+      "implementation_mutation_rationale": "Color snapshot mismatch, missing event identity, altered wording, or extra keys fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsEngineTests.test_two_three_four_color_spells_scry_without_angel_multicolored_cast_all_colors",
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsEngineTests.test_countered_five_color_spell_still_creates_angel_multicolored_cast_all_colors"
+      ],
+      "multiplayer_tests": [
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsEngineTests.test_opponent_five_color_spell_does_not_trigger_multicolored_cast_all_colors"
+      ],
+      "negative_tests": [
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsCompilerTests.test_neutral_template_variants_and_fail_closed_multicolored_cast_all_colors",
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsEngineTests.test_monocolor_and_colorless_spells_do_not_trigger_multicolored_cast_all_colors",
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsEngineTests.test_opponent_five_color_spell_does_not_trigger_multicolored_cast_all_colors"
+      ],
+      "official_rules": [
+        "105.1",
+        "105.2",
+        "105.2b",
+        "111.1",
+        "601.2i",
+        "603.2",
+        "608.2g",
+        "608.2h",
+        "701.22"
+      ],
+      "positive_tests": [
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsCompilerTests.test_line2_mana_ability_already_compiles_exact_multicolored_cast_all_colors",
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsCompilerTests.test_pinned_card_db_oracle_text_and_node_multicolored_cast_all_colors",
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsEngineTests.test_five_color_spell_scries_creates_angel_and_replay_multicolored_cast_all_colors"
+      ],
+      "privacy_tests": [
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsEngineTests.test_five_color_spell_scries_creates_angel_and_replay_multicolored_cast_all_colors"
+      ],
+      "replay_tests": [
+        "tests.test_multicolored_cast_all_colors.MulticoloredCastAllColorsEngineTests.test_five_color_spell_scries_creates_angel_and_replay_multicolored_cast_all_colors"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Casts on that caster's own turn, uncast stack copies, and another player's identity"
         ],
         "inputs": [
@@ -36606,14 +36623,14 @@
       "implementation_mutation_rationale": "Fail-closed allow_land=True/marker/schema mutation checks and ability-target rollback verified.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_uncounterable_and_copy_interactions"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_uncounterable_and_copy_interactions"
       ],
       "multiplayer_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
       ],
       "negative_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
       ],
       "official_rules": [
         "107.3b",
@@ -36625,14 +36642,14 @@
         "708.8"
       ],
       "positive_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
       ],
       "privacy_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
       ],
       "replay_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
       ],
       "required_evidence": [
         "positive",
@@ -36684,14 +36701,14 @@
       "implementation_mutation_rationale": "Fail-closed mutation/schema/marker checks and non-bool accept rollback verified.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
       ],
       "multiplayer_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
       ],
       "negative_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
       ],
       "official_rules": [
         "603.2",
@@ -36703,14 +36720,14 @@
         "708.8"
       ],
       "positive_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
       ],
       "privacy_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
       ],
       "replay_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
       ],
       "required_evidence": [
         "positive",
@@ -36836,14 +36853,14 @@
       "implementation_mutation_rationale": "Fail-closed mutation/schema/marker checks and rejected-retarget rollback verified.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_interaction_disappearing_stack_and_replay"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_interaction_disappearing_stack_and_replay"
       ],
       "multiplayer_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
       ],
       "negative_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
       ],
       "official_rules": [
         "115.5",
@@ -36855,14 +36872,14 @@
         "708.8"
       ],
       "positive_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
       ],
       "privacy_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
       ],
       "replay_tests": [
-        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_interaction_disappearing_stack_and_replay"
+        "tests.test_turned_face_up_neutral.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_interaction_disappearing_stack_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -47255,15 +47272,15 @@
       "implementation_mutation_rationale": "Removing turn_sequence, logical_object_id incarnation, live-source, or reciprocal Aura attachment checks breaks rulings.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_self_reference_exiles_damaged_creature_and_spares_undamaged_and_simultaneous"
+        "tests.test_static_damage_death_exile.StaticDamageDeathExileRuntimeTests.test_self_reference_exiles_damaged_creature_and_spares_undamaged_and_simultaneous"
       ],
       "multiplayer_tests": [
-        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_rollback_multiplayer_and_replay_load"
+        "tests.test_static_damage_death_exile.StaticDamageDeathExileRuntimeTests.test_rollback_multiplayer_and_replay_load"
       ],
       "negative_tests": [
-        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileCompilerTests.test_generic_self_short_legend_name_and_nearby_unsupported_wording",
-        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_short_legend_name_exiles_and_stops_after_leaving_battlefield",
-        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_zero_damage_incarnation_mismatch_turn_rollover_and_stale_history"
+        "tests.test_static_damage_death_exile.StaticDamageDeathExileCompilerTests.test_generic_self_short_legend_name_and_nearby_unsupported_wording",
+        "tests.test_static_damage_death_exile.StaticDamageDeathExileRuntimeTests.test_short_legend_name_exiles_and_stops_after_leaving_battlefield",
+        "tests.test_static_damage_death_exile.StaticDamageDeathExileRuntimeTests.test_zero_damage_incarnation_mismatch_turn_rollover_and_stale_history"
       ],
       "official_rules": [
         "201.5",
@@ -47276,12 +47293,12 @@
         "700.4"
       ],
       "positive_tests": [
-        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileCompilerTests.test_all_five_real_cards_compile_exact_and_fail_closed",
-        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_aura_enchanted_creature_tracks_live_attachment_and_departure"
+        "tests.test_static_damage_death_exile.StaticDamageDeathExileCompilerTests.test_all_five_real_cards_compile_exact_and_fail_closed",
+        "tests.test_static_damage_death_exile.StaticDamageDeathExileRuntimeTests.test_aura_enchanted_creature_tracks_live_attachment_and_departure"
       ],
       "privacy_tests": [],
       "replay_tests": [
-        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_rollback_multiplayer_and_replay_load"
+        "tests.test_static_damage_death_exile.StaticDamageDeathExileRuntimeTests.test_rollback_multiplayer_and_replay_load"
       ],
       "required_evidence": [
         "positive",
@@ -70302,15 +70319,15 @@
       "implementation_mutation_rationale": "Dropping a keyword choice option from the compiled descriptor is caught and killed.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_counter_replacement_doubling_and_prohibition",
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_zone_redirect_and_stale_snapshot_skip_choice"
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceNativeTests.test_kcc_counter_replacement_doubling_and_prohibition",
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceNativeTests.test_kcc_zone_redirect_and_stale_snapshot_skip_choice"
       ],
       "multiplayer_tests": [
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_explicit_choice_all_branches_multiplayer_rollback_and_replay"
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceNativeTests.test_kcc_explicit_choice_all_branches_multiplayer_rollback_and_replay"
       ],
       "negative_tests": [
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceUnitTests.test_kcc_m28_parser_and_spec_fail_closed_on_malformed_inputs",
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_zone_redirect_and_stale_snapshot_skip_choice"
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceUnitTests.test_kcc_parser_and_spec_fail_closed_on_malformed_inputs",
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceNativeTests.test_kcc_zone_redirect_and_stale_snapshot_skip_choice"
       ],
       "official_rules": [
         "122.1b",
@@ -70321,14 +70338,14 @@
         "616.1"
       ],
       "positive_tests": [
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceUnitTests.test_kcc_m28_parser_accepts_compact_and_repeated_n_way_forms",
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceUnitTests.test_kcc_m28_template_compilation_closure_and_capabilities",
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_pinned_db_cards_share_parser_leaf_and_saga_ch1_is_exact",
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_explicit_choice_all_branches_multiplayer_rollback_and_replay"
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceUnitTests.test_kcc_parser_accepts_compact_and_repeated_n_way_forms",
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceUnitTests.test_kcc_template_compilation_closure_and_capabilities",
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceNativeTests.test_kcc_pinned_db_cards_share_parser_leaf_and_saga_ch1_is_exact",
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceNativeTests.test_kcc_explicit_choice_all_branches_multiplayer_rollback_and_replay"
       ],
       "privacy_tests": [],
       "replay_tests": [
-        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_explicit_choice_all_branches_multiplayer_rollback_and_replay"
+        "tests.test_keyword_counter_choice.KeywordCounterChoiceNativeTests.test_kcc_explicit_choice_all_branches_multiplayer_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",

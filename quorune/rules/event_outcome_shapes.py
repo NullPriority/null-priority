@@ -414,6 +414,7 @@ def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
 
 _EVENT_OUTCOME_PRE_YANGCHEN_RESOLVERS = (
     ("first_multicolored_cast_draw", "first_multicolored_draw_runtime_dependencies"),
+    ("cast_spell_all_colors_bonus", "cast_spell_all_colors_bonus_runtime_dependencies"),
     ("combat_point_counters", "attack_win_runtime_dependencies"),
     ("controlled_creature_main_combat", "attacking_keywords_combat_runtime_dependencies"),
     ("controlled_creature_main_combat", "controlled_main_combat_runtime_dependencies"),

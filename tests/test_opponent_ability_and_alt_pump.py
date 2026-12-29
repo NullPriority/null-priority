@@ -158,7 +158,7 @@ def _round_trip_engine(engine: CommanderEngine) -> CommanderEngine:
 
 
 class OpponentAbilitySweepTests(unittest.TestCase):
-    def test_m28_opponent_ability_sweep_template_strict_and_fail_closed(self):
+    def test_opponent_ability_sweep_template_strict_and_fail_closed(self):
         result = opponent_ability_sweep_template(
             "Counter all abilities your opponents control."
         )
@@ -202,7 +202,7 @@ class OpponentAbilitySweepTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(opponent_ability_sweep_template(bad))
 
-    def test_m28_opponent_ability_sweep_capabilities_and_descriptor_fail_closed(self):
+    def test_opponent_ability_sweep_capabilities_and_descriptor_fail_closed(self):
         valid = opponent_ability_sweep_effect()
         validate_opponent_ability_sweep_effect(valid)
         self.assertEqual(
@@ -271,7 +271,7 @@ class OpponentAbilitySweepTests(unittest.TestCase):
                 replace_ns(program, handlers=({"op": "noop"},))
             )
 
-    def test_m28_opponent_ability_sweep_filters_spells_own_and_mana_abilities(self):
+    def test_opponent_ability_sweep_filters_spells_own_and_mana_abilities(self):
         engine = _make_engine("m28-sweep-filters")
         own_spell = _push_stack_item(engine, stack_id="s1", ref="S1", kind="spell", controller="A")
         opp_spell = _push_stack_item(engine, stack_id="s2", ref="S2", kind="spell", controller="B")
@@ -331,7 +331,7 @@ class OpponentAbilitySweepTests(unittest.TestCase):
             remaining,
         )
 
-    def test_m28_opponent_ability_sweep_team_isolation_leaves_teammate_untouched(self):
+    def test_opponent_ability_sweep_team_isolation_leaves_teammate_untouched(self):
         config = GameConfig(
             format_name="two_headed_giant",
             giant_teams={"A": "team1", "B": "team1", "C": "team2", "D": "team2"},
@@ -348,7 +348,7 @@ class OpponentAbilitySweepTests(unittest.TestCase):
         self.assertEqual(("T4", "T3"), outcome["countered"])
         self.assertEqual({"T1", "T2", "T5"}, {item.ref for item in engine.state.stack})
 
-    def test_m28_opponent_ability_sweep_uncounterable_and_replacement_hook(self):
+    def test_opponent_ability_sweep_uncounterable_and_replacement_hook(self):
         engine = _make_engine("m28-sweep-hooks")
         _push_stack_item(engine, stack_id="h1", ref="H1", kind="activated_ability", controller="B")
         _push_stack_item(
@@ -393,7 +393,7 @@ class OpponentAbilitySweepTests(unittest.TestCase):
             )
         )
 
-    def test_m28_opponent_ability_sweep_wrong_actor_rejected_and_preserves_hash(self):
+    def test_opponent_ability_sweep_wrong_actor_rejected_and_preserves_hash(self):
         engine = _make_engine("m28-sweep-auth")
         _push_stack_item(
             engine,
@@ -445,7 +445,7 @@ class OpponentAbilitySweepTests(unittest.TestCase):
             )
         self.assertEqual(before_hash, authoritative_state_hash(engine.state))
 
-    def test_m28_opponent_ability_sweep_replay_load_hash_determinism(self):
+    def test_opponent_ability_sweep_replay_load_hash_determinism(self):
         engine_a = _make_engine("m28-sweep-replay")
         for idx, (kind, seat) in enumerate(
             (
@@ -501,7 +501,7 @@ class OpponentAbilitySweepTests(unittest.TestCase):
 
 
 class AlternatePtPumpTests(unittest.TestCase):
-    def test_m28_alternate_pt_pump_template_strict_and_fail_closed(self):
+    def test_alternate_pt_pump_template_strict_and_fail_closed(self):
         result = alternate_pt_pump_template(
             "Target creature gets +2/-2 or -2/+2 until end of turn."
         )
@@ -547,7 +547,7 @@ class AlternatePtPumpTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(alternate_pt_pump_template(bad))
 
-    def test_m28_alternate_pt_pump_capabilities_and_descriptor_fail_closed(self):
+    def test_alternate_pt_pump_capabilities_and_descriptor_fail_closed(self):
         valid = alternate_pt_pump_effect(2)
         schema = alternate_pt_target_schema()
         self.assertEqual(2, validate_alternate_pt_pump_effect(valid))
@@ -604,7 +604,7 @@ class AlternatePtPumpTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             alternate_pt_pump_program_dependencies(replace_ns(program, target_schema=None))
 
-    def test_m28_alternate_pt_pump_both_branches_layer7c_and_eot_expiry(self):
+    def test_alternate_pt_pump_both_branches_layer7c_and_eot_expiry(self):
         for choice, expected_pt in (("+2/-2", (5, 1)), ("-2/+2", (1, 5))):
             with self.subTest(choice=choice):
                 engine = _make_engine(f"m28-pump-{choice}")
@@ -644,7 +644,7 @@ class AlternatePtPumpTests(unittest.TestCase):
                     ],
                 )
 
-    def test_m28_alternate_pt_pump_no_silent_default_and_wrong_actor_preserves_hash(self):
+    def test_alternate_pt_pump_no_silent_default_and_wrong_actor_preserves_hash(self):
         engine = _make_engine("m28-pump-auth")
         target = _add_creature(engine, object_id="c1", ref="C1", owner="B", power="3", toughness="3")
         before_hash = authoritative_state_hash(engine.state)
@@ -672,7 +672,7 @@ class AlternatePtPumpTests(unittest.TestCase):
                 self.assertEqual(before_hash, authoritative_state_hash(engine.state))
                 self.assertEqual([], engine.state.continuous_effects)
 
-    def test_m28_alternate_pt_pump_fizzles_on_departed_phased_or_noncreature(self):
+    def test_alternate_pt_pump_fizzles_on_departed_phased_or_noncreature(self):
         for case, kwargs in (
             ("graveyard", {"zone": "graveyard", "phased_out": False, "type_line": "Creature — Beast"}),
             ("phased_out", {"zone": "battlefield", "phased_out": True, "type_line": "Creature — Beast"}),
@@ -692,7 +692,7 @@ class AlternatePtPumpTests(unittest.TestCase):
                 self.assertIsNone(result)
                 self.assertEqual([], engine.state.continuous_effects)
 
-    def test_m28_alternate_pt_pump_requires_canonical_continuous_effects_ledger(self):
+    def test_alternate_pt_pump_requires_canonical_continuous_effects_ledger(self):
         engine = _make_engine("m28-pump-no-ledger")
         target = _add_creature(engine, object_id="c1", ref="C1", owner="B")
         engine.state.continuous_effects = None
@@ -706,7 +706,7 @@ class AlternatePtPumpTests(unittest.TestCase):
                 choice="-2/+2",
             )
 
-    def test_m28_alternate_pt_pump_choose_option_handler_integration(self):
+    def test_alternate_pt_pump_choose_option_handler_integration(self):
         handler = ChooseOptionHandler()
         engine = _make_engine("m28-pump-handler")
         target = _add_creature(engine, object_id="c1", ref="C1", owner="B")
@@ -769,7 +769,7 @@ class AlternatePtPumpTests(unittest.TestCase):
                 dict(completed.prepend_effects[0]),
             )
 
-    def test_m28_alternate_pt_pump_replay_load_and_rollback_hash(self):
+    def test_alternate_pt_pump_replay_load_and_rollback_hash(self):
         engine_a = _make_engine("m28-pump-replay")
         target_a = _add_creature(engine_a, object_id="c1", ref="C1", owner="C", power="2", toughness="4")
         engine_b = _round_trip_engine(engine_a)
@@ -814,7 +814,7 @@ class AlternatePtPumpTests(unittest.TestCase):
 
 
 class SourceTurnedFaceUpHookTests(unittest.TestCase):
-    def test_m28_bound_source_turned_face_up_hook_routing(self):
+    def test_bound_source_turned_face_up_hook_routing(self):
         valid_sweep_binding = SimpleNamespace(
             event=SimpleNamespace(value=TURN_FACE_UP_EVENT),
             variant="source_turned_face_up",

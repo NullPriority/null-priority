@@ -503,6 +503,13 @@ def _domain_capabilities(operation):
     # Handler registration alone cannot authorize these descriptors.
     if operation == "counter_opponent_abilities":
         return ("stack.counter.opponent_abilities",)
+    if operation == "bounce_power_counters":
+        return (
+            "permanent.return.owner_hand",
+            "counter.producer.fixed_effect",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+        )
     if operation == "return_uncast_random_hand_exile":
         from ..rules.random_hand_exile_cast import DEPENDENCIES
 

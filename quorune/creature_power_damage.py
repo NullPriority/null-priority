@@ -193,6 +193,9 @@ def validate_occurrence_power_snapshot(context, snapshot):
 def occurrence_power_trigger_context(host, program, event, context, departure_characteristics):
     if not any(occurrence_power_damage_in(program.effects)):
         return {}
+    from .rules import equipped_attack_bite
+    if equipped_attack_bite.is_equipped_attack_bite_program(program):
+        return equipped_attack_bite.capture_equipped_attack_bite_context(host, program, event, context)
     from .rules import turned_face_up_fight
 
     if turned_face_up_fight.COVERAGE in getattr(program, "coverage", ()):

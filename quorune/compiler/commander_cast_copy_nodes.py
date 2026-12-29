@@ -28,13 +28,58 @@ def commander_cast_copy_node(*, node_id, line, material_line, span,
         dependency_reason='Commander-cast spell copies need a resolution-time public count and immutable copy template',
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
 
+def counter_kinds_cast_copy_node(*, node_id, line, material_line, span,
+                                 capability_registry, capability_profile, residuals,
+                                 printed_card_types=()):
+    if not re.fullmatch(
+        r"When you cast this spell, copy it for each kind of counter among permanents you control\."
+        r" You may choose new targets for the copies\.",
+        " ".join(material_line.split()), re.I,
+    ):
+        return None
+    types = {value.casefold() for value in printed_card_types}
+    if types == {"land"}:
+        return None
+    from ..rules.all_kind_counter_shapes import (
+        COUNTER_KINDS_CAST_COPY_DEPENDENCIES,
+        COUNTER_KINDS_CAST_COPY_MECHANIC,
+        COUNTER_KINDS_CAST_COPY_TEMPLATE_ID,
+        counter_kinds_cast_copy_condition,
+        counter_kinds_cast_copy_instruction,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=COUNTER_KINDS_CAST_COPY_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event="spell.cast",
+        reason="Counter-kind cast copies require distinct positive counter kinds at resolution and canonical cast-spell copies",
+        template_id=COUNTER_KINDS_CAST_COPY_TEMPLATE_ID,
+        effects=(counter_kinds_cast_copy_instruction(),),
+        active_zone="stack",
+        event_condition=counter_kinds_cast_copy_condition(),
+        mechanics=(
+            COUNTER_KINDS_CAST_COPY_MECHANIC,
+            "cr-707-copying-objects",
+            "cr-115-targets",
+            "trigger-event-normalized-spell-cast",
+            "cr-603-handling-triggered-abilities",
+        ),
+    )
+
+
 def cast_source_copy_node(*, printed_card_types, source_name, **scope):
     """Lower the exact cast-origin copy production proved by the source line."""
     for compiler in (_attacking_source_cast_copy_node, _fixed_source_target_copy_node, _creature_set_spell_copy_node):
         node = compiler(source_name=source_name, **scope)
         if node is not None:
             return node
-    for compiler in (_paid_cast_spell_copy_node, _direct_cast_token_node, _cast_target_token_node):
+    for compiler in (_paid_cast_spell_copy_node, _direct_cast_token_node, _cast_target_token_node, counter_kinds_cast_copy_node):
         node = compiler(printed_card_types=printed_card_types, **scope)
         if node is not None:
             return node

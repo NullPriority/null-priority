@@ -57045,6 +57045,91 @@
     {
       "applicability": {
         "exclusions": [
+          "targeted returns",
+          "non-creature returns",
+          "other-controller selections",
+          "non-+1/+1 counters"
+        ],
+        "inputs": [
+          "optional or mandatory single controlled-creature return",
+          "battlefield trigger source identity",
+          "Layer 4/7 effective power snapshot"
+        ],
+        "outputs": [
+          "owner-hand return and canonical place_counters(+1/+1, max(0, power)) on live source incarnation"
+        ],
+        "summary": "Offer an untargeted return of a controlled creature to its owner's hand, capture its last-known effective power (negative clamped to zero), and place that many +1/+1 counters on the source permanent."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.return.owner_hand",
+        "counter.producer.fixed_effect",
+        "counter.placement.quantity_replacement",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires canonical owner-hand bounce, counter placement, counter replacement, and zone replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "choice.controller.bounce_creature_lki_power_counters",
+      "implementation_components": [
+        "quorune.compiler.bounce_power_counters_templates.bounce_power_counters_template",
+        "quorune.compiler.bounce_power_counters_templates.bounce_power_counters_trigger_template",
+        "quorune.rules.bounce_power_counters.resolve_bounce_power_counters",
+        "quorune.rules.bounce_power_counters.prepare_bounce_power_counters",
+        "quorune.rules.bounce_power_counters.complete_bounce_power_counters"
+      ],
+      "implementation_mutation_rationale": "Mutated event, zone, target, cost, limit, handler, version, controller, or counter name fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_bounce_power_counters.BouncePowerCountersEngineTests.test_counter_replacement_effect_is_preserved_bounce_power_counters",
+        "tests.test_bounce_power_counters.BouncePowerCountersEngineTests.test_source_already_left_battlefield_still_bounces_bounce_power_counters"
+      ],
+      "multiplayer_tests": [
+        "tests.test_bounce_power_counters.BouncePowerCountersEngineTests.test_multiplayer_owners_hand_preserved_bounce_power_counters"
+      ],
+      "negative_tests": [
+        "tests.test_bounce_power_counters.BouncePowerCountersUnitTests.test_template_compilation_and_negative_wordings_bounce_power_counters",
+        "tests.test_bounce_power_counters.BouncePowerCountersEngineTests.test_decline_and_no_other_creature_are_clean_noops_bounce_power_counters"
+      ],
+      "official_rules": [
+        "101.3",
+        "107.1b",
+        "109.5",
+        "110.2",
+        "400.3",
+        "400.7",
+        "603.5",
+        "608.2c",
+        "608.2h",
+        "614.1a"
+      ],
+      "positive_tests": [
+        "tests.test_bounce_power_counters.BouncePowerCountersEngineTests.test_accept_uses_lki_layer7_buffs_negative_clamp_and_zero_power_bounce_power_counters"
+      ],
+      "privacy_tests": [
+        "tests.test_bounce_power_counters.BouncePowerCountersEngineTests.test_wrong_actor_invalid_selection_rollback_privacy_and_replay_bounce_power_counters"
+      ],
+      "replay_tests": [
+        "tests.test_bounce_power_counters.BouncePowerCountersEngineTests.test_wrong_actor_invalid_selection_rollback_privacy_and_replay_bounce_power_counters"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "targeted, hidden-zone, or other-controller selections",
           "dynamic bounds, reflexive triggers, and unrepresented payment results"
         ],

@@ -1362,6 +1362,13 @@ def _apply_destroy_selected_and_reward_source(
 
 
 HANDLERS = {
+    'bounce_power_counters': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.bounce_power_counters', fromlist=('resolve_bounce_power_counters',),
+    ).resolve_bounce_power_counters(
+        host, effect, actor=actor, selected_ref=effect.get('selected_ref'),
+        source_object_id=effect.get('source_object_id'),
+        source_logical_object_id=effect.get('source_logical_object_id'), reason=reason,
+    ),
     'control_next_turn': _apply_control_next_turn,
     'counter_opponent_abilities': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_ability_sweep', fromlist=('apply_counter_opponent_abilities',),

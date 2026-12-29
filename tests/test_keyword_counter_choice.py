@@ -94,7 +94,7 @@ def _register_control(cls, engine, card):
 
 
 class KeywordCounterChoiceUnitTests(unittest.TestCase):
-    def test_kcc_m28_parser_accepts_compact_and_repeated_n_way_forms(self):
+    def test_kcc_parser_accepts_compact_and_repeated_n_way_forms(self):
         self.assertEqual(
             ("first strike", "vigilance", "lifelink"),
             parse_keyword_counter_choice_clause("a first strike, vigilance, or lifelink counter"),
@@ -137,7 +137,7 @@ class KeywordCounterChoiceUnitTests(unittest.TestCase):
             ),
         )
 
-    def test_kcc_m28_parser_and_spec_fail_closed_on_malformed_inputs(self):
+    def test_kcc_parser_and_spec_fail_closed_on_malformed_inputs(self):
         bad_clauses = (
             "",
             "a flying counter",
@@ -187,7 +187,7 @@ class KeywordCounterChoiceUnitTests(unittest.TestCase):
                 with self.assertRaises(KeywordCounterError):
                     KeywordCounterChoiceSpec.from_dict(bad_dict)
 
-    def test_kcc_m28_template_compilation_closure_and_capabilities(self):
+    def test_kcc_template_compilation_closure_and_capabilities(self):
         tpl = fixed_reanimation_keyword_counter_choice_template(NIGHT_CH2_BODY)
         self.assertIsInstance(tpl, FixedReanimationKeywordCounterChoiceTemplate)
         template_id, effects, target_schema, mechanics = tpl.compiled()
@@ -286,7 +286,7 @@ class KeywordCounterChoiceUnitTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_reanimation_keyword_counter_choice(bad_effect, materialized=False)
 
-    def test_kcc_m28_mutation_dropping_choice_option_is_killed(self):
+    def test_kcc_mutation_dropping_choice_option_is_killed(self):
         tpl = fixed_reanimation_keyword_counter_choice_template(NIGHT_CH2_BODY)
         self.assertIsNotNone(tpl)
         original = FixedReanimationKeywordCounterChoiceTemplate.compiled
@@ -356,7 +356,7 @@ class KeywordCounterChoiceNativeTests(InheritedNativeFixture, unittest.TestCase)
             effect["target_snapshot"] = target_snapshot
         return effect
 
-    def test_kcc_m28_pinned_db_cards_share_parser_leaf_and_saga_ch1_is_exact(self):
+    def test_kcc_pinned_db_cards_share_parser_leaf_and_saga_ch1_is_exact(self):
         tizerus = self.pinned_db.lookup("Tizerus Charger", fuzzy=False)
         self.assertIn("your choice of " + TIZERUS_CHOICE, tizerus.oracle_text)
         self.assertEqual(
@@ -391,7 +391,7 @@ class KeywordCounterChoiceNativeTests(InheritedNativeFixture, unittest.TestCase)
             self.assertIn(VIVIEN_PLUS_CHOICE, rec.oracle_text)
             self.assertEqual(expected, parse_keyword_counter_choice_clause(VIVIEN_PLUS_CHOICE))
 
-    def test_kcc_m28_explicit_choice_all_branches_multiplayer_rollback_and_replay(self):
+    def test_kcc_explicit_choice_all_branches_multiplayer_rollback_and_replay(self):
         for chosen, expected_ability in (
             ("first strike", "First Strike"),
             ("vigilance", "Vigilance"),
@@ -472,7 +472,7 @@ class KeywordCounterChoiceNativeTests(InheritedNativeFixture, unittest.TestCase)
                     authoritative_state_hash(replayed.state),
                 )
 
-    def test_kcc_m28_counter_replacement_doubling_and_prohibition(self):
+    def test_kcc_counter_replacement_doubling_and_prohibition(self):
         # Real Doubling Season doubles the chosen keyword counter via canonical place_counters.
         s = self.session(7902001)
         doubling = self.add(s.engine, "Doubling Season", seat="A", zone="battlefield", ref="BF-DBL")
@@ -524,7 +524,7 @@ class KeywordCounterChoiceNativeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual("battlefield", current2.zone)
         self.assertEqual(0, current2.counters.get("vigilance", 0))
 
-    def test_kcc_m28_zone_redirect_and_stale_snapshot_skip_choice(self):
+    def test_kcc_zone_redirect_and_stale_snapshot_skip_choice(self):
         # Real Containment Priest redirects uncast creature entry to exile -> no choice offered, no counter.
         s = self.session(7903001)
         priest = self.add(s.engine, "Containment Priest", seat="B", zone="battlefield", ref="BF-PRIEST")

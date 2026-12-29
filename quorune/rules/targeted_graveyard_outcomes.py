@@ -37,6 +37,12 @@ def targeted_graveyard_outcome_schema(spec: TargetedGraveyardExileOutcomeSpec) -
         from .event_player_targets import damaged_player_graveyard_schema
 
         return {**damaged_player_graveyard_schema(), 'up_to': 0, DAMAGE_TARGET_BOUND_FIELD: 1}
+    if spec.scope is GraveyardExileTargetScope.UP_TO_ONE_OPPONENT_CREATURE:
+        target = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CREATURE_CARD, owner_relation='opponent')
+        schema = dict(target.to_target_schema())
+        del schema['count']
+        schema['up_to'] = 1
+        return schema
     target = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CARD, owner_relation='any')
     schema = dict(target.to_target_schema())
     if spec.scope.minimum == 0:
@@ -124,6 +130,8 @@ def targeted_graveyard_outcome_payload_dependencies(effect) -> tuple[str, ...]:
         return (*dependencies, 'token.creation.fixed_definition', 'zone.draw.library_to_hand')
     if outcome is CreatureExileOutcome.CREATE_ONE_FOOD:
         return (*dependencies, 'token.creation.fixed_definition', 'life.change.effect')
+    if outcome is CreatureExileOutcome.CREATE_SOURCE_COPY:
+        return (*dependencies, 'token.creation.fixed_copy')
     return (*dependencies, 'life.change.effect')
 
 
@@ -206,6 +214,11 @@ def _commit_targeted_graveyard_exile_batch(host, intent) -> tuple[int, int]:
         raise GameRuleError('Creature exile outcome needs distinct physical graveyard cards')
     if intent.result.scope.same_graveyard and len({card.owner for card in cards}) != 1:
         raise GameRuleError('Creature exile outcome requires cards from one graveyard')
+    if intent.result.scope is GraveyardExileTargetScope.UP_TO_ONE_OPPONENT_CREATURE:
+        from ..team import TeamLedger
+        teams = TeamLedger.read(host.state)
+        if any(not teams.are_opponents(intent.actor, card.owner) for card in cards):
+            raise GameRuleError('Opponent graveyard exile requires cards owned by opponents')
     if intent.damaged_player is not None and any(card.owner != intent.damaged_player for card in cards):
         raise GameRuleError('Damage-linked exile requires the damaged player’s graveyard')
     moved = host._move_cards_simultaneously(
@@ -246,6 +259,14 @@ def creature_exile_followup(spec: TargetedGraveyardExileOutcomeSpec, count: int)
         return quantity_followup_from_count(life, count)
     if spec.outcome is CreatureExileOutcome.DRAIN_TWO_ONCE:
         return CommittedQuantityFollowup((FrozenMap({'op': 'drain_each_opponent', 'amount': 2}),))
+    if spec.outcome is CreatureExileOutcome.CREATE_SOURCE_COPY:
+        from ..token_copy_recipes import TokenCopyRecipeSpec
+        return CommittedQuantityFollowup((FrozenMap({
+            'op': 'create_token',
+            'controller': '$controller',
+            'quantity': 1,
+            'copy_spec': TokenCopyRecipeSpec('source').to_dict(),
+        }),))
 
     from ..fixed_token_production import clue_token_effect, food_token_effect
 

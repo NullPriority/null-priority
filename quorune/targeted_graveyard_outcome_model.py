@@ -8,6 +8,7 @@ from enum import StrEnum
 class GraveyardExileTargetScope(StrEnum):
     ONE = 'one'
     UP_TO_ONE = 'up_to_one'
+    UP_TO_ONE_OPPONENT_CREATURE = 'up_to_one_opponent_creature'
     UP_TO_TWO = 'up_to_two'
     UP_TO_TWO_SAME_GRAVEYARD = 'up_to_two_same_graveyard'
     UP_TO_DEALT_DAMAGE = 'up_to_dealt_damage'
@@ -32,6 +33,7 @@ class CreatureExileOutcome(StrEnum):
     GAIN_ONE_PER_CREATURE = 'gain_one_per_creature'
     CREATE_ONE_CLUE = 'create_one_clue'
     CREATE_ONE_FOOD = 'create_one_food'
+    CREATE_SOURCE_COPY = 'create_source_copy'
     COUNTERS_AND_LIFE_FROM_PARTITION = 'counters_and_life_from_partition'
 
 
@@ -42,6 +44,7 @@ _OUTCOMES_BY_SCOPE = {
     )),
     GraveyardExileTargetScope.UP_TO_TWO: frozenset((CreatureExileOutcome.GAIN_ONE_PER_CREATURE,)),
     GraveyardExileTargetScope.UP_TO_TWO_SAME_GRAVEYARD: frozenset((CreatureExileOutcome.DRAIN_TWO_ONCE,)),
+    GraveyardExileTargetScope.UP_TO_ONE_OPPONENT_CREATURE: frozenset((CreatureExileOutcome.CREATE_SOURCE_COPY,)),
 }
 
 

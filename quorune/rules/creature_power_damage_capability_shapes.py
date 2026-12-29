@@ -341,6 +341,10 @@ def occurrence_power_damage_runtime_dependencies(program):
 
         if owners := blocked_damage_requirements(program):
             return owners
+    if leaves and program.event == "creature.attacks":
+        from .equipped_attack_bite import equipped_attack_bite_program_dependencies
+        if owners := equipped_attack_bite_program_dependencies(program):
+            return owners
     if owners := runtime_requirements(program, leaves):
         return owners
     if not leaves:
@@ -586,6 +590,9 @@ def fixed_creature_power_damage_node_capabilities(
     if effect.get("source") == effect.get("target") == "$target.0":
         return _targeted_self_bite_capabilities(effect, target_schema) if len(effects) == 1 else ()
     if effect.get("schema_version") == OCCURRENCE_POWER_DAMAGE_VERSION:
+        from .equipped_attack_bite import equipped_attack_bite_node_capabilities
+        if owners := equipped_attack_bite_node_capabilities(effects, target_schema, mechanics):
+            return owners
         return _occurrence_power_damage_capabilities(effect, target_schema, mechanics) if len(effects) == 1 else ()
     try:
         multiplier = creature_power_damage_multiplier(effect)

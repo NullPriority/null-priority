@@ -100,12 +100,12 @@ def _extended_registry_with_static_exile() -> CapabilityRegistry:
         implementation_mutation_rationale=(
             "Removing turn_sequence, incarnation, live-source, or reciprocal attachment checks breaks rulings."
         ),
-        positive_tests=["test_static_damage_death_exile_m28"],
-        negative_tests=["test_static_damage_death_exile_m28"],
-        interaction_tests=["test_static_damage_death_exile_m28"],
-        multiplayer_tests=["test_static_damage_death_exile_m28"],
+        positive_tests=["test_static_damage_death_exile"],
+        negative_tests=["test_static_damage_death_exile"],
+        interaction_tests=["test_static_damage_death_exile"],
+        multiplayer_tests=["test_static_damage_death_exile"],
         privacy_tests=[],
-        replay_tests=["test_static_damage_death_exile_m28"],
+        replay_tests=["test_static_damage_death_exile"],
     )
     return build_registry_from_entries([entry], replace_existing=False, evidence_fingerprint="0" * 64)
 

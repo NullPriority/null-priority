@@ -196,6 +196,17 @@ def _collect_spell_cast_copy_source_information(
         gravestorm_program_dependencies(program)
         from ..event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
         result[EVENT_SPELL_COPY_CONTEXT] = capture_gravestorm_cast_source(host,source,stack_context).to_dict()
+    from .all_kind_counter_shapes import (
+        COUNTER_KINDS_CAST_COPY_FIELD,
+        capture_counter_kinds_cast_copy_source,
+        counter_kinds_cast_copy_program_dependencies,
+    )
+    if any(COUNTER_KINDS_CAST_COPY_FIELD in effect for effect in program.effects):
+        if event != 'spell.cast' or active_zone != 'stack':
+            raise ValueError('Counter-kind cast copy requires its source spell cast')
+        counter_kinds_cast_copy_program_dependencies(program)
+        from ..event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
+        result[EVENT_SPELL_COPY_CONTEXT] = capture_counter_kinds_cast_copy_source(host, source, stack_context).to_dict()
     from .demonstrate import DEMONSTRATE_FIELD, demonstrate_program_dependencies, capture_demonstrate_cast_source
     if any(DEMONSTRATE_FIELD in effect for effect in program.effects):
         if event != 'spell.cast' or active_zone != 'stack':

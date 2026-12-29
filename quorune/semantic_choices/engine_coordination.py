@@ -455,6 +455,8 @@ class SemanticChoiceCoordinationMixin(
             from ..rules.combat_enchantment_copy import bind_choice as bind_combat_enchantment_copy
             effect = bind_combat_enchantment_copy(self, item, effect)
             effect = bind_gravestorm_instruction(self,item,effect)
+            from ..rules.all_kind_counter_shapes import bind_counter_kinds_cast_copy_instruction
+            effect = bind_counter_kinds_cast_copy_instruction(self, item, effect)
             if effect.get('op') == RECRUIT_OPERATION:
                 effect = bind_recruit_instruction(item, effect, self.semantics.get(item.semantic_key))
             effect = bind_connive_instruction(self, item, effect)

@@ -335,6 +335,7 @@ def collect_event_query_requirements(program: Any, mods: Mapping[str, Any]):
         (mods["_m2_rules_per_player_target_sets"].per_player_target_runtime_dependencies,program,'per_player_targets'),
         (mods["_m2_rules_reanimation_entry_counters"].reanimation_entry_counter_runtime_dependencies,program,'reanimation_entry_counters'),
         (mods["_m2_rules_keyword_counter_choice"].reanimation_keyword_counter_choice_runtime_dependencies,program,'keyword_counter_choice'),
+        (mods["_m2_rules_all_kind_counter_shapes"].counter_kinds_cast_copy_program_dependencies,program,'counter_kinds_cast_copy'),
         (mods["_m2_rules_eot_subtype_combat_damage"].eot_subtype_combat_damage_runtime_dependencies,program,'eot_subtype_combat_damage'),
         (mods["_m2_compiler_turned_face_up_effects"].source_turned_face_up_runtime_dependencies,program,'source_turned_face_up'),
         (mods["_m2_rules_opponent_ability_sweep"].opponent_ability_sweep_program_dependencies,program,'opponent_ability_sweep'),

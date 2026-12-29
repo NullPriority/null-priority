@@ -1186,11 +1186,26 @@ def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, truste
     tfu_caps, tfu_mechs = source_turned_face_up_trigger_closure(
         binding=binding, effects=effects, target_schema=target_schema, mechanics=mechanics,
     )
+    from ..rules.bounce_power_counters import (
+        MECHANIC as BOUNCE_POWER_COUNTERS_MECHANIC,
+        bounce_power_counters_node_capabilities,
+    )
+    bpc_caps = (
+        bounce_power_counters_node_capabilities(effects, target_schema)
+        if BOUNCE_POWER_COUNTERS_MECHANIC in mechanics else ()
+    )
+    bpc_mechs = (
+        {m for m in mechanics if m in {
+            BOUNCE_POWER_COUNTERS_MECHANIC, "cr-107-numbers-and-symbols", "cr-400-zones",
+            "cr-608-resolving-spells-and-abilities", "return-to-owner-hand",
+        }}
+        if bpc_caps else set()
+    )
     extra_mechs = (
-        frozenset(trusted_mechanics) | tfu_mechs
+        frozenset(trusted_mechanics) | tfu_mechs | bpc_mechs
         | ({TARGET_EACH_KIND_INCREMENT_MECHANIC} if each_kind_caps else set())
     )
-    return (*each_kind_caps, *tfu_caps), extra_mechs if (tfu_mechs or each_kind_caps) else trusted_mechanics
+    return (*each_kind_caps, *tfu_caps, *bpc_caps), extra_mechs if (tfu_mechs or bpc_mechs or each_kind_caps) else trusted_mechanics
 
 
 def fixed_typed_event_effect_trigger_node(

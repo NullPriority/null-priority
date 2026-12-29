@@ -3,131 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures"
-        ],
-        "summary": "Stage B verified capability spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures (p2_sb_275)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_275.TestP2Sb275.test_unseal_return_rejects_noncreature_and_auto_continues_empty_p2_sb_275.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures",
-      "implementation_components": [
-        "quorune.semantic_runtime.tokens_counters_unseal_elrond_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_275.TestP2Sb275.test_unseal_mill_and_return_two_creatures_p2_sb_275.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_unseal_mill_and_return_two_creatures_p2_sb_275",
-        "test_unseal_return_rejects_noncreature_and_auto_continues_empty_p2_sb_275"
-      ],
-      "multiplayer_tests": [
-        "test_unseal_mill_and_return_two_creatures_p2_sb_275"
-      ],
-      "negative_tests": [
-        "test_unseal_return_rejects_noncreature_and_auto_continues_empty_p2_sb_275"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_unseal_mill_and_return_two_creatures_p2_sb_275"
-      ],
-      "privacy_tests": [
-        "test_unseal_mill_and_return_two_creatures_p2_sb_275"
-      ],
-      "replay_tests": [
-        "test_unseal_mill_and_return_two_creatures_p2_sb_275"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.unstable_experiment.target_draw_optional_connive"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.unstable_experiment.target_draw_optional_connive"
-        ],
-        "summary": "Stage B verified capability spell.unstable_experiment.target_draw_optional_connive (p2_sb_198)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_198.TestP2Sb198.test_unstable_experiment_draw_and_connive_nonland_p2_sb_198.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.unstable_experiment.target_draw_optional_connive",
-      "implementation_components": [
-        "quorune.semantic_runtime.static_control_06_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_198.TestP2Sb198.test_unstable_experiment_connive_land_no_counter_p2_sb_198.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_unstable_experiment_connive_land_no_counter_p2_sb_198",
-        "test_unstable_experiment_draw_and_connive_nonland_p2_sb_198",
-        "test_unstable_experiment_opponent_draw_no_creature_p2_sb_198"
-      ],
-      "multiplayer_tests": [
-        "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
-      ],
-      "negative_tests": [
-        "test_unstable_experiment_draw_and_connive_nonland_p2_sb_198"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
-      ],
-      "privacy_tests": [
-        "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
-      ],
-      "replay_tests": [
-        "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -2826,6 +2701,84 @@
         "negative",
         "positive",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "opponent permanents",
+          "zero-count entries",
+          "phased-out or off-battlefield objects",
+          "pure land cards"
+        ],
+        "inputs": [
+          "spell.cast event on stack",
+          "battlefield permanents controlled by actor with positive integer counter maps"
+        ],
+        "outputs": [
+          "N uncast spell copies of the original spell preserving original targets for optional retarget"
+        ],
+        "summary": "On casting a spell, snapshot distinct positive counter kinds across controlled battlefield permanents and copy the spell that many times with optional retarget."
+      },
+      "blockers": [],
+      "dependencies": [
+        "stack.copy.cast_event_spell",
+        "trigger.event.normalized_spell_cast",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Requires cast-event spell copy, cast event, fixed trigger effect, and APNAP placement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "stack.copy.controller_permanent_counter_kinds",
+      "implementation_components": [
+        "quorune.compiler.commander_cast_copy_nodes.counter_kinds_cast_copy_node",
+        "quorune.rules.all_kind_counter_shapes.controller_permanent_counter_kinds",
+        "quorune.rules.all_kind_counter_shapes.controller_permanent_counter_kind_count",
+        "quorune.rules.all_kind_counter_shapes.bind_counter_kinds_cast_copy_instruction",
+        "quorune.semantic_choices.gravestorm.prepare_counter_kinds_cast_copy"
+      ],
+      "implementation_mutation_rationale": "Total-counter mutant is killed by duplicate-kind witness across multiple permanents.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_counter_kinds_cast_copy.CounterKindsContractAndBindingTests.test_resolution_time_snapshot_and_copy_preparation_with_zero_one_three"
+      ],
+      "multiplayer_tests": [
+        "tests.test_counter_kinds_cast_copy.CounterKindsCountTests.test_opponent_zero_phased_out_and_off_battlefield_counters_are_ignored"
+      ],
+      "negative_tests": [
+        "tests.test_counter_kinds_cast_copy.CounterKindsCountTests.test_opponent_zero_phased_out_and_off_battlefield_counters_are_ignored",
+        "tests.test_counter_kinds_cast_copy.CounterKindsCountTests.test_malformed_controller_and_counter_maps_fail_closed",
+        "tests.test_counter_kinds_cast_copy.CounterKindsCompilerTests.test_nearby_non_matching_wordings_and_land_only_fail_closed"
+      ],
+      "official_rules": [
+        "122.1",
+        "603.2",
+        "603.3",
+        "608.2h",
+        "702.26b",
+        "707.10"
+      ],
+      "positive_tests": [
+        "tests.test_counter_kinds_cast_copy.CounterKindsCountTests.test_zero_one_and_three_distinct_kinds_with_duplicates_counted_once",
+        "tests.test_counter_kinds_cast_copy.CounterKindsContractAndBindingTests.test_resolution_time_snapshot_and_copy_preparation_with_zero_one_three"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_counter_kinds_cast_copy.CounterKindsContractAndBindingTests.test_resolution_time_snapshot_and_copy_preparation_with_zero_one_three"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
       "status": "trusted",
@@ -5634,15 +5587,15 @@
       "implementation_mutation_rationale": "Mutating descriptor fields, schema version, player token, or actor fails closed and preserves authoritative state hash.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_uncounterable_and_replacement_hook"
+        "tests.test_opponent_ability_and_alt_pump.OpponentAbilitySweepTests.test_opponent_ability_sweep_uncounterable_and_replacement_hook"
       ],
       "multiplayer_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_team_isolation_leaves_teammate_untouched"
+        "tests.test_opponent_ability_and_alt_pump.OpponentAbilitySweepTests.test_opponent_ability_sweep_team_isolation_leaves_teammate_untouched"
       ],
       "negative_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_template_strict_and_fail_closed",
-        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_capabilities_and_descriptor_fail_closed",
-        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_wrong_actor_rejected_and_preserves_hash"
+        "tests.test_opponent_ability_and_alt_pump.OpponentAbilitySweepTests.test_opponent_ability_sweep_template_strict_and_fail_closed",
+        "tests.test_opponent_ability_and_alt_pump.OpponentAbilitySweepTests.test_opponent_ability_sweep_capabilities_and_descriptor_fail_closed",
+        "tests.test_opponent_ability_and_alt_pump.OpponentAbilitySweepTests.test_opponent_ability_sweep_wrong_actor_rejected_and_preserves_hash"
       ],
       "official_rules": [
         "603.2",
@@ -5652,11 +5605,11 @@
         "701.5b"
       ],
       "positive_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_filters_spells_own_and_mana_abilities"
+        "tests.test_opponent_ability_and_alt_pump.OpponentAbilitySweepTests.test_opponent_ability_sweep_filters_spells_own_and_mana_abilities"
       ],
       "privacy_tests": [],
       "replay_tests": [
-        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_replay_load_hash_determinism"
+        "tests.test_opponent_ability_and_alt_pump.OpponentAbilitySweepTests.test_opponent_ability_sweep_replay_load_hash_determinism"
       ],
       "required_evidence": [
         "positive",
@@ -56346,14 +56299,14 @@
       "implementation_mutation_rationale": "Non-canonical types, plurals, altered clauses, extra tails, noncombat damage, planeswalker/battle hits, wrong target controller, and expired turns all fail closed.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_lki_after_departure_and_blink_eot_subtype_combat_damage"
+        "tests.test_eot_subtype_combat_damage.EotSubtypeCombatDamageEngineTests.test_lki_after_departure_and_blink_eot_subtype_combat_damage"
       ],
       "multiplayer_tests": [
-        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_multiplayer_any_player_and_target_revalidation_eot_subtype_combat_damage"
+        "tests.test_eot_subtype_combat_damage.EotSubtypeCombatDamageEngineTests.test_multiplayer_any_player_and_target_revalidation_eot_subtype_combat_damage"
       ],
       "negative_tests": [
-        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_negative_filters_and_turn_expiration_eot_subtype_combat_damage",
-        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageUnitTests.test_program_and_delayed_trigger_invariants_eot_subtype_combat_damage"
+        "tests.test_eot_subtype_combat_damage.EotSubtypeCombatDamageEngineTests.test_negative_filters_and_turn_expiration_eot_subtype_combat_damage",
+        "tests.test_eot_subtype_combat_damage.EotSubtypeCombatDamageUnitTests.test_program_and_delayed_trigger_invariants_eot_subtype_combat_damage"
       ],
       "official_rules": [
         "120.3",
@@ -56368,14 +56321,14 @@
         "613.1d"
       ],
       "positive_tests": [
-        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_schedule_layer4_subtype_and_live_noncombat_damage_eot_subtype_combat_damage",
-        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageUnitTests.test_card_db_saga_chapters_eot_subtype_combat_damage"
+        "tests.test_eot_subtype_combat_damage.EotSubtypeCombatDamageEngineTests.test_schedule_layer4_subtype_and_live_noncombat_damage_eot_subtype_combat_damage",
+        "tests.test_eot_subtype_combat_damage.EotSubtypeCombatDamageUnitTests.test_card_db_saga_chapters_eot_subtype_combat_damage"
       ],
       "privacy_tests": [
-        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_replay_rollback_and_privacy_eot_subtype_combat_damage"
+        "tests.test_eot_subtype_combat_damage.EotSubtypeCombatDamageEngineTests.test_replay_rollback_and_privacy_eot_subtype_combat_damage"
       ],
       "replay_tests": [
-        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_replay_rollback_and_privacy_eot_subtype_combat_damage"
+        "tests.test_eot_subtype_combat_damage.EotSubtypeCombatDamageEngineTests.test_replay_rollback_and_privacy_eot_subtype_combat_damage"
       ],
       "required_evidence": [
         "positive",
@@ -73711,6 +73664,75 @@
       ],
       "replay_tests": [
         "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "creatures attacking other players or removed from combat before resolution"
+        ],
+        "inputs": [
+          "resolving Sentry Bot ETB triggered ability stack item"
+        ],
+        "outputs": [
+          "canonical player energy counter gain matching current attacker count"
+        ],
+        "summary": "When Sentry Bot enters, controller gets {E} equal to the number of creatures attacking them as the ability resolves (ruling 66166)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_player_effect",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_combat_energy_auto_continues_when_below_3_p2_sb_60.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.sentry_bot_energy_per_attacker",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_53",
+        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyHandler",
+        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyIntent",
+        "quorune.semantic_runtime.tokens_counters_12_runtime.execute_sentry_bot_etb_energy_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_etb_energy_counts_attackers_at_resolution_p2_sb_60.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
+      ],
+      "multiplayer_tests": [
+        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
+      ],
+      "negative_tests": [
+        "test_combat_energy_auto_continues_when_below_3_p2_sb_60"
+      ],
+      "official_rules": [
+        "107.14",
+        "122.1c",
+        "603.2",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_oracle_hashes_and_registry_registration_p2_sb_60"
+      ],
+      "replay_tests": [
+        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
       ],
       "required_evidence": [
         "positive",
