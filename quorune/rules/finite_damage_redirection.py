@@ -14,15 +14,21 @@ FINITE_DAMAGE_REDIRECTION_TEMPLATE = "fixed-next-point-damage-redirection-v1"
 _ANY_TARGET_PREDICATE = "player_or_creature_or_planeswalker"
 
 
-def finite_damage_redirection_instruction(*, subject: str = "$source"):
-    if subject not in {"$source", "$attached"}:
-        raise ValueError("One-point damage redirection requires a source or attached subject")
+def finite_damage_redirection_instruction(
+    *, subject: str = "$source", destination: str = "$target.0", maximum_damage: int = 1,
+):
+    if subject not in {"$source", "$attached", "$target.0"}:
+        raise ValueError("One-point damage redirection requires a closed subject")
+    if destination not in {"$target.0", "$source", "$controller"}:
+        raise ValueError("One-point damage redirection requires a closed destination")
+    if type(maximum_damage) is not int or maximum_damage != 1:
+        raise ValueError("One-point damage redirection requires maximum_damage == 1")
     return {
         "op": "create_damage_redirection",
         "source": "$source",
         "subject": subject,
-        "destination": "$target.0",
-        "maximum_damage": 1,
+        "destination": destination,
+        "maximum_damage": maximum_damage,
     }
 
 
@@ -34,6 +40,18 @@ def finite_damage_redirection_target():
 
 def finite_damage_redirection_any_creature_target():
     return DirectPermanentTargetSpec(types_any=("creature",)).to_target_schema()
+
+
+def finite_damage_redirection_legendary_creature_you_control_target():
+    return DirectPermanentTargetSpec(
+        types_any=("creature",), supertypes_all=("legendary",), controller_relation="you",
+    ).to_target_schema()
+
+
+def finite_damage_redirection_white_creature_target():
+    return DirectPermanentTargetSpec(
+        types_any=("creature",), colors_all=("W",),
+    ).to_target_schema()
 
 
 def finite_damage_redirection_any_target():
@@ -49,23 +67,33 @@ def _allowed_finite_damage_redirection_shapes():
     return (
         (
             {"text": "{0}", "generic": 0, "white": 0},
-            finite_damage_redirection_instruction(subject="$source"),
+            finite_damage_redirection_instruction(subject="$source", destination="$target.0"),
             finite_damage_redirection_target(),
         ),
         (
             {"text": "{1}{W}", "generic": 1, "white": 1},
-            finite_damage_redirection_instruction(subject="$source"),
+            finite_damage_redirection_instruction(subject="$source", destination="$target.0"),
             finite_damage_redirection_any_creature_target(),
         ),
         (
             {"text": "{1}{W}", "generic": 1, "white": 1},
-            finite_damage_redirection_instruction(subject="$source"),
+            finite_damage_redirection_instruction(subject="$source", destination="$target.0"),
             finite_damage_redirection_any_target(),
         ),
         (
             {"text": "{1}{W}", "generic": 1, "white": 1},
-            finite_damage_redirection_instruction(subject="$attached"),
+            finite_damage_redirection_instruction(subject="$attached", destination="$target.0"),
             finite_damage_redirection_any_target(),
+        ),
+        (
+            {"text": "{1}", "generic": 1, "white": 0},
+            finite_damage_redirection_instruction(subject="$target.0", destination="$controller"),
+            finite_damage_redirection_legendary_creature_you_control_target(),
+        ),
+        (
+            {"text": "{W}", "generic": 0, "white": 1},
+            finite_damage_redirection_instruction(subject="$target.0", destination="$source"),
+            finite_damage_redirection_white_creature_target(),
         ),
     )
 

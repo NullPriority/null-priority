@@ -568,6 +568,60 @@ _PAID_FINITE_REDIRECTION_CARDS = (
             "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
         },
     },
+    {
+        "oracle_id": "7d84e667-2f14-437c-be4f-161b98d59341",
+        "name": "Vassal's Duty",
+        "mana_cost": "{3}{W}",
+        "cmc": 4.0,
+        "type_line": "Enchantment",
+        "oracle_text": "{1}: The next 1 damage that would be dealt to target legendary creature you control this turn is dealt to you instead.",
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["W"],
+        "color_identity": ["W"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2004-10-01",
+        "faces": [],
+        "legalities": {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+        },
+    },
+    {
+        "oracle_id": "45f3b9f2-3fce-4f91-bcbd-de069e5f9e4c",
+        "name": "Daughter of Autumn",
+        "mana_cost": "{2}{G}{G}",
+        "cmc": 4.0,
+        "type_line": "Legendary Creature \u2014 Avatar",
+        "oracle_text": "{W}: The next 1 damage that would be dealt to target white creature this turn is dealt to Daughter of Autumn instead.",
+        "power": "2",
+        "toughness": "4",
+        "loyalty": None,
+        "defense": None,
+        "colors": ["G"],
+        "color_identity": ["G", "W"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "1995-10-01",
+        "faces": [],
+        "legalities": {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+        },
+    },
 )
 
 
@@ -661,16 +715,64 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual([], game.state.damage_redirections)
         self.replay(game, load=True)
 
+    def test_vassals_duty_redirects_one_damage_from_owned_legendary_to_controller_and_replays(self):
+        game = self.session(6145604)
+        source = self.add(game.engine, "Vassal's Duty")
+        legend = self.add(game.engine, "Isamaru, Hound of Konda", ref="vassal-own-legend")
+        nonlegend = self.add(game.engine, "Grizzly Bears", ref="vassal-own-nonlegend")
+        opposing_legend = self.add(game.engine, "Isamaru, Hound of Konda", seat="B", ref="vassal-opposing-legend")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 1})
+        game.state.players["B"].mana_pool["R"] = 1
+        self.checkpoint(game)
+        self.reject(game, "A", self.activation(game, source, nonlegend.ref))
+        self.reject(game, "A", self.activation(game, source, opposing_legend.ref))
+        scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, legend.ref))
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "B", shock, [legend.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[legend.object_id].marked_damage)
+        self.assertEqual(39, game.state.players["A"].life)
+        self.assertEqual([], game.state.damage_redirections)
+        self.replay(game, load=True)
+
+    def test_daughter_of_autumn_redirects_one_damage_from_white_creature_to_self_and_replays(self):
+        game = self.session(6145605)
+        source = self.add(game.engine, "Daughter of Autumn")
+        white_target = self.add(game.engine, "Isamaru, Hound of Konda", seat="B", ref="autumn-white-target")
+        green_target = self.add(game.engine, "Grizzly Bears", ref="autumn-green-target")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"W": 1})
+        game.state.players["B"].mana_pool["R"] = 1
+        self.checkpoint(game)
+        self.reject(game, "A", self.activation(game, source, green_target.ref))
+        scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, white_target.ref))
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "B", shock, [white_target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((1, 1), (game.state.cards[white_target.object_id].marked_damage,
+                                  game.state.cards[source.object_id].marked_damage))
+        self.assertEqual([], game.state.damage_redirections)
+        self.replay(game, load=True)
+
     def test_paid_finite_redirection_rejects_unrepresented_variants(self):
         inquisitor = self.db.lookup("Zealous Inquisitor")
         crusader = self.db.lookup("Zhalfirin Crusader")
+        vassal = self.db.lookup("Vassal's Duty")
+        daughter = self.db.lookup("Daughter of Autumn")
         self.assertEqual("exact", compile_oracle_card(inquisitor, capability_registry=self.registry).status)
         self.assertEqual("exact", compile_oracle_card(crusader, capability_registry=self.registry).status)
+        self.assertEqual("exact", compile_oracle_card(vassal, capability_registry=self.registry).status)
+        self.assertEqual("exact", compile_oracle_card(daughter, capability_registry=self.registry).status)
         for source, text in (
             (inquisitor, inquisitor.oracle_text.replace("next 1", "next 2")),
             (inquisitor, inquisitor.oracle_text.replace("{1}{W}", "{0}")),
             (inquisitor, inquisitor.oracle_text.replace("{1}{W}", "{T}")),
             (crusader, crusader.oracle_text.replace("{1}{W}", "{0}")),
+            (vassal, vassal.oracle_text.replace("{1}", "{0}")),
+            (daughter, daughter.oracle_text.replace("{W}", "{0}")),
         ):
             with self.subTest(name=source.name, text=text):
                 ir = compile_oracle_card(replace(source, oracle_text=text), capability_registry=self.registry)
