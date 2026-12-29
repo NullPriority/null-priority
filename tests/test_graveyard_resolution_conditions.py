@@ -571,7 +571,16 @@ class WitheringCurseResolutionTests(unittest.TestCase):
                 self.assertEqual(before, authoritative_state_hash(session.state))
 
 
-class DecodeTransmissionsResolutionTests(unittest.TestCase):
+_VOID_LEGALITIES = {
+    "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+    "duel": "legal", "future": "legal", "gladiator": "legal", "historic": "legal", "legacy": "legal",
+    "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "penny": "not_legal",
+    "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal", "standard": "legal",
+    "standardbrawl": "legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+}
+
+
+class _VoidResolutionFixture:
     register_fixture_cards_on_add = True
     session = actions.SpreeModeCostRuntimeTests.session
     add = actions.SpreeModeCostRuntimeTests.add
@@ -579,9 +588,81 @@ class DecodeTransmissionsResolutionTests(unittest.TestCase):
     checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
     replay = actions.SpreeModeCostRuntimeTests.replay
     resolve = actions.SpreeModeCostRuntimeTests.resolve
+    reject = actions.SpreeModeCostRuntimeTests.reject
     assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
 
-    DECODE_TRANSMISSIONS = {
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = Path(cls.temp.name)
+        fixtures = ROOT / "tests/fixtures"
+        fixture = folder / "void.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [cls.CARD],
+            "rulings": [],
+        }), encoding="utf-8")
+        path = folder / "void.sqlite3"
+        build_fixture_database([
+            fixture,
+            write_fixture_card_subset(fixtures, folder, "bound-effect-program-cards.json",
+                                      {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}),
+            write_fixture_card_subset(fixtures, folder, "public-history-query-cards.json", {"Swamp"}),
+        ], path)
+        finish_bound_native_database(cls, path, deck_name=cls.CARD["name"], land_count=20)
+
+    tearDownClass = native_database_teardown(temporary_attribute="temp")
+
+    def compiled_void_node(self):
+        card = self.db.lookup(self.CARD["name"])
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, node.text)
+        self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
+        unsupported = replace(card, oracle_text=card.oracle_text.replace("a nonland permanent", "a permanent"))
+        rejected = compile_oracle_card(unsupported, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertNotEqual("exact", rejected.status)
+        self.assertTrue(rejected.material_residuals)
+        return node
+
+    def cast_void_spell(self, session, history, land_count):
+        spell = self.add(session.engine, self.CARD["name"], zone="hand")
+        for index in range(land_count):
+            self.add(session.engine, "Swamp", ref=f"void-mana-{index}")
+        if history == "warp":
+            session.engine._record_turn_history("spell_warped", actor="A", object_incarnation="fixture:warped")
+        elif history in {"land", "nonland"}:
+            permanent = "Generic Bound Plains" if history == "land" else "Generic Bound Body"
+            other = self.add(session.engine, permanent, seat="C", ref="void-departure")
+            session.engine.move_card(other.object_id, "hand", reason="Return permanent", semantic_events=True)
+        scenario.prepare_checkpoint(self, session, spell)
+        action = "cast:" + spell.ref
+        self.reject(session, action, "B", pay="auto")
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action, "pay": "auto"})
+
+    def assert_private_draws_and_replay(self, session, hand, expected):
+        from quorune.record import authoritative_state_hash
+
+        actual = session.state.players["A"].zones["hand"]
+        self.assertEqual(len(hand) + expected, len(actual))
+        drawn = set(actual) - hand
+        self.assertEqual(expected, len(drawn))
+        before = authoritative_state_hash(session.state)
+        resumed = self.replay(session, load=True)
+        self.assertEqual(before, authoritative_state_hash(resumed.state))
+        for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = json.dumps(resumed.packet(viewer, full=True))
+            for card_id in drawn:
+                self.assertNotIn(resumed.state.cards[card_id].ref, packet)
+
+
+class DecodeTransmissionsResolutionTests(_VoidResolutionFixture, unittest.TestCase):
+    CARD = {
         "oracle_id": "42510758-6167-420b-bb70-65f914b7a259",
         "name": "Decode Transmissions",
         "mana_cost": "{2}{B}",
@@ -603,36 +684,13 @@ class DecodeTransmissionsResolutionTests(unittest.TestCase):
         "layout": "normal",
         "released_at": "2025-08-01",
         "faces": [],
+        "legalities": {**_VOID_LEGALITIES, "pauper": "legal", "paupercommander": "legal"},
     }
-
-    @classmethod
-    def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
-        folder = Path(cls.temp.name)
-        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
-        keep = [row for row in base["cards"] if row["name"] in {
-            "Generic Bound Commander", "Generic Bound Plains",
-        }]
-        legalities = keep[0]["legalities"]
-        cards = [
-            *keep,
-            {**cls.DECODE_TRANSMISSIONS, "legalities": legalities},
-        ]
-        fixture = folder / "decode-transmissions.json"
-        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
-        path = folder / "decode-transmissions.sqlite3"
-        build_fixture_database([fixture], path)
-        finish_bound_native_database(cls, path, deck_name="Decode Transmissions", land_count=20)
-
-    tearDownClass = native_database_teardown(temporary_attribute="temp")
 
     def test_decode_transmissions_compiles_with_void_replacement(self):
         from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
 
-        card = self.db.lookup("Decode Transmissions")
-        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
-        self.assertEqual("exact", ir.status, ir.material_residuals)
-        node, = ir.faces[0].nodes
+        node = self.compiled_void_node()
         self.assertEqual("fixed-public-self-replacement-v1", node.template_id)
         wrapper, = node.effects
         self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
@@ -641,43 +699,22 @@ class DecodeTransmissionsResolutionTests(unittest.TestCase):
         self.assertEqual(["draw", "lose_life"], [e["op"] for e in wrapper["otherwise_effects"]])
 
     def test_decode_transmissions_runtime_void_false_vs_true_and_replay(self):
-        from quorune.record import authoritative_state_hash
-
-        for void_active, expected_a_delta, expected_b_delta in ((False, -2, 0), (True, 0, -2)):
-            with self.subTest(void_active=void_active):
-                session = self.session(933200 + int(void_active))
-                spell = self.add(session.engine, "Decode Transmissions", zone="hand")
-                if void_active:
-                    session.engine._record_turn_history(
-                        "spell_warped", actor="A", object_incarnation="fixture:warped",
-                    )
-                hand_before = len(session.state.players["A"].zones["hand"])
-                a_life = session.state.players["A"].life
-                b_life = session.state.players["B"].life
-                scenario.prepare_checkpoint(self, session, mana={"C": 2, "B": 1})
-                self.assert_closed(session, spell)
-                accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
-                self.assertTrue(accepted.ok, accepted.summary)
-                self.resolve(session)
-                self.assertEqual(hand_before - 1 + 2, len(session.state.players["A"].zones["hand"]))
-                self.assertEqual(a_life + expected_a_delta, session.state.players["A"].life)
-                self.assertEqual(b_life + expected_b_delta, session.state.players["B"].life)
-                before = authoritative_state_hash(session.state)
-                session = self.replay(session, load=True)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+        cases = (("none", -2, 0), ("warp", 0, -2), ("land", -2, 0), ("nonland", 0, -2))
+        for index, (history, own_delta, opponent_delta) in enumerate(cases):
+            with self.subTest(history=history):
+                session = self.session(933200 + index)
+                hand = set(session.state.players["A"].zones["hand"])
+                life = {seat: player.life for seat, player in session.state.players.items()}
+                self.cast_void_spell(session, history, 3)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(life["A"] + own_delta, session.state.players["A"].life)
+                for opponent in "BCD":
+                    self.assertEqual(life[opponent] + opponent_delta, session.state.players[opponent].life)
+                self.assert_private_draws_and_replay(session, hand, 2)
 
 
-class HymnOfTheFallerResolutionTests(unittest.TestCase):
-    register_fixture_cards_on_add = True
-    session = actions.SpreeModeCostRuntimeTests.session
-    add = actions.SpreeModeCostRuntimeTests.add
-    prepare = actions.SpreeModeCostRuntimeTests.prepare
-    checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
-    replay = actions.SpreeModeCostRuntimeTests.replay
-    resolve = actions.SpreeModeCostRuntimeTests.resolve
-    assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
-
-    HYMN_OF_THE_FALLER = {
+class HymnOfTheFallerResolutionTests(_VoidResolutionFixture, unittest.TestCase):
+    CARD = {
         "oracle_id": "ab1379b7-0016-4d2a-a83b-952666e43b89",
         "name": "Hymn of the Faller",
         "mana_cost": "{1}{B}",
@@ -700,68 +737,45 @@ class HymnOfTheFallerResolutionTests(unittest.TestCase):
         "layout": "normal",
         "released_at": "2025-08-01",
         "faces": [],
+        "legalities": {**_VOID_LEGALITIES, "pauper": "not_legal", "paupercommander": "not_legal"},
     }
-
-    @classmethod
-    def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
-        folder = Path(cls.temp.name)
-        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
-        keep = [row for row in base["cards"] if row["name"] in {
-            "Generic Bound Commander", "Generic Bound Plains",
-        }]
-        legalities = keep[0]["legalities"]
-        cards = [
-            *keep,
-            {**cls.HYMN_OF_THE_FALLER, "legalities": legalities},
-        ]
-        fixture = folder / "hymn-of-the-faller.json"
-        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
-        path = folder / "hymn-of-the-faller.sqlite3"
-        build_fixture_database([fixture], path)
-        finish_bound_native_database(cls, path, deck_name="Hymn of the Faller", land_count=20)
-
-    tearDownClass = native_database_teardown(temporary_attribute="temp")
 
     def test_hymn_of_the_faller_compiles_with_void_draw_condition(self):
         from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
 
-        card = self.db.lookup("Hymn of the Faller")
-        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
-        self.assertEqual("exact", ir.status, ir.material_residuals)
-        node, = ir.faces[0].nodes
+        node = self.compiled_void_node()
         self.assertEqual("fixed-resolution-public-condition-v1", node.template_id)
         self.assertEqual("surveil", node.effects[0]["op"])
         wrapper = node.effects[-1]
         self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
         self.assertEqual(["draw"], [e["op"] for e in wrapper["effects"]])
+        self.assertFalse(wrapper.get("otherwise_effects"))
 
     def test_hymn_of_the_faller_runtime_void_false_vs_true_and_replay(self):
-        from quorune.record import authoritative_state_hash
-
-        for void_active, expected_draws in ((False, 1), (True, 2)):
-            with self.subTest(void_active=void_active):
-                session = self.session(934100 + int(void_active))
-                spell = self.add(session.engine, "Hymn of the Faller", zone="hand")
-                if void_active:
-                    session.engine._record_turn_history(
-                        "spell_warped", actor="A", object_incarnation="fixture:warped",
-                    )
-                hand_before = len(session.state.players["A"].zones["hand"])
+        cases = (("none", 1), ("warp", 2), ("land", 1), ("nonland", 2))
+        for index, (history, expected_draws) in enumerate(cases):
+            with self.subTest(history=history):
+                session = self.session(934100 + index)
+                hand = set(session.state.players["A"].zones["hand"])
                 life_before = session.state.players["A"].life
-                scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1})
-                self.assert_closed(session, spell)
-                accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
-                self.assertTrue(accepted.ok, accepted.summary)
+                top = session.state.players["A"].zones["library"][-1]
+                self.cast_void_spell(session, history, 2)
                 pending = self.resolve(session)
                 self.assertIsNotNone(pending)
                 self.assertEqual("semantic.choice", pending.kind)
-                top_ref = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"][0]
-                chosen = session.act("pilot:A", {"action_id": "choose", "cards": {"top": [top_ref], "graveyard": []}})
-                self.assertTrue(chosen.ok, chosen.summary)
+                self.assertEqual(hand, set(session.state.players["A"].zones["hand"]))
+                self.assertEqual(life_before, session.state.players["A"].life)
+                top_ref, = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"]
+                self.assertEqual(session.state.cards[top].ref, top_ref)
+                self.assertNotIn(top_ref, json.dumps(session.packet("pilot:B", full=True)))
+                to_graveyard = history == "nonland"
+                cards = {"top": [], "graveyard": [top_ref]} if to_graveyard else {"top": [top_ref], "graveyard": []}
+                self.reject(session, "choose", "B", cards=cards)
+                scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": cards})
                 self.assertIsNone(self.resolve(session))
-                self.assertEqual(hand_before - 1 + expected_draws, len(session.state.players["A"].zones["hand"]))
+                self.assertEqual("graveyard" if to_graveyard else "hand", session.state.cards[top].zone)
                 self.assertEqual(life_before - 1, session.state.players["A"].life)
+                self.assert_private_draws_and_replay(session, hand, expected_draws)
 
 
 class ShowerOfCoalsResolutionTests(unittest.TestCase):
