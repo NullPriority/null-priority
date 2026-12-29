@@ -14,6 +14,8 @@ from quorune.card_programs import bind_card_program_runtime, compile_card_progra
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from quorune.record import authoritative_state_hash
 from tests.engine_card_fixture_support import bind_witness_methods
 
 
@@ -978,6 +980,299 @@ class OtherwiseAttachedStatCompilerTests(unittest.TestCase):
                 self.assertIsNone(attached_otherwise_stat_handler(changed, source_name='Diagnostic'))
         identical = text.replace('-2/-1', '+1/+2')
         self.assertEqual(1, len(attached_otherwise_stat_handler(identical, source_name='Diagnostic')[1]))
+
+
+_EQUIPMENT_FIELDS = {
+    "type_line": "Artifact — Equipment", "power": None, "toughness": None, "defense": None,
+    "loyalty": None, "layout": "normal", "keywords": ["Equip"], "produced_mana": [], "faces": [],
+    "legalities": {
+        "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+        "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+        "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+        "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal",
+        "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+        "timeless": "legal", "tlr": "legal", "vintage": "legal",
+    },
+}
+_CARVER_RULING = {"oracle_id": "65d6eae4-4318-4dbe-af7a-9f57bb587605", "published_at": "2020-09-25", "source": "wotc"}
+_AXE_RULING = {"oracle_id": "d851312f-8b4e-4d8e-bfee-c470853be930", "published_at": "2020-09-25", "source": "wotc"}
+_ATTACH_RULE = (
+    "Attaching an Equipment with its enters-the-battlefield triggered ability isn't the same as using its equip "
+    "ability. You don't pay mana for the attachment, and if the Equipment enters at a time you couldn't cast "
+    "a sorcery, you can still attach it to a creature you control."
+)
+_ILLEGAL_RULE = "If the target creature becomes an illegal target, the Equipment remains on the battlefield unattached."
+_EQUIPMENT_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            **_EQUIPMENT_FIELDS, "name": "Mind Carver", "oracle_id": "65d6eae4-4318-4dbe-af7a-9f57bb587605",
+            "mana_cost": "{B}", "cmc": 1.0, "colors": ["B"], "color_identity": ["B"], "released_at": "2020-09-25",
+            "oracle_text": ("When this Equipment enters, attach it to target creature you control.\n"
+                            "Equipped creature gets +1/+0. It gets +3/+1 instead as long as an opponent has eight "
+                            "or more cards in their graveyard.\nEquip {2}{B}"),
+        },
+        {
+            **_EQUIPMENT_FIELDS, "name": "Relic Axe", "oracle_id": "d851312f-8b4e-4d8e-bfee-c470853be930",
+            "mana_cost": "{2}", "cmc": 2.0, "colors": [], "color_identity": [], "released_at": "2024-11-15",
+            "oracle_text": ("When this Equipment enters, attach it to target creature you control.\n"
+                            "Equipped creature gets +1/+1. If it's a Warrior, it gets +2/+1 instead.\n"
+                            "Equip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)"),
+        },
+    ],
+    "rulings": [
+        {**_CARVER_RULING, "comment": (
+            "An ability that offers a bonus if an opponent has eight or more cards in their graveyard won't "
+            "provide additional benefits if more than one opponent has eight or more cards in their graveyard. "
+            "There are also no additional benefits no matter how many cards are in an opponent's graveyard, "
+            "as long as there are at least eight.")},
+        {**_CARVER_RULING, "comment": _ATTACH_RULE},
+        {**_CARVER_RULING, "comment": _ILLEGAL_RULE},
+        {**_CARVER_RULING, "comment": (
+            "In a multiplayer game, once an opponent leaves the game, they won't be considered for such an "
+            "effect, no matter how many cards they had in their graveyard before leaving the game.")},
+        {**_AXE_RULING, "comment": _ATTACH_RULE},
+        {**_AXE_RULING, "comment": _ILLEGAL_RULE},
+    ],
+}
+
+
+class EquipmentInsteadStatsTests(InheritedNativeFixture, unittest.TestCase):
+    """The entry trigger and Equip move the same source. Layer 7c follows its current wearer."""
+
+    equipment = (("Mind Carver", 1, "{2}{B}"), ("Relic Axe", 2, "{2}"))
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "equipment.json"
+        fixture.write_text(json.dumps(_EQUIPMENT_FIXTURE), encoding="utf-8")
+        fixtures = ROOT / "tests/fixtures"
+        support = [
+            write_fixture_card_subset(fixtures, folder, name, cards)
+            for name, cards in (
+                ("target-player-query-amount-cards.json",
+                 {"Goblin Piker", "Mountain", "Swamp", "Island", "Plains", "Vedalken Orrery"}),
+                ("fixed-public-state-characteristics-cards.json", {"Turn to Frog"}),
+                ("activated-self-transform-cards.json", {"Cremate"}),
+                ("state-qualified-zone-cards.json", {"Shock"}),
+            )
+        ]
+        database = folder / "equipment.sqlite3"
+        build_fixture_database([fixture, fixtures / "bound-effect-program-cards.json", *support], database)
+        finish_bound_native_database(cls, database, deck_name="Conditional Equipment")
+
+    def test_whole_equipment_binds_entry_price_and_live_signed_correction(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        game = self.session(627101)
+        for original in _EQUIPMENT_FIXTURE["cards"]:
+            name = original["name"]
+            with self.subTest(name=name):
+                source = self.add(game.engine, name, zone="hand")
+                self.assertEqual(original["oracle_id"], source.oracle_id)
+                self.assert_closed(game, source)
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                entry, stats, equip = ir.faces[0].nodes
+                self.assertEqual("permanent.enter.self", entry.event)
+                self.assertIn("attachment.action.fixed_source", entry.capability_dependencies)
+                self.assertIn("attachment.equip.fixed_mana", equip.capability_dependencies)
+                self.assertEqual(original["oracle_text"].splitlines()[1], card.oracle_text[stats.span.start:stats.span.end])
+                base, extra = stats.handlers
+                self.assertEqual("source_attached_object", base["condition"]["relation"])
+                self.assertEqual(("attached", ["creature"]), (extra["target"]["kind"], extra["target"]["types_all"]))
+                condition = extra["source_condition"]
+                required = {"continuous.attached.fixed_characteristics", "continuous.characteristics.fixed_public_state"}
+                if name == "Mind Carver":
+                    required.add("state_query.public_zone.condition")
+                    self.assertEqual(("opponent_graveyard_count_at_least", "8"),
+                                     (condition["fact"], condition["fact_parameter"]))
+                    expected = [(1, 0), (2, 1)]
+                else:
+                    self.assertEqual("attached_matches_query", condition["kind"])
+                    self.assertEqual(["warrior"], condition["predicate"]["subtypes_any"])
+                    expected = [(1, 1), (1, 0)]
+                self.assertEqual(expected, [(h["modifier"]["power"], h["modifier"]["toughness"])
+                                            for h in (base, extra)])
+                self.assertTrue(required <= set(stats.capability_dependencies))
+                program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if p.event == "characteristics.evaluate")
+                for owner in sorted(required):
+                    deps = tuple(d for d in program.capability_dependencies if d != owner)
+                    stripped = replace(program, capability_dependencies=deps,
+                                       capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                    self.assertFalse(bind_semantic_program_runtime(
+                        stripped, capability_registry=self.registry, profile="commander_review")["strict"], owner)
+
+    def test_mixed_qualifiers_extra_results_and_open_amounts_remain_closed(self):
+        from quorune.compiler.otherwise_characteristic_templates import composed_public_state_characteristics_handler
+
+        text = "Equipped creature gets +3/+1. If it's an Elf, it gets +1/-2 instead."
+        result = composed_public_state_characteristics_handler(text, source_name="Generic Harness")
+        correction = result[1][1]["modifier"]
+        self.assertEqual((-2, -3), (correction["power"], correction["toughness"]))
+        for changed in (
+            text.replace("an Elf", "a made-up subtype"), text.replace("it gets", "this Equipment gets"),
+            text.replace("+1/-2", "+X/-X"), text.replace("instead.", "instead and has flying."),
+            text.replace("If it's an Elf, ", ""),
+            text[:-1] + " as long as an opponent has eight or more cards in their graveyard.",
+            "Equipped creature gets +1/+0. It gets +3/+1 instead as long as all graveyards have eight cards.",
+        ):
+            self.assertIsNone(composed_public_state_characteristics_handler(changed, source_name="Generic Harness"),
+                              changed)
+
+    def _reload(self, game):
+        loaded = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+        for viewer in ("pilot:A", "pilot:D", "spectator"):
+            self.assertEqual(viewer == "pilot:D", "equipment-private" in json.dumps(loaded.packet(viewer, full=True)))
+        return loaded
+
+    def _stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, field) for field in ("power", "toughness"))
+
+    def _enter(self, game, name, price, target, *, active="A", bounce=None, support=()):
+        spell = self.add(game.engine, name, zone="hand")
+        foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign-wearer")
+        self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="equipment-private")
+        lands = [self.add(game.engine, "Swamp", ref=f"equipment-swamp-{i}") for i in range(4)]
+        scenario.prepare_checkpoint(self, game, spell, *support, active=active)
+        self.cast_for(game, "A", spell)
+        self.assertEqual(price, game.state.stack[-1].context["mana_spent_total"])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        game = self._reload(game)
+        choice = {"action_id": "choose", "targets": [target.ref]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", choice)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**choice, "targets": [foreign.ref]})
+        scenario.accepted_action(self, game.act, "pilot:A", choice)
+        if bounce is not None:
+            self.cast_for(game, "B", bounce, [target.ref])
+            self.resolve_top(game)
+            self.assertEqual("hand", game.state.cards[target.object_id].zone)
+            game = self._reload(game)
+        self.assertIsNone(self.resolve(game))
+        equipment = game.state.cards[spell.object_id]
+        self.assertEqual("battlefield", equipment.zone)
+        self.assertEqual(None if bounce else target.object_id, equipment.attached_to)
+        self.assertEqual(price, sum(game.state.cards[land.object_id].tapped for land in lands))
+        return self._reload(game), spell.object_id
+
+    def _equip_actions(self, game, oid):
+        self.priority(game, "A")
+        prefix = "activate:" + game.state.cards[oid].ref + ":"
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [action for action in actions if action["id"].startswith(prefix)]
+
+    def test_free_entry_attachment_off_turn_does_not_allow_off_turn_equip(self):
+        for index, (name, price, _) in enumerate(self.equipment):
+            with self.subTest(name=name):
+                game = self.session(627110 + index)
+                timing = self.add(game.engine, "Vedalken Orrery")
+                bear = self.add(game.engine, "Grizzly Bears")
+                game, oid = self._enter(game, name, price, bear, active="B", support=(timing,))
+                self.assertEqual("B", game.state.active_player)
+                self.assertEqual((3, 2 + index), self._stats(game, bear))
+                self.assertEqual([], self._equip_actions(game, oid))
+                self._reload(game)
+
+    def test_entry_target_leaving_keeps_the_equipment_unattached(self):
+        for index, (name, price, _) in enumerate(self.equipment):
+            with self.subTest(name=name):
+                game = self.session(627120 + index)
+                bear = self.add(game.engine, "Grizzly Bears")
+                other = self.add(game.engine, "Goblin Piker")
+                reply = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                self.add(game.engine, "Island", seat="B")
+                game, oid = self._enter(game, name, price, bear, bounce=reply, support=(reply,))
+                self.assertIsNone(game.state.cards[oid].attached_to)
+                self.assertEqual((2, 1), self._stats(game, other))
+
+    def test_paid_reequip_warrior_type_loss_and_equipment_departure(self):
+        for index, (name, price, equip_cost) in enumerate(self.equipment):
+            with self.subTest(name=name):
+                game = self.session(627130 + index)
+                bear = self.add(game.engine, "Grizzly Bears")
+                warrior = self.add(game.engine, "Goblin Piker")
+                frog = self.add(game.engine, "Turn to Frog", seat="C", zone="hand")
+                destroy = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+                for seat, land in (("B", "Plains"), ("C", "Island")):
+                    for i in range(2):
+                        self.add(game.engine, land, seat=seat, ref=f"{seat}-answer-{i}")
+                game, oid = self._enter(game, name, price, bear, support=(frog, destroy))
+                equip, = (ability for ability in game.engine._activated_abilities(game.state.cards[oid])
+                          if ability.builtin_semantic_key == "builtin:equip")
+                self.assertEqual((equip_cost, True), (equip.cost_text, equip.sorcery_speed))
+                action, = self._equip_actions(game, oid)
+                command = {"action_id": action["id"], "targets": [warrior.ref], "pay": "auto"}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+                                                            {**command, "targets": ["foreign-wearer"]})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertIsNone(self.resolve(game))
+                game = self._reload(game)
+                self.assertEqual(warrior.object_id, game.state.cards[oid].attached_to)
+                self.assertEqual(4, sum(game.state.cards[k].tapped for k in game.state.players["A"].zones["battlefield"]))
+                self.assertEqual((2, 2), self._stats(game, bear))
+                self.assertEqual(((3, 1), (4, 2))[index], self._stats(game, warrior))
+                self.cast_for(game, "C", frog, [warrior.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(((2, 1), (2, 2))[index], self._stats(game, warrior))
+                self.cast_for(game, "B", destroy, [game.state.cards[oid].ref])
+                self.assertIsNone(self.resolve(game))
+                game = self._reload(game)
+                self.assertEqual("graveyard", game.state.cards[oid].zone)
+                self.assertNotIn(oid, game.state.cards[warrior.object_id].attachments)
+                self.assertEqual((1, 1), self._stats(game, warrior))
+
+    def _graveyards(self, game, **counts):
+        for seat, count in counts.items():
+            for _ in range(count):
+                game.engine.move_card(game.state.players[seat].zones["library"][-1], "graveyard", log=False)
+
+    def test_each_opponents_graveyard_crosses_seven_eight_seven_independently(self):
+        game = self.session(627140)
+        self._graveyards(game, A=8, B=7, C=7)
+        bear = self.add(game.engine, "Grizzly Bears")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+        exile = self.add(game.engine, "Cremate", seat="D", zone="hand")
+        self.add(game.engine, "Mountain", seat="B")
+        self.add(game.engine, "Swamp", seat="D")
+        game, _ = self._enter(game, "Mind Carver", 1, bear, support=(shock, exile))
+        self.assertEqual((3, 2), self._stats(game, bear))
+        self.cast_for(game, "B", shock, ["A"])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertEqual(8, len(game.state.players["B"].zones["graveyard"]))
+        self.assertEqual((5, 3), self._stats(game, bear))
+        self.cast_for(game, "D", exile, [game.state.cards[shock.object_id].ref])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertEqual(7, len(game.state.players["B"].zones["graveyard"]))
+        self.assertEqual((3, 2), self._stats(game, bear))
+
+    def test_multiple_qualifying_opponents_apply_once_and_departure_stops_the_bonus(self):
+        game = self.session(627141)
+        self._graveyards(game, A=8, B=9, C=8)
+        bear = self.add(game.engine, "Grizzly Bears")
+        game, _ = self._enter(game, "Mind Carver", 1, bear)
+        self.assertEqual((5, 3), self._stats(game, bear))
+        for seat, expected in (("B", (5, 3)), ("C", (3, 2))):
+            self.priority(game, seat)
+            scenario.accepted_action(self, game.act, "pilot:" + seat,
+                                     {"action_id": "concede", "choices": {"confirm_concede": True}})
+            game = self._reload(game)
+            self.assertEqual(expected, self._stats(game, bear))
 
 
 class MostCommonColorRuntimeTests(unittest.TestCase):

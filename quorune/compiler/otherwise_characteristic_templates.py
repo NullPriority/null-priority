@@ -11,11 +11,15 @@ from ..characteristic_fragments import (
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID, FixedPublicStateConditionKind, FixedPublicStateConditionSpec,
 )
+from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
+from ..public_zone_condition_model import public_zone_condition_capabilities
 from .continuous_templates import (
     _conditional_target, attached_fixed_characteristics_handler, fixed_public_state_characteristics_handler,
 )
 from .descriptor_template_common import descriptor_envelope
+from .public_state_fact_queries import opponent_graveyard_minimum_condition
+from .public_state_queries import fixed_public_state_condition
 
 
 def attached_otherwise_stat_handler(text: str, *, source_name: str):
@@ -67,6 +71,59 @@ def _additive_public_state_pair(text: str, *, source_name: str):
     )
 
 
+def _equipment_modifier_pair(base_text, extra, condition, *, source_name, template):
+    base = attached_fixed_characteristics_handler(base_text, source_name=source_name)
+    added = _conditional_target(
+        "Equipped creature gets " + extra + ".", source_name=source_name,
+    )
+    if base is None or added is None:
+        return None
+    target, modifier, capabilities = added
+    if target["kind"] != "attached" or target["types_all"] != ["creature"]:
+        return None
+    raw = condition.to_dict()
+    conditional = descriptor_envelope(
+        FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
+        "characteristics.evaluate",
+        source_condition=raw,
+        target=target,
+        modifier=modifier,
+    )
+    required = {"continuous.characteristics.fixed_public_state", *base[2], *capabilities,
+                *characteristic_quantity_capabilities(raw), *public_zone_condition_capabilities(raw)}
+    return template, (base[1], conditional), tuple(sorted(required))
+
+
+def _equipment_instead_stats(text: str, *, source_name: str):
+    match = re.fullmatch(
+        r"(?P<base>Equipped creature gets (?P<p>[+-][0-9]+)/(?P<t>[+-][0-9]+)\.) "
+        r"(?:If it(?:['’]s| is) (?:a|an) (?P<subtype>[A-Za-z][A-Za-z'-]*), )?"
+        r"It gets (?P<new_p>[+-][0-9]+)/(?P<new_t>[+-][0-9]+) instead"
+        r"(?: as long as (?P<threshold>[^.]+))?\.?",
+        text.strip(), re.I,
+    )
+    if match is None or bool(match["subtype"]) == bool(match["threshold"]):
+        return None
+    if match["subtype"]:
+        subtype = canonical_creature_subtype(match["subtype"])
+        if subtype is None:
+            return None
+        condition = fixed_public_state_condition(f"equipped creature is a {subtype}", source_name=source_name)
+        if condition is None or condition.kind is not FixedPublicStateConditionKind.ATTACHED_MATCHES_QUERY:
+            return None
+    else:
+        # Check each active opponent separately. A combined graveyard count changes the threshold.
+        condition = opponent_graveyard_minimum_condition(match["threshold"])
+        if condition is None:
+            return None
+    power = int(match["new_p"]) - int(match["p"])
+    toughness = int(match["new_t"]) - int(match["t"])
+    return _equipment_modifier_pair(
+        match["base"], f"{power:+d}/{toughness:+d}", condition,
+        source_name=source_name, template="attached-instead-fixed-stats-v1",
+    )
+
+
 def _named_equipment_additive_pair(text: str, *, source_name: str):
     match = re.fullmatch(
         r"(?P<base>Equipped creature gets [+-][0-9]+/[+-][0-9]+\.) "
@@ -77,15 +134,6 @@ def _named_equipment_additive_pair(text: str, *, source_name: str):
     )
     if match is None:
         return None
-    base = attached_fixed_characteristics_handler(match["base"], source_name=source_name)
-    added = _conditional_target(
-        "Equipped creature gets " + match["modifier"] + ".", source_name=source_name,
-    )
-    if base is None or added is None:
-        return None
-    target, modifier, capabilities = added
-    if target["kind"] != "attached" or target["types_all"] != ["creature"]:
-        return None
     condition = FixedPublicStateConditionSpec(
         FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
         schema_version=2, amount=1,
@@ -94,17 +142,11 @@ def _named_equipment_additive_pair(text: str, *, source_name: str):
             query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), subtypes_all=("equipment",)),
             literal_name=match["name"], schema_version=7,
         ),
-    ).to_dict()
-    conditional = descriptor_envelope(
-        FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
-        "characteristics.evaluate",
-        source_condition=condition,
-        target=target,
-        modifier=modifier,
     )
-    required = {"continuous.characteristics.fixed_public_state", *base[2], *capabilities,
-                *characteristic_quantity_capabilities(condition)}
-    return "attached-additive-named-equipment-v1", (base[1], conditional), tuple(sorted(required))
+    return _equipment_modifier_pair(
+        match["base"], match["modifier"], condition, source_name=source_name,
+        template="attached-additive-named-equipment-v1",
+    )
 
 
 def _attached_base_with_conditionals(text: str, *, source_name: str):
@@ -152,6 +194,7 @@ def _attached_base_with_conditionals(text: str, *, source_name: str):
 
 def composed_public_state_characteristics_handler(text: str, *, source_name: str):
     return (attached_otherwise_stat_handler(text, source_name=source_name)
+        or _equipment_instead_stats(text, source_name=source_name)
         or _named_equipment_additive_pair(text, source_name=source_name)
         or _attached_base_with_conditionals(text, source_name=source_name)
         or fixed_public_state_characteristics_handler(text, source_name=source_name)
