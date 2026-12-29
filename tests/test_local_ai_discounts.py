@@ -77,6 +77,7 @@ class HeldDiscountTests(TestCase):
         self.assertEqual({"after_instant_sorcery": {"GENERIC": 2, "U": 1}}, _read(rule()))
         self.assertIsNone(after_instant_or_sorcery(rule(CastReductionTurnFact.CONTROLLER_TURN)))
         for change in ({"active_zone": "battlefield"}, {"provenance": {"face_id": "back"}},
+                       {"provenance": {}}, {"provenance": {"face_id": "alternate"}},
                        {"event": "spell.cast"}, {"handlers": [rule().handlers[0]] * 2}):
             program = rule()
             vars(program).update(change)

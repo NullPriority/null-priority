@@ -26,15 +26,18 @@ CHALLENGER = "next"
 CONTROL = "control"
 TERMINAL = {"win", "draw"}
 # These eight files define the frozen opponent. Normalize Git checkout line endings.
-STRATEGIST = "7fc0e77a12766b37c68f1486a71dc52051503f81978baeb72c7bf6a58b638191"
+STRATEGIST_SOURCES = tuple(
+    f"quorune/local_ai{suffix}.py"
+    for suffix in ("", "_choices", "_combat", "_forecast", "_observation", "_planning", "_scoring", "_targets")
+)
+STRATEGIST = "01c863a05e46a88d9b08236a723a0e9adb992edee5b217c7d9aa50b3d2319f94"
 FINAL = {2: (40601, 32, 39), 4: (40801, 16, 26)}
 
 
 def strategist_digest():
-    suffixes = ("", "_choices", "_combat", "_forecast", "_observation", "_planning", "_scoring", "_targets")
     digest = hashlib.sha256()
-    for suffix in suffixes:
-        path = ROOT / f"quorune/local_ai{suffix}.py"
+    for source in STRATEGIST_SOURCES:
+        path = ROOT / source
         digest.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
     return digest.hexdigest()
 

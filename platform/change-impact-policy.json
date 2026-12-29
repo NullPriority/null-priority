@@ -35,6 +35,61 @@
   ],
   "path_rules": [
     {
+      "id": "cast-payment-projection",
+      "patterns": [
+        "quorune/cast_payment_projection.py",
+        "quorune/target_cardinality.py"
+      ],
+      "test_modules": [
+        "test_casting_payment_keywords",
+        "test_any_number_phase_out",
+        "test_convoke_cast_triggers"
+      ]
+    },
+    {
+      "id": "room-commander-admission",
+      "patterns": [
+        "server/room_admission.py",
+        "server/room_deck_routes.py",
+        "server/room_rules.py"
+      ],
+      "test_modules": [
+        "test_room_admission",
+        "test_server_room_rules_reuse"
+      ]
+    },
+    {
+      "id": "strategist-comparison-reference",
+      "patterns": [
+        "scripts/local_ai_gauntlet.py",
+        "quorune/local_ai.py",
+        "quorune/local_ai_choices.py",
+        "quorune/local_ai_combat.py",
+        "quorune/local_ai_forecast.py",
+        "quorune/local_ai_observation.py",
+        "quorune/local_ai_planning.py",
+        "quorune/local_ai_scoring.py",
+        "quorune/local_ai_targets.py"
+      ],
+      "test_modules": [
+        "test_local_ai_gauntlet"
+      ]
+    },
+    {
+      "id": "persistent-ui-alternative-readers",
+      "patterns": [
+        "scripts/ui_persistent_discovery.py",
+        "quorune/drawing/coordinator.py",
+        "web/src/table/session/SessionBanners.tsx",
+        "web/src/tabletop/MatchResult.tsx",
+        "web/src/protocol.ts",
+        "web/src/seatManaPoolModel.ts"
+      ],
+      "test_modules": [
+        "test_ui_persistent_discovery"
+      ]
+    },
+    {
       "id": "shared-gated-triggered-node-construction",
       "patterns": [
         "quorune/compiler/gated_node.py",
@@ -5618,6 +5673,7 @@
       ],
       "test_modules": [
         "test_activation_restrictions",
+        "test_b4_w1_cards",
         "test_capability_evidence",
         "test_card_program_trust",
         "test_combat_declaration_restrictions",

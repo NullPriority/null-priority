@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from .compiled_cast_costs import reduction_matches_cast_face
 from .self_cast_reductions import CastReductionMetricKind, CastReductionTurnFact
 from .semantic_runtime.cast_costs import SelfSpellCostReductionHandler
 from .util import mana_cost_to_vector
@@ -11,7 +12,7 @@ from .util import mana_cost_to_vector
 def after_instant_or_sorcery(program) -> dict[str, int] | None:
     """Export one closed, front-face turn condition as mana quantities only."""
     if (program.active_zone != "all" or program.event != "cast.cost.modify"
-            or (getattr(program, "provenance", None) or {}).get("face_id") != "front"
+            or not reduction_matches_cast_face(program)
             or len(program.handlers) != 1):
         return None
     try:

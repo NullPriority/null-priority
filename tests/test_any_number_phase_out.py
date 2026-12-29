@@ -546,10 +546,12 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         scenario.prepare_checkpoint(self, session, mana={"C": 2})
         bound = self.binding(session, spell)
         self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        before = authoritative_state_hash(session.state)
         action = self.action(session, spell)
+        self.assertEqual(action, self.action(session, spell))
+        self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual({first.ref, second.ref, artifact.ref}, set(action["target_schema"]["legal_refs"]))
         payment = {"action_id": action["id"], "convoke_cards": [first.ref, second.ref], "pay": "auto"}
-        before = authoritative_state_hash(session.state)
         for card in invalid:
             rejected = scenario.rejected_action(self, session.act, "pilot:A", {**payment, "targets": [card.ref]})
             self.assertEqual(before, authoritative_state_hash(session.state))

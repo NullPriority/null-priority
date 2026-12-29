@@ -2040,6 +2040,11 @@ test("@browser-lifecycle @T07 inspects each partner on the physical command well
     const gallery = host.getByRole("dialog", { name: "Command zone" });
     await expect(gallery.getByRole("button", { name: rograkh })).toContainText("Commander tax +0");
     await expect(gallery.getByRole("button", { name: prava })).toContainText("Commander tax +0");
+    for (const commander of commanders) {
+      const print = gallery.getByRole("button", { name: commander.n }).locator("img");
+      await expect(print).toBeVisible();
+      await expect.poll(() => print.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
     const [panel, leftPreview, rightPreview, tax] = await Promise.all([
       gallery.boundingBox(),
       gallery.getByRole("button", { name: commanders[0].n }).locator("img").boundingBox(),

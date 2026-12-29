@@ -7058,11 +7058,9 @@ test.describe("Meridian touch", () => {
     await expect(use).toBeEnabled();
     expect(fixture.commands).toHaveLength(0);
     await use.tap();
-    const confirm = page.getByRole("button", { name: "Activate", exact: true });
-    await expect(confirm).toBeEnabled();
-    expect(fixture.commands).toHaveLength(0);
-    await confirm.tap();
+    // The initial touch inspects. Choosing this targetless ability commits once.
     await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual([activation.id]);
+    await expect(page.getByRole("button", { name: "Activate", exact: true })).toHaveCount(0);
   });
 });
 
@@ -9418,7 +9416,11 @@ for (const keyboard of [false, true]) test(keyboard
   expect(confirmBounds!.x).toBe(allBounds!.x);
   expect(confirmBounds!.x + confirmBounds!.width).toBe(noneBounds!.x + noneBounds!.width);
   await activate(all);
-  await expect(confirmAttack).toBeDisabled();
+  // One legal defender is preselected. The player still owns the declaration.
+  await expect(confirmAttack).toBeEnabled();
+  await expect(confirmAttack).toHaveText("Confirm 1 attacker");
+  await expect(arrows).toHaveAttribute("data-attack-arrow-count", "1");
+  expect(fixture.commands).toHaveLength(previous);
   await activate(none);
   previous++;
   await expect.poll(() => fixture.commands.length).toBe(previous);

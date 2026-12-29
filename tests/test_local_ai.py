@@ -92,6 +92,50 @@ class LocalPilotTests(TestCase):
                         "exile_cards": {"legal_refs": ["x"], "count": 1}}}])
         self.assertEqual(choose(self.pilot, self.obs, decision("priority", ["pass", cast])).action_id, "pass")
 
+    def hand_credit_offer(self, maximum):
+        credit = {"type": "object_ref_array", "minimum": 0, "maximum": 3, "legal_refs": ["p", "q", "r"],
+                  "zone": "hand", "destination": "exile", "payment": "exile", "generic_credit_per_card": 2}
+        return decision("priority", [dict(id="cast", action="cast", cost_options=[{
+            "id": "normal", "choice_schema": {
+                "exile_cards": credit, "x": {"type": "integer", "minimum": 0, "maximum": maximum},
+            },
+            "target_schema": {"groups": [target(["b", "c"], min=0, max=2, maximum_from="x")]},
+        }])])
+
+    def test_unspent_hand_credit_limits_x_before_target_selection(self):
+        for maximum, expected in ((6, 0), (7, 1), (8, 2)):
+            with self.subTest(maximum=maximum):
+                request = self.hand_credit_offer(maximum)
+                fields = request["legal_actions"][0]["form"]["variants"]["options"][0]["fields"]
+                fields[0], fields[1] = fields[1], fields[0]
+                before = deepcopy(request)
+                answer = choose(LocalPilot(), self.obs, request).choices
+                self.assertEqual((answer["x"], answer["exile_cards"]), (expected, []))
+                self.assertLessEqual(len(answer["targets"]["t"]), expected)
+                self.assertEqual(request, before)
+
+    def test_hand_credit_counts_only_paid_refs_and_covers_a_base_tax(self):
+        request = self.hand_credit_offer(7)
+        fields = request["legal_actions"][0]["form"]["variants"]["options"][0]["fields"]
+        payment = next(field for field in fields if field["name"] == "exile_cards")
+        payment["payment_refs"] = ["q"]
+        answer = choose(self.pilot, self.obs, request).choices
+        self.assertEqual((answer["x"], answer["exile_cards"]), (3, ["q"]))
+        payment["payment_refs"] = ["stale"]
+        answer = choose(LocalPilot(), self.obs, request).choices
+        self.assertEqual((answer["x"], answer["exile_cards"]), (1, []))
+        # Three cards supply six mana of credit, with one spent on a tax.
+        answer = choose(LocalPilot(), self.obs, self.hand_credit_offer(5)).choices
+        self.assertEqual((answer["x"], answer["exile_cards"]), (1, ["p"]))
+
+    def test_inconsistent_hand_credit_price_cannot_authorize_a_larger_x(self):
+        request = self.hand_credit_offer(7)
+        cast = request["legal_actions"][0]
+        fields = cast["form"]["variants"]["options"][0]["fields"]
+        next(f for f in fields if f["name"] == "x")["maximum"] = 9
+        request["legal_actions"].append({"id": "pass", "action": "pass"})
+        self.assertEqual(choose(self.pilot, self.obs, request).action_id, "pass")
+
     def test_forced_cost_and_dependent_choices(self):
         cast = dict(id="cast", action="cast", cost_options=[{"id": "pitch", "choice_schema": {
             "exile_cards": {"count": 2, "legal_refs": ["1", "2", "3"]},

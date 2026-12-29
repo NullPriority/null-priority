@@ -292,6 +292,36 @@ def _fields(board, action, fields, choices, budget, effects):
             choices[field["name"]] = answer
 
 
+def _hand_credit_fields(board, action, fields, choices, budget):
+    """Reserve the selected hand payment before X-dependent targets are chosen."""
+    if action.get("action") != "cast" or not any(f["name"] == "exile_cards" for f in fields):
+        return fields
+    quote = next((o for o in action.get("cost_options", ()) if o["id"] == choices.get("cost_option")), {})
+    schema = quote.get("choice_schema") or {}
+    payment = schema.get("exile_cards") or {}
+    if "generic_credit_per_card" not in payment or "x" not in schema:
+        return fields
+    credit = payment["generic_credit_per_card"]
+    exile, = (f for f in fields if f["name"] == "exile_cards" and f["control"] == "refs")
+    x, = (f for f in fields if f["name"] == "x" and f["control"] == "integer")
+    eligible = payment.get("legal_refs", ())
+    if (type(credit) is not int or credit <= 0 or payment.get("zone") != "hand"
+            or payment.get("payment") != "exile" or payment.get("minimum") != 0
+            or payment.get("maximum") != len(eligible) or len(set(eligible)) != len(eligible)
+            or exile.get("maximum") != len(eligible) or exile.get("minimum") != 0
+            or type(x.get("maximum")) is not int or x["maximum"] != schema["x"].get("maximum")):
+        raise ValueError("Inconsistent hand credit quote")
+    # The quoted maximum includes every eligible card. A negative remainder
+    # means even the minimum X needs help paying the fixed part of the cost.
+    base = x["maximum"] - credit * len(eligible)
+    needed = max(0, (x.get("minimum", 0) - base + credit - 1) // credit)
+    options = [ref for ref in _options(exile, choices) if ref in eligible]
+    refs = _refs(board, action, {**exile, "minimum": needed}, options, choices, budget.retry)
+    choices["exile_cards"] = refs
+    choices["x"] = _single(board, action, {**x, "maximum": base + credit * len(refs)}, choices, budget)
+    return [f for f in fields if f is not exile and f is not x]
+
+
 def complete(board, action, effects, budget):
     form = action.get("form")
     if not form:
@@ -315,7 +345,8 @@ def complete(board, action, effects, budget):
             break
         result = {**choices, variants["field"]: option["value"]}
         try:
-            _fields(board, action, option["fields"], result, budget, effects)
+            fields = _hand_credit_fields(board, action, option["fields"], result, budget)
+            _fields(board, action, fields, result, budget, effects)
             return result
         except ValueError:
             continue

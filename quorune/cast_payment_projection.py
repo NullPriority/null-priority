@@ -102,6 +102,15 @@ def _present_variable_payment(host, seat, card, program, variant, issued):
 
 def present_cast_payments(host, seat, offers):
     """Annotate detached ordinary hand offers. The command still validates the payment."""
+    from .turn_priority_owner import inspection_telemetry_scope
+
+    # Repricing can enumerate targets, including for each proposed value of X.
+    # Reading a packet must not advance the counters in a replay checkpoint.
+    with inspection_telemetry_scope(host.state):
+        _annotate_cast_payments(host, seat, offers)
+
+
+def _annotate_cast_payments(host, seat, offers):
     for offer in offers:
         if (
             offer.get("action") != "cast" or offer.get("from") != "hand" or offer.get("seat") != seat

@@ -473,9 +473,10 @@ test("@browser-rules a recorded stack loop waits for an opponent and stops on th
     await loop.getByRole("button", { name: "Repeat recorded loop" }).click();
     await expect(response).toBeVisible();
     await expect(loop.getByRole("status")).toContainText("Waiting for priority to return");
-    await response.click();
-    await opponent.getByRole("button", { name: /Select Shuko/ }).first().click();
-    await clickMove(opponent, opponent.getByTestId("submit-choice"));
+    // Shuko is the only artifact or enchantment. The cast submits the
+    // engine's single legal target without a second confirmation.
+    await clickMove(opponent, response);
+    await expect(opponent.getByRole("button", { name: /Select Shuko/ })).toHaveCount(0);
     await expect(loop.getByText("Loop stopped because another action or decision changed the sequence.")).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

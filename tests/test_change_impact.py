@@ -14,6 +14,44 @@ from scripts.change_impact import (
 
 
 class ChangeImpactTests(unittest.TestCase):
+    def test_cast_payment_previews_select_projection_and_replay_contracts(self):
+        expected = {"test_casting_payment_keywords", "test_any_number_phase_out", "test_convoke_cast_triggers"}
+        for path in ("quorune/cast_payment_projection.py", "quorune/target_cardinality.py"):
+            with self.subTest(path=path):
+                self.assertLessEqual(expected, set(classify_changes([path]).test_modules))
+
+    def test_room_admission_sources_select_upload_and_reuse_contracts(self):
+        for path in ("server/room_admission.py", "server/room_deck_routes.py", "server/room_rules.py"):
+            with self.subTest(path=path):
+                plan = classify_changes([path])
+                self.assertLessEqual({"test_room_admission", "test_server_room_rules_reuse"}, set(plan.test_modules))
+                self.assertTrue(plan.browser_full)
+
+    def test_strategist_sources_select_the_frozen_reference(self):
+        from scripts.local_ai_gauntlet import STRATEGIST_SOURCES
+
+        for path in ("scripts/local_ai_gauntlet.py", *STRATEGIST_SOURCES):
+            with self.subTest(path=path):
+                self.assertIn("test_local_ai_gauntlet", classify_changes([path]).test_modules)
+
+    def test_persistent_alternative_sources_select_reader_discovery(self):
+        from scripts.ui_persistent_discovery import ALTERNATES
+
+        sources = {path for _, path, _, _ in ALTERNATES.values()}
+        for path in ("scripts/ui_persistent_discovery.py", *sorted(sources)):
+            with self.subTest(path=path):
+                self.assertIn("test_ui_persistent_discovery", classify_changes([path]).test_modules)
+
+    def test_promoted_declaration_and_land_animation_consumers(self):
+        cases = {
+            "quorune/compiler/public_state_queries.py": "test_b4_w1_cards",
+            "quorune/declaration_restrictions.py": "test_b4_w1_cards",
+            "quorune/compiler/static_land_animation.py": "test_fixed_basic_type_setting",
+        }
+        for path, module in cases.items():
+            with self.subTest(path=path):
+                self.assertIn(module, classify_changes([path]).test_modules)
+
     def test_shared_promotion_and_amount_owners_select_their_existing_retention_witnesses(self):
         cases = {
             'quorune/compiler/program_generation.py': {'test_support_integration_retention', 'test_qualified_quantity_retention', 'test_batch_admission_retention'},
