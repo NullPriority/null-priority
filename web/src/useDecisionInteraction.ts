@@ -7,6 +7,8 @@ import type { ProjectedView } from "./protocol";
 import { actionTitle } from "./tablePresentation";
 import type { ObservedTableAction } from "./useTableLoop";
 
+export const expiredActionNotice = "That action expired. Review the current table and try again.";
+
 type Draft = {
   decisionId: string;
   actor: string | null;
@@ -200,9 +202,7 @@ export function useDecisionInteraction({
         updateSubmission(null);
         const expired = ["stale_decision", "stale_view", "stale_action", "unauthorized_capability"].includes(receipt.code);
         if (expired) closeDraft();
-        onNotice(expired
-          ? "That action expired. Review the current table and try again."
-          : receipt.summary);
+        onNotice(expired ? expiredActionNotice : receipt.summary);
         return;
       }
       // A receipt can arrive while the old offers are still on screen. An
@@ -224,7 +224,9 @@ export function useDecisionInteraction({
 
   function act(action: LegalAction, choices: ChoiceValues = {}, automatic = false): boolean {
     if (!enabled || !view?.decision || commitment.current?.scope === scope) return false;
-    if (automatic && answered.current?.scope === scope && answered.current.decision === view.decision.id
+    const interactive = action.action === "cast" || action.action === "activate" || action.action === "attack";
+    if (interactive && (current.current !== view || currentScope.current !== scope || !ownsDecision)) return false;
+    if ((automatic || interactive) && answered.current?.scope === scope && answered.current.decision === view.decision.id
       && answered.current.revision === view.viewRevision) return false;
     const currentAction = view.decision.legal_actions.find((row) => row.id === action.id);
     if (!currentAction || (chapter && !chapter.check(currentAction,choices,automatic))) return false;

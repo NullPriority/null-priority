@@ -23,6 +23,7 @@ import { ManaText, spokenMana } from "./ManaText";
 import { CardDesignations, cardDesignations, heldDrawLabel, maskedOrder, PrintedSides } from "./CardDesignations";
 import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions, effectiveCardKeywords, InspectionRules, InspectorCardBadges, printedKeywordBaseline } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
+import { OpeningTable } from "./gameSession/TableOpening";
 import { useMatchArtwork, useMatchPreview, useOriginalArtworkWarmup } from "./MatchArtwork";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { artworkCropStyle } from "./artwork-frame";
@@ -49,6 +50,7 @@ export function useCardArtworkWarmup(view: ProjectedView) {
 // visible while the full-size face downloads and if the larger variant fails.
 // Mount this only for an authorized original, keyed by the complete print URL.
 function HandPrint({ standard, detail, className }: { standard: string; detail: string; className?: string }) {
+  const opening = useContext(OpeningTable);
   const [sharp, setSharp] = useState(false);
   const [detailFailed, setDetailFailed] = useState(false);
   const [standardFailed, setStandardFailed] = useState(false);
@@ -62,10 +64,11 @@ function HandPrint({ standard, detail, className }: { standard: string; detail: 
     return () => window.clearTimeout(timer);
   }, [standardFailed, detailFailed, retried]);
   return <>
-    {!sharp && !standardFailed && <img src={standard} alt="" className={className} loading="eager"
+    {standardFailed && detailFailed && !retried && <span hidden data-print-pending="" />}
+    {(!opening || detailFailed) && !sharp && !standardFailed && <img src={standard} alt="" className={className} loading="eager"
       draggable={false} onError={() => setStandardFailed(true)} />}
     {!detailFailed && <img src={detail} alt="" className={className} loading="eager" decoding="async"
-      fetchPriority="low" style={sharp ? undefined : { visibility: "hidden" }} draggable={false}
+      fetchPriority={opening ? "high" : "low"} style={sharp ? undefined : { visibility: "hidden" }} draggable={false}
       onLoad={event => setSharp(event.currentTarget.naturalWidth > 0)} onError={() => setDetailFailed(true)} />}
   </>;
 }
@@ -78,7 +81,7 @@ export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat,
   const face = Number(asRecord(value).face ?? 0);
   const { artwork, pending } = useMatchArtwork(value, face, preloadSeat,previewWidth);
   const preview = useMatchPreview();
-  if (pending) return null;
+  if (pending) return handPrint ? <span hidden data-print-pending="" /> : null;
   const approved = artwork && !failed.includes(artwork.asset) ? artwork : undefined;
   const src = approved?.src ?? cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview, previewWidth });
   if (!src || failed.includes(src)) return null;

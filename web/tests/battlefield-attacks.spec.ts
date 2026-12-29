@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function mount(page: Page, options: { spectator: boolean; taxed: boolean; compact: boolean; allowEmpty?: boolean }
+async function mount(page: Page, options: { spectator: boolean; taxed: boolean; compact: boolean; allowEmpty?: boolean; sole?: boolean | "mixed" }
   = { spectator: false, taxed: false, compact: false }) {
   await page.route(/\/api\/v1\/cards\/.+\/image\?/, (route) => route.fulfill({
     contentType: "image/svg+xml",
@@ -13,6 +13,60 @@ async function mount(page: Page, options: { spectator: boolean; taxed: boolean; 
   }, options);
   return page.getByRole("form", { name: "Declare attackers", exact: true });
 }
+
+test("@browser-rules @combat @quick-play a sole defender is staged but the attacker still requires confirmation", async ({ page }) => {
+  const controls = await mount(page, { spectator: false, taxed: false, compact: false, sole: true });
+  const creature = page.locator('[data-card-ref="A1"]').first();
+  const confirm = controls.getByTestId("submit-choice");
+  await expect(confirm).toBeDisabled();
+  await creature.click();
+  await expect(confirm).toBeEnabled();
+  await expect(confirm).toHaveText("Declare 1 attacker");
+  await expect(page.locator("body")).not.toHaveAttribute("data-attack-commands");
+  await creature.click();
+  await expect(confirm).toBeDisabled();
+  await creature.press("Enter");
+  await expect(confirm).toBeEnabled();
+  await page.getByRole("button", { name: "Renew attack decision" }).click();
+  await expect(confirm).toBeDisabled();
+  await creature.press("Enter");
+  await expect(page.locator("body")).not.toHaveAttribute("data-attack-commands");
+  await confirm.click();
+  await expect(page.locator("body")).toHaveAttribute("data-attack-commands", JSON.stringify(["attack", { attackers: { A1: "C" } }]));
+});
+
+test("@browser-rules @combat @quick-play single legal planeswalker and taxed seat retain their own assignments", async ({ page }) => {
+  const form = await mount(page, { spectator: false, taxed: true, compact: false, allowEmpty: false, sole: true });
+  await form.getByRole("button", { name: "Attack with all creatures" }).click();
+  const confirm = form.getByTestId("submit-choice");
+  await expect(confirm).toHaveText("Confirm 2 attackers");
+  await expect(form.getByRole("button", { name: "No attacks", exact: true })).toBeDisabled();
+  await confirm.click();
+  await expect(form.getByRole("alert")).toContainText("Choose mana or life");
+  await form.getByRole("combobox").selectOption("life");
+  await expect(page.locator("body")).not.toHaveAttribute("data-attack-commands");
+  await confirm.click();
+  const sent = await page.locator("body").getAttribute("data-attack-commands");
+  expect(JSON.parse(sent!)).toEqual(["attack", { attackers: { A1: "C", A2: "B2" }, phyrexian_payments: { "tax-A1-C": "life" } }]);
+  await page.getByRole("button", { name: "Change attacking player" }).click();
+  await expect(form).toHaveCount(0);
+});
+
+test("@browser-rules @combat @quick-play the next attacker can still choose between a seat and a planeswalker", async ({ page }) => {
+  const form = await mount(page, { spectator: false, taxed: false, compact: false, sole: "mixed" });
+  const confirm = form.getByTestId("submit-choice");
+  await page.getByRole("button", { name: "Stage attacker Gravecrawler", exact: true }).click();
+  await expect(confirm).toBeEnabled();
+  await page.getByRole("button", { name: "Stage attacker Bloom Tender", exact: true }).click();
+  await expect(confirm).toBeDisabled();
+  await expect(form.getByTestId("attack-target-C")).toBeEnabled();
+  await form.getByTestId("attack-target-B2").click();
+  await expect(confirm).toBeEnabled();
+  await expect(page.locator("body")).not.toHaveAttribute("data-attack-commands");
+  await confirm.click();
+  expect(JSON.parse((await page.locator("body").getAttribute("data-attack-commands"))!))
+    .toEqual(["attack", { attackers: { A1: "C", A2: "B2" } }]);
+});
 
 test("@browser-rules @combat drags battlefield attackers to different legal defenders and submits the exact draft", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 750 });

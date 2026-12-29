@@ -22,6 +22,8 @@ import {
   type MatchStopDraft, type PriorityObservation, type PriorityStopSelection, type TableTurnYield,
 } from "./tablePriorityHelpers.ts";
 
+type StopRun = { scope: string; label: string; source: "event" | "phase" };
+
 export function useTablePriorityLoop({ observer, busy, shortcutHold = false, responseQueued = false, lastMove, ...table }: {
   gameId: string;
   view: ProjectedView | null;
@@ -67,10 +69,9 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   act: (action: LegalAction, choices?: ChoiceValues, automatic?: boolean) => boolean;
 }) {
   const meridian = Boolean(prioritySession);
-  const [stopRun, setStopRun] = useState<{ scope: string; label: string }>();
+  const [stopRun, setStopRun] = useState<StopRun>();
   const policyScope = JSON.stringify([gameId, view?.principal, view?.timeline, meridian]);
   const [matchDraft, setMatchDraft] = useState<MatchStopDraft>();
-  const seeking = stopRun?.scope === policyScope && meridian ? stopRun.label : undefined;
   const matchStops = matchDraft?.scope === policyScope ? matchDraft : undefined;
   const stops: PriorityStopSelection = matchStops?.stops ?? {
     priorityStops: accountPreferences.priorityStops, seatPriorityStops: accountPreferences.seatPriorityStops,
@@ -132,6 +133,11 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const decisionKey = decision && (priority || emptyAttack) ? [decision.id, view?.viewRevision].join("/") : "";
   const ownSeat = tableSeat(view?.principal.split(":").at(-1)) ?? tableSeat(decision?.actor);
   const activeSeat = String(turn.active ?? "");
+  // An event stop can wait across other players' turns. Restore ordinary priority
+  // before choosing a pass on our first main, keeping the event filter armed.
+  const ownFirstMain = phase === "precombat_main" && (ownSeat === activeSeat || decision?.ctx.manual_main_priority === true);
+  const seeking = meridian && stopRun?.scope === policyScope && !(stopRun.source === "event" && ownFirstMain)
+    ? stopRun.label : undefined;
   const acceptedAction = lastMove && lastMove !== acknowledgedMove.current
     && interruptsPriorityAutomation(lastMove.action, lastMove.receipt);
   const turnPass = turnYieldProgress(turnYield, gameId, number, activeSeat);
@@ -546,7 +552,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       responses,
       reason: configuredHold ?? (held !== manualMainHold ? held : undefined),
     } : undefined,
-    seekStop(label?: string) {
+    seekStop(label?: string, source: StopRun["source"] = "phase") {
       if (!meridian || scheduledConcession) return;
       if (!label) {
         if (seeking) setTurnPassing(true);
@@ -555,7 +561,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       if (!online || !active || !ownSeat || pendingChoice || externalHold || sync.error || sync.conflict) return;
       resetYield();
       acknowledgeActivity();
-      setStopRun({ scope: policyScope, label });
+      setStopRun({ scope: policyScope, label, source });
     },
     seeking,
     turnPassControl: buildTurnPassControl({

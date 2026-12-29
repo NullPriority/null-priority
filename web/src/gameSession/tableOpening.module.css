@@ -1,0 +1,19 @@
+.cover {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 35%, #193d39, #071715 72%);
+  color: #fff0ce;
+}
+.cover h1 { margin: 0; font: 600 clamp(1.6rem, 4vw, 2.5rem)/1.1 Georgia, serif; }
+.cover p { margin: 0; color: #d0dfd5; font-variant-numeric: tabular-nums; }
+:global(.game-shell[data-table-preparing]) { visibility: hidden; opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .cover :global(.spinner) { animation: none; }
+}

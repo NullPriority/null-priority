@@ -109,6 +109,8 @@ test("@browser-rules the command palette opens real choices and respects project
     expect(resume).toBe("active");
     await expect(shell).toHaveAttribute("data-lifecycle-status", "active");
     await driveTo(pages, duress, info, "Resume the same legal Duress offer");
+    await host.getByTestId("auto-mana-toggle").click();
+    await expect(host.getByTestId("auto-mana-toggle")).toHaveAttribute("aria-pressed", "false");
     const beforeDraft = hostCommands;
     await host.keyboard.press("Control+k");
     await expect(search).toBeFocused();

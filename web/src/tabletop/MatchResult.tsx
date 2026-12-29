@@ -1,8 +1,9 @@
 import { type ReactNode, useState } from "react";
 import type { GameLifecycle } from "../api";
+import { CampaignMatchup, campaignLossText, useCampaignDuel } from "../gameSession/CampaignDuel";
 import styles from "./finale.module.css";
 
-export type MatchResultDetails = { motion: boolean; turn?: number; step: string; play?: string };
+export type MatchResultDetails = { motion: boolean; turn?: number; step: string; play?: string; actor?: string | null; classic?: boolean };
 
 function Crest({ crowned }: { crowned: boolean }) {
   return <svg className={styles.crest} viewBox="0 0 250 92" aria-hidden="true" fill="none" stroke="currentColor">
@@ -38,29 +39,36 @@ export function MatchResult({ lifecycle, details, children }: {
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const duel = useCampaignDuel()?.duel;
   const { winner, draw, seat } = lifecycle;
-  const win = !draw && !!winner && winner === seat;
+  const win = !draw && !!winner && winner === (duel ? "A" : seat);
   const title = draw ? "The game ended in a draw." : win
     ? <>You win!<small className="stat-accessible"> Seat {winner} wins.</small></>
     : winner ? `Seat ${winner} wins.` : "This match has ended.";
-  if (!details) return <div className="game-over-banner" role="status" data-testid="game-over-banner">
-    <strong>Game complete</strong><span>{title}</span>{children}
+  const tone = draw || !winner ? "draw" : win ? "win" : seat || duel ? "loss" : "watch";
+  const heading = duel ? draw ? "Draw" : !winner ? "Duel complete" : win ? "Victory" : "Defeat" : title;
+  const play = lifecycle.campaign && details?.actor && details.play
+    ? campaignLossText(duel, details.actor, details.play) : details?.play;
+  if (!details || details.classic) return <div className="game-over-banner" role="status" data-testid="game-over-banner"
+    data-campaign-result={duel ? tone : undefined}>
+    <strong>{duel?.objective ?? "Game complete"}</strong><span>{heading}</span>
+    {duel && play && <span>{play}</span>}{children}
   </div>;
 
   const format = lifecycle.practice ? "Practice" : lifecycle.format_profile === "commander_duel" ? "Commander duel"
     : lifecycle.format_profile === "commander_multiplayer" ? "Multiplayer Commander" : "Commander";
-  const context = [format, details.turn && `Turn ${details.turn}`, details.step !== "Game setup" && details.step].filter(Boolean);
-  const tone = draw || !winner ? "draw" : win ? "win" : seat ? "loss" : "watch";
-  return <div className={styles.finish} data-tone={tone} data-compact={collapsed || undefined} data-motion={details.motion || undefined}>
+  const context = [duel ? null : format, details.turn && `Turn ${details.turn}`, details.step !== "Game setup" && details.step].filter(Boolean);
+  const crest = <Crest crowned={tone === "win" || tone === "watch"} />;
+  return <div className={styles.finish} data-campaign={!!duel || undefined} data-tone={tone} data-compact={collapsed || undefined} data-motion={details.motion || undefined}>
     <section id="match-result" tabIndex={-1} className={styles.result} data-testid="game-over-banner" aria-label="Match result">
-      {!collapsed && <Crest crowned={tone === "win" || tone === "watch"} />}
+      {!collapsed && (duel ? <CampaignMatchup duel={duel} winner={draw ? null : winner}>{crest}</CampaignMatchup> : crest)}
       <div role="status" className={styles.headline}>
-        {!collapsed && <strong>Game complete</strong>}
-        <h2>{title}</h2>
+        {!collapsed && <strong>{duel?.objective ?? "Game complete"}</strong>}
+        <h2>{heading}</h2>
       </div>
       {!collapsed && <>
         <p className={styles.context}>{context.join(" · ")}</p>
-        {details.play && details.play.length <= 110 && <p className={styles.play}>{details.play}</p>}
+        {play && play.length <= 110 && <p className={styles.play}>{play}</p>}
         {children}
       </>}
       <button type="button" className={styles.toggle} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>

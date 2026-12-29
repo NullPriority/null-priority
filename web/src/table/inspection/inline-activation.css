@@ -34,6 +34,13 @@
   background: rgb(233 186 101 / 13%);
 }
 .merged-rules .inline-activation[data-selected] small { color: #efc884; }
+.inline-activation .activation-effective {
+  display: block;
+  margin-bottom: .25em;
+  font-weight: 750;
+  color: #ffe2a6;
+  line-height: 1.5;
+}
 .inline-activation:not(:hover,:focus-visible) .activation-preview { display: none; }
 .merged-rules .inline-activation small > svg { vertical-align: -.15em; margin-right: .35em; }
 .merged-rules button.inline-activation[data-availability] small { font-weight: 650; }

@@ -1,5 +1,6 @@
-import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ProjectedFocus } from "./scene/ProjectedFocus";
+import { OpeningTable } from "../gameSession/TableOpening";
 import { list,record } from "../choices";
 import { usePrintContinuity } from "./motion/usePrintContinuity";
 import { useMatchBoardPrints, type BoardPrint } from "../MatchArtwork";
@@ -148,6 +149,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const [zoneFlights, setZoneFlights] = useState<ReadonlySet<string>>(() => new Set());
   const [traveling, setTraveling] = useState<ReadonlySet<string>>(() => new Set());
   const flatOnly = !sceneEnabled || failed || display.forcedColors;
+  const opening = useContext(OpeningTable);
   const scenePending = !flatOnly && !sceneReady;
   const flat = flatOnly || scenePending;
   const canRetryScene = sceneEnabled && failed && !display.forcedColors;
@@ -591,7 +593,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
         style={captured ? { width: size.width, height: size.height } : undefined}>
         {!flatOnly && layout.seats.length > 0 && <SceneBoundary failure={unsupported}>
           <Suspense fallback={null}>
-            <BoardCanvas candidates={payment?.eligible.length ? undefined : spellTargets} payment={payment} volley={motionEnabled ? volley : undefined} matches={prints} size={size} world={world} effects={effects}
+            <BoardCanvas waitForTerrain={opening} candidates={payment?.eligible.length ? undefined : spellTargets} payment={payment} volley={motionEnabled ? volley : undefined} matches={prints} size={size} world={world} effects={effects}
               exploring={motionEnabled && !selectingOnBoard && !captured && !combatSelection} sleeves={sleeves} layout={prints.size ? { ...layout, cards: layout.cards.map(printRow) } : layout}
               highlighted={hovered ?? choiceHighlight?.key} cardTargets={cardTargets} stackSource={source?.key} sourceSeat={sourceSeat}
               combatSelection={combatSelection} inspect={(row, entered, member) => examine(row, entered, undefined, member)}

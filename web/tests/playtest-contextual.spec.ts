@@ -144,6 +144,8 @@ test("@browser-rules @mana-action declining Solemn's search still leaves a disti
     await cast(pages, opponent, "Dark Ritual", info);
     const murder = castOffer(opponent, "Murder");
     await driveTo(pages, murder, info, "Offer Murder to the active opponent");
+    await opponent.getByTestId("auto-mana-toggle").click();
+    await expect(opponent.getByTestId("auto-mana-toggle")).toHaveAttribute("aria-pressed", "false");
     const solemn = opponent.getByTestId("player-A").locator(".battlefield .card-tile").filter({ hasText: "Solemn Simulacrum" });
     const ref = await solemn.getAttribute("data-card-ref");
     await murder.click();

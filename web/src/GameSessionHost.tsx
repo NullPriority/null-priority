@@ -16,6 +16,7 @@ import {
   executableChoices,
   initialChoices,
 } from "./choices";
+import { quickActionChoices } from "./choices/quickAction";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import { asList, asRecord, cardName, GameCardImageWarmup } from "./CardSurface";
 import type { ProjectedView } from "./protocol";
@@ -28,6 +29,7 @@ import { ZonePiles } from "./TableZones";
 import { SubmittedDeckViewer } from "./SubmittedDeckViewer";
 import { useRestoredBattlefields, useRewindRecovery } from "./RewindControl";
 import { TableLoading } from "./TableLoading";
+import { OpeningTable, TableOpening } from "./gameSession/TableOpening";
 import { TurnStatus } from "./TurnStatus";
 import { requiresManaPaymentChoice } from "./tableAutomation";
 import { QueuedResponse, useQueuedResponse } from "./table/QueuedResponse";
@@ -41,7 +43,8 @@ import { usePinnedTableViewer, useViewerSizing } from "./TableCardViewer";
 import { relatedCardIndex } from "./table/inspection/relatedCards";
 import { projectedPublicEvents, TableMotion } from "./TableMotion";
 import { handZoneOffers, tabletopHandZones, type HandZoneOffer } from "./handZoneOffers";
-import { useDecisionInteraction } from "./useDecisionInteraction";
+import { expiredActionNotice, useDecisionInteraction } from "./useDecisionInteraction";
+import { CampaignDuelScope, campaignLossEvent } from "./gameSession/CampaignDuel";
 import { useStagedChoiceFocus } from "./useStagedChoiceFocus";
 import type { ObservedTableAction } from "./useTableLoop";
 import { useDetectedLoop } from "./useDetectedLoop";
@@ -163,7 +166,10 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   useLayoutEffect(() => { if (review) viewRef.current = review.view; }, [review]);
   const [reconnectNonce, setReconnectNonce] = useState(0);
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
-  const [notice, setNotice] = useState("");
+  const [lastNotice, setNotice] = useState("");
+  const isTerminal = lifecycle?.status === "complete" || lifecycle?.status === "aborted";
+  // A late rejection can arrive after the terminal packet. Keep unrelated errors visible.
+  const notice = isTerminal && lastNotice === expiredActionNotice ? "" : lastNotice;
   const ui = useGameSessionUiState(view);
   const {
     actionChoices, setActionChoices,
@@ -240,6 +246,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const zoneDialogRef = useRef<HTMLElement | null>(null);
   const previewDialogRef = useRef<HTMLElement | null>(null);
   const activityDialogHost = useRef<HTMLElement | null>(null);
+  const [openedFor, setOpenedFor] = useState("");
   const enterMeridian = useEnterMeridian(tabletop, onRendererChange);
   const stackToggleRef = useRef<HTMLButtonElement | null>(null);
   const rewindToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -397,8 +404,13 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
     closeKeyboardPinnedCard();
   }
 
-  function chooseAction(action: LegalAction, opener?: HTMLElement, reviewAbility = false) {
+  function chooseAction(action: LegalAction, opener?: HTMLElement, reviewAbility = false, intent?: "inline" | "review") {
     if (lesson.inspect && action.action === "keep") return false;
+    const quick = intent !== "review" && view?.decision?.kind === "priority"
+      ? quickActionChoices(action, manualMana, intent === "inline") : undefined;
+    if (quick && (!liveDecision || decisionAnswered || viewRef.current !== rawView
+      || !view?.decision?.cap || view.principal !== "pilot:" + view.decision.actor
+      || !view.decision.legal_actions.includes(action))) return false;
     if (responseQueue.status?.offers.some(offer => offer.id === action.id) ||
         (action.action === "pass" && responseQueue.hold)) responseQueue.clear();
     setActionChoices([]);
@@ -406,9 +418,9 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
     setCardContext(null);
     setPublicStage("");
     setTargetListDecision("");
-    if (action.action === "pass" || isRoutineCast(action) || (!action.form && !reviewAbility && !needsActivationConfirmation(action))) {
-      const choices = action.action === "cast" && action.form
-        ? executableChoices(action.form, initialChoices(action.form)) : {};
+    if (quick || action.action === "pass" || isRoutineCast(action) || (!action.form && !reviewAbility && !needsActivationConfirmation(action))) {
+      const choices = quick ?? (action.action === "cast" && action.form
+        ? executableChoices(action.form, initialChoices(action.form)) : {});
       if (act(action, choices)) {
         if (action.action === "pass") priorityAutomation.acknowledgeManualPass();
         else spellTravel.begin(action);
@@ -483,6 +495,8 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   if (!view || departedPilot || (isSpectator && view.principal !== "spectator")) return <TableLoading connection={connection}
     notice={departedPilot ? "Synchronizing the public table…" : notice} onExit={exitGame} />;
   const currentView = view;
+  const opening = Boolean(tabletop && lifecycle?.campaign && !review && !isTerminal && !isSpectator
+    && view.principal.startsWith("pilot:") && openedFor !== view.principal);
   const state = view.state;
   const codexSpeeds = lifecycle?.owner ? lifecycle.codex_seats ?? [] : [];
   const waitingCodexSeats = lifecycle?.status === "active"
@@ -495,7 +509,6 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
       codex_seats: current.codex_seats.map((row) => row.seat === changed.seat ? { ...row, ultrafast: changed.ultrafast } : row),
     } : current);
   }
-  const isTerminal = lifecycle?.status === "complete" || lifecycle?.status === "aborted";
   const statusLabel = loopPlayback ? "Loop playback" : lifecycle?.status === "complete" ? "Complete" : lifecycle?.status === "paused" ? "Paused"
     : lifecycle?.status === "aborted" ? "Abandoned" : lifecycle?.status === "active" ? "In progress" : "Loading";
   const turn = asRecord(state.turn);
@@ -545,9 +558,10 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const latestPublicEvent = logHistory.events[0] ?? projectedPublicEvents(currentView).at(-1);
   // Use only public events in this projection. Never infer a win condition
   // from the board or present a private choice as a match highlight.
-  const closingPlay = tabletop && lifecycle?.status === "complete"
-    ? projectedPublicEvents(currentView).reverse().find(event => event.summary.trim()
-      && ["combat.damage", "effect.damage", "player.concede", "stack.resolve"].includes(event.code))
+  const closingPlay = lifecycle?.status === "complete" && (tabletop || lifecycle.campaign)
+    ? projectedPublicEvents(currentView).reverse().find(event => lifecycle.campaign
+      ? campaignLossEvent(event, lifecycle)
+      : event.summary.trim() && ["combat.damage", "effect.damage", "player.concede", "stack.resolve"].includes(event.code))
     : undefined;
   const logStartLabel = lifecycle?.spectator_delay_seconds ? "Oldest released event" : "Beginning of game";
   const { legalActions, cardActions, manaActions, manaUndoActions, displayActions, concedeAction, optionalActivations } =
@@ -716,7 +730,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
     const latest = viewRef.current;
     const currentAction = latest?.decision?.legal_actions.find(({ id }) => id === actionId);
     if (actionDisabled || isSpectator || reviewCurrentChoice || latest !== currentView || !currentAction) {
-      setNotice("That action expired. Review the current table and try again.");
+      setNotice(expiredActionNotice);
       return;
     }
     if (chooseAction(currentAction) && currentAction.action !== "concede") focusCurrentChoice();
@@ -831,11 +845,15 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   return (
     <TableInspectionScope enabled={tabletop && !loopPlayback} channel={inspection.channel} options={deviceOptions.hoverPreview}>
     <ManualChoices.Provider value={Boolean(review)}>
+    <CampaignDuelScope guestId={guest.guest_id} gameId={gameId} lifecycle={review ? null : lifecycle}
+      opening={!isTerminal && turnPresentation.turnSequence === 0}>
     <MatchArtworkProvider offline={Boolean(review)} key={review ? gameId : gameId + ":" + view.principal} gameId={gameId} view={view} tabletop={tabletop}>
-      {!review && <GameCardImageWarmup view={view} includeBoard={!tabletop} />}
+      {!review && !opening && <GameCardImageWarmup view={view} includeBoard={!tabletop} />}
+      <OpeningTable.Provider value={opening}>
       <main
         className={`game-shell${isSpectator ? " spectator-table" : ""} density-${tablePreferences.boardDensity}`}
         ref={activityDialogHost}
+        inert={opening} aria-busy={opening || undefined} data-table-preparing={opening || undefined}
         {...sessionInput}
         data-game-id={String(asRecord(state.game).id ?? gameId)}
         data-custom-colors={colorStyle ? "true" : undefined}
@@ -873,9 +891,9 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
               if (!fresh) return;
               responseQueue.clear();
               priorityAutomation.resetYield();
-              chooseAction(fresh, undefined, fresh.action === "activate" && !!fresh.form);
+              chooseAction(fresh, undefined, fresh.action === "activate" && !!fresh.form, "review");
             }} />}
-        {isSpectator && !inlineWatch && <div className="watch-mode-banner" data-testid="watch-mode"><strong>WATCH MODE</strong><span>Public table and game log · no player controls</span></div>}
+        {isSpectator && !inlineWatch && !(isTerminal && lifecycle?.campaign) && <div className="watch-mode-banner" data-testid="watch-mode"><strong>WATCH MODE</strong><span>Public table and game log · no player controls</span></div>}
         {tabletop ? [
           ...(!isSpectator && !isTerminal ? [["decision-tray", "Skip to current actions"]] : []),
           ...(!isSpectator && !handCollapsed && !isTerminal ? [["meridian-hand", "Skip to hand"]] : []),
@@ -918,9 +936,10 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
           guestId={guest.guest_id} onExit={exitLesson} />}
         {comparison && <Suspense fallback={null}><TableComparison snapshot={comparison} /></Suspense>}
         <SessionBanners connection={connection} notice={notice} sleeveNotice={sleeveNotice} reconnectAttempts={reconnectAttempts}
-          resultDetails={tabletop && lifecycle?.status === "complete" ? {
+          resultDetails={lifecycle?.status === "complete" && (tabletop || lifecycle.campaign) ? {
+            classic: !tabletop,
             motion: deviceOptions.motion, turn: turnPresentation.personalTurn, step: exactStepLabel(turnPresentation),
-            play: closingPlay && describeEvent(closingPlay),
+            play: closingPlay && describeEvent(closingPlay), actor: closingPlay?.actor,
           } : undefined}
           passes={asList(turn.passes).filter((seat): seat is string => !!tableSeat(seat))}
           lifecycle={lifecycle} showInspection={showInspection} statusLabel={statusLabel}
@@ -1090,7 +1109,11 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
         )}
         {notice && <div className="toast" role="status" aria-live="polite">{notice}</div>}
       </main>
+      {opening && <TableOpening key={view.principal} host={activityDialogHost} principal={view.principal} reveal={setOpenedFor}
+        expectHand={(!handManuallyCollapsed || !!handChoice) && hand.length > 0} />}
+      </OpeningTable.Provider>
     </MatchArtworkProvider>
+    </CampaignDuelScope>
     </ManualChoices.Provider>
     </TableInspectionScope>
   );

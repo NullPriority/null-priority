@@ -231,12 +231,35 @@ export function activationTargetQuote(action: LegalAction, groups: Record<string
   return quotes.size === 1 ? [...quotes][0] : undefined;
 }
 
+function fixedActivationMana(value: unknown): value is Record<string, number> {
+  return isJsonRecord(value) && Object.entries(value).every(([symbol, amount]) =>
+    (symbol === "GENERIC" || /^[WUBRGC]$/.test(symbol)) &&
+    typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0 && amount <= 1000);
+}
+
+// Only an exact, current grant can replace the printed equip price. The card
+// face and the command's original offer keep their independent meanings.
+export function equipActivationCost(action: LegalAction): string {
+  const quote = action.activation_mana;
+  if (action.action !== "activate" || !isJsonRecord(quote) || quote.kind !== "equip"
+    || action.target_costs || action.cost_options || action.equip_payment_options || action.form?.variants
+    || !fixedActivationMana(quote.printed) || !fixedActivationMana(quote.current)) return "";
+  const printed = manaRequirementSymbols(quote.printed) || "{0}";
+  const current = manaRequirementSymbols(quote.current) || "{0}";
+  if (printed === current) return "";
+  const reduced = (quote.current.GENERIC ?? 0) < (quote.printed.GENERIC ?? 0);
+  return `Equip ${current} · ${reduced ? "Reduced from" : "Printed"} ${printed}`;
+}
+
 export function activationCosts(action: LegalAction, includeCardChoice = true, quote?: string): string[] {
   const price = (action.cost_summary ?? {}) as Record<string, JsonValue>;
   const loyalty = typeof price.loyalty === "number" ? price.loyalty : null;
   const x = typeof price.announced_x_symbols === "number" ? Math.min(20, Math.max(0, price.announced_x_symbols)) : 0;
+  const fixed = !x && !quote && !action.target_costs && !action.form?.variants && !action.cost_options && !price.mana_options;
+  const mana = fixed && equipActivationCost(action) || manaRequirementSymbols(price.m)
+    || (fixed && fixedActivationMana(price.m) ? "{0}" : "");
   const symbols = action.target_costs && !quote ? "Mana varies by target"
-    : "{X}".repeat(x) + (quote?.replace(/^Pay (?=\{)/, "") || manaRequirementSymbols(price.m));
+    : "{X}".repeat(x) + (quote?.replace(/^Pay (?=\{)/, "") || mana);
   const selectedCost = action.form?.fields.find((field) => field.name === "cost_cards");
   const options = action.form?.variants?.options;
   const choices = Array.isArray(options) ? options.map((option) =>

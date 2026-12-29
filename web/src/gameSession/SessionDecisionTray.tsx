@@ -289,7 +289,7 @@ export function SessionDecisionTray({
             onStage={setPublicStage} onValues={stageChoices} onCancel={tabletop ? dismissChoice : closeDraft} onSubmit={() => {
               if (submitDraft() && selectedAction.action === "cast") spellTravel.remember(draftSource, draftTargets);
             }}
-            onPayManually={selectedAction.action === "cast" && !manualMana ? startManualPayment : undefined}
+            onPayManually={selectedAction.action === "cast" ? startManualPayment : undefined}
             labelFor={labelFor} errors={choiceErrors} disabled={actionDisabled} commitBlocked={commitBlocked}
             dockTargetList={tabletop ? { open: showTargetList, change: setTargetList } : undefined} />
         ) : handChoice ? (

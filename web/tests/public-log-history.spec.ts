@@ -245,10 +245,8 @@ test("@browser-rules @T11 shows actual plays, the target, and the counter outcom
     await driveTo(pages, counter, info, "Reach the issued counterspell offer");
     await counter.click();
     await expect(counter).toHaveAttribute("data-latched", "true");
-    await counter.click();
-    await responder.getByTestId("stack-panel").getByRole("button", { name: "Select Sol Ring" }).click();
-    const draft = responder.getByTestId("public-action-draft");
-    await clickMove(responder, draft.getByTestId("submit-choice"));
+    await clickMove(responder, counter);
+    await expect(responder.getByTestId("public-action-draft")).toHaveCount(0);
     await driveUntil(pages, async () => {
       const board = (await projectedState(caster)).players.A.bf as Array<{ n?: string }>;
       return board.filter(card => card.n === "Treasure Token").length === 2;

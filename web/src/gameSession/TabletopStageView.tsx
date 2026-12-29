@@ -267,7 +267,7 @@ export function TabletopStageView({
         hasHandEntries={!isSpectator && (!handManuallyCollapsed || !!handChoice) && Boolean(fan?.cards.length)}
         hand={!isSpectator && fan && epoch && (!handManuallyCollapsed || !!handChoice) && <Suspense fallback={null}>
           <TabletopHand shortcutsEnabled={deviceOptions.globalShortcuts} selectedCards={handChoice?.cards} immediateSelection={lesson.inspect || Boolean(fieldSelection || handChoice)} reducedMotion={!deviceOptions.motion} entries={fan.cards} seat={ownSeat} count={typeof ownPlayer.hand_n === "number" ? ownPlayer.hand_n : hand.length}
-            selectedRef={selectedCardRef} view={{ tokenArt: view.tokenArt }} epoch={epoch} highlightPlayable={Boolean(ownsMeridianChoice && showCardActions && !holdForAbility && !battlefieldAttacks && !showPublicDraft)}
+            selectedRef={selectedCardRef} view={view} epoch={epoch} highlightPlayable={Boolean(ownsMeridianChoice && showCardActions && !holdForAbility && !battlefieldAttacks && !showPublicDraft)}
             onActivate={activateFan} onDrop={dropFan} />
         </Suspense>}
       />

@@ -31,17 +31,22 @@ const declarationCosts = [{ id: "tax-A1-C", variable: "A1", option: "C", kind: "
 const detached = new Set(["C"]);
 const labelFor = (ref: string) => displayLabels.get(ref) ?? ref;
 
-type FixtureOptions = { spectator: boolean; taxed: boolean; compact: boolean; allowEmpty?: boolean };
+type FixtureOptions = { spectator: boolean; taxed: boolean; compact: boolean; allowEmpty?: boolean; sole?: boolean | "mixed" };
 
-function Surface({ spectator, taxed, compact, allowEmpty }: FixtureOptions) {
+function Surface({ spectator, taxed, compact, allowEmpty, sole }: FixtureOptions) {
   const [offer, setOffer] = useState(1);
+  const [actor, setActor] = useState("A");
+  const attackers = sole ? { ...attacks, rows: [
+    { value: "A1", options: [{ value: "C" }] },
+    sole === "mixed" ? attacks.rows[1] : { value: "A2", options: [{ value: "B2" }] },
+  ] } : attacks;
   const action: LegalAction = {
-    id: "attack", action: "attack", form: { v: 1, submit_label: "Confirm attackers", fields: taxed ? [attacks, cost] : [attacks] },
+    id: "attack", action: "attack", form: { v: 1, submit_label: "Confirm attackers", fields: taxed ? [attackers, cost] : [attackers] },
   };
   const view = {
     principal: spectator ? "spectator" : "pilot:A", definitions: {},
     state: { game: { id: "fixture" }, players },
-    decision: { id: String(offer), kind: "combat.attackers", actor: "A", legal_actions: [action],
+    decision: { id: String(offer), kind: "combat.attackers", actor, legal_actions: [action],
       ctx: { ...(taxed ? { declaration_costs: declarationCosts } : {}),
         ...(allowEmpty !== undefined ? { allows_empty_attack: allowEmpty } : {}) } },
   } as unknown as ProjectedView;
@@ -67,6 +72,7 @@ function Surface({ spectator, taxed, compact, allowEmpty }: FixtureOptions) {
       </section>}
     </div>
     <button className="link-button" type="button" onClick={() => setOffer((previous) => previous + 1)}>Renew attack decision</button>
+    {sole && <button type="button" onClick={() => setActor("B")}>Change attacking player</button>}
   </main>;
 }
 

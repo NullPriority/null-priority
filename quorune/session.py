@@ -159,7 +159,7 @@ def _state_projector(
     from .adventure import present_exile_cast_areas
     from .cast_payment_projection import present_cast_payments
     from .rules.activation.mana_group import annotate_mana_offers
-    from .rules.action_explanations import projected_activation_rows
+    from .rules.action_explanations import present_equip_payments, projected_activation_rows
 
     def stack_effects(key: str):
         program = engine.semantics.get(key)
@@ -179,6 +179,7 @@ def _state_projector(
         annotate_mana_offers(engine, seat, offers)
         present_exile_cast_areas(engine, seat, offers)
         present_cast_payments(engine, seat, offers)
+        present_equip_payments(engine, seat, offers)
 
     return StateProjector(
         card_db,

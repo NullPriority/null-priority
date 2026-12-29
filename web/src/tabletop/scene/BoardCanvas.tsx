@@ -68,13 +68,14 @@ type BoardCanvasProps = {
   arrivals: readonly ActiveArrival[];
   arrivalStyle: ArrivalStyle;
   ready?: () => void;
+  waitForTerrain?: boolean;
   unavailable: () => void;
   onArtworkFallbacks: (keys: ReadonlySet<string>) => void;
   perspective?: boolean;
   contactDriver?: RefObject<CombatContactDriver | null>;
 };
 
-function Field({ size, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, zoneFlights, arrivals, arrivalStyle, ready, unavailable, onArtworkFallbacks, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
+function Field({ size, waitForTerrain, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, zoneFlights, arrivals, arrivalStyle, ready, unavailable, onArtworkFallbacks, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
   const camera = useThree(state => state.camera) as OrthographicCamera | PerspectiveCamera;
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
@@ -196,12 +197,12 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     if (card?.artKey === "waiting-for-print") return false;
     const key = sceneArtworkKey(card);
     if (!key) return true;
-    const lease = textures.get(key);
+    const lease = bound.get(key);
     return Boolean(lease?.texture || lease?.failed);
   }
   function revealScene() {
     floor.painted();
-    if (notifiedReady.current || layout.cards.some(({ card, partner }) => !printSettled(card) || !printSettled(partner))) return;
+    if (notifiedReady.current || (waitForTerrain && !floor.settled) || layout.cards.some(({ card, partner }) => !printSettled(card) || !printSettled(partner))) return;
     notifiedReady.current = true;
     ready?.();
   }

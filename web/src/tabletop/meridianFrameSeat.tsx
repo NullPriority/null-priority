@@ -14,6 +14,7 @@ import { OpponentHand } from "./OpponentHand";
 import { stockSleeve, type Sleeve } from "./sleeveArt";
 import { laneLabelHeight, type CardPlacement, type LanePlacement, type Rect, type SeatPlacement } from "./scene/boardLayout";
 import { position, SeatName } from "./meridianFrameParts";
+import { CampaignOpponent, campaignSeatName, useCampaignDuel } from "../gameSession/CampaignDuel";
 import styles from "./meridianFrame.module.css";
 import feedback from "./seatFeedback.module.css";
 
@@ -83,8 +84,15 @@ export function MeridianSeatSection({
   onKnownHand?: (seat: string) => void;
 }) {
   const { seat, avatar, header, local, zoneDock, dungeonCard, ...rect } = entry;
+  const duel = useCampaignDuel()?.duel;
+  const name = duel ? campaignSeatName(duel, seat.id, seat.name) : seat.name;
+  const encounter = seat.id === "B" ? duel : undefined;
   const visibleAvatar = projectRect(avatar, 2);
   const visibleHeader = projectRect(header);
+  const condensed = visibleHeader.width < 460;
+  const caption = duel && condensed ? (encounter ? duel.opponent.short : "You · " + duel.hero.short) : name;
+  const seatLabel = <SeatName seat={duel ? { ...seat, name: caption } : seat} emote={seatObservation?.online
+    ? seatObservation.emotes?.find(event => event.seat === seat.id) : undefined} />;
   const choosingHand = openingSeats?.includes("pilot:" + seat.id);
   const targetable = combatSelection?.refs.includes(seat.id) === true;
   const spellTarget = spellTargets?.includes(seat.id);
@@ -108,7 +116,8 @@ export function MeridianSeatSection({
       width: visibleAvatar.width,
     }}>Out</strong>
   </div>;
-  const label = [`Seat ${seat.id}, ${seat.name}, ${seat.life} life, ${seat.hand} in hand`,
+  const label = [`Seat ${seat.id}, ${name}, ${seat.life} life, ${seat.hand} in hand`,
+    encounter?.faction, encounter?.objective,
     seat.active ? "Active turn" : "", seat.priority ? "Priority" : "", targetable ? "Eligible combat target" : spellTarget ? "Eligible target" : ""]
     .filter(Boolean).join(", ");
   const permanentCount = Object.values(seat.lanes).reduce((sum, lane) => sum + lane.length, 0);
@@ -116,7 +125,7 @@ export function MeridianSeatSection({
   const gesture = !watching && !preview && seat.id === ownSeat && !selectingOnBoard && !targetable
     && !combatSelection && !captured && !spellTarget ? openEmotes : undefined;
   return <section className={styles.seat} style={{ ...position(rect), "--seat": seat.accent } as CSSProperties}
-    data-seat={seat.id} data-has-priority={seat.priority || undefined} data-local-seat={local || undefined} aria-label={"Seat " + seat.id + ", " + seat.name} data-testid={"player-" + seat.id}>
+    data-seat={seat.id} data-has-priority={seat.priority || undefined} data-local-seat={local || undefined} aria-label={"Seat " + seat.id + ", " + name} data-testid={"player-" + seat.id}>
     <div className={styles.header} style={position(visibleHeader, rect)}>
       <button className={styles.seatName} type="button" style={hitArea}
         onClick={event => {
@@ -133,8 +142,7 @@ export function MeridianSeatSection({
             style={{ backgroundImage: portrait }} />}
         </span>
         <span data-seat-letter className={styles.seatLetter}>{seat.id}</span>
-        <SeatName seat={seat} emote={seatObservation?.online
-          ? seatObservation.emotes?.find(event => event.seat === seat.id) : undefined} />
+        {encounter ? <CampaignOpponent duel={encounter} compact={condensed}>{seatLabel}</CampaignOpponent> : seatLabel}
         {choosingHand && <small data-choosing-hand>Choosing hand</small>}
         {seat.priority && <small>◆ Priority</small>}
         {!seat.priority && seat.active && <small>Active turn</small>}

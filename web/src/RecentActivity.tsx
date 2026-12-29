@@ -7,6 +7,7 @@ import type { JsonValue } from "./generated/protocol";
 import { type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { impactRows, type FeedRow } from "./tabletop/impactRows";
+import { useCampaignDuel } from "./gameSession/CampaignDuel";
 import { ActivityEventText } from "./ActivityEventText";
 import { TableResizeHandle } from "./TableResizeHandle";
 import {
@@ -22,6 +23,37 @@ const lowDetailEvents = new Set([
 
 export function isRoutineActivity(code: string) {
   return lowDetailEvents.has(code) || code.startsWith("decision.");
+}
+
+type CompactRow = FeedRow & { openingDraws?: number };
+
+// Group only adjacent, public, single-card setup draws in the unfiltered rail.
+// The complete log, filters and inspection-bearing events remain verbatim.
+function openingRows(rows: readonly FeedRow[], opening: boolean): CompactRow[] {
+  const result: CompactRow[] = [];
+  for (const row of rows) {
+    // The rail is newest-first. Keep opening draws grouped after turn one begins.
+    if (row.code === "mulligan.round" || row.code === "mulligan.redraw") opening = true;
+    const seat = tableSeat(row.actor);
+    if (!opening || !seat || row.private || row.source || row.detail || row.cards?.length || row.result_v1
+      || row.code !== "card.draw" || row.summary !== seat + " drew 1 card(s).") {
+      result.push(row);
+      continue;
+    }
+    const previous = result.at(-1);
+    if (previous?.openingDraws && previous.actor === seat) previous.openingDraws += 1;
+    else result.push({ ...row, openingDraws: 1 });
+  }
+  return result;
+}
+
+function campaignRow(event: ActivityEvent, summary: string) {
+  if (event.private || !event.actor || !summary.startsWith(event.actor + " ")) return summary;
+  if (event.code !== "game.win" && !event.code.startsWith("mulligan.")) return summary;
+  // The compact row already identifies its commander. Keep the public history untouched.
+  const action = summary.slice(event.actor.length + 1).replace(/ after 0 mulligan\(s\)\.$/, ".")
+    .replace(/(\d+) (card|mulligan)\(s\)/g, (_, count, word) => count + " " + word + (count === "1" ? "" : "s"));
+  return action.charAt(0).toUpperCase() + action.slice(1);
 }
 
 function showActivity(event: PublicGameEvent, events: PublicGameEvent[]): boolean {
@@ -122,6 +154,7 @@ export function RecentActivity({ events, impactFacts, cards, describeEvent, seat
     }
     return found;
   }, [cards]);
+  const campaign = useCampaignDuel();
   const authorizedEvents = useMemo(() => fullScreen ? events.filter((event) => !event.private) : events, [events, fullScreen]);
   const visibleEvents = useMemo(() => fullScreen
     ? authorizedEvents.filter((event) => showRoutine || !isRoutineActivity(event.code))
@@ -139,9 +172,10 @@ export function RecentActivity({ events, impactFacts, cards, describeEvent, seat
   function describe(event: ActivityEvent) {
     const turn = turns.starts.get(event.id);
     const step = event.code === "step.begin" && turns.labels.get(turns.byEvent.get(event.id) ?? -1);
-    const text = turn ? "Turn " + turn.number + " began" + (turn.extra ? " (extra turn)." : ".")
+    const summary = turn ? "Turn " + turn.number + " began" + (turn.extra ? " (extra turn)." : ".")
       : step ? describeEvent(event).replace(/^Turn \d+/, step)
       : fullScreen ? describeEvent(event) : activityRowSummary(describeEvent(event), tableSeat(event.actor) || undefined);
+    const text = !fullScreen && campaign?.duel ? campaignRow(event, summary) : summary;
     if (!event.private && event.result_v1) {
       const results = readOutcomes([event]);
       const result = results[0];
@@ -179,9 +213,11 @@ export function RecentActivity({ events, impactFacts, cards, describeEvent, seat
       {Object.entries(activityActions).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
     </select></label>
   </div>;
-  const displayed: readonly FeedRow[] = fullScreen ? filtered
+  const rows: readonly FeedRow[] = fullScreen ? filtered
     : (impactFacts && !shownTurn && !shownSeat && !actionFilter
       ? impactRows(filtered,impactFacts,seatTurns) : filtered).slice(-30).reverse();
+  const displayed: readonly CompactRow[] = campaign && !fullScreen && !shownTurn && !shownSeat && !actionFilter
+    ? openingRows(rows, campaign.opening) : rows;
   const feed = <ol className="activity-event-list" aria-label={fullScreen ? "Game events" : "Recent activity"} tabIndex={0}
     ref={fullScreen ? fullFeed : undefined}
     onScroll={fullScreen ? (event) => {
@@ -193,9 +229,15 @@ export function RecentActivity({ events, impactFacts, cards, describeEvent, seat
       return <li key={event.id} data-event-id={event.id} data-testid={fullScreen ? "public-log-entry" : undefined}>
         {(source || tableSeat(event.actor)) && <div className="activity-attribution">
           {source && <strong className="activity-source">{source}</strong>}
-          <SeatLabel seat={event.actor} />
+          {campaign?.duel && !fullScreen && (event.actor === "A" || event.actor === "B")
+            ? <span className="seat-label" data-seat={event.actor} title={"Seat " + event.actor}>
+              {event.actor === "A" ? "You" : campaign.duel.opponent.short}
+            </span>
+            : <SeatLabel seat={event.actor} />}
         </div>}
-        {event.move ? <details className="impact-summary" data-mass-move={event.move.destination}>
+        {event.openingDraws && event.openingDraws > 1
+          ? <div className="activity-description" data-opening-draws={event.openingDraws}>Drew {event.openingDraws} cards.</div>
+          : event.move ? <details className="impact-summary" data-mass-move={event.move.destination}>
           <summary>
             <strong>{event.move.moved.length} {event.move.destination === "gy" ? "destroyed" : "exiled"}</strong>
             <span className="impact-tally" aria-label={event.move.destination === "gy" ? "To graveyards" : "To exile"}>

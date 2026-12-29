@@ -32,6 +32,23 @@
 :global(.game-shell:has([data-compact-table])) .finish { right: 0; }
 .finish[data-tone="loss"] { --gold: #a0c8e5; --light: #e3f3ff; --glow: #7dbae12f; }
 .finish[data-tone="draw"] { --gold: #92ddcd; --light: #def8ed; --glow: #68cbb62b; }
+.finish[data-campaign]:not([data-compact]) .result {
+  width: min(31em, 100%);
+  background: radial-gradient(ellipse at 50% 0, var(--glow), transparent 46%),
+    linear-gradient(158deg, #18343cfa 0, #0a1d2dfc 55%, #0a1c28fc);
+}
+.finish[data-campaign] .headline strong { letter-spacing: .15em; text-wrap: balance; }
+.finish[data-campaign] .crest { width: 100%; margin: 0; }
+.finish[data-campaign][data-tone="loss"] { --gold: #edab81; --light: #ffdebf; --glow: #b452324d; }
+.finish[data-campaign] .play { color: #d8e5df; font-size: .95em; }
+.finish[data-campaign] .context { color: #95d4d0; }
+:global(.game-shell .game-over-banner[data-campaign-result]) {
+  background: #0b1f2c; color: #c7ede7; border-color: #5b8789;
+}
+:global(.game-shell .game-over-banner[data-campaign-result] strong) {
+  font: 600 1.04em Georgia, serif; color: #f8d79c;
+}
+:global(.game-shell .game-over-banner[data-campaign-result="loss"]) { border-color: #b57a58; color: #ffddbd; }
 .finish:not([data-compact])::before {
   content: "";
   position: absolute;

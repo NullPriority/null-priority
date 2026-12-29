@@ -11,6 +11,7 @@ import { HandSnapshot } from "./motion/handDeparture";
 import { useFanMotion } from "./useFanMotion";
 import { FanSlot } from "./FanSlot";
 import { FanNavigation } from "./FanNavigation";
+import { useCampaignDuel } from "../gameSession/CampaignDuel";
 import styles from "./fan.module.css";
 
 export interface FanEntry {
@@ -85,7 +86,8 @@ export function Fan<Entry extends FanEntry>({
 
   const retained = entries.findIndex(entry => entry.id === cursor.id);
   const activeIndex = retained < 0 ? Math.min(cursor.index, entries.length - 1) : retained;
-  const bounds = { ...size, leftInset: 0, bottomInset, desktop: !showSummary && size.maximumSlots === undefined };
+  const opening = useCampaignDuel()?.opening && !showSummary;
+  const bounds = { ...size, leftInset: 0, bottomInset, desktop: !showSummary && size.maximumSlots === undefined, opening };
   const full = layoutFan(bounds, entries.length, activeIndex, start);
   // Only a paged landscape hand shares its row with the arrow buttons.
   const gutter = entries.length > full.capacity ? size.pageWidth ?? 0 : 0;
@@ -501,6 +503,7 @@ export function Fan<Entry extends FanEntry>({
       if (sweeping && touchSweep.current === event.pointerId) scrub(event.clientX - event.currentTarget.getBoundingClientRect().left);
     }}
     onLostPointerCapture={event => { if (touchSweep.current === event.pointerId) touchSweep.current = undefined; }}
+    data-campaign-opening={opening || undefined}
     data-live-hand={!showSummary || undefined} data-lift-inset={Math.max(24, bounds.liftInset ?? 0)} data-reduced-motion={reducedMotion || undefined}>
     {!showSummary && !reducedMotion && <HandSnapshot field={root} entries={hand} />}
     <div role="group" style={sweeping && !offset ? { clipPath: "inset(0 0 0 " + left + "px)" } : undefined}

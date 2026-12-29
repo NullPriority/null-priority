@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { quickActionChoices } from "../src/choices/quickAction.ts";
 
 import {
   activeFields,
@@ -24,6 +25,70 @@ import { quantityWheel, steppedQuantity } from "../src/quantityInput.ts";
 function form(fields: ChoiceForm["fields"]): ChoiceForm {
   return { v: 1, fields, submit_label: "Submit" };
 }
+
+test("quick play submits only the one required projected target, including the normal price variant", () => {
+  const group = { id: "target_0", min: 1, max: 1, distinct: true, allow_reuse: false,
+    different_from_groups: [], zones: ["stack"], categories: ["spell"], legal_refs: ["S1"] };
+  const schema = { count: 1, types_none: ["creature"], groups: [group], legal_refs: ["S1"] };
+  const field = { name: "targets", control: "targets", required: true, schema };
+  const offer = { id: "cast:A1", action: "cast", card: "A1", auto_pay: true, form: form([field]) };
+  const price = { id: "normal", requirements: { U: 1 }, snow: 0, target_schema: schema };
+  const branch = { value: "normal", fields: [field] };
+  const variants = { field: "cost_option", default: "normal", required: false, options: [branch] };
+  const cast = { ...offer, cost_options: [price], form: { ...form([]), variants } };
+  const original = structuredClone(cast);
+  const expected = { targets: { target_0: ["S1"] } };
+  assert.deepEqual(quickActionChoices(offer, false, false), expected);
+  assert.deepEqual(quickActionChoices(cast, false, false), { ...expected, cost_option: "normal" });
+  assert.deepEqual(cast, original);
+  assert.equal(quickActionChoices(cast, true, false), undefined);
+  for (const change of [
+    { auto_pay: false }, { action: "activate" }, { action: "choose" }, { target_costs: {} },
+    { cost_options: [price, { ...price, id: "alternative" }] },
+    { cost_options: [{ ...price, additional_life: 2 }] }, { cost_options: [{ ...price, snow: 1 }] },
+    { cost_options: [{ ...price, available: false }] },
+    { cost_options: [{ ...price, target_costs: {} }] },
+    { form: { ...form([]), variants: { ...variants, options: [branch, { value: "free", fields: [] }] } } },
+    { form: { ...form([]), variants: { ...variants, when: { field: "choice", value: "cast" } } } },
+    { form: { ...form([]), variants: { ...variants, options: [{ ...branch, value: "kicker" }] } } },
+    { form: { ...form([{ name: "mana_pool_payment", control: "mana_pool_payment", required: false }]), variants } },
+    { form: { ...form([]), variants: { ...variants, options: [{ ...branch,
+      fields: [field, { name: "x", control: "integer", minimum: 0, maximum: 1 }] }] } } },
+  ]) assert.equal(quickActionChoices({ ...cast, ...change }, false, false), undefined);
+  for (const change of [
+    { required: false }, { available: false }, { target_costs: {} }, { schema: { groups: [] } },
+    { schema: { ...schema, min: 0 } }, { schema: { ...schema, legal_refs: ["S2"] } },
+    { schema: { groups: [group, { ...group, id: "second" }] } },
+    { schema: { groups: [group], legal_modes: ["first"], min_modes: 1, max_modes: 1,
+      mode_schemas: { first: { groups: [group] } } } },
+    ...[{ min: 0 }, { max: 2 }, { min: 2, max: 2 }, { legal_refs: [] }, { legal_refs: ["S1", "S2"] },
+      { legal_refs: ["S1", "S1"] }, { legal_refs: [""] }, { legal_refs: [12] }, { id: "__proto__" }]
+      .map(modifier => ({ schema: { groups: [{ ...group, ...modifier }] } })),
+  ]) assert.equal(quickActionChoices({ ...offer, form: form([{ ...field, ...change }]) }, false, false), undefined);
+});
+
+test("an explicit activation can use a fixed tap, sacrifice itself or take one forced target", () => {
+  const tap = { id: "activate:A5:one", action: "activate", source: "A5", ability: "one",
+    mana_ability: true, cost_summary: { tap: 1 } };
+  const draw = { ...tap, id: "activate:A5:two", ability: "two", mana_ability: false,
+    cost_summary: { m: { GENERIC: 1 }, tap: 1, sac_self: 1 } };
+  const sole = { name: "targets", control: "targets", required: true,
+    schema: { groups: [{ id: "target", min: 1, max: 1, legal_refs: ["B"] }] } };
+  const target = { ...tap, mana_ability: false, form: form([sole]) };
+  assert.deepEqual(quickActionChoices(tap, true, true), {});
+  assert.deepEqual(quickActionChoices(draw, false, true), {});
+  assert.deepEqual(quickActionChoices(target, false, true), { targets: { target: ["B"] } });
+  assert.equal(quickActionChoices(draw, true, true), undefined);
+  for (const action of [tap, draw, target]) assert.equal(quickActionChoices(action, false, false), undefined);
+  for (const change of [
+    { cost_summary: { life: 1, tap: 1, sac_self: 1 } }, { cost_summary: { choose_cost: [] } },
+    { cost_summary: { announced_x_symbols: 1 } }, { cost_summary: { m: { X: 1 } } }, { cost_summary: { random_discard: 2 } },
+    { form: form([{ name: "mana_output", control: "select" }]) }, { cost_options: [{ id: "alternate" }] },
+    { form: form([sole, { name: "cost_cards", control: "refs" }]) },
+    { form: form([{ ...sole, schema: { groups: [{ id: "target", min: 1, max: 1, legal_refs: ["A","B"] }] } }]) },
+    { target_schema: sole.schema },
+  ]) assert.equal(quickActionChoices({ ...draw, ...change }, false, true), undefined);
+});
 
 test("@T32 quantity adjustments stay on the legal increment and never wrap", () => {
   const bounds = { min: 1, max: 6, step: 2 };

@@ -34,12 +34,14 @@ function useTerrainMaterial(world: World | undefined, width: number, owner: Wind
   const [paint, setPaint] = useState(() => cachedPigment(world));
   const current = paint?.world === world ? paint : cachedPigment(world);
   const size = current?.width;
+  const [unavailable, setUnavailable] = useState<{ world: World; width: number }>();
   useEffect(() => {
     if (!world || size === width) return;
-    if (!size) return requestPigment(world, width, setPaint);
+    const fallback = () => setUnavailable({ world, width });
+    if (!size) return requestPigment(world, width, setPaint, fallback);
     let release: (() => void) | undefined;
     const timer = owner.setTimeout(() => {
-      release = requestPigment(world, width, setPaint);
+      release = requestPigment(world, width, setPaint, fallback);
     }, 140);
     return () => {owner.clearTimeout(timer); release?.();};
   },[owner, world, width, size]);
@@ -51,7 +53,7 @@ function useTerrainMaterial(world: World | undefined, width: number, owner: Wind
     if (current) retainTerrain(current);
     return () => map?.dispose();
   }, [map, current]);
-  return {map, size};
+  return {map, size, settled: !world || size === width || (unavailable?.world === world && unavailable.width === width)};
 }
 type GiveLife = (event: MouseEvent) => void;
 function playingCard(canvas:HTMLCanvasElement) {
@@ -71,7 +73,7 @@ export function useWorldFloor(world: World | undefined, size: Size, surfaceWidth
   const owner=canvas.ownerDocument.defaultView!;
   const media=useReducedMotionQuery(owner);
   const width=materialWidth(size.width);
-  const {map:image, size:paintWidth}=useTerrainMaterial(world,width,owner);
+  const {map:image, size:paintWidth, settled}=useTerrainMaterial(world,width,owner);
   const active=Boolean(world&&image);
   const clock=useRef<Phase | undefined>(undefined);
   const splash=useRef<Splash>({ t:1, x:0,z:0, count:0 });
@@ -86,7 +88,7 @@ export function useWorldFloor(world: World | undefined, size: Size, surfaceWidth
     canvas.dataset.grain = paintWidth ? "full" : "base";
     invalidate();
     return () => {delete canvas.dataset.grain;};
-  },[canvas,active,paintWidth,invalidate]);
+  },[canvas,active,paintWidth,settled,invalidate]);
   useLayoutEffect(()=>{
     if(!active || !world)return;
     splash.current={x:0,z:0,t:1,count:0};
@@ -296,5 +298,5 @@ export function useWorldFloor(world: World | undefined, size: Size, surfaceWidth
       canvas.dataset.surfaceModel = "relief";
     }
   }
-  return { image, compile, budget, splash, time: uniforms.uWorldTime, light: uniforms, painted };
+  return { image, settled, compile, budget, splash, time: uniforms.uWorldTime, light: uniforms, painted };
 }

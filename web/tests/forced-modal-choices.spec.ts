@@ -36,6 +36,7 @@ async function quietTable(page: Page) {
 
 async function table(page: Page, preferences: Record<string, JsonValue> = {}, activeSeat = "A", entry = "/", canUseKeeper = false) {
   let stream: WebSocketRoute | undefined;
+  let campaign = false;
   let tokenArt: Record<string, string> | undefined;
   let revision = 0;
   let winner: string | null = null;
@@ -71,6 +72,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     format_profile: "commander_duel", seat_count: 2, seats: [] };
   const lifecycle = (): GameLifecycle => ({
     game_id: gameId, room_id: roomId, format_profile: result.multiplayer ? "commander_multiplayer" : "commander_duel", status, state_revision: revision,
+    ...(campaign ? { campaign: true } : {}),
     loop_version: loopVersion, loop_holds: loopHolds, loop_result: loopResult,
     loop_pending: currentLoop !== null && currentLoop.stage !== "finished",
     seat: result.observer ? null : "A", spectator: !!result.observer, role: result.observer ? "spectator" : "player",
@@ -156,6 +158,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       await expect.poll(() => Boolean(stream)).toBe(true);
     },
     setTokenArt(keys: Record<string, string>) { tokenArt = keys; },
+    setCampaign(value: boolean) { campaign = value; },
     setDefinitions(next: Record<string, JsonValue>[]) {
       definitions = next;
     },
@@ -5998,6 +6001,51 @@ test("Desktop optional payment fits the activity rail and keeps confirmation in 
   await expect.poll(() => fixture.commands.map(command => command.choices)).toEqual([{ pay: false }]);
 });
 
+test("@browser-rules Meridian shows the live equip price without hover and clears a withdrawn reduction", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const text = "Equip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)";
+  const effect = "Attach this Equipment to target creature you control. Activate only as a sorcery.";
+  const source = {
+    id: "blade", cid: "cde26d69", n: "Leonin Scimitar", t: "Artifact — Equipment", m: "{1}",
+    o: "Equipped creature gets +1/+1.\n" + text,
+    activation_rows: [{ ref: "ab2", line: 1, text, cost: "{1}", effect, queueable: true }],
+  };
+  const smith = { id: "smith", n: "Auriok Steelshaper", t: "Creature — Human Soldier", p: 1, q: 1 };
+  const body = { id: "body", n: "Grizzly Bears", t: "Creature — Bear", p: 2, q: 2 };
+  const original = {
+    id: "activate:blade:ab2", action: "activate", from: "battlefield", source: "blade", ability: "ab2",
+    label: source.n + " — " + effect, cost_summary: { m: { GENERIC: 1 } },
+    target_schema: { categories: ["permanent"], legal_refs: ["body"], controller: "you", count: 1, creature: true },
+  };
+  const discounted = { ...original, activation_mana: { kind: "equip", printed: { GENERIC: 1 }, current: { GENERIC: 0 } } };
+  const decision: Decision = { id: "discount", cap: "example", kind: "priority", actor: "A", sim: 0,
+    allow: ["pass", "activate"], ctx: {}, legal_actions: [{ id: "pass", action: "pass" }, discounted] };
+  await fixture.publish(decision, "active", [], [source, smith, body]);
+  const card = page.getByRole("button", { name: "Inspect Leonin Scimitar", exact: true });
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await page.mouse.move(1, 1);
+  const row = page.locator(".table-card-viewer .inline-activation");
+  const price = row.locator(".activation-effective");
+  await expect(price).toBeVisible();
+  await expect(price).toContainText("Equip {0} · Reduced from {1}");
+  await expect(price.getByRole("img", { name: "0 generic mana" })).toBeVisible();
+  await expect(price.getByRole("img", { name: "1 generic mana" })).toBeVisible();
+  const dir = process.env.MTG_TABLETOP_EVIDENCE_DIR;
+  if (dir) await page.screenshot({ path: dir + "/equip-zero.png", animations: "disabled" });
+
+  await fixture.publish({ ...decision, id: "normal", legal_actions: [decision.legal_actions[0], original] },
+    "active", [], [source, body]);
+  await expect(price).toHaveCount(0);
+  await expect(row).toContainText(text);
+  await fixture.publish({ ...decision, id: "unavailable", allow: ["pass"], legal_actions: [decision.legal_actions[0]] },
+    "active", [], [{ ...source, activation_rows: [{ ...source.activation_rows[0], queueable: false, reason: "Not enough available mana" }] }, body]);
+  await expect(row).toHaveAttribute("aria-disabled", "true");
+  await expect(price).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("Bloodstained Mire keeps its art and rules through activation and enlarged inspection", async ({page}) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   const fixture = await table(page, {autoPass:false}, "A", "/tabletop");
@@ -6118,9 +6166,8 @@ test("Meridian binds live paragraphs to exact offers across grants and loss", as
     "active",[],[source]);
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute("data-activation", "printed");
-  await rows.click();
   expect(fixture.commands).toHaveLength(0);
-  await page.getByTestId("submit-choice").click();
+  await rows.click();
   await expect.poll(()=>fixture.commands.map(command=>command.action_id)).toEqual(["use-printed"]);
 });
 
@@ -6156,9 +6203,8 @@ test("Meridian pins a planeswalker with live and unavailable loyalty abilities",
   await expect(unavailable.locator(".ability-disabled-reason")).toHaveText("No legal target selection");
   await expect(unavailable.locator(".ability-disabled-reason")).toBeVisible();
   await captureChoiceDock(page, "meridian-loyalty-abilities");
-  await picker.getByRole("button", { name: /Zero loyalty/ }).click();
   expect(fixture.commands).toHaveLength(0);
-  await page.getByTestId("submit-choice").click();
+  await picker.getByRole("button", { name: /Zero loyalty/ }).click();
   await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["zero"]);
 });
 
@@ -9381,9 +9427,7 @@ for (const keyboard of [false, true]) test(keyboard
   await expect(confirmAttack).toHaveText("Confirm attackers");
   await expect(confirmAttack).toBeDisabled();
   await clickCard(yours.id);
-  await expect(confirmAttack).toBeDisabled();
   if (!keyboard) await page.mouse.move(420, 320);
-  await activate(page.locator('[data-seat-target="B"]'));
   await expect(arrows).toHaveAttribute("data-attack-arrow-count", "1");
   expect(fixture.commands).toHaveLength(previous);
   await expect(confirmAttack).toHaveText("Confirm 1 attacker");
@@ -9437,9 +9481,8 @@ test("@browser-rules @T33 clears staged attackers and their payment after an acc
   const confirm = form.getByTestId("submit-choice");
   const payment = form.getByRole("combobox", { name: /Norn's Annex/ });
   await card.press("Enter");
-  await expect(confirm).toBeDisabled();
-  await page.locator('[data-seat-target="B"]').press("Enter");
   await expect(confirm).toHaveText("Confirm 1 attacker");
+  await expect(payment).toHaveValue("");
   await payment.selectOption("life");
   expect(fixture.commands).toHaveLength(0);
 
@@ -9459,7 +9502,6 @@ test("@browser-rules @T33 clears staged attackers and their payment after an acc
   await expect(payment).toHaveCount(0);
   expect(fixture.commands).toHaveLength(0);
   await card.press("Enter");
-  await page.locator('[data-seat-target="B"]').press("Enter");
   await expect(payment).toHaveValue("");
   await confirm.press("Enter");
   await expect(form.getByRole("alert")).toContainText("Choose mana or life");
@@ -9726,10 +9768,10 @@ test("@browser-rules @T33 reviews a split attack without dropping restricted att
     legal_actions: [{ id: "attack", action: "attack", form: { v: 1, submit_label: "Confirm",
       fields: [{ name: "attackers", label: "Combat assignment", control: "assignment_map", required: true,
         allow_none: false, rows: [
-          { value: flyers[0].id, options: [{ value: "B", label: "Seat B" }] },
-          { value: flyers[1].id, options: [{ value: "D", label: "Seat D" }] },
+          { value: flyers[0].id, options: [{ value: "B", label: "Seat B" }, { value: "C", label: "Seat C" }] },
+          { value: flyers[1].id, options: [{ value: "D", label: "Seat D" }, { value: "C", label: "Seat C" }] },
         ] }] } }],
-  }, "active", [], flyers);
+  }, "active", [], flyers, []);
 
   const actions = page.getByRole("group", { name: "Attack actions" });
   const confirm = actions.getByTestId("submit-choice");
@@ -10249,7 +10291,7 @@ test("@browser-lifecycle @T10 @T12 keeps split combat connected across the oppon
 test("@browser-lifecycle @T12 selects an opponent target in a companion and confirms on Meridian", async ({ page }) => {
   await quietTable(page);
   await page.setViewportSize({ width: 1366, height: 768 });
-  const fixture = await table(page, {}, "A", "/tabletop");
+  const fixture = await table(page, { autoMana: false }, "A", "/tabletop");
   const spell = { id: "A17", n: "Murder", t: "Instant", o: "Destroy target creature." };
   const creature = { id: "B20", n: "Remote creature", t: "Creature", p: 2, q: 2, k: ["Flying"],
     display_v1: { text_mode: "override", text: "When this attacks, draw a card." } };
@@ -10962,7 +11004,7 @@ test("@browser-rules @T09 a rapid confirmation continues the moving spell from i
 test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection", async ({ page }) => {
   await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
   await page.setViewportSize({ width: 1366, height: 768 });
-  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const fixture = await table(page, { autoPass: false, autoMana: false }, "A", "/tabletop");
   const spell = { id: "A17", n: "Murder", cid: "murder", t: "Instant" };
   const creature = { id: "B20", n: "Target creature", t: "Creature", p: 2, q: 2 };
   await fixture.publish({ id: "cancel-cast", kind: "priority", actor: "A", sim: 0, allow: ["cast", "pass"],
@@ -11018,7 +11060,7 @@ test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection
 test("@browser-rules @T09 aims a spell from hand and hands the arrow to the committed stack item", async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
-  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const fixture = await table(page, { autoPass: false, autoMana: false }, "A", "/tabletop");
   const spell = { id: "A17", n: "Murder", cid: "murder", t: "Instant", o: "Destroy target creature." };
   const creature = { id: "B20", n: "Target creature", t: "Creature", p: 2, q: 2 };
   const offer: Decision = { id: "cast-with-target", kind: "priority", actor: "A", sim: 0, allow: ["cast", "pass"],
@@ -12032,12 +12074,98 @@ test("@browser-rules click pins Grenzo beside its source until an activation is 
   await page.mouse.move(2,200);
   await pinned.locator("[data-stat-change]").hover();
   await expect(page.locator("[data-source-highlight]")).toContainText("enters with X");
-  await pinned.locator('[data-activation="ab2"]').click();
-  const submit=page.getByTestId("submit-choice");
-  await expect(submit).toBeVisible();
   expect(f.commands).toHaveLength(0);
-  await submit.click();
+  await pinned.locator('[data-activation="ab2"]').click();
   await expect.poll(()=>f.commands.map(c=>c.action_id)).toEqual([activate.id]);
+  await expect(page.getByTestId("submit-choice")).toHaveCount(0);
+});
+
+for (const campaign of [false, true]) test(
+  "@browser-rules @quick-play only an explicit current cast submits the sole target in " + (campaign ? "campaign" : "ordinary play"),
+  async ({ page }) => {
+    await quietTable(page);
+    const fixture = await table(page, { autoPass: false, autoMana: true }, "A", "/tabletop");
+    fixture.setCampaign(campaign);
+    const spell = { id: "A17", n: "Murder", t: "Instant", o: "Destroy target creature." };
+    const creatures = [{ id: "B20", n: "First creature", t: "Creature" }, { id: "B21", n: "Second creature", t: "Creature" }];
+    const publish = (id: string, refs: string[]) => {
+      const schema = { groups: [{ id: "creature", min: 1, max: 1, legal_refs: refs }] };
+      const field = { name: "targets", control: "targets", required: true, schema };
+      const action: LegalAction = { id: "cast:A17", action: "cast", card: "A17", from: "hand", auto_pay: true,
+        label: "Cast Murder", cost_options: [{ id: "normal", requirements: { GENERIC: 1, B: 2 }, target_schema: schema }],
+        form: { v: 1, submit_label: "Cast spell", fields: [], variants: { field: "cost_option", default: "normal",
+          required: false, options: [{ value: "normal", fields: [field] }] } } };
+      return fixture.publish({ id, cap: "cap:" + id, actor: "A", kind: "priority", sim: 0, allow: ["cast", "pass"],
+        ctx: {}, legal_actions: [action, { id: "pass", action: "pass" }] }, "active", [], [], creatures, [spell]);
+    };
+    await publish("old", ["B20"]);
+    const card = page.locator('[data-fan-entry="A17"]');
+    await card.click();
+    await expect(card).toHaveAttribute("data-latched", "true");
+    expect(fixture.commands).toHaveLength(0);
+    await publish("choose", ["B20", "B21"]);
+    await card.press("Enter");
+    await expect(page.getByTestId("public-action-draft")).toBeVisible();
+    await publish("current", ["B21"]);
+    await expect(page.getByTestId("public-action-draft")).toHaveCount(0);
+    expect(fixture.commands).toHaveLength(0);
+    await card.press("Enter");
+    await expect.poll(() => fixture.commands.length).toBe(1);
+    expect(fixture.commands[0]).toMatchObject({ action_id: "cast:A17", decision_id: "current", capability: "cap:current",
+      expected_view_revision: 3, choices: { cost_option: "normal", targets: { creature: ["B21"] } } });
+    await expect(page.getByTestId("public-action-draft")).toHaveCount(0);
+    await card.press("Enter");
+    await publish("fresh", ["B20"]);
+    expect(fixture.commands).toHaveLength(1);
+  },
+);
+
+test("@browser-rules @quick-play the chosen Mind Stone line activates once without another prompt", async ({ page }) => {
+  await quietTable(page);
+  const fixture = await table(page, { autoPass: false, autoMana: true }, "A", "/tabletop");
+  const lines = [
+    { ref: "tap", cost: "{T}", effect: "Add {C}." },
+    { ref: "draw", cost: "{1}, {T}, Sacrifice this artifact", effect: "Draw a card." },
+  ].map((line, index) => ({ ...line, line: index, text: line.cost + ": " + line.effect }));
+  const stone = { id: "A21", n: "Mind Stone", t: "Artifact", o: lines.map(row => row.text).join("\n"), activation_rows: lines };
+  const offers: LegalAction[] = [
+    { id: "activate:A21:tap", action: "activate", source: stone.id, ability: "tap", mana_ability: true, cost_summary: { tap: 1 } },
+    { id: "activate:A21:draw", action: "activate", source: stone.id, ability: "draw", cost_summary: { m: { GENERIC: 1 }, tap: 1, sac_self: 1 } },
+  ];
+  for (const [index, ability] of ["tap", "draw"].entries()) {
+    await fixture.publish({ id: ability, cap: "cap:" + ability, kind: "priority", actor: "A", sim: 0, ctx: {},
+      allow: ["activate", "pass"], legal_actions: [...offers, { id: "pass", action: "pass" }] }, "active", [], [stone]);
+    await page.locator('[data-scene-key="A21"]').press("Enter");
+    const lines = page.getByTestId("pinned-permanent").locator(".inline-activation");
+    await expect(lines).toHaveCount(2);
+    expect(fixture.commands).toHaveLength(index);
+    await lines.nth(index).click();
+    await expect.poll(() => fixture.commands.length).toBe(index + 1);
+    expect(fixture.commands[index]).toMatchObject({ action_id: offers[index].id, decision_id: ability, choices: {} });
+    await expect(page.getByTestId("choice-dialog")).toHaveCount(0);
+    await expect(page.getByTestId("public-action-draft")).toHaveCount(0);
+  }
+});
+
+test("@browser-rules @quick-play a targeted activation needs a chosen line and one mandatory target", async ({ page }) => {
+  await quietTable(page);
+  const fixture = await table(page, { autoPass: false, autoMana: true }, "A", "/tabletop");
+  const text = "{T}: Target player draws a card.";
+  const card = { id: "A18", t: "Artifact", n: "Scepter", o: text,
+    activation_rows: [{ ref: "use", cost: "{T}", effect: "Target player draws a card.", text }] };
+  const activate = { id: "activate:A18:use", action: "activate", source: card.id, ability: "use", cost_summary: { tap: 1 },
+    form: { v: 1, submit_label: "Activate", fields: [{ name: "targets", control: "targets", required: true,
+      schema: { groups: [{ id: "player", min: 1, max: 1, legal_refs: ["B"] }] } }] } };
+  await fixture.publish({ id: "targeted", cap: "cap:targeted", actor: "A", kind: "priority", sim: 0, ctx: {},
+    allow: ["activate", "pass"], legal_actions: [activate, { id: "pass", action: "pass" }] }, "active", [], [card]);
+  await page.locator('[data-scene-key="A18"]').press("Enter");
+  const line = page.getByTestId("pinned-permanent").locator('[data-activation="use"]');
+  await expect(line).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+  await line.press("Enter");
+  await expect.poll(() => fixture.commands.map(command => [command.action_id, command.choices]))
+    .toEqual([[activate.id, { targets: { player: ["B"] } }]]);
+  await expect(page.getByTestId("public-action-draft")).toHaveCount(0);
 });
 
 test("@browser-rules X payment keeps Cancel and Cast spell equally wide in manual mode",async({page})=>{

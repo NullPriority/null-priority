@@ -1205,10 +1205,9 @@ test("@browser-rules @mana-action a duel stabilizes land ETBs, permits a stack r
       .locator(".hand-card")
       .filter({ has: opponent.locator(".card-copy strong", { hasText: "An Offer You Can't Refuse" }) });
     await expect(offer).toHaveAttribute("draggable", "true");
-    await offer.dragTo(opponent.getByTestId("own-battlefield"));
-    await expect(opponent.getByTestId("public-action-draft")).toContainText("An Offer You Can't Refuse");
-    await opponent.getByTestId("stack-panel").getByRole("button", { name: "Select Sol Ring" }).click();
-    await submitOpenChoice(opponent);
+    await completeCastGesture(opponent, () => offer.dragTo(opponent.getByTestId("own-battlefield")));
+    await expect(opponent.getByTestId("public-action-draft")).toHaveCount(0);
+    await expect(opponent.getByTestId("stack-panel")).toContainText("An Offer You Can't Refuse");
 
     const bowmasters = host
       .getByTestId("own-hand")

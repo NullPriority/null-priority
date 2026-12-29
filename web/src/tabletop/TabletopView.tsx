@@ -1,6 +1,8 @@
 import { useCallback, useContext, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { asRecord, CardArtworkThumbnail, cardName } from "../CardSurface";
 import { ManaText } from "../ManaText";
+import { visibleCardRules } from "../table/inspection/visibleCardRules";
+import { currentStats } from "../cardSurface/cardSurfaceArtwork";
 import type { ProjectedView } from "../protocol";
 import type { TableEpoch } from "../table/session/tablePort";
 import { InspectionContext } from "../table/inspection/InspectionProvider";
@@ -16,13 +18,30 @@ export interface TabletopHandProps {
   selectedRef: string;
   selectedCards?: readonly string[];
   epoch: TableEpoch;
-  view: Pick<ProjectedView, "tokenArt">;
+  view: Pick<ProjectedView, "tokenArt" | "definitions">;
   highlightPlayable?: boolean;
   reducedMotion?: boolean;
   shortcutsEnabled?: boolean;
   immediateSelection?: boolean;
   onActivate: (ref: string, epoch: TableEpoch) => void;
   onDrop: (ref: string, epoch: TableEpoch, x: number, y: number) => boolean;
+}
+
+function HandFallback({ entry, view }: { entry: HandFanEntry; view: TabletopHandProps["view"] }) {
+  const card = asRecord(entry.card);
+  const visible = !card.fd && card.n !== "?";
+  const definition = visible && typeof card.cid === "string" ? view.definitions[card.cid] : undefined;
+  const face = Array.isArray(definition?.faces) ? asRecord(definition.faces[Number(card.face ?? 0)]) : definition;
+  const type = visible ? String(card.t ?? face?.t ?? "") : "";
+  const rules = visible ? visibleCardRules(card, definition).oracle : "";
+  const stats = visible && currentStats(card, face);
+  return <span className={styles.fallback}>
+    <strong>{cardName(entry.card)}</strong>
+    {visible && entry.manaCost && <ManaText text={entry.manaCost} />}
+    {type && <b>{type}</b>}
+    {rules && <span className={styles.rules}><ManaText text={rules} /></span>}
+    {stats && <b className={styles.stats}>{stats}</b>}
+  </span>;
 }
 
 export default function TabletopHand({ entries, count, seat, selectedRef, selectedCards, epoch, view, highlightPlayable, reducedMotion, shortcutsEnabled, immediateSelection, onActivate, onDrop }: TabletopHandProps) {
@@ -70,12 +89,8 @@ export default function TabletopHand({ entries, count, seat, selectedRef, select
       leadingSpace={command.length ? alignCommand : undefined} railLayout={visibleWidth(command) + "/" + visibleWidth(zones)}
       reorderable shortcutsEnabled={shortcutsEnabled} immediateSelection={immediateSelection} reducedMotion={reducedMotion} entries={cards} physicalCount={count} selectedCards={selectedCards} selectedId={selectedCards ? undefined : selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
       epoch={JSON.stringify(epoch)} onInspect={inspectHand} onActivate={activate} onDrop={drop}
-      renderFace={entry => <span className={styles.portrait}>
-        <span className={styles.fallback}>
-          <strong>{cardName(entry.card)}</strong>
-          <span>{String(asRecord(entry.card).t ?? "")}</span>
-          {entry.costs.length === 1 && <ManaText text={entry.costs[0]} />}
-        </span>
+      renderFace={entry => <span className={styles.portrait} data-hand-print="">
+        <HandFallback entry={entry} view={view} />
         <CardArtworkThumbnail handPrint value={entry.card} view={view} size="png" previewWidth={976} className={styles.image} />
       </span>} />
     </div>

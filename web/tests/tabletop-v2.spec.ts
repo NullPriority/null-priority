@@ -954,6 +954,8 @@ for (const globalShortcuts of [true, false]) test(
     await pressMove(classic, ring);
     const counter = meridianOffer("An Offer You Can't Refuse");
     await reachOnKeyboard(pages, counter);
+    await meridian.getByTestId("auto-mana-top-toggle").press("Enter");
+    await expect(meridian.getByTestId("auto-mana-top-toggle")).toHaveText("Manual mana");
     const beforeDraft = counts.get(meridian)!.posts;
     await counter.press("Enter");
     await expect(activeDraft).toBeVisible();
@@ -1010,9 +1012,16 @@ async function finishCombatOnKeyboard(pages: readonly Page[], counts: Map<Page, 
   const all = attacker.getByRole("button", { name: "Attack All", exact: true });
   await reachOnKeyboard(pages, all);
   const goblin = attacker.getByTestId("own-battlefield").getByRole("button", { name: /^Inspect Raging Goblin/ });
+  const beforeAttack = counts.get(attacker)!.posts;
   await goblin.press("Space");
-  await attacker.getByTestId("player-A").getByRole("button", { name: /^Seat A,/ }).press("Enter");
-  await pressMove(attacker, attacker.getByRole("button", { name: "Confirm 1 attacker", exact: true }));
+  const declaration = attacker.getByRole("button", { name: "Confirm 1 attacker", exact: true });
+  if (pages.length > 2) {
+    await expect(declaration).toBeDisabled();
+    await attacker.getByTestId("player-A").getByRole("button", { name: /^Seat A,/ }).press("Enter");
+  }
+  await expect(declaration).toBeEnabled();
+  expect(counts.get(attacker)!.posts).toBe(beforeAttack);
+  await pressMove(attacker, declaration);
 
   const confirm = defender.getByRole("button", { name: "Confirm blockers", exact: true });
   await reachOnKeyboard(pages, confirm);
@@ -1189,6 +1198,8 @@ for (const globalShortcuts of [true, false]) test(
     await play(attacker, "B", "Lotus Petal");
     const counter = fanOffer(defender, "An Offer You Can't Refuse");
     await reachOnKeyboard(pages, counter);
+    await defender.getByTestId("auto-mana-top-toggle").press("Enter");
+    await expect(defender.getByTestId("auto-mana-top-toggle")).toHaveText("Manual mana");
     const beforeCast = counts.get(defender)!.posts;
     await counter.press("Enter");
     const draft = defender.getByTestId("public-action-draft");
@@ -1754,6 +1765,8 @@ test("@browser-rules @T05 keeps a parked payment unavailable after its live spel
 
     const counter = fanOffer(responder, "An Offer You Can't Refuse", "B");
     await driveTo(pages, counter, info, "Reach the counterspell offer");
+    await responder.getByTestId("auto-mana-top-toggle").press("Enter");
+    await expect(responder.getByTestId("auto-mana-top-toggle")).toHaveText("Manual mana");
     const before = counts.get(responder)!.posts;
     await counter.press("Enter");
     const draft = responder.getByTestId("public-action-draft");
@@ -1806,6 +1819,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
 
       const counter = fanOffer(responder, "An Offer You Can't Refuse", "B");
       await driveTo(pages, counter, info, "Reach the counterspell offer");
+      await responder.getByTestId("auto-mana-top-toggle").press("Enter");
+      await expect(responder.getByTestId("auto-mana-top-toggle")).toHaveText("Manual mana");
       await responder.setViewportSize(viewport);
       await counter.press("Enter");
       const draft = responder.getByTestId("public-action-draft");

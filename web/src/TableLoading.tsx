@@ -12,5 +12,5 @@ export function TableLoading({ connection, notice, onExit }: {
       ? "Verifying the saved match and restoring the rewind point." : "Waiting for the delayed spectator view."}</p>
     <button type="button" onClick={onExit}>Return to lobby</button>
   </main>;
-  return <main className="loading-screen"><div className="spinner" /><p>Opening your projected table…</p>{notice && <div className="error-banner">{notice}</div>}</main>;
+  return <main className="loading-screen"><div className="spinner" /><p role="status">Opening your table…</p>{notice && <div className="error-banner">{notice}</div>}</main>;
 }

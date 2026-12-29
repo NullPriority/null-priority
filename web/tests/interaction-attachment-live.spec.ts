@@ -50,9 +50,9 @@ test("@interaction-live @stonehewer-live Stonehewer Giant privately finds Equipm
     const activate = before.decision.legal_actions.find((row: { id: string }) => row.id.startsWith("activate:A91:"));
     expect(activate).toBeTruthy();
     await A.getByTestId("own-battlefield").getByRole("button", { name: /^Inspect Stonehewer Giant/ }).press("Enter");
-    await A.locator('.inline-activation[aria-disabled="false"]').filter({ hasText: /search your library/i }).first().press("Enter");
+    const line = A.locator('.inline-activation[aria-disabled="false"]').filter({ hasText: /search your library/i }).first();
+    const paid = await submitOnce(A, () => line.press("Enter"));
     const confirm = A.getByTestId("submit-choice");
-    const paid = await submitOnce(A, () => confirm.press("Enter"));
     expect(paid.action_id).toBe(activate.id);
     expect(paid.choices ?? {}).not.toHaveProperty("targets");
     const stacked = (await projectedPacket(spectator)).state;
