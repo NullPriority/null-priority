@@ -37,6 +37,8 @@ def normalize_public_condition_surface(text: str) -> str:
 
 
 def fixed_condition_subject_extension(text: str, *, noncreature_subtypes: Collection[str] = ()) -> tuple[ObjectQuerySpec, bool] | None:
+    if text.casefold() == "other snow permanent":
+        return ObjectQuerySpec(zones=("battlefield",), supertypes_all=("snow",)), True
     types = '|'.join(sorted(PERMANENT_CARD_TYPES))
     intersection = re.fullmatch(rf'(?P<other>other )?(?P<left>{types}) (?P<right>{types})s?', text, re.I)
     if intersection is not None:

@@ -500,7 +500,7 @@ class OtherCreatureEntryReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("battlefield", source.owner), (returned.zone, returned.controller))
         self.assertNotEqual(exiled.logical_object_id, returned.logical_object_id)
         self.assertFalse(any(trigger.active for trigger in game.state.delayed_triggers))
-        self._reload(game)
+        return self._reload(game)
 
     def test_casting_the_source_does_not_trigger_itself_and_a_late_entrant_waits_one_turn(self):
         game = self.session(607381)
@@ -1778,3 +1778,333 @@ class SoulherderExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual({}, self.current(game, soulherder).counters)
         self.replay(game, load=True)
+
+
+class TargetedNextEndStepReturnTests(InheritedNativeFixture, unittest.TestCase):
+    cards = [
+        {"oracle_id": "70f14b10-8129-4249-a267-8b4be5d9befa", "name": "Astral Slide",
+         "mana_cost": "{2}{W}", "cmc": 3, "type_line": "Enchantment",
+         "oracle_text": ("Whenever a player cycles a card, you may exile target creature. If you do, return that "
+                         "card to the battlefield under its owner's control at the beginning of the next end step."),
+         "power": None, "toughness": None, "loyalty": None, "defense": None,
+         "colors": ["W"], "color_identity": ["W"], "keywords": [], "produced_mana": [],
+         "layout": "normal", "released_at": "2006-01-01", "faces": [],
+         "legalities": {
+             "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+             "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+             "legacy": "legal", "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+             "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+             "predh": "legal", "premodern": "legal", "standard": "not_legal", "standardbrawl": "not_legal",
+             "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+         }},
+        {"oracle_id": "c687af9b-2159-4965-a068-ce4db1ce801c", "name": "Blizzard Strix",
+         "mana_cost": "{4}{U}", "cmc": 5, "type_line": "Snow Creature — Bird",
+         "oracle_text": ("Flash\nFlying\nWhen this creature enters, if you control another snow permanent, exile "
+                         "target permanent other than this creature. Return that card to the battlefield under its "
+                         "owner's control at the beginning of the next end step."),
+         "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+         "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying", "Flash"], "produced_mana": [],
+         "layout": "normal", "released_at": "2019-06-14", "faces": [],
+         "legalities": {
+             "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+             "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+             "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+             "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+             "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+             "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+         }},
+    ]
+    rulings = [
+        {"oracle_id": "70f14b10-8129-4249-a267-8b4be5d9befa", "published_at": "2004-10-04", "source": "wotc",
+         "comment": ("If a player cycles a card during the end step, the creature that is exiled won't come "
+                     "back until the end of the next turn.")},
+        {"oracle_id": "70f14b10-8129-4249-a267-8b4be5d9befa", "published_at": "2008-08-01", "source": "wotc",
+         "comment": ("If a face-down card is exiled, it turns face-up and remains face-up when it returns to "
+                     "the battlefield. This does not trigger any abilities that would trigger on it being "
+                     "turned face-up.")},
+        {"oracle_id": "c687af9b-2159-4965-a068-ce4db1ce801c", "published_at": "2019-06-14", "source": "wotc",
+         "comment": ("Auras attached to the exiled permanent will be put into their owners’ graveyards. "
+                     "Equipment attached to the exiled permanent will become unattached and remain on the "
+                     "battlefield. Any counters on the exiled permanent will cease to exist. Once the exiled "
+                     "permanent returns, it’s considered a new object with no relation to the object that it "
+                     "was.")},
+        {"oracle_id": "c687af9b-2159-4965-a068-ce4db1ce801c", "published_at": "2019-06-14", "source": "wotc",
+         "comment": ("If Blizzard Strix enters the battlefield during a player’s end step, the exiled permanent "
+                     "will remain exiled until the next turn’s end step.")},
+        {"oracle_id": "c687af9b-2159-4965-a068-ce4db1ce801c", "published_at": "2019-06-14", "source": "wotc",
+         "comment": ("If a token is exiled this way, it will cease to exist and won’t return to the "
+                     "battlefield.")},
+    ]
+    slide, strix = (row["name"] for row in cards)
+    _start = OtherCreatureEntryReturnTests._start
+    _reload = OtherCreatureEntryReturnTests._reload
+    _return = OtherCreatureEntryReturnTests._return
+    play = SoulherderExileNativeTests.play
+    act = SoulherderExileNativeTests.act
+    refuse = SoulherderExileNativeTests.refuse
+    current = SoulherderExileNativeTests.current
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        sibling = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]["Flickerwisp"]
+        rulings = json.loads((fixtures / "additional-end-step-cards.json").read_bytes())["rulings"]
+        source = folder / "targeted-end-step-return.json"
+        source.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [*cls.cards, sibling],
+            "rulings": [*cls.rulings, *(row for row in rulings if row["oracle_id"] == sibling["oracle_id"])],
+        }), encoding="utf-8")
+        support = [
+            write_fixture_card_subset(fixtures, folder, basename + "-cards.json", names)
+            for basename, names in (
+                ("ability-kind-cost-modifier", {"Bonesplitter"}),
+                ("fixed-basic-type-setting", {"Snow-Covered Island"}),
+                ("target-player-query-amount", {"Island", "Plains"}),
+                ("bargain", {"Raise the Alarm"}),
+                ("state-qualified-zone", {"Cloudshift"}),
+                ("ability-source-counter", {"Boomerang"}),
+            )
+        ]
+        database = folder / "targeted-end-step-return.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", source, *support], database)
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Targeted end step return")
+
+    def _lands(self, game, seat, count, name="Island"):
+        return [self.add(game.engine, name, seat=seat, ref=f"{seat}-{name}-{index}")
+                for index in range(count)]
+
+    def _activate(self, game, seat, source, targets=()):
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        row, = [a for a in actions if a["id"].startswith(f"activate:{source.ref}:")]
+        self.act(game, seat, row["id"], targets=list(targets), pay="auto")
+
+    def _target(self, game, source, target, *, forbidden):
+        pending = game.state.pending_decision
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        legal = pending.payload_by_actor["A"]["target_schema"]["legal_refs"]
+        self.assertIn(target.ref, legal)
+        self.assertNotIn(forbidden.ref, legal)
+        self.refuse(game, "B", "choose", targets=[target.ref])
+        self.refuse(game, "A", "choose", targets=[])
+        self.refuse(game, "A", "choose", targets=[forbidden.ref])
+        self.act(game, "A", "choose", targets=[target.ref])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual(("A", [target.ref]), (game.state.stack[-1].controller, game.state.stack[-1].targets))
+
+    def test_strix_keeps_the_intervening_snow_check_on_a_mandatory_source_excluding_pair(self):
+        from quorune.continuous_conditions import FixedPublicStateConditionSpec
+
+        card = self.db.lookup(self.strix, fuzzy=False)
+        self.assertEqual(self.cards[1]["oracle_id"], card.oracle_id)
+        self.assertCountEqual([r["comment"] for r in self.rulings if r["oracle_id"] == card.oracle_id],
+                              [r.comment for r in self.db.rulings(card)])
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        node, = (n for n in ir.faces[0].nodes if n.kind == "triggered_ability")
+        self.assertEqual(card.oracle_text.splitlines()[-1], card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(("permanent.enter.self", "battlefield"), (node.event, node.active_zone))
+        self.assertEqual(1, node.target_schema["count"])
+        self.assertNotIn("up_to", node.target_schema)
+        self.assertTrue(node.target_schema["source_exclusion"])
+        self.assertNotIn("effect.choice.optional_fixed", node.capability_dependencies)
+        game = self.play(607411)
+        source = self.add(game.engine, card.name, zone="hand")
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id) if p.event == node.event)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.assertIn("intervening_condition", program.coverage)
+        clauses = node.event_condition.get("all", [node.event_condition])
+        fact, = (term for term in clauses if term.get("field") == "fixed_public_state_condition")
+        check = FixedPublicStateConditionSpec.from_dict(fact["condition"])
+        self.assertEqual(("query_count_at_least", 1, "controller_zone", True, ("snow",)),
+                         (check.kind.value, check.amount, check.quantity.scope.value,
+                          check.quantity.exclude_source, check.quantity.query.supertypes_all))
+        exile, returning = node.effects
+        self.assertEqual(("exile", "return", "$targets"), (exile["phase"], returning["phase"], exile["cards"]))
+        self.assertEqual(exile["binding_id"], returning["binding_id"])
+        self.assertEqual(exile["spec"], returning["spec"])
+        self.assertEqual(LinkedExileReturnSpec(timing="next_end_step").to_dict(), exile["spec"])
+        withdraw = self.verified_dependency_withdrawal()
+        for capability in ("zone.linked_exile_return.fixed", "trigger.condition.fixed_public_state"):
+            self.assertIn(capability, node.capability_dependencies)
+            self.assert_shared_capability_required(card.oracle_id, capability, withdraw=withdraw)
+
+    def test_unsupported_optional_conditional_delay_and_malformed_neighbors_stay_residual(self):
+        from quorune.compiler.public_condition_surfaces import fixed_condition_subject_extension
+
+        slide = self.db.lookup(self.slide, fuzzy=False)
+        self.assertEqual(self.cards[0]["oracle_id"], slide.oracle_id)
+        self.assertEqual(self.cards[0]["oracle_text"], slide.oracle_text)
+        result = linked_exile_return_effect_template(
+            slide.oracle_text.split(", ", 1)[1], card_name=slide.name, source_is_permanent=True,
+        )
+        self.assertIsNone(result)
+        ir = compile_oracle_card(slide, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertNotEqual("exact", ir.status)
+        self.assertTrue(ir.material_residuals)
+        for text in ("other snow permanent with flying", "other nonbasic permanent", "other snow permanent card"):
+            self.assertIsNone(fixed_condition_subject_extension(text))
+        card = self.db.lookup(self.strix, fuzzy=False)
+        for before, after in (
+            ("other than this creature", "other than that creature"),
+            ("another snow permanent", "another snow permanent with flying"),
+            ("its owner's control", "an opponent's control"),
+            ("the next end step", "the next draw step"),
+        ):
+            with self.subTest(mutation=after):
+                changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
+                ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+
+    def test_flickerwisp_has_no_snow_requirement_and_both_triggers_ignore_a_reentered_target(self):
+        for index, (name, moved) in enumerate((("Flickerwisp", False), ("Flickerwisp", True), (self.strix, True))):
+            with self.subTest(name=name, moved=moved):
+                game = self.play(607412 + index)
+                source = self.add(game.engine, name, zone="hand")
+                target = self.add(game.engine, "Grizzly Bears", seat="B")
+                blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+                if name == self.strix:
+                    self.add(game.engine, "Snow-Covered Island")
+                    self._lands(game, "A", 4)
+                else:
+                    self._lands(game, "A", 3, "Plains")
+                self._lands(game, "B", 1, "Plains")
+                self._start(game, source, blink)
+                self._enter(game, source, target)
+                if moved:
+                    before = target.logical_object_id
+                    self.cast_for(game, "B", blink, [target.ref])
+                    self.resolve_top(game)
+                    self.assertNotEqual(before, self.current(game, target).logical_object_id)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("battlefield", self.current(game, target).zone)
+                    self.assertFalse(any(t.active for t in game.state.delayed_triggers))
+                    self._reload(game)
+                else:
+                    self.assertIsNone(self.resolve(game))
+                    self._return(game, target, active="A", turn=game.state.turn_sequence)
+
+    def test_only_the_entering_object_is_excluded_even_with_an_identical_snow_creature(self):
+        game = self.play(607415)
+        source = self.add(game.engine, self.strix, zone="hand", ref="entering-bird")
+        target = self.add(game.engine, self.strix, ref="other-bird")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self._lands(game, "A", 5)
+        self._lands(game, "B", 1)
+        self._start(game, source, target, bounce)
+        self._enter(game, source, target)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", self.current(game, target).zone)
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", self.current(game, source).zone)
+        self._return(game, target, active="A", turn=game.state.turn_sequence)
+
+    def _enter(self, game, source, target):
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        current = self.current(game, source)
+        self.assertEqual("battlefield", current.zone)
+        self.assertIn("flying", game.engine._combat_keywords(current))
+        self._target(game, current, target, forbidden=current)
+
+    def test_strix_checks_another_controlled_snow_permanent_at_placement_and_resolution(self):
+        for index, snow_owner in enumerate(("B", "A")):
+            with self.subTest(snow_owner=snow_owner):
+                game = self.play(607417 + index)
+                strix = self.add(game.engine, self.strix, zone="hand")
+                target = self.add(game.engine, "Grizzly Bears", seat="D")
+                snow = self.add(game.engine, "Snow-Covered Island", seat=snow_owner)
+                bounce = self.add(game.engine, "Boomerang", seat="C", zone="hand")
+                self._lands(game, "A", 5)
+                self._lands(game, "C", 2)
+                self._start(game, strix, bounce)
+                prior = target.logical_object_id
+                if snow_owner == "B":
+                    self.cast_for(game, "A", strix)
+                    self.resolve_top(game)
+                    self.assertEqual("battlefield", self.current(game, strix).zone)
+                    self.assertEqual(0, self.trigger_count(game, strix))
+                else:
+                    self._enter(game, strix, target)
+                    self.cast_for(game, "C", bounce, [snow.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", self.current(game, snow).zone)
+                    self.assertEqual(1, self.trigger_count(game, strix))
+                    game = self._reload(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(prior, self.current(game, target).logical_object_id)
+                self.assertFalse(any(t.active for t in game.state.delayed_triggers))
+                self._reload(game)
+
+    def test_strix_flashes_during_an_opponents_end_step_and_returns_a_land_next_turn(self):
+        game = self.play(607419)
+        strix = self.add(game.engine, self.strix, zone="hand")
+        self.add(game.engine, "Snow-Covered Island")
+        target = self.add(game.engine, "Forest", seat="D")
+        self._lands(game, "A", 4)
+        self._start(game, strix)
+        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "end_step")
+        turn = game.state.turn_sequence
+        self._enter(game, strix, target)
+        self.refuse(game, "A", "choose", choice="decline")
+        self.assertIsNone(self.resolve(game))
+        self._return(game, target, active="C", turn=turn + 1)
+
+    def test_strix_returns_a_new_object_to_its_owner_without_counters_aura_or_equipment(self):
+        game = self.play(607420)
+        strix = self.add(game.engine, self.strix, zone="hand")
+        snow = self.add(game.engine, "Snow-Covered Island")
+        target = self.add(game.engine, "Grizzly Bears", seat="B")
+        target.counters["+1/+1"] = 1
+        original = target.logical_object_id
+        aura = self.add(game.engine, "Control Magic", zone="hand")
+        equipment = self.add(game.engine, "Bonesplitter")
+        self._lands(game, "A", 9)
+        self._start(game, strix, aura, equipment)
+        self.cast_for(game, "A", aura, [target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", self.current(game, target).controller)
+        self._activate(game, "A", equipment, [target.ref])
+        self.assertIsNone(self.resolve(game))
+        for attachment in (aura, equipment):
+            self.assertEqual(target.object_id, self.current(game, attachment).attached_to)
+        self._enter(game, strix, target)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", self.current(game, snow).zone)
+        self.assertEqual("graveyard", self.current(game, aura).zone)
+        self.assertEqual("battlefield", self.current(game, equipment).zone)
+        self.assertIsNone(self.current(game, equipment).attached_to)
+        game = self._return(game, target, active="A", turn=game.state.turn_sequence)
+        returned = self.current(game, target)
+        self.assertEqual(("B", "B", {}), (returned.owner, returned.controller, returned.counters))
+        self.assertNotEqual(original, returned.logical_object_id)
+        self.assertFalse(returned.attachments)
+
+    def test_strix_exiles_a_token_without_creating_a_return(self):
+        game = self.play(607421)
+        strix = self.add(game.engine, self.strix, zone="hand")
+        self.add(game.engine, "Snow-Covered Island")
+        alarm = self.add(game.engine, "Raise the Alarm", seat="B", zone="hand")
+        self._lands(game, "A", 4)
+        self._lands(game, "B", 2, "Plains")
+        self._start(game, strix, alarm)
+        self.cast_for(game, "B", alarm)
+        self.assertIsNone(self.resolve(game))
+        target, other = (c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield")
+        self._enter(game, strix, target)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("outside", self.current(game, target).zone)
+        self.assertFalse(any(t.active for t in game.state.delayed_triggers))
+        game = self._reload(game)
+        self.until(game, lambda g: g.state.step == "end_step")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([other.object_id], [c.object_id for c in game.state.cards.values()
+                                             if c.is_token and c.zone == "battlefield"])
+        self._reload(game)

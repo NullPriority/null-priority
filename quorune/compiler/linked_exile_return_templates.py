@@ -554,6 +554,12 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
     if normalized.casefold() == ("exile target creature. return the exiled card to the battlefield "
                                  "under its owner's control at the beginning of the next end step."):
         parse_text = "Exile target creature. Return that card to the battlefield under its owner's control at the beginning of the next end step."
+    if source_is_permanent is True and normalized.casefold().replace("’", "'") == (
+        "exile target permanent other than this creature. return that card to the battlefield "
+        "under its owner's control at the beginning of the next end step."
+    ):
+        parse_text = ("Exile another target permanent. Return that card to the battlefield "
+                      "under its owner's control at the beginning of the next end step.")
     match = _INSTRUCTION.fullmatch(parse_text)
     if match is None or match["early"] and match["late"]:
         return None
