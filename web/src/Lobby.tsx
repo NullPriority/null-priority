@@ -22,6 +22,7 @@ import { ReplayChapterPage } from "./ReplayClipPanel";
 import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
 import { PostgameRecapPage } from "./PostgameRecap";
 import { SoloPractice } from "./SoloPractice";
+import { CampaignHome } from "./campaign/CampaignHome";
 import { AdministrationPage, hasAdministrationAccess, useAdministrationAccess } from "./UserAdministration";
 import "./lobby.css";
 import "./meridian-lobby.css";
@@ -33,6 +34,7 @@ const DeckLibraryWorkspace = lazy(loadDeckLibrary);
 const ArtworkPublicGallery = lazy(() => import("./ArtworkPublicGallery"));
 const TutorialHub = lazy(() => import("./tutorials/TutorialHub"));
 const TutorialCourse = lazy(() => import("./tutorials/TutorialCourse"));
+const Campaign = lazy(() => import("./campaign/Campaign"));
 const LocalAiDemo = lazy(() => import("./LocalAiDemo"));
 const warmDeckLibrary = () => { void loadDeckLibrary().catch(() => {}); };
 
@@ -79,7 +81,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
   const showingAi = route.kind === "ai-games";
   const showingPlaylists = route.kind === "replay-playlists" || route.kind === "shared-replay-playlist";
   const methods = useSignInMethods();
-  const communityPage = !showingPlaylists && !["watch", "recap", "replay-chapter", "administration"].includes(route.kind)
+  const communityPage = !showingPlaylists && !["watch", "recap", "replay-chapter", "administration", "campaign"].includes(route.kind)
     && !(route.kind === "tutorials" && route.course);
   const membership = useDiscordMembership(guest.guest_id, linkedMethods(guest).includes("discord"), communityPage && !signingOut);
   const browsingDecks = isDeckRoute(route);
@@ -245,6 +247,12 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
     }
   }
 
+  if (route.kind === "campaign") {
+    return <Suspense fallback={<main className="loading-screen" role="status">Opening Commander Campaign…</main>}>
+      <Campaign key={guest.guest_id} guest={guest} onGame={onGame} onExit={() => navigate.current("", true)}
+        navigationGuard={deckGuard} />
+    </Suspense>;
+  }
   if (route.kind === "local-ai") {
     return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
       <LocalAiDemo key={route.difficulty} initialDifficulty={route.difficulty}
@@ -387,6 +395,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
         <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
         {artwork && <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>}
+        <a href="#/campaign">Campaign</a>
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/inbox" aria-current={route.kind === "inbox" ? "page" : undefined}>Inbox</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
@@ -395,6 +404,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
       </nav>
       </>}
       {dismissReturn && route.kind === "lobby" && <div ref={setReturnSlot} className="guest-return-slot" />}
+      {route.kind === "lobby" && <CampaignHome />}
       {tables && !invited && <LobbyProfile />}
       {meridian && signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
       {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
@@ -485,6 +495,7 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
             : playlist ? "Sign in to open the shared replay playlist."
             : <>Play Magic: The Gathering Commander online in a duel or with three friends.{" "}
               <a className="np-gallery-link" href="/guide.html">Player guide</a></>}</p>
+          {route.kind === "lobby" && <CampaignHome welcome />}
         </div>
         <div className="stack-form entry-form">
           <SignInMethods methods={methods} disabled={joining} />

@@ -66,7 +66,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
   }
 
   async function playAgain() {
-    if (roomTransition.current) return;
+    if (lifecycle?.campaign || roomTransition.current) return;
     roomTransition.current = true;
     setPreparingRematch(true);
     try {
@@ -133,7 +133,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
   }, [gameId, lesson, onExit, onGame, onRoom, setNotice]);
 
   useLayoutEffect(() => {
-    if (!lesson) return;
+    if (!lesson && !lifecycle?.campaign) return;
     const navigate = () => {
       const route = window.location.hash;
       if (!route || route.startsWith("#/")) void transition({ route });
@@ -151,15 +151,19 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
       window.removeEventListener("popstate", navigate);
       window.removeEventListener("hashchange", navigate);
     };
-  }, [gameId, lesson, roomSwitch, transition]);
+  }, [gameId, lesson, lifecycle?.campaign, roomSwitch, transition]);
 
   function leaveGameRoom() {
+    // Leaving the campaign table preserves the encounter. Only a confirmed
+    // concession or a rules outcome may consume an expedition.
+    if (lifecycle?.campaign) return transition({ route: "/campaign" });
     return transition({ route: "" }, true);
   }
 
   function exitGame() {
     if (roomTransition.current) return;
-    if (lesson) void transition({ route: window.location.hash });
+    if (lifecycle?.campaign) void leaveGameRoom();
+    else if (lesson) void transition({ route: window.location.hash });
     else onExit();
   }
 
@@ -180,7 +184,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
   }
 
   useEffect(() => {
-    if (lifecycle?.status !== "complete" || !lifecycle.seat || lifecycle.practice || leavingRoom || preparingRematch) return;
+    if (lifecycle?.status !== "complete" || !lifecycle.seat || lifecycle.campaign || lifecycle.practice || leavingRoom || preparingRematch) return;
     const controller = new AbortController();
     let timer: number | undefined;
     async function checkNextRoom() {
@@ -203,7 +207,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [gameId, lifecycle?.status, lifecycle?.seat, lifecycle?.practice, leavingRoom, preparingRematch, onRoom]);
+  }, [gameId, lifecycle?.status, lifecycle?.seat, lifecycle?.campaign, lifecycle?.practice, leavingRoom, preparingRematch, onRoom]);
 
   return {
     stopReason, setStopReason, controlling, codexPause, preparingRematch, leavingRoom,

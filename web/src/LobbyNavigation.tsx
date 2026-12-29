@@ -143,6 +143,7 @@ export function LobbyNavigation({ community, guest, route, admin, title, onWarmD
       <a className="lobby-brand" href="#"><img src={nullMark} alt="" /><span>Null Priority</span></a>
       <nav aria-label="Lobby" className="np-links">
         <a href="#" aria-current={playing ? "page" : undefined}>Tables</a>
+        <a href="#/campaign">Campaign</a>
         <a href="#/decks" onPointerEnter={onWarmDecks} onFocus={onWarmDecks}
           aria-current={isDeckRoute(route) ? "page" : undefined}>Decks</a>
         <a href="#/tutorials" aria-current={learn ? "page" : undefined}>Tutorials</a>

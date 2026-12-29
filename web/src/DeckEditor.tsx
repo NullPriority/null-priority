@@ -62,10 +62,11 @@ export function useRelatedDeckTokens(entries: EditableDeckEntry[], enabled: bool
 }
 
 export function DeckEditor({
-  overview, entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, onSelectArtwork, artworkPending = false, rulesReviewRows, rulesFocus, onRulesFocused,
+  overview, renderInspector, entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, onSelectArtwork, artworkPending = false, rulesReviewRows, rulesFocus, onRulesFocused,
   browseControls = false, deckFormat, selectionStorageKey, sharedArtwork, sharedArtworkCache, reviewTags, onSuggestReplacement, practiceCatalog,
 }: {
   overview?: ReactNode;
+  renderInspector?: (row: EditableDeckEntry, index: number) => ReactNode;
   entries: EditableDeckEntry[];
   cardRefs: Record<string, string>;
   cardDetails?: Record<string, DeckCardSummary>;
@@ -515,7 +516,7 @@ export function DeckEditor({
       </div>
       <ul className={"deck-board-counts" + (browseControls ? " deck-board-filters" : "")}
         aria-label={browseControls ? "Visible deck sections" : "Card counts by board"}>
-        {boardOrder.map((section) => <li key={section}>{browseControls
+        {boardOrder.filter(section => !renderInspector || counts[section]).map((section) => <li key={section}>{browseControls
           ? <button type="button" className="secondary-button" aria-pressed={visibleBoards.includes(section)}
             onClick={() => toggleBoard(section)}>{boards[section]} <strong>{counts[section]}</strong></button>
           : <>{boards[section]} <strong>{counts[section]}</strong></>}</li>)}
@@ -722,7 +723,8 @@ export function DeckEditor({
         {overview && <button className="deck-back-to-list quiet-button" type="button" onClick={() => {
           entryList.current?.querySelector<HTMLButtonElement>(`[data-deck-entry="${selected}"]`)?.focus();
         }}>Back to cards</button>}
-        {!practiceCatalog && <div className="deck-editor-printing">
+        {renderInspector?.(entry, selected)}
+        {!renderInspector && !practiceCatalog && <div className="deck-editor-printing">
           <div className="deck-editor-art">
             <DeckCardArtwork source={originalPreview ? undefined : activeCustomArt} label={entry.name}
               pending={!originalPreview && artworkPending} cache={artworkCache} fallback={image && !failedImages.includes(image)

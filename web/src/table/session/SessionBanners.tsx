@@ -93,14 +93,17 @@ export function SessionBanners({
   {!loopPlayback && lifecycle?.status === "aborted" && (
     <div className="game-over-banner" role="status" data-testid="game-over-banner">
       <strong>Match abandoned</strong>
-      <span>Match history is available.</span>
+      {lifecycle.campaign ? <button type="button" disabled={leavingRoom}
+        onClick={() => void leaveGameRoom()}>Return to campaign</button> : <span>Match history is available.</span>}
     </div>
   )}
   {!loopPlayback && lifecycle?.status === "complete" && (
     <MatchResult lifecycle={lifecycle} details={resultDetails}>
       {sleeveNotice && <small>{sleeveNotice}</small>}
       <div className="game-over-actions">
-        {lifecycle.practice
+        {lifecycle.campaign
+          ? <button type="button" disabled={leavingRoom} onClick={() => void leaveGameRoom()}>Return to campaign</button>
+          : lifecycle.practice
           ? <button type="button" onClick={returnToPractice}>{lifecycle.practice.lesson ? "Return to lessons" : "Return to practice"}</button>
           : <>
             {lifecycle.seat !== null && <button type="button" disabled={preparingRematch || leavingRoom} onClick={() => void playAgain()}>
@@ -116,7 +119,8 @@ export function SessionBanners({
 }
 
 
-export function SessionConnection({ connection, onRetry, onExit }: {
+export function SessionConnection({ connection, onRetry, onExit, campaign }: {
+  campaign?: boolean;
   connection: string;
   onRetry: () => void;
   onExit: () => void;
@@ -127,7 +131,7 @@ export function SessionConnection({ connection, onRetry, onExit }: {
       : connection === "RESTARTING" ? "Restarting" : connection === "SYNCING" ? "Syncing table" : connection === "RECONNECTING" ? "Reconnecting"
         : connection === "STOPPED" ? "Connection ended" : "Connecting"}</span>
     {connection !== "LIVE" && connection !== "STOPPED" && <button type="button" className="link-button" onClick={onRetry}>Retry now</button>}
-    {connection === "STOPPED" && <button type="button" className="link-button" onClick={onExit}>Return to lobby</button>}
+    {connection === "STOPPED" && <button type="button" className="link-button" onClick={onExit}>{campaign ? "Return to campaign" : "Return to lobby"}</button>}
   </div>;
 }
 

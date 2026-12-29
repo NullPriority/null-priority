@@ -1,0 +1,164 @@
+.ember-atlas {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  border: 1px solid #af895b;
+  border-radius: 15px;
+  overflow: hidden;
+  min-width: 0;
+  color: #f5e7c9;
+  background: #302426 url("/assets/table-surfaces/maple.webp") center / cover;
+  box-shadow: inset 0 0 24px #0e0c10, 0 10px 32px #0003;
+}
+.ember-chart {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  margin: clamp(4px, .87cqw, 12px);
+  isolation: isolate;
+  border: 1px solid #d7ae73b5;
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: inset 0 0 20px #031422, 0 0 8px #06090e;
+  background: #123744 url("./chart.svg") center / 100% 100%;
+}
+.ember-atlas .ember-town,
+.ember-atlas .ember-town:hover:not(:disabled),
+.ember-atlas .ember-town:active:not(:disabled) {
+  position: absolute;
+  width: 37%;
+  height: 34%;
+  transform: translate(-50%, -44%);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-direction: column;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  background: transparent;
+  touch-action: manipulation;
+  --ribbon: #bca573;
+}
+.ember-town-model {
+  position: relative;
+  height: 65%;
+  aspect-ratio: 1 / 1;
+  display: grid;
+  place-items: center;
+  flex: 0 0 65%;
+  color: var(--ribbon);
+  background: radial-gradient(closest-side, #245560 5%, #082331 62%, #b9a069 64% 67%, #05151f 69% 80%, transparent 82%);
+  filter: drop-shadow(0 4px 4px #071a23);
+}
+.ember-town-model svg {
+  width: 40%;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  fill: none;
+  stroke: currentColor;
+}
+.ember-atlas[data-renderer=ready] .ember-town-model { visibility: hidden; }
+.ember-town-ribbon,
+.ember-refuge,
+.ember-bastion {
+  display: grid;
+  place-items: center;
+  gap: .16em;
+  text-align: center;
+  text-wrap: balance;
+  line-height: 1.1;
+  font: 600 clamp(13px, 1.94cqw, 24px)/1.05 Georgia, "Times New Roman", serif;
+  text-shadow: 0 1px 4px #02080f;
+}
+.ember-town-ribbon {
+  min-width: 53%;
+  max-width: 100%;
+  padding: .29em .89em .32em;
+  color: #fff3d7;
+  background: linear-gradient(180deg, #1d3740 0%, #0a1e2b 80%);
+  border: 1px solid var(--ribbon);
+  outline: 1px solid #01151d;
+  box-shadow: 0 1px 0 #b89255, 0 5px 8px #041421a6, inset 0 0 0 2px #04202a;
+  border-radius: 3px;
+  transition: transform 150ms, box-shadow 150ms;
+}
+.ember-atlas .ember-town-ribbon small,
+.ember-refuge span,
+.ember-bastion span {
+  color: var(--ribbon, #e2ca99);
+  text-transform: uppercase;
+  font: 700 clamp(9px, 1.06cqw, 14px)/1.15 system-ui, sans-serif;
+  letter-spacing: .14em;
+}
+.ember-chart .ember-town[data-front] { --ribbon: #ffd180; }
+.ember-chart .ember-town[data-protected] { --ribbon: #9be7e3; }
+.ember-chart .ember-town[data-occupied] { --ribbon: #ff9b72; }
+.ember-town[data-occupied] .ember-town-ribbon { background: linear-gradient(#5a2930,#311c2a); }
+.ember-town[data-front] .ember-town-ribbon small::before,
+.ember-town[data-front] .ember-town-ribbon small::after { content: " ✦ "; }
+.ember-chart .ember-town[data-selected] .ember-town-ribbon,
+.ember-chart .ember-town:hover .ember-town-ribbon,
+.ember-chart .ember-town:focus-visible .ember-town-ribbon {
+  transform: translateY(-2px);
+  border-color: #ffe9a8;
+  color: #21191b;
+  background: linear-gradient(#fff0bc, #e7b466);
+  text-shadow: none;
+  box-shadow: 0 0 0 2px #423229, 0 0 0 3px #ffcc82, 0 2px 22px #ffb53370;
+}
+.ember-town:is([data-selected], :hover, :focus-visible) .ember-town-ribbon small { color: #412d22; }
+.ember-atlas .ember-chart button.ember-town:focus-visible { outline: none; }
+.ember-atlas .ember-chart button.ember-town:focus-visible .ember-town-ribbon {
+  outline: 3px solid #a8efff;
+  outline-offset: 4px;
+}
+.ember-atlas .ember-refuge,
+.ember-atlas .ember-bastion {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  width: 25%;
+  min-height: 44px;
+  z-index: 1;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #ffedc9;
+  filter: drop-shadow(0 1px 2px #000);
+  font: 600 clamp(12px, 1.84cqw, 21px)/1.04 Georgia, serif;
+  letter-spacing: normal;
+  text-transform: none;
+  text-shadow: 0 0 8px #001422, 0 0 4px #001422, 0 0 2px #001422;
+}
+.ember-atlas button:is(.ember-refuge,.ember-bastion):hover:not(:disabled) {
+  background: #08233380;
+  color: #ffda85;
+  transform: none;
+  text-decoration: underline;
+}
+.ember-refuge { top: 85%; }
+.ember-bastion { top: 23.6%; --ribbon: #ffb094; }
+.ember-refuge span { text-transform: none; letter-spacing: .04em; }
+.ember-atlas[data-renderer=flat] .ember-bastion,
+.ember-atlas[data-renderer=loading] .ember-bastion { top: 9%; }
+.ember-atlas[data-finale] .ember-bastion { color: #ffb183; }
+.ember-atlas[data-completed] .ember-bastion { color: #ffedc9; --ribbon: #92e6cb; }
+@container (max-width: 560px) {
+  .ember-chart { aspect-ratio: 1.03; }
+  .ember-town-ribbon { padding-inline: 6px; }
+  .ember-atlas .ember-town-ribbon small { letter-spacing: .07em; }
+  .ember-atlas .ember-refuge, .ember-atlas .ember-bastion { width: 24%; font-size: clamp(11px, 2.9cqw, 15px); }
+  .ember-bastion { top: 20%; }
+  .ember-refuge span { display: none; }
+}
+@container (max-width: 385px) {
+  .ember-chart { aspect-ratio: .88; }
+  .ember-town-ribbon { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ember-town-ribbon { transition: none; }
+}

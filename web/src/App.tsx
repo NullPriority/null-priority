@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiError, errorMessage, type Guest, type Room, type SystemStatus } from "./api";
 import { inviteStorageKey, RoomView } from "./RoomView";
 import { PersonalModelScope } from "./PersonalModels";
@@ -31,7 +31,17 @@ function AccountTableScope({ guestId, roomScope, roomEntryGeneration, children }
 
 const ArtworkPublicGallery = lazy(() => import("./ArtworkPublicGallery"));
 const LocalAiDemo = lazy(() => import("./LocalAiDemo"));
+const Campaign = lazy(() => import("./campaign/Campaign"));
+// A history-fallback development server may serve the app without the production redirect.
+if (/^\/campaign\/?$/.test(window.location.pathname) && !window.location.hash) {
+  window.history.replaceState(window.history.state, "", "/#/campaign");
+}
 const publicGallery = window.location.pathname.replace(/\/+$/, "") === PUBLIC_GALLERY_PATH.slice(0, -1);
+
+function listenToHash(change: () => void) {
+  window.addEventListener("hashchange", change);
+  return () => window.removeEventListener("hashchange", change);
+}
 
 export default function App({ rendererMode = "meridian" }: { rendererMode?: TableRendererMode }) {
   const tabletopEnabled = rendererMode !== "classic";
@@ -60,6 +70,14 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   const [returnOwner, setReturnOwner] = useState<string>();
   const [bootProblem, setBootProblem] = useState("");
   useAccountView(guest?.guest_id);
+  // The signed-in lobby owns its own navigation guard. Guest entry needs
+  // the same fragment transitions when a visitor follows the campaign link.
+  const welcomeHash = useSyncExternalStore(listenToHash, () => screen === "welcome" ? window.location.hash : "");
+  useEffect(() => {
+    if (guest && screen === "welcome" && !["campaign", "local-ai"].includes(parseLobbyRoute(welcomeHash).kind)) {
+      setScreen("lobby");
+    }
+  }, [guest, screen, welcomeHash]);
 
   useEffect(() => {
     let stopped = false;
@@ -81,7 +99,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           // Only public locators without account-specific state can survive a profile change.
           if (!publicGallery) applyDiscordReturn(linkedMethods(result.guest).length > 0, tabletopEnabled);
           const switched = setProfile(result.guest.guest_id);
-          if (switched && !["invitation", "friend-request", "local-ai"].includes(parseLobbyRoute(window.location.hash).kind)) {
+          if (switched && !["invitation", "friend-request", "local-ai", "campaign"].includes(parseLobbyRoute(window.location.hash).kind)) {
             clearLobbyRoute();
           }
           setReturnOwner(guestReturnEnabled && restore && result.restored_guest === true &&
@@ -157,7 +175,9 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   }
 
   function enterGame(id: string, roomId?: string) {
-    clearLobbyRoute();
+    // Refreshing a campaign table returns to the private save and its locked encounter.
+    if (parseLobbyRoute(window.location.hash).kind === "campaign") sessionStorage.removeItem("commander-room");
+    else clearLobbyRoute();
     if (!room) setRoomEntryGeneration((value) => value + 1);
     if (roomId) sessionStorage.setItem("commander-room", roomId);
     setGameId(id);
@@ -199,7 +219,17 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     </section> : <div role="status"><div className="spinner" /><p>Opening Null Priority…</p></div>}
   </main>;
   if (screen === "setup" && system) return <SetupScreen meridian={meridian} initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
-  const welcomeRoute = screen === "welcome" ? parseLobbyRoute(window.location.hash) : undefined;
+  const welcomeRoute = screen === "welcome" ? parseLobbyRoute(welcomeHash) : undefined;
+  if (welcomeRoute?.kind === "campaign") {
+    return <Suspense fallback={<main className="loading-screen" role="status">Opening Commander Campaign…</main>}>
+      <Campaign guest={guest} onGuest={player => { setProfile(player.guest_id); setGuest(player); }}
+        onGame={enterGame} onExit={() => {
+          clearLobbyRoute();
+          if (guest) setScreen("lobby");
+          else setBootNonce(value => value + 1);
+        }} />
+    </Suspense>;
+  }
   if (welcomeRoute?.kind === "local-ai") {
     return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
       <LocalAiDemo guest={guest} initialDifficulty={welcomeRoute.difficulty}

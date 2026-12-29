@@ -299,7 +299,7 @@ export function SessionToolbar({
 
   return (
     <div className="table-header-tools">
-      <SessionConnection connection={connection} onRetry={() => setReconnectNonce(value => value + 1)} onExit={onExit} />
+      <SessionConnection campaign={lifecycle?.campaign} connection={connection} onRetry={() => setReconnectNonce(value => value + 1)} onExit={onExit} />
       <div className="game-status-line">
         {enterMeridian && <button type="button" className="link-button" data-testid="switch-table-renderer"
           onClick={enterMeridian}>Switch to tabletop</button>}
@@ -337,17 +337,18 @@ export function SessionToolbar({
             opponentSeats={opponents.flatMap(([seat]) => tableSeat(seat) ?? [])} />
           </>}>
           <button type="button" className="secondary-button" disabled={leavingRoom || preparingRematch}
-            onClick={() => void leaveGameRoom()}>{leavingRoom ? "Leaving room…" : "Leave room"}</button>
-          {lifecycle?.owner && (lifecycle.status === "active" || lifecycle.status === "paused") && <TurnClockControls
+            onClick={() => void leaveGameRoom()}>{lifecycle?.campaign ? "Return to campaign" : leavingRoom ? "Leaving room…" : "Leave room"}</button>
+          {lifecycle?.campaign && !isTerminal && <small>Return to the map to pause your journey. Conceding ends this duel.</small>}
+          {lifecycle?.owner && !lifecycle.campaign && (lifecycle.status === "active" || lifecycle.status === "paused") && <TurnClockControls
             gameId={gameId} turnSequence={lifecycle.turn_sequence} clock={lifecycle.turn_clock} meridian={tabletop} />}
-          {liveDecision && lifecycle?.seat && view.decision?.cap && <DecisionBookmarkAction
+          {liveDecision && lifecycle?.seat && !lifecycle.campaign && view.decision?.cap && <DecisionBookmarkAction
             key={`${view.decision.id}:${view.viewRevision}`} gameId={gameId}
             decisionId={view.decision.id} revision={view.viewRevision} />}
           {lifecycle?.practice && <button type="button" className="secondary-button" disabled={leavingRoom}
             onClick={returnToPractice}>{lifecycle.practice.lesson ? "Exit tutorial" : "Return to practice"}</button>}
-          {lifecycle?.owner && !lifecycle.practice && lifecycle.visibility === "invite" && ["active", "paused", "complete"].includes(lifecycle.status)
+          {lifecycle?.owner && !lifecycle.campaign && !lifecycle.practice && lifecycle.visibility === "invite" && ["active", "paused", "complete"].includes(lifecycle.status)
             && <SpectatorAdmissionPanel gameId={gameId} />}
-          {(lifecycle?.status === "active" || lifecycle?.status === "paused") && (lifecycle.seat
+          {!lifecycle?.campaign && (lifecycle?.status === "active" || lifecycle?.status === "paused") && (lifecycle.seat
             ? <PlayerShareRequests gameId={gameId} />
             : lifecycle.spectator && !lifecycle.spectator_delay_seconds && <SpectatorSharedZones gameId={gameId} />)}
           {!isSpectator && <MatchArtworkMenu />}
@@ -356,7 +357,7 @@ export function SessionToolbar({
             <RoomPlayerInvites roomId={lifecycle.room_id} watchOnly />}
           {codexSpeeds.length > 0 && (lifecycle?.status === "active" || lifecycle?.status === "paused") &&
             <CodexSpeedControls seats={codexSpeeds} disabled={connection !== "LIVE"} onChange={changeCodexSpeed} />}
-          {lifecycle?.status === "complete" && <ReplayClipPanel gameId={gameId} spectator={isSpectator}
+          {lifecycle?.status === "complete" && !lifecycle.campaign && <ReplayClipPanel gameId={gameId} spectator={isSpectator}
             publicTable={lifecycle.visibility === "public"} />}
           {lifecycle?.status === "complete" && lifecycle.visibility === "public" && (lifecycle.owner || lifecycle.seat) &&
             <PostgameRecapControls key={gameId} gameId={gameId} onOpen={onExit} />}

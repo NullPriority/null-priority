@@ -31,6 +31,7 @@ export type RewindProposalState = {
 export type RewindOptions = { enabled: boolean; revision?: number; turn?: number; targets: RewindTarget[] };
 
 export interface GameLifecycle {
+  campaign?: boolean;
   table_map?: string;
   timeline_id?: string | null;
   rewind?: RewindProposalState;
