@@ -53,6 +53,7 @@ class ExtraCombatHandler:
                 raise ValueError("Extra combat untap must retain its source reference")
             grant = targeted or untap in {
                 ExtraCombatUntap.GRANTED_COMBAT_CREATURES, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR,
+                ExtraCombatUntap.CONTROLLED_KEYWORDS_MAIN_PAIR,
                 ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS, ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER,
                 ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS, ExtraCombatUntap.CONTROLLED_MODIFIED_CREATURES,
                 ExtraCombatUntap.FIRST_ATTACK_WITH_FIRST_STRIKE, ExtraCombatUntap.POWER_DAMAGE_FIRST_OWN_COMBAT,
@@ -113,6 +114,49 @@ def _execute_activated_combat_and_main(sink, intent):
     )
     if own_main_phase_for_combat(sink.state, sink.state.active_player):
         sink.turn_steps.schedule_main_phase_combat(intent.actor, source=intent.source_ref, grant=item.ref, follow_with_main=True)
+
+
+def _execute_controlled_keywords_main_pair(sink, intent):
+    from ..continuous_effect_model import ContinuousOperation, Layer
+    from ..continuous_effect_state import (
+        ResolutionContinuousComponent, ResolutionEffectSource,
+        create_resolution_continuous_effect_components, matching_battlefield_objects,
+    )
+    from ..extra_combat_model import (
+        CONTROLLED_MAIN_COMBAT_KEYWORDS, is_closed_main_combat_spell, own_main_phase_for_combat,
+    )
+    from ..rules.main_phase_combat_model import MainPhaseCombatInstruction
+
+    item = next((row for row in sink.state.stack if row.ref == intent.grant_stack_ref), None)
+    if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != intent.actor
+            or item.context.get("currently_resolving") is not True or tuple(item.targets)):
+        raise SemanticNodeError("Controlled-keywords additional combat requires its resolving untargeted spell")
+    program = sink.semantics.get(item.semantic_key)
+    if (program is None or not sink.semantic_program_is_current_trusted(program)
+            or not is_closed_main_combat_spell(program)):
+        raise SemanticNodeError("Controlled-keywords additional combat lost its registered spell authority")
+    recipients = tuple(
+        row for row in matching_battlefield_objects(sink, _CONTROLLED_CREATURES.query)
+        if row.controller == intent.actor
+    )
+    if recipients:
+        create_resolution_continuous_effect_components(
+            sink, source=ResolutionEffectSource(
+                item.ref, intent.grant_source_object_id, intent.grant_source_logical_id, intent.source_ref,
+            ), targets=recipients, components=(ResolutionContinuousComponent(
+                Layer.ABILITY, "6",
+                tuple(ContinuousOperation("add_ability", word) for word in CONTROLLED_MAIN_COMBAT_KEYWORDS),
+            ),),
+        )
+    if sink.state.main_phase_combat_schedule is None and sink.state.main_phase_extra_combats is not None:
+        if own_main_phase_for_combat(sink.state, sink.state.active_player):
+            sink.turn_steps.schedule_main_phase_combat(intent.actor, source=intent.source_ref, grant=item.ref,
+                                                       follow_with_main=True)
+    else:
+        sink.turn_steps.schedule_fixed_combats_after_main(
+            intent.actor, source=intent.source_ref,
+            instruction=MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP,
+        )
 
 
 def _execute_targeted_combat_and_main(sink, intent):
@@ -297,6 +341,9 @@ def execute_extra_combat_intent(sink: Any, intent: ScheduleExtraCombatIntent) ->
         return
     if intent.untap is ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR:
         _execute_activated_combat_and_main(sink, intent)
+        return
+    if intent.untap is ExtraCombatUntap.CONTROLLED_KEYWORDS_MAIN_PAIR:
+        _execute_controlled_keywords_main_pair(sink, intent)
         return
     if intent.untap is ExtraCombatUntap.GRANTED_COMBAT_CREATURES:
         _schedule_main_phase_combat(sink, intent)
