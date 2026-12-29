@@ -3,6 +3,8 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Mapping
 import unittest
 from unittest.mock import patch
@@ -10,7 +12,10 @@ from unittest.mock import patch
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
 from common import ROOT, pass_current
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import bound_native_database_setup
+from fixture_db_support import write_fixture_card_subset
+from native_database_fixture import bound_native_database_setup, finish_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from scripts.build_test_database import build_fixture_database
 from quorune.attachments import attach_objects
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
@@ -3772,6 +3777,300 @@ class QualifiedSacrificeRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             session.engine._effective_card_data(card)["type_line"],
         )[1] for card in treasures))
         self.replay(session, load=True)
+
+
+_TWO_COLOR_COMMON = {
+    "type_line": "Creature — Shapeshifter", "power": "2", "toughness": "1", "loyalty": None, "defense": None,
+    "layout": "normal", "keywords": [], "produced_mana": [], "faces": [], "cmc": 2.0,
+    "legalities": {
+        "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+        "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+        "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+        "pauper": "legal", "paupercommander": "legal", "penny": "not_legal", "pioneer": "not_legal",
+        "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+        "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+    },
+}
+_TWO_COLOR_CAST_CARDS = [
+    {
+        **_TWO_COLOR_COMMON,
+        "oracle_id": "3da837db-b3e9-46e4-939d-54ab43af94d9", "name": "Shorecrasher Mimic",
+        "mana_cost": "{1}{G/U}", "released_at": "2008-07-25", "colors": ["G", "U"],
+        "color_identity": ["G", "U"],
+        "oracle_text": (
+            "Whenever you cast a spell that's both green and blue, this creature has base power and "
+            "toughness 5/3 until end of turn and gains trample until end of turn."
+        ),
+    },
+    {
+        **_TWO_COLOR_COMMON,
+        "oracle_id": "ed186aea-e0dc-4d88-a619-748b2ebf0c52", "name": "Nightsky Mimic",
+        "mana_cost": "{1}{W/B}", "released_at": "2008-07-25", "colors": ["B", "W"],
+        "color_identity": ["B", "W"],
+        "oracle_text": (
+            "Whenever you cast a spell that's both white and black, this creature has base power and "
+            "toughness 4/4 until end of turn and gains flying until end of turn."
+        ),
+    },
+    {
+        **_TWO_COLOR_COMMON,
+        "oracle_id": "0af189d3-4de1-483e-aac4-dd5d51a57d9c", "name": "Battlegate Mimic",
+        "mana_cost": "{1}{R/W}", "released_at": "2009-09-04", "colors": ["R", "W"],
+        "color_identity": ["R", "W"],
+        "oracle_text": (
+            "Whenever you cast a spell that's both red and white, this creature has base power and "
+            "toughness 4/2 until end of turn and gains first strike until end of turn."
+        ),
+    },
+]
+_TWO_COLOR_CAST_RULINGS = (
+    ("2008-08-01",
+     "Any other abilities the Mimic may have gained are not affected."
+    ),
+    ("2008-08-01",
+     "If you cast a spell that’s the two appropriate colors for the second time in a turn, the "
+     "ability triggers again. The Mimic will once again become the power and toughness stated in "
+     "its ability, which could overwrite power- and toughness-setting effects that have been "
+     "applied to it in the meantime."
+    ),
+    ("2008-08-01",
+     "The ability triggers whenever you cast a spell that’s both of its listed colors. It doesn’t "
+     "matter whether that spell also happens to be any other colors."
+    ),
+    ("2009-10-01",
+     "The effect from the ability overwrites other effects that set power and/or toughness if and "
+     "only if those effects existed before the ability resolved. It will not overwrite effects "
+     "that modify power or toughness (whether from a static ability, counters, or a resolved "
+     "spell or ability), nor will it overwrite effects that set power and toughness which come "
+     "into existence after the ability resolves. Effects that switch the creature’s power and "
+     "toughness are always applied after any other power or toughness changing effects, including "
+     "this one, regardless of the order in which they are created."
+    ),
+)
+
+
+class TwoColorCastCharacteristicsTests(InheritedNativeFixture, unittest.TestCase):
+    """Use one committed cast for the trigger and one source incarnation through cleanup."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = (
+            "Isamaru, Hound of Konda", "Island", "Plains", "Mountain", "Forest", "Swamp",
+            "Suntail Hawk", "Carrion Feeder", "Raging Goblin", "Llanowar Elves", "Merfolk of the Pearl Trident",
+            "Slippery Bogle", "Orzhov Guildmage", "Boros Swiftblade",
+            "Archelos, Lagoon Mystic", "Hinata, Dawn-Crowned",
+            "Jump", "Giant Growth", "Twisted Image", "Grizzly Bears", "Twincast", "Counterspell", "Cloudshift",
+        )
+        fixture = folder / "two-color-cast.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [*_TWO_COLOR_CAST_CARDS, *(shared[name] for name in support)],
+            "rulings": [
+                {"oracle_id": card["oracle_id"], "published_at": date, "source": "wotc", "comment": comment}
+                for card in _TWO_COLOR_CAST_CARDS for date, comment in _TWO_COLOR_CAST_RULINGS
+            ],
+        }), encoding="utf-8")
+        database = folder / "two-color-cast.sqlite3"
+        build_fixture_database([
+            fixture,
+            write_fixture_card_subset(fixtures, folder, "source-aura-count-base-characteristics-cards.json",
+                                      {"Diminish"}),
+            write_fixture_card_subset(fixtures, folder, "fixed-emblem-event-cards.json", {"Void Rend"}),
+        ], database)
+        finish_native_database(cls, database, commander="Isamaru, Hound of Konda", land="Plains",
+                               deck_name="Two-color casting")
+
+    cases = (
+        ("Shorecrasher Mimic", "GU", (5, 3), "trample", "Slippery Bogle", "G"),
+        ("Nightsky Mimic", "WB", (4, 4), "flying", "Orzhov Guildmage", "WB"),
+        ("Battlegate Mimic", "RW", (4, 2), "first strike", "Boros Swiftblade", "RW"),
+    )
+
+    def fund(self, game, seat, colors):
+        lands = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
+        for i, color in enumerate(colors):
+            self.add(game.engine, lands[color], seat=seat, ref=f"land-{seat}-{i}")
+
+    def check_source(self, game, source, stats, *keywords):
+        current = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", current.zone)
+        self.assertEqual(stats, tuple(game.engine._numeric_stat(current.object_id, field)
+                                      for field in ("power", "toughness")))
+        self.assertEqual(set(keywords), set(game.engine._combat_keywords(current)))
+
+    def test_exact_cast_and_source_characteristics_with_both_durations_required(self):
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for name, colors, stats, keyword, _, _ in self.cases:
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
+                self.assertEqual(("spell.cast", "battlefield", None),
+                                 (node.event, node.active_zone, node.target_schema))
+                self.assertEqual({"all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    *({"field": "colors", "op": "contains_any", "value": [color]} for color in colors),
+                ]}, node.event_condition)
+                self.assertTrue({
+                    "trigger.event.normalized_spell_cast", "trigger.placement.apnap", "trigger.effect.fixed_event",
+                    "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+                }.issubset(node.capability_closure), node.capability_closure)
+                effect, = node.effects
+                self.assertEqual("$source.zone_object", effect["card"])
+                spec = effect["characteristics"]
+                self.assertFalse(spec["remove_all_abilities"])
+                self.assertEqual((*stats, [keyword.title()]),
+                                 (spec["base_power"], spec["base_toughness"], spec["keywords"]))
+                pair = card.oracle_text.split("both ")[1].split(",")[0]
+                for old, new in ((" and ", " or "), ("until end of turn and", "until your next turn and"),
+                                 ("until end of turn.", "until your next turn."),
+                                 (pair, "red and red"), (pair, "green and artifact")):
+                    changed = replace(card, oracle_text=card.oracle_text.replace(old, new, 1))
+                    self.assertTrue(compile_oracle_card(changed, **options).material_residuals, changed.oracle_text)
+
+    def test_only_one_cast_with_both_colors_triggers_and_countering_that_spell_keeps_the_trigger(self):
+        singles = {"G": "Llanowar Elves", "U": "Merfolk of the Pearl Trident",
+                   "W": "Suntail Hawk", "B": "Carrion Feeder", "R": "Raging Goblin"}
+        for i, (name, colors, stats, keyword, pair, cost) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game = self.session(60340700 + i)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, name)
+                spells = [self.add(game.engine, singles[color], zone="hand") for color in colors]
+                dual = self.add(game.engine, pair, zone="hand")
+                counter = self.add(game.engine, "Counterspell", zone="hand", seat="B", ref="hidden-response")
+                self.fund(game, "A", colors + cost)
+                self.fund(game, "B", "UU")
+                scenario.prepare_checkpoint(self, game, source)
+                for spell in spells:
+                    self.cast_for(game, "A", spell)
+                    self.assertEqual(0, self.trigger_count(game, source))
+                    self.assertIsNone(self.resolve(game))
+                self.cast_for(game, "A", dual)
+                original, trigger = game.state.stack
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertEqual(set(colors), set(trigger.context["colors"]))
+                self.check_source(game, source, (2, 1))
+                for seat in "ACD":
+                    self.assertNotIn(counter.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+                self.priority(game, "B")
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:B",
+                    {"action_id": "cast:" + counter.ref, "targets": [trigger.ref], "pay": "auto"},
+                )
+                self.cast_for(game, "B", counter, [original.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[dual.object_id].zone)
+                self.assertEqual(1, self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.check_source(game, source, stats, keyword)
+                self.until(game, lambda g: g.state.active_player != "A")
+                self.check_source(game, source, (2, 1))
+                loaded = self.replay(game, load=True)
+                self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+
+    def test_an_opponents_matching_cast_never_qualifies(self):
+        for i, (name, _, _, _, pair, cost) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game = self.session(60340710 + i)
+                source = self.add(game.engine, name)
+                dual = self.add(game.engine, pair, seat="B", zone="hand")
+                self.fund(game, "B", cost)
+                scenario.prepare_checkpoint(self, game, source, actor="B", active="B")
+                self.cast_for(game, "B", dual)
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.check_source(game, source, (2, 1))
+                self.replay(game, load=True)
+
+    def test_extra_color_is_allowed_and_a_stack_copy_is_not_a_second_cast(self):
+        for i, ((name, colors, stats, keyword, _, _), (spell, price)) in enumerate(zip(self.cases, (
+            ("Archelos, Lagoon Mystic", "WBGU"), ("Void Rend", "WUB"), ("Hinata, Dawn-Crowned", "GURW"),
+        ), strict=True)):
+            with self.subTest(name=name):
+                game = self.session(60340720 + i)
+                source = self.add(game.engine, name)
+                multicolored = self.add(game.engine, spell, zone="hand", ref="three-color-spell")
+                targets = []
+                if spell == "Void Rend":
+                    first = self.add(game.engine, "Grizzly Bears", seat="B", ref="first-bear")
+                    second = self.add(game.engine, "Grizzly Bears", seat="C", ref="second-bear")
+                    copy = self.add(game.engine, "Twincast", zone="hand")
+                    targets = [first.ref]
+                    price += "UU"
+                self.fund(game, "A", price)
+                scenario.prepare_checkpoint(self, game, source)
+                self.cast_for(game, "A", multicolored, targets)
+                original, trigger = game.state.stack
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertTrue(set(colors) < set(trigger.context["colors"]))
+                if targets:
+                    self.cast_for(game, "A", copy, [original.ref])
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    scenario.accepted_action(self, game.act, "pilot:A",
+                                             {"action_id": "choose", "targets": [second.ref]})
+                    self.assertEqual("spell_copy", game.state.stack[-1].kind)
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
+                self.resolve_top(game)
+                self.check_source(game, source, stats, keyword)
+                self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)
+
+    def test_later_base_and_repeat_trigger_keep_modifiers_grants_and_switch(self):
+        game = self.session(60340730)
+        source = self.add(game.engine, "Shorecrasher Mimic")
+        source.counters["+1/+1"] = 1
+        game.engine.move_card(game.state.players["A"].zones["hand"][0], "library", log=False)
+        jump, growth, switch, base = [self.add(game.engine, name, zone="hand")
+                                      for name in ("Jump", "Giant Growth", "Twisted Image", "Diminish")]
+        casts = [self.add(game.engine, "Slippery Bogle", zone="hand", ref=f"bogle-{i}") for i in range(2)]
+        self.fund(game, "A", "UUUUUGGG")
+        scenario.prepare_checkpoint(self, game, source)
+        for modifier in (jump, growth, switch):
+            self.cast_for(game, "A", modifier, [source.ref])
+            self.assertIsNone(self.resolve(game))
+        self.check_source(game, source, (5, 6), "flying")
+        for index, spell in enumerate(casts):
+            self.cast_for(game, "A", spell)
+            self.assertEqual(1, self.trigger_count(game, source))
+            self.assertIsNone(self.resolve(game))
+            self.check_source(game, source, (7, 9), "flying", "trample")
+            if index == 0:
+                self.cast_for(game, "A", base, [source.ref])
+                self.assertIsNone(self.resolve(game))
+                self.check_source(game, source, (5, 5), "flying", "trample")
+        self.until(game, lambda g: g.state.active_player != "A")
+        self.check_source(game, source, (3, 2))
+        self.replay(game, load=True)
+
+    def test_blink_in_response_does_not_change_the_new_incarnation(self):
+        game = self.session(60340731)
+        source = self.add(game.engine, "Battlegate Mimic")
+        original = source.logical_object_id
+        dual = self.add(game.engine, "Boros Swiftblade", zone="hand")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        self.fund(game, "A", "RWW")
+        scenario.prepare_checkpoint(self, game, source, blink)
+        self.cast_for(game, "A", dual)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast_for(game, "A", blink, [source.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.check_source(game, source, (2, 1))
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":

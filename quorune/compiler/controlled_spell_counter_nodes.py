@@ -1,4 +1,6 @@
-"""Compile the exact controlled spell counter with its ordinary optional result."""
+"""Compose controller-bound spell events with independently closed results."""
+
+from dataclasses import replace
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.controlled_spell_counter import (
@@ -8,9 +10,16 @@ from ..rules.controlled_spell_counter import (
 )
 from . import regex_working_set as re
 from .dependency_gate import dependency_gate
-from .fixed_counter_trigger_nodes import fixed_typed_event_effect_trigger_node
+from .fixed_counter_trigger_nodes import (
+    FixedCounterTriggerBinding, FixedCounterTriggerEvent, fixed_typed_event_effect_trigger_node,
+)
 from .ir_model import OracleNode
 from .optional_effect_templates import fixed_optional_effect_template
+from .public_event_binding_spec import public_event_all_conditions
+from .spell_cast_predicates import (
+    FixedSpellCastCharacteristicKind, FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject,
+    _spell_cast_characteristic_term,
+)
 from .spell_history_transform_nodes import paid_noncreature_counter_transform_node
 
 
@@ -19,6 +28,34 @@ _TRIGGER = re.compile(
     r"(?P<body>you may draw a card\. If you do, discard a card\.)",
     re.I,
 )
+_BOTH_COLORS = re.compile(
+    r"Whenever you cast a spell that['’]s both (?P<first>[a-z]+) and (?P<second>[a-z]+), "
+    r"(?P<base>this creature has base power and toughness [1-9][0-9]*/[1-9][0-9]*) until end of turn "
+    r"(?P<grant>and gains (?:trample|flying|first strike) until end of turn\.)",
+    re.I,
+)
+
+
+def _two_color_cast_binding(material_line):
+    match = _BOTH_COLORS.fullmatch(material_line)
+    if match is None:
+        return None
+    colors = tuple(_spell_cast_characteristic_term(match[key]) for key in ("first", "second"))
+    if colors[0] == colors[1] or any(
+        term is None or term.kind is not FixedSpellCastCharacteristicKind.COLOR for term in colors
+    ):
+        return None
+    caster = FixedSpellCastSubject(FixedSpellCastController.SOURCE, FixedSpellCastQuality.ANY)
+    # Both durations end together, so the existing base-and-keyword result owns one timestamp.
+    return FixedCounterTriggerBinding(
+        event=FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST, variant="controller_casts_both_colors",
+        body=f"{match['base']} {match['grant']}",
+        public_mechanic="trigger-event-normalized-spell-cast",
+        public_template_id="fixed-counter-spell-cast-characteristic-trigger-v1",
+        public_condition=public_event_all_conditions(
+            caster.event_condition, *(term.event_condition for term in colors),
+        ),
+    )
 
 
 def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechanics,
@@ -94,6 +131,11 @@ def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, bindi
     if match is not None:
         return _controlled_spell_counter_node(match, **kwargs)
     if binding is None:
+        if pair := _two_color_cast_binding(material_line):
+            node = fixed_typed_event_effect_trigger_node(material_line=material_line, binding=pair, **kwargs)
+            if node is None or CURRENT_ABILITY_FRAGMENT_COVERAGE in node.runtime_coverage:
+                return node
+            return replace(node, runtime_coverage=(*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))
         if power_counter := paid_cast_power_counter_node(material_line=material_line, **kwargs):
             return power_counter
         paid_transform = paid_noncreature_counter_transform_node(material_line=material_line, **kwargs)
