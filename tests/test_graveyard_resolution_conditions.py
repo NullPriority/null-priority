@@ -649,8 +649,7 @@ class DecodeTransmissionsResolutionTests(unittest.TestCase):
                 spell = self.add(session.engine, "Decode Transmissions", zone="hand")
                 if void_active:
                     session.engine._record_turn_history(
-                        "spell_cast", actor="A", target="fixture:warped", target_kind="card",
-                        details={"warped": True},
+                        "spell_warped", actor="A", object_incarnation="fixture:warped",
                     )
                 hand_before = len(session.state.players["A"].zones["hand"])
                 a_life = session.state.players["A"].life
