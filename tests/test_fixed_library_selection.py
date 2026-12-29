@@ -14,7 +14,9 @@ from unittest.mock import patch
 from common import ROOT, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import write_fixture_card_subset
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.carddb import CardRecord
 from quorune.compiler.fixed_library_selection_templates import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
@@ -1966,3 +1968,251 @@ class TurntimberPrivateCreatureEntryTests(InheritedNativeFixture, unittest.TestC
             faces = ({**record.faces[0], "oracle_text": text}, record.faces[1])
             changed = replace(record, faces=faces, oracle_text=record.oracle_text.replace(old, nearby))
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+
+_CONDITIONAL_HAND_LIMITS = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "8f31d870-872d-4671-80d1-8d2ecd2c38d2",
+            "name": "Gather the Pack", "mana_cost": "{1}{G}", "cmc": 2.0,
+            "type_line": "Sorcery",
+            "oracle_text": (
+                "Reveal the top five cards of your library. You may put a creature card from among them "
+                "into your hand. Put the rest into your graveyard.\nSpell mastery — If there are two or "
+                "more instant and/or sorcery cards in your graveyard, put up to two creature cards from "
+                "among the revealed cards into your hand instead of one."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2015-07-17", "colors": ["G"], "color_identity": ["G"],
+            "keywords": ["Spell mastery"], "faces": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal",
+                "standardbrawl": "not_legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "5bb38d08-582e-43aa-9507-7c20759978ec",
+            "name": "Follow the Lumarets", "mana_cost": "{1}{G}", "cmc": 2.0,
+            "type_line": "Sorcery",
+            "oracle_text": (
+                "Infusion — Look at the top four cards of your library. You may reveal a creature or land "
+                "card from among them and put it into your hand. If you gained life this turn, you may "
+                "instead reveal two creature and/or land cards from among them and put them into your "
+                "hand. Put the rest on the bottom of your library in a random order."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2026-04-24", "colors": ["G"], "color_identity": ["G"], "keywords": ["Infusion"],
+            "faces": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "legal", "standardbrawl": "legal",
+                "timeless": "legal", "tlr": "legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "8f31d870-872d-4671-80d1-8d2ecd2c38d2",
+            "published_at": "2015-06-22", "source": "wotc",
+            "comment": (
+                "Check to see if there are two or more instant and/or sorcery cards in your graveyard as "
+                "the spell resolves to determine whether the spell mastery ability applies. The spell "
+                "itself won’t count because it’s still on the stack as you make this check."
+            ),
+        },
+    ],
+}
+
+
+class ConditionalLibraryHandLimitTests(InheritedNativeFixture, unittest.TestCase):
+    """The resolution condition changes the hand limit before the one library inspection."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = read_card_fixture(fixtures / "shared-card-records.json")["cards"]
+        support = ("Isamaru, Hound of Konda", "Plains", "Forest", "Giant Growth", "Divination",
+                   "Grizzly Bears", "Suntail Hawk", "Serra Angel", "Unsummon")
+        data = {**_CONDITIONAL_HAND_LIMITS, "cards": [
+            *_CONDITIONAL_HAND_LIMITS["cards"], *(shared[name] for name in support),
+        ]}
+        spells = directory / "library-limits.json"
+        spells.write_text(json.dumps(data), encoding="utf-8")
+        life_gain = write_fixture_card_subset(
+            fixtures, directory, "life-gain-prohibition-cards.json", {"Whitesun's Passage"},
+        )
+        database = directory / "library-limits.sqlite3"
+        build_fixture_database([spells, life_gain], database)
+        native_fixture.finish_native_database(
+            cls, database, deck_name="Library hand limits", commander="Isamaru, Hound of Konda", land="Plains",
+        )
+
+    def test_each_complete_procedure_keeps_characteristics_visibility_and_remainder(self):
+        settings = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for name, count, public, types, destination, order, changes in (
+            ("Gather the Pack", 5, True, ("creature",), "graveyard", "chosen", (
+                ("instead of one", "instead of two"), ("two creature cards", "two land cards"),
+            )),
+            ("Follow the Lumarets", 4, False, ("creature", "land"), "library_bottom", "random", (
+                ("you gained life", "an opponent gained life"), ("a random order", "any order"),
+            )),
+        ):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, **settings)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                face, = ir.faces
+                node, = face.nodes
+                self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
+                self.assertIn("resolution.effect.fixed_public_self_replacement", node.capability_dependencies)
+                self.assertIn(FIXED_LIBRARY_SELECTION_CAPABILITY, node.capability_dependencies)
+                wrapper, = node.effects
+                self.assertEqual(("apply_if_public_condition", 3), (wrapper["op"], wrapper["schema_version"]))
+                for branch, limit in (("otherwise_effects", 1), ("effects", 2)):
+                    effect, = wrapper[branch]
+                    self.assertEqual(
+                        ("fixed_library_selection", count, public, not public),
+                        tuple(effect[k] for k in ("op", "look_count", "public_reveal", "selected_reveal")),
+                    )
+                    self.assertEqual(("up_to_matching", 0, limit, destination, order),
+                                     tuple(effect[k] for k in ("selection_policy", "minimum", "maximum",
+                                                               "remainder_destination", "remainder_order")))
+                    alternatives, = effect["predicate_groups"]
+                    self.assertEqual([(kind,) for kind in types], [tuple(p["types_any"]) for p in alternatives])
+                for old, new in changes:
+                    changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                    self.assertTrue(compile_oracle_card(changed, **settings).material_residuals, changed.oracle_text)
+
+    def arrange(self, seed, name, top):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        spell = self.add(game.engine, name, zone="hand")
+        self.add(game.engine, "Forest", ref="first-forest")
+        self.add(game.engine, "Forest", ref="second-forest")
+        outside = self.add(game.engine, "Serra Angel", zone="library", ref="unseen-card")
+        window = [self.add(game.engine, card, zone="library", ref=f"inspection-{i}")
+                  for i, card in enumerate(reversed(top))]
+        for card in (outside, *window):
+            card.known_to = []
+            card.revealed_to = []
+        return game, spell, outside, list(reversed(window))
+
+    def inspect(self, game, outside, window, *, public):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        decision = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual([c.ref for c in window], [row["id"] for row in decision["ctx"]["objects"]])
+        for seat in "BCD":
+            packet = game.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            rendered = json.dumps(packet)
+            self.assertNotIn(outside.ref, rendered)
+            for card in window:
+                self.assertEqual(public, seat in game.state.cards[card.object_id].known_to)
+                self.assertEqual(public, card.ref in rendered)
+        return decision["legal_actions"][0]["choice_schema"]
+
+    def assert_committed(self, game, spell, outside, selected):
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual(outside.object_id, game.state.players["A"].zones["library"][-1])
+        for card in selected:
+            live = game.state.cards[card.object_id]
+            self.assertEqual("hand", live.zone)
+            self.assertEqual(set("ABCD"), set(live.revealed_to))
+        loaded = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+
+    def test_spell_mastery_counts_at_resolution_before_the_spell_and_remainder_enter_the_graveyard(self):
+        top = ("Grizzly Bears", "Suntail Hawk", "Serra Angel", "Forest", "Unsummon")
+        for index, (prior, respond, take) in enumerate((
+            (("Unsummon",), False, 1), (("Unsummon",), True, 2),
+            (("Divination",), True, 0), (("Divination", "Divination"), False, 2),
+        )):
+            with self.subTest(prior=prior, respond=respond, take=take):
+                game, spell, outside, cards = self.arrange(640810 + index, "Gather the Pack", top)
+                for n, earlier in enumerate(prior):
+                    self.add(game.engine, earlier, zone="graveyard", ref=f"prior-{n}")
+                self.add(game.engine, "Divination", seat="B", zone="graveyard", ref="foreign-sorcery")
+                if respond:
+                    self.add(game.engine, "Forest", ref="response-mana")
+                    target = self.add(game.engine, "Grizzly Bears", ref="response-target")
+                    growth = self.add(game.engine, "Giant Growth", zone="hand")
+                scenario.prepare_checkpoint(self, game, spell)
+                self.cast_for(game, "A", spell)
+                if respond:
+                    self.cast_for(game, "A", growth, [target.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[growth.object_id].zone)
+                schema = self.inspect(game, outside, cards, public=True)
+                self.assertEqual("ordered_partition", schema["shape"])
+                self.assertEqual({"hand", "graveyard"}, set(schema["partitions"]))
+
+                def partition(chosen):
+                    return {"action_id": "choose", "cards": {
+                        "hand": [card.ref for card in chosen],
+                        "graveyard": [card.ref for card in reversed(cards) if card not in chosen],
+                    }}
+
+                command = partition(cards[:take])
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                limit = 2 if respond or len(prior) == 2 else 1
+                for bad in (cards[:limit + 1], [cards[3]], [outside], [cards[0], cards[0]]):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", partition(bad))
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assert_committed(game, spell, outside, cards[:take])
+                remainder = [card.object_id for card in cards[take:]]
+                graveyard = game.state.players["A"].zones["graveyard"]
+                self.assertEqual(remainder, [oid for oid in graveyard if oid in remainder])
+
+    def test_only_controller_life_gain_allows_two_and_only_chosen_cards_are_revealed(self):
+        mixed = ("Grizzly Bears", "Forest", "Suntail Hawk", "Unsummon")
+        lands = ("Plains", "Forest", "Suntail Hawk", "Unsummon")
+        for index, (recipient, top, picks) in enumerate((
+            ("B", mixed, (0,)), ("A", mixed, (0, 2)), ("A", lands, (0, 1)),
+            ("A", mixed, (0, 1)), ("A", mixed, (1,)), ("A", mixed, ()),
+        )):
+            with self.subTest(recipient=recipient, top=top, picks=picks):
+                game, spell, outside, cards = self.arrange(640820 + index, "Follow the Lumarets", top)
+                gain = self.add(game.engine, "Whitesun's Passage", seat=recipient, zone="hand")
+                for n in range(2):
+                    self.add(game.engine, "Plains", seat=recipient, ref=f"response-plains-{n}")
+                scenario.prepare_checkpoint(self, game, spell, gain)
+                self.cast_for(game, "A", spell)
+                self.cast_for(game, recipient, gain)
+                self.resolve_top(game)
+                self.assertEqual(45, game.state.players[recipient].life)
+                schema = self.inspect(game, outside, cards, public=False)
+                limit = 2 if recipient == "A" else 1
+                self.assertEqual(limit, schema.get("maximum", 1))
+                self.assertCountEqual([c.ref for c in cards[:3]], schema["legal_refs"])
+                selected = [cards[i] for i in picks]
+                command = {"action_id": "choose", "cards": [c.ref for c in selected]}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+                for invalid in ([cards[3].ref], [outside.ref], [cards[0].ref, cards[0].ref],
+                                [c.ref for c in cards[:limit + 1]], {"hand": [], "bottom": [c.ref for c in cards]}):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "cards": invalid})
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assert_committed(game, spell, outside, selected)
+                remaining = [card.object_id for i, card in enumerate(cards) if i not in picks]
+                self.assertCountEqual(remaining, game.state.players["A"].zones["library"][:len(remaining)])
+                for oid in remaining:
+                    live = game.state.cards[oid]
+                    self.assertFalse(live.known_to)
+                    self.assertFalse(live.revealed_to)
+                event = next(e for e in reversed(game.state.events) if e.code == "library.selection")
+                self.assertCountEqual(command["cards"], event.details["objects"])
