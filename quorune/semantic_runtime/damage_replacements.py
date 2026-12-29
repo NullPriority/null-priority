@@ -149,6 +149,7 @@ class AllDamagePreventionNode:
 @dataclass(frozen=True, slots=True)
 class StaticDamageRedirectionNode:
     condition: DamageReplacementCondition
+    requires_untapped_source: bool = False
 
 
 def attached_creature_redirection_descriptor(handler_id=ATTACHED_CREATURE_REDIRECTION_HANDLER_ID):
@@ -1203,9 +1204,19 @@ class StaticDamageRedirectionHandler:
             raise SemanticNodeError(
                 "Static damage redirection only supports its source"
             )
-        return StaticDamageRedirectionNode(
-            condition=_condition(descriptor["condition"]),
-        )
+        raw = descriptor["condition"]
+        if isinstance(raw, Mapping) and "redirector_untapped" in raw:
+            fields = dict(raw)
+            if fields.pop("redirector_untapped") is not True or type(descriptor["schema_version"]) is not int:
+                raise SemanticNodeError("Untapped redirection requires its explicit current-source condition")
+            condition = _condition(fields)
+            if (condition.source_types_all not in {("artifact",), ("creature", "unblocked")}
+                    or condition != DamageReplacementCondition(
+                        "any", "source_controller", ("player",), condition.source_types_all, (), None,
+                    )):
+                raise SemanticNodeError("Untapped redirection requires qualified damage to the controller")
+            return StaticDamageRedirectionNode(condition, requires_untapped_source=True)
+        return StaticDamageRedirectionNode(condition=_condition(raw))
 
     def replacement_effect(
         self,
@@ -1213,6 +1224,8 @@ class StaticDamageRedirectionHandler:
         context: DamageReplacementSourceContext,
     ) -> ReplacementEffect:
         node = self.validate(descriptor)
+        if node.requires_untapped_source and context.source_tapped is not False:
+            raise SemanticNodeError("Static redirection requires a currently untapped source")
         if context.source_destination is None:
             raise SemanticNodeError(
                 "Static damage redirection requires a current damageable "
@@ -1242,6 +1255,8 @@ class StaticDamageRedirectionHandler:
         descriptor: Mapping[str, Any],
         context: DamageReplacementSourceContext,
     ) -> tuple[ReplacementEffect, ...]:
+        if context.source_tapped is True and self.validate(descriptor).requires_untapped_source:
+            return ()
         return (self.replacement_effect(descriptor, context),)
 
 

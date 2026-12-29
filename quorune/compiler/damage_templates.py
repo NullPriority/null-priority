@@ -246,6 +246,11 @@ _REDIRECT_TO_SOURCE = re.compile(
     r"this (?:creature|permanent) instead\.?$",
     re.IGNORECASE,
 )
+_UNTAPPED_REDIRECT_TO_SOURCE = re.compile(
+    r"As long as this creature is untapped, all damage that would be dealt to you "
+    r"by (?P<source>artifacts|unblocked creatures) is dealt to this creature instead\.",
+    re.IGNORECASE,
+)
 
 
 class FixedDamageRecipient(str, Enum):
@@ -1269,27 +1274,35 @@ def linked_player_damage_quantity_template(text):
 
 def _static_redirect_to_source_handler(normalized):
     redirection = _REDIRECT_TO_SOURCE.fullmatch(normalized)
-    if redirection is not None:
-        target_kinds = ["player"]
-        if redirection.group("permanents"):
-            target_kinds.append("permanent")
-        return (
-            "damage-redirection-static-to-source-v1",
-            descriptor_envelope(
-                "replacement.damage.redirect-to-source.v1",
-                "damage",
-                condition={
-                    "source_controller_relation": "any",
-                    "target_controller_relation": "source_controller",
-                    "target_kinds": target_kinds,
-                    "source_types_all": [],
-                    "target_types_all": [],
-                    "combat": None,
-                },
-                modification={"destination": "source"},
-            ),
-            "damage.redirection.static_to_source",
-        )
+    target_kinds = ["player"]
+    template = "damage-redirection-static-to-source-v1"
+    source_types = []
+    if redirection is None:
+        untapped = _UNTAPPED_REDIRECT_TO_SOURCE.fullmatch(normalized)
+        if untapped is None:
+            return None
+        template = "damage-redirection-static-untapped-source-v1"
+        source_types = ["artifact"] if untapped["source"].casefold() == "artifacts" else ["creature", "unblocked"]
+    elif redirection.group("permanents"):
+        target_kinds.append("permanent")
+    return (
+        template,
+        descriptor_envelope(
+            "replacement.damage.redirect-to-source.v1",
+            "damage",
+            condition={
+                "source_controller_relation": "any",
+                "target_controller_relation": "source_controller",
+                "target_kinds": target_kinds,
+                "source_types_all": source_types,
+                "target_types_all": [],
+                "combat": None,
+                **({"redirector_untapped": True} if source_types else {}),
+            },
+            modification={"destination": "source"},
+        ),
+        "damage.redirection.static_to_source",
+    )
 
 
 def _special_static_prevention_handler(normalized):
