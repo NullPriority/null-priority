@@ -2,9 +2,13 @@ from __future__ import annotations
 
 """Fixed source-entry counter clauses over actual colored mana units paid."""
 
+from dataclasses import dataclass
+from typing import Any, Mapping
+
 from . import regex_working_set as re
 
 from ..entry_counter_model import DynamicEntryCounterAmountSpec, DynamicEntryCounterCalculation, DynamicEntryCounterValueSource
+from ..rules.paid_color_entry import DoubleColorSpentCondition
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .counter_placement_templates import FIXED_COUNTER_NAME_PATTERN
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
@@ -71,3 +75,49 @@ def paid_white_entry_effect_compiler(record, material_line, *, card_name, ordina
                 {**schema, "source_exclusion": True}, (*mechanics, PAID_WHITE_ENTRY_TARGET_MECHANIC))
 
     return compile_body
+
+
+_PAID_DOUBLE_COLOR_ENTRY_TRIGGER = re.compile(
+    r"^When (?P<subject>.+?) enters, if \{(?P<c1>[WUBRG])\}\{(?P<c2>[WUBRG])\} "
+    r"was spent to cast it, (?P<body>.+)$",
+    re.I,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PaidDoubleColorTriggerClause:
+    """Parsed pure-{M}{M} spent self-entry trigger header and remaining body."""
+
+    color: str
+    minimum: int
+    body: str
+    condition: Mapping[str, Any]
+
+
+def parse_paid_double_color_entry_trigger(
+    text: str,
+    *,
+    source_name: str,
+) -> PaidDoubleColorTriggerClause | None:
+    """Parse 'When this creature enters, if {M}{M} was spent to cast it, <body>'."""
+    normalized = " ".join(text.split())
+    match = _PAID_DOUBLE_COLOR_ENTRY_TRIGGER.fullmatch(normalized)
+    if match is None:
+        return None
+    subject = match["subject"].strip()
+    if (
+        source_self_permanent_type(subject) is None
+        and not SourceReferenceSpec(source_name).matches(subject)
+    ):
+        return None
+    c1 = match["c1"].upper()
+    c2 = match["c2"].upper()
+    if c1 != c2:
+        return None
+    condition = DoubleColorSpentCondition(color=c1, minimum=2)
+    return PaidDoubleColorTriggerClause(
+        color=condition.color,
+        minimum=condition.minimum,
+        body=match["body"].strip(),
+        condition=condition.to_dict(),
+    )
