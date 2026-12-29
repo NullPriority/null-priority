@@ -2604,6 +2604,7 @@
       "test_fixed_counter_controller_effect_sequences",
       "test_fixed_counter_placement_groups",
       "test_fixed_library_searches",
+      "test_fixed_modal_closed_programs_e2e",
       "test_fixed_qualified_stack_copy",
       "test_fixed_reveal_additional_costs",
       "test_fixed_stack_spell_copy",

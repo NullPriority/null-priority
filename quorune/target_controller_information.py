@@ -118,6 +118,17 @@ def pin_target_controller_departures(host,cards,*,error_type=ValueError):
                 from .targets import mode_effects
                 groups = item.context.get("target_groups_current", item.context.get("target_groups"))
                 indices.update(_reference_indices(mode_effects(schema, item.modes, target_groups=groups)))
+            elif (item.targets and item.modes and program
+                    and TARGET_CONTROLLER_INFORMATION_CAPABILITY in program.capability_dependencies):
+                modal_schema = (
+                    schema
+                    if isinstance(schema, Mapping) and isinstance(schema.get("modes"), Mapping)
+                    else program.target_schema
+                )
+                if isinstance(modal_schema, Mapping) and isinstance(modal_schema.get("modes"), Mapping):
+                    from .targets import mode_effects
+                    groups = item.context.get("target_groups_current", item.context.get("target_groups"))
+                    indices.update(_reference_indices(mode_effects(modal_schema, item.modes, target_groups=groups)))
             if (item.targets and item.targets[0] is not None and item.targets[0] not in host.state.players
                     and program and CONDITIONAL_TARGET_LIFE_MECHANIC in program.coverage):
                 indices.add(0)

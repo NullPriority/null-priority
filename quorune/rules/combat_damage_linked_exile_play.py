@@ -10,17 +10,29 @@ GRANT_LINKED_ACTOR_KEY = "grant_linked_normal_play_actor"
 
 
 def prepare_apnap_linked_play(
+    host: Any,
+    item: Any,
     effect: Mapping[str, Any],
-    continuation: dict[str, Any],
     *,
-    controller: str,
+    stack_ref: str,
+    remaining: list[dict[str, Any]],
+    destination: str | None,
+    note: str,
+    instruction_pointer: int,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Strip the runtime flag from an APNAP choice effect and record the granting actor."""
+    """Build the APNAP continuation and strip the linked-play flag if present."""
+    continuation: dict[str, Any] = {
+        "stack_ref": stack_ref,
+        "effects": remaining,
+        "destination": destination,
+        "note": note,
+        "semantic_frame": host._semantic_frame(item, instruction_pointer=instruction_pointer),
+    }
     if effect.get("grant_linked_normal_play") is not True:
         return dict(effect), continuation
     issued = {k: v for k, v in effect.items() if k != "grant_linked_normal_play"}
-    updated = {**continuation, GRANT_LINKED_ACTOR_KEY: controller}
-    return issued, updated
+    continuation[GRANT_LINKED_ACTOR_KEY] = item.controller
+    return issued, continuation
 
 
 def prepend_linked_play_after_exile(state: dict[str, Any]) -> dict[str, Any]:

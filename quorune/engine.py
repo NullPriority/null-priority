@@ -4310,24 +4310,11 @@ class CommanderEngine(
                         entry.to_dict() for entry in resolved_order
                     ]
             if effect.get("op") == "choose_cards_apnap":
-                issued_effect, continuation = prepare_apnap_linked_play(
-                    effect,
-                    {
-                        "stack_ref": stack_ref,
-                        "effects": effects[index + 1 :],
-                        "destination": destination,
-                        "note": note,
-                        "semantic_frame": self._semantic_frame(
-                            item,
-                            instruction_pointer=instruction_pointer + index,
-                        ),
-                    },
-                    controller=item.controller,
+                issued, cont = prepare_apnap_linked_play(
+                    self, item, effect, stack_ref=stack_ref, remaining=effects[index + 1 :],
+                    destination=destination, note=note, instruction_pointer=instruction_pointer + index,
                 )
-                self._issue_apnap_choice(
-                    effect=issued_effect,
-                    continuation=continuation,
-                )
+                self._issue_apnap_choice(effect=issued, continuation=cont)
                 return
             if effect.get("op") == "search":
                 self._begin_semantic_search(

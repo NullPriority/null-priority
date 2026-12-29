@@ -283,6 +283,54 @@ def _specialized_modal_dependencies(effects, target_schema, mechanic_values) -> 
     return None
 
 
+def _allowed_modal_target_controller_effect(
+    effect: Mapping[str, Any],
+    *,
+    branch,
+    preceding_targeted: bool,
+    allow_pawprint_draw: bool,
+) -> bool:
+    """Permit only explicitly audited modal target-controller/owner shapes."""
+    from ..compiler.target_recipient_results import TARGET_RECIPIENT_RESULT_MECHANIC
+    from ..target_controller_reference import (
+        TARGET_CONTROLLER_INFORMATION_KIND,
+        controller_reference_index,
+    )
+    from .bound_effect_program_shapes import (
+        has_target_controller_recipient,
+        has_target_controller_search_role,
+    )
+
+    if has_target_controller_search_role(effect):
+        if preceding_targeted or effect.get("op") != "offer_optional_effect":
+            return False
+        nested = effect.get("effects")
+        return (
+            isinstance(nested, (list, tuple))
+            and len(nested) == 1
+            and isinstance(nested[0], Mapping)
+            and nested[0].get("op") == "search"
+        )
+    if not has_target_controller_recipient(effect):
+        return True
+    if allow_pawprint_draw and effect.get("op") == "draw":
+        return True
+    if effect.get("op") == "choose_owner_library_position":
+        return True
+    if (
+        not preceding_targeted
+        and effect.get("op") == "create_token"
+        and TARGET_RECIPIENT_RESULT_MECHANIC in branch.mechanics
+        and isinstance(effect.get("controller"), Mapping)
+        and effect["controller"].get("kind") == TARGET_CONTROLLER_INFORMATION_KIND
+    ):
+        try:
+            return controller_reference_index(effect["controller"]) == 0
+        except ValueError:
+            return False
+    return False
+
+
 def fixed_modal_capability_dependencies(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -296,7 +344,6 @@ def fixed_modal_capability_dependencies(
         if effects or not valid_distinct_turn_trigger_modes(target_schema):
             return ()
         return DRAGON_MODES_DEPENDENCIES
-    from .bound_effect_program_shapes import has_target_controller_recipient, has_target_controller_search_role
     from .capabilities import capability_dependencies_for_node, capability_covered_mechanics, MECHANIC_CAPABILITY_DEPENDENCIES
 
     mechanic_values = tuple(str(value).casefold() for value in mechanics)
@@ -318,14 +365,16 @@ def fixed_modal_capability_dependencies(
         )
     )
     # The Pawprint cast path binds the draw recipient to each selected target slot.
+    # Unrebased target-controller search/token branches are only allowed when no
+    # earlier nonrepeating branch declared targets (so target_offset is guaranteed 0).
     if branches is None or any(
-        has_target_controller_search_role(effect)
-        or (
-            has_target_controller_recipient(effect)
-            and not (allow_pawprint_draw and effect.get("op") == "draw")
-            and effect.get("op") != "choose_owner_library_position"
+        not _allowed_modal_target_controller_effect(
+            effect,
+            branch=branch,
+            preceding_targeted=nonrepeating and any(prev.target_schema is not None for prev in branches[:idx]),
+            allow_pawprint_draw=allow_pawprint_draw,
         )
-        for branch in branches for effect in branch.effects
+        for idx, branch in enumerate(branches) for effect in branch.effects
     ):
         return ()
     if nonrepeating and target_schema.get("globally_distinct") is True:
