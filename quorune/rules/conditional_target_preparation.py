@@ -11,6 +11,7 @@ from .spell_closure_common import is_unconditional_direct_spell_program
 def conditional_prepared_power_capabilities(*, effects, target_schema, mechanic_ids):
     from .creature_power_damage_capability_shapes import fixed_creature_power_damage_node_capabilities
     from ..characteristic_fragments import characteristic_quantity_capabilities
+    from ..continuous_conditions import FixedPublicStateConditionKind
     from ..public_history_query_model import public_history_query_dependencies
     from ..public_zone_condition_model import public_zone_condition_capabilities
 
@@ -38,6 +39,9 @@ def conditional_prepared_power_capabilities(*, effects, target_schema, mechanic_
     if predicate.scope == 'night':owners.add('card_form.day_night')
     else:
         raw = predicate.condition.to_dict()
+        if any(leaf.kind is FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS
+               for leaf in predicate.condition.leaf_conditions()):
+            owners.add('condition.creature.fixed_numeric_exists')
         owners.update(characteristic_quantity_capabilities(raw))
         owners.update(public_history_query_dependencies(raw));owners.update(public_zone_condition_capabilities(raw))
     return tuple(sorted(owners))
