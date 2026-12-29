@@ -349,18 +349,20 @@ class P2Sb18Vault11Tests(unittest.TestCase):
         self.assertNotIn(VAULT_11_CH1_CAPABILITY, altered.faces[0].nodes[0].capability_dependencies)
 
     def test_token_quantity_excludes_the_controllers_teammate(self) -> None:
-        from unittest.mock import patch
         from quorune.team import TeamLedger
 
         session, _ = _build_session(self.db, seed=1104)
         eng = session.engine
+        eng.state.config.format_name = "two_headed_giant"
+        eng.state.config.giant_teams = dict(A="north", C="north", B="south", D="south")
+        eng.state.config.giant_order = (("A", "C"), ("B", "D"))
+        self.assertFalse(TeamLedger.read(eng.state).are_opponents("A", "C"))
         saga = _attach_card(eng, self.db.by_oracle_id(VAULT_11_ORACLE_ID), "A", "battlefield", counters={"lore": 1})
         batch = []
         dispatch_saga_chapters(eng, saga, previous_lore=0, trigger_batch=batch)
         enqueue_trigger_batch(eng, batch)
         eng._grant_priority(eng.state.active_player)
-        with patch.object(TeamLedger, "read", return_value=TeamLedger(pairs=(("A", "C"), ("B", "D")))):
-            _resolve_until_choice_or_idle(session)
+        _resolve_until_choice_or_idle(session)
         soldiers = [c for c in eng.state.cards.values() if c.zone == "battlefield" and c.printed_name == "Human Soldier"]
         self.assertEqual(["A", "A"], [card.controller for card in soldiers])
 

@@ -752,10 +752,18 @@ class OpposingCastDamageTests(InheritedNativeFixture, unittest.TestCase):
                               ref=f"merfolk-{i}") for i in range(2)]
         self.fund(game, "B", "UUUUU")
         game.engine.move_card(game.state.players["B"].zones["hand"][0], "library", log=False)
+        game.state.last_normal_turn_player = "B"
+        if game.state.current_turn is not None:
+            game.state.current_turn = replace(game.state.current_turn, player="B")
         scenario.prepare_checkpoint(self, game, source, actor="B", active="B")
+        initial_turn = game.state.turn_sequence
         for spell in (creatures[0], first, second, creatures[1], next_turn):
             if spell is next_turn:
-                self.until(game, lambda g: g.state.active_player == "C" and g.state.phase == "precombat_main")
+                native.QualifiedPublicHistoryNativeTests.until(
+                    self, game, lambda g: g.state.active_player == "C" and g.state.phase == "precombat_main",
+                )
+                self.assertEqual(initial_turn + 1, game.state.turn_sequence)
+                self.assertEqual("hand", game.state.cards[next_turn.object_id].zone)
             self.cast_for(game, "B", spell, [] if spell in creatures else [source.ref])
             self.assertEqual(int(spell is second), self.trigger_count(game, source))
             self.assertIsNone(self.resolve(game))

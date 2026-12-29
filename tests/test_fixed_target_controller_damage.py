@@ -425,8 +425,8 @@ class BellowingFiendNativeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(994170)
         fiend = self.add(session.engine, "Bellowing Fiend")
         bear = self.add(session.engine, "Grizzly Bears", seat="B")
-        first = self.add(session.engine, "Soul's Fire", zone="hand")
-        second = self.add(session.engine, "Soul's Fire", zone="hand")
+        first = self.add(session.engine, "Soul's Fire", zone="hand", ref="fire-at-creature")
+        second = self.add(session.engine, "Soul's Fire", zone="hand", ref="fire-at-player")
         for card in (fiend, first, second):
             self.assert_closed(session, card)
         self.prepare(session, mana={"C": 4, "R": 2})
