@@ -23,6 +23,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from scripts.build_test_database import build_fixture_database
 
 NAMES = ('Painful Truths', 'Radiant Flames', 'Kaleidoscorch',
          'Infuse with the Elements', 'Brilliant Spectrum', "Roilmage's Trick")
@@ -505,7 +506,7 @@ class ConvergeTokenRuntimeTests(unittest.TestCase):
         source = folder / 'converge-tokens.json'
         source.write_text(json.dumps(payload), encoding='utf-8')
         database = folder / 'converge-tokens.sqlite3'
-        native_fixture.build_fixture_database([
+        build_fixture_database([
             fixtures / 'bound-effect-program-cards.json',
             fixtures / 'actual-mana-spent-library-selection-cards.json',
             source,

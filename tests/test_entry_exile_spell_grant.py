@@ -15,6 +15,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from scripts.build_test_database import build_fixture_database
 
 
 class EntryExileSpellTests(InheritedNativeFixture, unittest.TestCase):
@@ -118,7 +119,7 @@ class ActivatedExileSpellTests(InheritedNativeFixture, unittest.TestCase):
             **_ACTIVATED_GRANT_FIXTURE, "cards": [*_ACTIVATED_GRANT_FIXTURE["cards"], *support],
         }), encoding="utf-8")
         path = folder / "activated-grant.sqlite3"
-        native_fixture.build_fixture_database([fixtures / "bound-effect-program-cards.json", fixture], path)
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixture], path)
         native_fixture.finish_bound_native_database(cls, path, deck_name="Opponent graveyard activation")
 
     def test_both_printed_abilities_bind_and_unrepresented_conditions_stay_residual(self):
