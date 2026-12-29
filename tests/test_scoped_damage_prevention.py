@@ -64,6 +64,33 @@ class ScopedPreventionCompilerTests(unittest.TestCase):
             if 'this turn' in text:record=replace(record,type_line='Instant')
             self.assertEqual('exact',compile_oracle_card(record,capability_registry=registry).status,text)
 
+    def test_alabaras_carpet_compiles_exact_nonflying_attacker_prevention_scope(self):
+        registry=load_default_capability_registry()
+        record=replace(
+            query_record("{5}, {T}: Prevent all damage that would be dealt to you this turn by attacking creatures without flying."),
+            name="Al-abara's Carpet",
+            oracle_id="0f5b0c77-1e3d-46a1-ae0e-03ed79196cd9",
+            type_line="Artifact",
+            mana_cost="{5}",
+            mana_value=5,
+            power=None,
+            toughness=None,
+            colors=(),
+            color_identity=(),
+        )
+        ir=compile_oracle_card(record,capability_registry=registry,capability_profile='commander_review')
+        self.assertEqual('exact',ir.status,ir.material_residuals)
+        effect=ir.faces[0].nodes[0].effects[0]
+        self.assertEqual('create_damage_prevention_shield',effect['op'])
+        self.assertEqual('all',effect['mode'])
+        self.assertEqual('until_end_of_turn',effect['duration'])
+        self.assertEqual('any',effect['damage_kind'])
+        scope=effect['scope']
+        self.assertEqual(['attacking','creature'],scope['source_characteristics_all'])
+        self.assertEqual(['flying'],scope['source_characteristics_none'])
+        self.assertEqual(['player'],scope['target_kinds'])
+        self.assertEqual('source_controller',scope['target_controller_relation'])
+
     def test_scope_codec_old_form_is_preserved_and_malformed_extensions_reject(self):
         old=DamagePreventionScope().to_dict()
         self.assertNotIn('combat_pair',old);self.assertNotIn('shared_color',old);self.assertNotIn('target_colors_any',old)
@@ -324,6 +351,44 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
             if e.state.cards[attacker.object_id].zone=='graveyard':break
             result=s.act(s.pending_principals()[0],{'action_id':'pass'});self.assertTrue(result.ok,result.summary)
         self.assertEqual(0,e.state.cards[red.object_id].marked_damage);self.assertEqual('graveyard',e.state.cards[attacker.object_id].zone);self.replay(s,load=True)
+
+    def test_actual_alabaras_carpet_prevents_only_nonflying_attackers_and_replays(self):
+        s=self.session(325015);e=s.engine
+        carpet=self.add(e,"Al-abara's Carpet")
+        ground=self.add(e,'Generic Bound Body',seat='B',ref='nonflying-attacker')
+        flyer=self.add(e,'Generic Bound Body',seat='B',ref='flying-attacker')
+        flyer.temporary_keywords.append('Flying')
+        pinger=self.add(e,'Prodigal Sorcerer',seat='B',ref='nonattacking-pinger')
+        pinger.acquired_control_turn_count=-1
+        e.permissions.invalidate_current();e.state.pending_decision=None;e.state.started=True
+        e.state.active_player='A';e.state.phase='precombat_main';e.state.step='main';e.state.priority_passes=[]
+        e.state.players['A'].mana_pool.update({'C':5});e._grant_priority('A');e.pump()
+        action=next(a for a in s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if a['id'].startswith('activate:'+carpet.ref+':'))
+        self.checkpoint(s);before=authoritative_state_hash(e.state)
+        self.assertFalse(s.act('pilot:B',{'action_id':action['id'],'pay':'auto'}).ok)
+        self.assertEqual(before,authoritative_state_hash(e.state))
+        result=s.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
+        self.assertTrue(result.ok,result.summary);self.resolve(s)
+        self.assertTrue(e.state.cards[carpet.object_id].tapped)
+        # Negative control: non-attacking creature without flying still deals damage.
+        result=s.act('pilot:A',{'action_id':'pass'});self.assertTrue(result.ok,result.summary)
+        ping=next(a for a in s.packet('pilot:B',full=True)['decision']['ctx']['legal']['actions'] if a['id'].startswith('activate:'+pinger.ref+':'))
+        result=s.act('pilot:B',{'action_id':ping['id'],'targets':['A'],'pay':'auto'})
+        self.assertTrue(result.ok,result.summary);self.resolve(s)
+        self.assertEqual(39,e.state.players['A'].life)
+        self.replay(s,load=True)
+        # Combat boundary: ground (no flying) is prevented, flyer (flying) deals 2.
+        reset_to_combat_step(e,'declare_blockers',phase_index=TURN_STEPS.index(('combat','declare_blockers')))
+        e.state.active_player='B'
+        ground=e.state.cards[ground.object_id];flyer=e.state.cards[flyer.object_id]
+        ground.attacking='A';flyer.attacking='A'
+        e.state.combat=CombatState(attackers_declared=True,attackers={ground.object_id:'A',flyer.object_id:'A'},defending_players=['A'])
+        e._begin_blocker_decisions();self.checkpoint(s)
+        for _ in range(16):
+            if e.state.combat.damage_step_initialized:break
+            result=s.act(s.pending_principals()[0],{'action_id':'pass'});self.assertTrue(result.ok,result.summary)
+        self.assertEqual(37,e.state.players['A'].life)
+        self.replay(s,load=True)
 
 
 @bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")

@@ -299,6 +299,11 @@ def _source_scope(
         ),
         "attacking creatures": _canonical_scope(
             controller_relation=relation,characteristics_all=('attacking','creature')),
+        "attacking creatures without flying": _canonical_scope(
+            controller_relation=relation,
+            characteristics_all=("attacking", "creature"),
+            characteristics_none=("flying",),
+        ),
         "other creatures": _canonical_scope(
             controller_relation=relation,
             characteristics_all=("creature",),
