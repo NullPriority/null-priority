@@ -876,4 +876,217 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 db.close()
 
 
+class ScheduledPermanentDamageTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 503.1, 608.2h, 120.8 and Karma's ruling require a live count at resolution."""
+
+    enter_upkeep_from_untap = ScheduledPlayerTriggerRuntimeTests.enter_upkeep_from_untap
+    resolve_after_departure = ScheduledPlayerTriggerRuntimeTests.resolve_upkeep_after_participant_leaves
+    cases = (
+        ("Karma", "Plains", "Urborg, Tomb of Yawgmoth", 4),
+        ("Ancient Runes", "Mountain", "Sol Ring", 2),
+        ("Primal Order", "Forest", "Urborg, Tomb of Yawgmoth", 2),
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        source = folder / "upkeep-damage.json"
+        fixtures = ROOT / "tests" / "fixtures"
+        shared = {
+            "type_line": "Enchantment", "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "layout": "normal", "keywords": [], "produced_mana": [], "faces": [],
+        }
+        formats = {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+            "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+            "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+            "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+            "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "legal", "standard": "not_legal",
+            "standardbrawl": "not_legal", "timeless": "not_legal", "vintage": "legal",
+        }
+        cards = [
+            {
+                **shared, "oracle_id": "fac4da47-f0b2-4b57-9703-e0ed100d3499", "name": "Karma",
+                "mana_cost": "{2}{W}{W}", "cmc": 4.0, "released_at": "2022-11-28",
+                "colors": ["W"], "color_identity": ["W"],
+                "oracle_text": (
+                    "At the beginning of each player's upkeep, this enchantment deals damage to that player "
+                    "equal to the number of Swamps they control."
+                ),
+                "legalities": {**formats, "modern": "legal", "tlr": "not_legal"},
+            },
+            {
+                **shared, "oracle_id": "1a128c02-febf-4ce6-b4d1-28274b5c4ff0", "name": "Ancient Runes",
+                "mana_cost": "{2}{R}", "cmc": 3.0, "released_at": "1997-10-14",
+                "colors": ["R"], "color_identity": ["R"],
+                "oracle_text": (
+                    "At the beginning of each player's upkeep, this enchantment deals damage to that player "
+                    "equal to the number of artifacts they control."
+                ),
+                "legalities": {**formats, "modern": "not_legal", "tlr": "legal"},
+            },
+            {
+                **shared, "oracle_id": "63136274-df97-49ae-9efe-1385410e744b", "name": "Primal Order",
+                "mana_cost": "{2}{G}{G}", "cmc": 4.0, "released_at": "1995-10-01",
+                "colors": ["G"], "color_identity": ["G"],
+                "oracle_text": (
+                    "At the beginning of each player's upkeep, this enchantment deals damage to that player "
+                    "equal to the number of nonbasic lands they control."
+                ),
+                "legalities": {**formats, "modern": "not_legal", "tlr": "not_legal"},
+            },
+        ]
+        source.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards,
+            "rulings": [{
+                "oracle_id": "fac4da47-f0b2-4b57-9703-e0ed100d3499", "source": "wotc",
+                "published_at": "2004-10-04",
+                "comment": ("Amount of damage is determined when the ability resolves and not when it is "
+                            "placed on the stack."),
+            }],
+        }), encoding="utf-8")
+        support = {
+            "activation-restriction-material-cards.json": {"Boomerang", "Sol Ring", "Island", "Swamp", "Plains"},
+            "all-kind-counter-cards.json": {"Mountain"},
+            "fixed-basic-type-setting-cards.json": {"Darksteel Citadel", "Snow-Covered Island",
+                                                    "Urborg, Tomb of Yawgmoth"},
+        }
+        path = folder / "upkeep-damage.sqlite3"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json", source,
+            *(write_fixture_card_subset(fixtures, folder, filename, names)
+              for filename, names in support.items()),
+        ], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Upkeep permanent counts")
+
+    def test_pinned_upkeeps_bind_only_closed_public_damage_queries(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec
+        from quorune.rules.scheduled_player_shapes import SCHEDULED_PLAYER_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        profile = "commander_review"
+        for name, _, _, _ in self.cases:
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": profile}
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                face, = ir.faces
+                node, = face.nodes
+                self.assertEqual((0, len(record.oracle_text)), (node.span.start, node.span.end))
+                self.assertEqual(("step.begin", "battlefield", None),
+                                 (node.event, node.active_zone, node.target_schema))
+                self.assertEqual({"all": [{"field": "step", "op": "eq", "value": "upkeep"}]}, node.event_condition)
+                effect, = node.effects
+                self.assertEqual(("damage", "$source", "$context.player"),
+                                 (effect["op"], effect["source"], effect["target"]))
+                amount = PublicQueryAmountSpec.from_dict(effect["amount"])
+                self.assertEqual(("battlefield",), amount.quantity.query.zones)
+                self.assertEqual(1, amount.coefficient)
+                report, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+                program, = semantics.programs_for_oracle(record.oracle_id)
+                for capability in (SCHEDULED_PLAYER_CAPABILITY, PUBLIC_QUERY_AMOUNT_CAPABILITY,
+                                   "damage.source.stack_current_or_lki", "damage.result.player_life"):
+                    self.assertIn(capability, program.capability_dependencies)
+                    deps = [dep for dep in program.capability_dependencies if dep != capability]
+                    missing = replace(program, capability_dependencies=deps,
+                                      capability_closure=self.registry.closure(deps, profile=profile).to_dict())
+                    self.assertFalse(bind_semantic_program_runtime(missing, capability_registry=self.registry,
+                                                                  profile=profile)["strict"])
+                for changed in (
+                    replace(program, event_condition={"all": [{"field": "step", "op": "eq", "value": "draw"}]}),
+                    replace(program, effects=[{**effect, "target": "$controller"}]),
+                    replace(program, effects=[{**effect, "amount": {**effect["amount"], "coefficient": 2}}]),
+                    replace(program, effects=[{**effect, "amount": 1}]),
+                    replace(program, target_schema={"zones": ["player"], "count": 1}),
+                ):
+                    self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                                  profile=profile)["strict"])
+                for old, new in (("each player's upkeep", "each opponent's upkeep"),
+                                 ("they control", "they own"), ("the number", "twice the number")):
+                    changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                    self.assertTrue(compile_oracle_card(changed, **options).material_residuals, changed.oracle_text)
+
+    def battlefield(self, game, seat):
+        # Urborg makes all four lands Swamps without changing which lands are basic.
+        return {name: self.add(game.engine, name, seat=seat) for name in (
+            "Swamp", "Snow-Covered Island", "Darksteel Citadel", "Urborg, Tomb of Yawgmoth", "Sol Ring",
+        )}
+
+    def assert_damage(self, game, seat, amount):
+        self.assertEqual({s: 40 - (amount if s == seat else 0) for s in "ABCD"},
+                         {s: player.life for s, player in game.state.players.items()})
+        events = [(event.target, event.amount) for event in game.state.turn_history.events
+                  if event.kind == "player_damaged"]
+        self.assertEqual([(seat, amount)] if amount else [], events)
+
+    def test_own_upkeep_uses_current_types_and_zero_opponent_count_deals_no_damage(self):
+        for index, (name, _, _, expected) in enumerate(self.cases):
+            for participant in ("A", "C"):
+                with self.subTest(name=name, participant=participant):
+                    game = self.session(5030900 + 2 * index + int(participant == "C"))
+                    source = self.add(game.engine, name)
+                    self.battlefield(game, "A")
+                    self.assert_closed(game, source)
+                    game.state.config.semantic_policy = "trusted_only"
+                    self.enter_upkeep_from_untap(game, participant)
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    self.assertIsNone(self.resolve(game))
+                    self.assert_damage(game, participant, expected if participant == "A" else 0)
+                    self.replay(game, load=True)
+
+    def test_real_cast_recounts_the_upkeep_players_permanents_after_responses_and_source_loss(self):
+        for index, (name, land, removed, _) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game = self.session(5030910 + index)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, name, zone="hand")
+                objects = self.battlefield(game, "B")
+                bounce = self.add(game.engine, "Boomerang", seat="C", zone="hand")
+                removal = self.add(game.engine, "Disenchant", seat="D", zone="hand")
+                private = self.add(game.engine, "Unsummon", ref="held-upkeep-card", seat="C", zone="hand")
+                for seat, basic, count in (("A", land, 4), ("C", "Island", 2), ("D", "Plains", 2)):
+                    for number in range(count):
+                        self.add(game.engine, basic, seat=seat, ref=f"upkeep-mana-{seat}-{number}")
+                scenario.prepare_checkpoint(self, game, source, bounce, removal)
+                self.cast(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                self.until(game, lambda g: (g.state.active_player, g.state.step) == ("B", "upkeep"))
+                trigger, = game.state.stack
+                self.assertEqual((source.object_id, "A", "B"),
+                                 (trigger.source_object_id, trigger.controller, trigger.context["player"]))
+                self.assertEqual([], trigger.targets)
+                self.assert_damage(game, "B", 0)
+                for viewer in "ABD":
+                    self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + viewer, full=True)))
+                game = self.replay(game, load=True)
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {
+                    "action_id": "cast:" + bounce.ref, "pay": "auto", "targets": [objects[removed].ref],
+                })
+                self.cast(game, "C", bounce, [objects[removed].ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[objects[removed].object_id].zone)
+                self.cast(game, "D", removal, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assert_damage(game, "B", 0)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assert_damage(game, "B", 1)
+                self.replay(game, load=True)
+
+    def test_upkeep_player_departure_skips_the_damage_instruction(self):
+        self.resolve_after_departure("Ancient Runes", seed=5030920, skipped_operation="damage", controller_life=40)
+
+
 if __name__=='__main__':unittest.main()

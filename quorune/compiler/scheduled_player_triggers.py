@@ -36,6 +36,10 @@ SCHEDULED_PLAYER_VARIANTS = frozenset({'each_player_upkeep','each_opponent_upkee
 
 
 _UPKEEP_SACRIFICE_LIFE_VARIANT = "controller_upkeep_selected_sacrifice_life"
+_UPKEEP_COUNT_DAMAGE = re.compile(
+    r"This enchantment deals damage to that player equal to the number of "
+    r"(?P<objects>Swamps|artifacts|nonbasic lands) they control\.", re.I,
+)
 _END_STEP_KEEP_UP_TO_TWO = re.compile(
     r"At the beginning of each opponent['’]s end step, "
     r"(?P<body>that player chooses up to two creatures they control, then sacrifices the rest\.)",
@@ -236,9 +240,12 @@ def scheduled_player_binding_spec(text, *, card_name=None):
     who=match['who'].casefold().replace(' ','_')
     if who=='other_player' and step!='draw':return None
     if who in {'opponent','other_player'}:conditions.append({'field':'player','op':'ne','value':'$source.controller'})
+    capabilities = (SCHEDULED_PLAYER_CAPABILITY,)
+    if who == "player" and step == "upkeep" and _UPKEEP_COUNT_DAMAGE.fullmatch(match["body"]):
+        capabilities += ("damage.source.stack_current_or_lki",)
     return FixedPublicEventBindingSpec(event='step.begin',variant='each_'+who+'_'+step,body=match['body'],
         template_id='fixed-counter-step-trigger-v1',mechanic='cr-603-handling-triggered-abilities',
-        condition={'all':conditions},capabilities=(SCHEDULED_PLAYER_CAPABILITY,))
+        condition={'all':conditions},capabilities=capabilities)
 
 
 def _scheduled_creature_return_result(binding, body):
@@ -338,9 +345,21 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
     return _scheduled_upkeep_and_clause_result(binding, body, result, effect_template=effect_template, card_name=card_name)
 
 
-def _each_player_upkeep_result(binding, body):
+def _each_player_upkeep_result(binding, body, *, card_name):
     if binding.variant != "each_player_upkeep" or body != binding.body:
         return None
+    if match := _UPKEEP_COUNT_DAMAGE.fullmatch(body):
+        from ..query_effect_amount_model import PublicQueryAmountSpec
+        from .public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+        from .query_characteristic_templates import query_characteristic_quantity
+
+        quantity = query_characteristic_quantity(match["objects"] + " you control", source_name=card_name)
+        if quantity is None:
+            return None
+        effect = {"op": "damage", "source": "$source", "target": "$context.player",
+                  "amount": PublicQueryAmountSpec(quantity).to_dict()}
+        return ("upkeep-controlled-permanent-damage-v1", (effect,), None,
+                (SCHEDULED_PLAYER_MECHANIC, PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC, "cr-120-damage")), True
     if " ".join(body.casefold().split()) == (
         "that player may choose any number of tapped creatures without flying they control and pay {2} "
         "for each creature chosen this way. if the player does, untap those creatures."
@@ -453,7 +472,7 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
             )
             if compiled[0] is not None:
                 return compiled, False
-    if each_upkeep := _each_player_upkeep_result(binding, body):
+    if each_upkeep := _each_player_upkeep_result(binding, body, card_name=card_name):
         return each_upkeep
     from .scheduled_life_return import scheduled_life_return_result
     if life_return := scheduled_life_return_result(binding, body):

@@ -130,6 +130,62 @@ def bind_upkeep_hand_count_mill(host, item, effect):
     return {'op': 'mill', 'player': seat, 'count': count} if count else None
 
 
+def _upkeep_damage_capabilities(effects, mechanics):
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..compiler.public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+    from ..object_predicate import ObjectQuerySpec
+    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec
+
+    required = {SCHEDULED_PLAYER_MECHANIC, PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC, "cr-120-damage"}
+    if len(effects) != 1 or not required.issubset(mechanics):
+        return ()
+    effect, = effects
+    if (set(effect) != {"op", "source", "target", "amount"} or effect["op"] != "damage"
+            or effect["source"] != "$source" or effect["target"] != "$context.player"):
+        return ()
+    try:
+        amount = PublicQueryAmountSpec.from_dict(effect["amount"])
+    except (KeyError, TypeError, ValueError):
+        return ()
+    queries = (
+        ObjectQuerySpec(zones=("battlefield",), types_all=("land",), subtypes_all=("swamp",)),
+        ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",)),
+        ObjectQuerySpec(zones=("battlefield",), types_all=("land",), excluded_supertypes=("basic",)),
+    )
+    expected = (PublicQueryAmountSpec(CharacteristicQuantitySpec(
+        scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query,
+    )) for query in queries)
+    if amount not in expected:
+        return ()
+    return (SCHEDULED_PLAYER_CAPABILITY, PUBLIC_QUERY_AMOUNT_CAPABILITY, "trigger.placement.apnap",
+            "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki")
+
+
+def upkeep_damage_program_dependencies(program):
+    if (SCHEDULED_PLAYER_MECHANIC not in program.coverage
+            and SCHEDULED_PLAYER_CAPABILITY not in program.capability_dependencies):
+        return ()
+    from ..compiler.public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
+
+    marked = PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in program.coverage
+    if not any(
+        effect.get("op") == "damage" and (marked or (
+            effect.get("target") == "$context.player" and isinstance(effect.get("amount"), Mapping)
+            and effect["amount"].get("kind") == PUBLIC_QUERY_AMOUNT_KIND
+        )) for effect in program.effects
+    ):
+        return ()
+    required = _upkeep_damage_capabilities(program.effects, program.coverage)
+    if (not required or (program.event, program.active_zone) != ("step.begin", "battlefield")
+            or thaw_value(program.event_condition) != _ALL_UPKEEPS
+            or program.handlers or program.target_schema is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or "intervening_condition" in program.coverage
+            or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
+        raise ValueError("Counted damage requires its original untargeted each-player upkeep")
+    return required
+
+
 def upkeep_source_counter_draw_effect():
     return {'op': 'draw', 'player': '$context.player', 'count': _UPKEEP_DRAW_AMOUNT.to_dict(),
             'private': True, UPKEEP_SOURCE_COUNTER_DRAW_FIELD: 1}
@@ -235,6 +291,11 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
     if untap := upkeep_dungeon_untap_node_capabilities(effects, target_schema, mechanic_ids):
         return untap
     if SCHEDULED_PLAYER_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
+
+    from ..compiler.public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+
+    if PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in mechanic_ids and any(effect.get("op") == "damage" for effect in effects):
+        return _upkeep_damage_capabilities(effects, mechanic_ids)
 
     from . import end_step_draw_then_damage
 
@@ -420,6 +481,8 @@ def _scheduled_land_untap_runtime_dependencies(program):
 def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
     if land_tokens := land_lead_token_program_dependencies(program):
         return land_tokens
+    if damage := upkeep_damage_program_dependencies(program):
+        return damage
     from .effect_shape_walkers import nested_effects
 
     from .paid_upkeep_untap import OPERATION as PAID_UNTAP, node_dependencies
