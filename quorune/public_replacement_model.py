@@ -24,13 +24,17 @@ def public_replacement_target_closed(effects, schema):
     if '$target.0' not in refs or not refs <= {'$target.0','$target.current_controller.0'}:return False
     for effect in effects:
         effect_refs = _target_references(effect)
+        if 'source' in effect and effect['source'] != '$source':return False
         if not effect_refs:
             if effect.get('op') != 'damage_fixed_set':
                 return False
-        elif '$target.0' not in effect_refs:
-            return False
-        if 'source' in effect and effect['source']!='$source':return False
-        if '$target.current_controller.0' in _target_references(effect) and not (
+            continue
+        if (effect_refs == {'$target.current_controller.0'}
+                and effect.get('op') == 'damage'
+                and effect.get('target') == '$target.current_controller.0'):
+            continue
+        if '$target.0' not in effect_refs:return False
+        if '$target.current_controller.0' in effect_refs and not (
                 effect.get('op')=='counter_unless_pay' and effect.get('stack')=='$target.0'
                 and effect.get('player')=='$target.current_controller.0'):return False
     return True
