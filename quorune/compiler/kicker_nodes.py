@@ -146,7 +146,40 @@ def fixed_kicked_entry_node(
         return None
     spec = compile_fixed_kicked_entry(material_line)
     if spec is None:
-        return None
+        from ..paired_kicker import PAIRED_KICKED_ENTRY_TEMPLATE, compile_paired_kicked_entry
+
+        paired_entry = compile_paired_kicked_entry(material_line)
+        if paired_entry is None:
+            return None
+        residual_id = append_residual(
+            residuals,
+            kind="replacement_effect",
+            text=line,
+            span=span,
+            reason="paired kicked-entry replacement awaits runtime handler wiring",
+            blockers=(
+                "replacement.zone.paired-kicked-entry.v1 runtime handler",
+                "ZoneChangeSubjectSnapshot.paired_kicker_paid",
+                *(
+                    ("GrantAffectedObjectAbility replacement operation",)
+                    if paired_entry.granted_ability is not None
+                    else ()
+                ),
+            ),
+        )
+        return OracleNode(
+            node_id=node_id,
+            kind="replacement_effect",
+            text=line,
+            span=span,
+            active_zone="all",
+            event="zone.change",
+            lowerable=False,
+            exact=False,
+            template_id=f"{PAIRED_KICKED_ENTRY_TEMPLATE}-residual",
+            mechanics=(KICKER_MECHANIC_ID,),
+            residual_ids=(residual_id,),
+        )
     gate = explicit_capability_gate(
         KICKED_ENTRY_CAPABILITY_ID,
         capability_registry=capability_registry,

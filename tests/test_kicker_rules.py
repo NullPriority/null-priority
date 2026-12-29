@@ -677,5 +677,180 @@ class PairedKickerPriceModelTests(unittest.TestCase):
                 self.test_paired_kicker_options_and_cast_receipt_preserve_each_paid_piece()
 
 
+class PairedKickedEntryContractTests(unittest.TestCase):
+    VOLVERS = (
+        (
+            "Anavolver",
+            "Kicker {1}{U} and/or {B}",
+            'If this creature was kicked with its {1}{U} kicker, it enters with two +1/+1 counters on it and with flying.',
+            'If this creature was kicked with its {B} kicker, it enters with a +1/+1 counter on it and with "Pay 3 life: Regenerate this creature."',
+            ("{1}{U}", 2, "flying", None),
+            ("{B}", 1, None, "pay_3_life_regenerate_self"),
+        ),
+        (
+            "Cetavolver",
+            "Kicker {1}{R} and/or {G}",
+            "If this creature was kicked with its {1}{R} kicker, it enters with two +1/+1 counters on it and with first strike.",
+            "If this creature was kicked with its {G} kicker, it enters with a +1/+1 counter on it and with trample.",
+            ("{1}{R}", 2, "first strike", None),
+            ("{G}", 1, "trample", None),
+        ),
+        (
+            "Necravolver",
+            "Kicker {1}{G} and/or {W}",
+            "If this creature was kicked with its {1}{G} kicker, it enters with two +1/+1 counters on it and with trample.",
+            'If this creature was kicked with its {W} kicker, it enters with a +1/+1 counter on it and with "Whenever this creature deals damage, you gain that much life."',
+            ("{1}{G}", 2, "trample", None),
+            ("{W}", 1, None, "damage_dealt_gain_that_much_life"),
+        ),
+        (
+            "Degavolver",
+            "Kicker {1}{B} and/or {R}",
+            'If this creature was kicked with its {1}{B} kicker, it enters with two +1/+1 counters on it and with "Pay 3 life: Regenerate this creature."',
+            "If this creature was kicked with its {R} kicker, it enters with a +1/+1 counter on it and with first strike.",
+            ("{1}{B}", 2, None, "pay_3_life_regenerate_self"),
+            ("{R}", 1, "first strike", None),
+        ),
+        (
+            "Rakavolver",
+            "Kicker {1}{W} and/or {U}",
+            'If this creature was kicked with its {1}{W} kicker, it enters with two +1/+1 counters on it and with "Whenever this creature deals damage, you gain that much life."',
+            "If this creature was kicked with its {U} kicker, it enters with a +1/+1 counter on it and with flying.",
+            ("{1}{W}", 2, None, "damage_dealt_gain_that_much_life"),
+            ("{U}", 1, "flying", None),
+        ),
+    )
+
+    def test_all_volver_paired_kicked_entry_clauses_parse_and_match_paid_pieces(self):
+        from quorune.paired_kicker import (
+            PAIRED_KICKED_ENTRY_HANDLER,
+            PairedKickedEntrySpec,
+            PairedKickerPaid,
+            compile_paired_kicked_entry,
+            paired_kicked_entry_descriptor,
+            paired_kicker_spec,
+        )
+
+        for name, kicker_line, line1, line2, expected1, expected2 in self.VOLVERS:
+            with self.subTest(card=name):
+                pair = paired_kicker_spec(kicker_line)
+                self.assertIsNotNone(pair)
+                assert pair is not None
+                first_opt, second_opt, both_opt = pair.cast_cost_options()
+                first_paid = PairedKickerPaid.from_option(first_opt)
+                second_paid = PairedKickerPaid.from_option(second_opt)
+                both_paid = PairedKickerPaid.from_option(both_opt)
+
+                entry1 = compile_paired_kicked_entry(line1)
+                entry2 = compile_paired_kicked_entry(line2)
+                self.assertEqual(PairedKickedEntrySpec(*expected1), entry1)
+                self.assertEqual(PairedKickedEntrySpec(*expected2), entry2)
+                assert entry1 is not None and entry2 is not None
+
+                for entry in (entry1, entry2):
+                    self.assertEqual(entry, PairedKickedEntrySpec.from_dict(entry.to_dict()))
+                    descriptor = paired_kicked_entry_descriptor(entry)
+                    self.assertEqual(PAIRED_KICKED_ENTRY_HANDLER, descriptor["handler_id"])
+                    self.assertEqual("zone.change", descriptor["event"])
+                    self.assertEqual(entry.to_dict(), descriptor["entry"])
+
+                # Exact piece-matching matrix: first only, second only, both.
+                self.assertTrue(entry1.matches_paid(first_paid, expected_fingerprint=pair.fingerprint))
+                self.assertFalse(entry1.matches_paid(second_paid, expected_fingerprint=pair.fingerprint))
+                self.assertTrue(entry1.matches_paid(both_paid, expected_fingerprint=pair.fingerprint))
+
+                self.assertFalse(entry2.matches_paid(first_paid, expected_fingerprint=pair.fingerprint))
+                self.assertTrue(entry2.matches_paid(second_paid, expected_fingerprint=pair.fingerprint))
+                self.assertTrue(entry2.matches_paid(both_paid, expected_fingerprint=pair.fingerprint))
+
+                # Wrong pair fingerprint must fail closed even when price string matches.
+                other_pair = paired_kicker_spec("Kicker {5} and/or {6}")
+                assert other_pair is not None
+                self.assertFalse(entry1.matches_paid(first_paid, expected_fingerprint=other_pair.fingerprint))
+
+    def test_paired_kicked_entry_node_fails_closed_as_residual_until_hub_wiring(self):
+        from quorune.compiler.ir_model import SourceSpan
+        from quorune.compiler.kicker_nodes import fixed_kicked_entry_node
+        from quorune.paired_kicker import PAIRED_KICKED_ENTRY_TEMPLATE
+
+        line = (
+            'If this creature was kicked with its {B} kicker, it enters with '
+            'a +1/+1 counter on it and with "Pay 3 life: Regenerate this creature."'
+        )
+        residuals = []
+        node = fixed_kicked_entry_node(
+            node_id="n1",
+            line=line,
+            material_line=line,
+            span=SourceSpan(line=3, start=0, end=len(line)),
+            capability_registry=load_default_capability_registry(),
+            capability_profile="commander_review",
+            residuals=residuals,
+        )
+        self.assertIsNotNone(node)
+        assert node is not None
+        self.assertFalse(node.lowerable)
+        self.assertFalse(node.exact)
+        self.assertEqual(f"{PAIRED_KICKED_ENTRY_TEMPLATE}-residual", node.template_id)
+        self.assertEqual("zone.change", node.event)
+        self.assertEqual(1, len(node.residual_ids))
+        self.assertIn("GrantAffectedObjectAbility replacement operation", residuals[0].blockers)
+
+        kw_line = (
+            "If this creature was kicked with its {1}{R} kicker, it enters with "
+            "two +1/+1 counters on it and with first strike."
+        )
+        kw_residuals = []
+        kw_node = fixed_kicked_entry_node(
+            node_id="n2",
+            line=kw_line,
+            material_line=kw_line,
+            span=SourceSpan(line=2, start=0, end=len(kw_line)),
+            capability_registry=load_default_capability_registry(),
+            capability_profile="commander_review",
+            residuals=kw_residuals,
+        )
+        self.assertIsNotNone(kw_node)
+        assert kw_node is not None
+        self.assertFalse(kw_node.exact)
+        self.assertNotIn("GrantAffectedObjectAbility replacement operation", kw_residuals[0].blockers)
+
+    def test_paired_kicked_entry_rejects_malformed_and_open_clauses(self):
+        from quorune.paired_kicker import PairedKickedEntrySpec, compile_paired_kicked_entry
+
+        for bad_line in (
+            'If this creature was kicked with its {B} kicker, it enters with a +1/+1 counter on it and with "Draw a card."',
+            "If this creature was kicked with its {B} kicker, it enters with a +1/+1 counter on it and with banding.",
+            "If this creature was kicked with its {0} kicker, it enters with a +1/+1 counter on it.",
+            "If this creature was kicked with its {X} kicker, it enters with a +1/+1 counter on it.",
+            "If this creature was kicked with its {U/B} kicker, it enters with a +1/+1 counter on it.",
+            "If this creature was kicked with its {B} kicker, it enters with two +1/+1 counters on it and with flying",
+            'If this creature was kicked with its {B} kicker, it enters with a +1/+1 counter on it and with "Pay 3 life: Regenerate this creature.".',
+            "If this creature was kicked, it enters with two +1/+1 counters on it and with flying.",
+        ):
+            with self.subTest(bad_line=bad_line):
+                self.assertIsNone(compile_paired_kicked_entry(bad_line))
+
+        for kwargs in (
+            {"price": "{B}", "counter_amount": 0},
+            {"price": "{B}", "counter_amount": True},
+            {"price": "{B}", "counter_amount": 1, "keyword": "flying", "granted_ability": "pay_3_life_regenerate_self"},
+            {"price": "{B}", "counter_amount": 1, "keyword": "banding"},
+            {"price": "{B}", "counter_amount": 1, "granted_ability": "open_ability"},
+            {"price": "{0}", "counter_amount": 1},
+            {"price": "{B}", "counter_amount": 1, "schema_version": 2},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                PairedKickedEntrySpec(**kwargs)
+
+        valid = PairedKickedEntrySpec("{1}{U}", 2, keyword="flying").to_dict()
+        with self.assertRaises(ValueError):
+            PairedKickedEntrySpec.from_dict({**valid, "extra": True})
+        missing = dict(valid)
+        missing.pop("granted_ability")
+        with self.assertRaises(ValueError):
+            PairedKickedEntrySpec.from_dict(missing)
+
+
 if __name__ == "__main__":
     unittest.main()
