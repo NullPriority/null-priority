@@ -38,6 +38,17 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
             self.assertIsNone(declaration['expected_complete_card_gain'])
             self.assertGreaterEqual(len(declaration['non_harvest_reason'].strip()),20)
         elif declaration["bundle_id"] in by_id:
+            delivery = by_id[declaration["bundle_id"]]
+            if delivery["measurement_probe_id"] == PROBE_ID:
+                self.assertEqual("generated_probe", delivery["measurement_status"])
+                self.assertEqual(declaration["family_ids"], list(delivery["member_family_ids"]))
+                self.assertEqual(
+                    ["capability:" + cap for cap in declaration["capability_ids"]],
+                    list(delivery["canonical_owner_ids"]),
+                )
+                self.assertEqual([delivery["bundle_id"]], declaration["candidate_ids"])
+                self.assertNotIn("expected_complete_card_gain", declaration)
+                self.assertIn("measurement_id", declaration)
             if "measurement_id" in declaration:
                 self.assertEqual(
                     "measurement:" + declaration["bundle_id"].split(":", 1)[1], declaration["measurement_id"],
