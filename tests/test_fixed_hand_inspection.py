@@ -40,6 +40,7 @@ from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from capability_registry_support import load_trusted_registry
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -975,6 +976,266 @@ class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCa
         zones.move_cards_simultaneously(((source.object_id, "graveyard"),), reason="Original source leaves")
         self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
         self.assertEqual("exile", game.state.cards[third.object_id].zone)
+
+
+class TaxedHandExileTests(InheritedNativeFixture, unittest.TestCase):
+    """The owner's permission follows the exiled card, independently of the inspecting creature."""
+
+    names = ("Elite Spellbinder", "Zero, Incorporeal Sensate")
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        binder = "8c4d7cbc-9cfc-4f0a-8844-e458ab806056"
+        shared = {"layout": "normal", "loyalty": None, "defense": None, "faces": [], "produced_mana": [], "cmc": 3.0}
+        legalities = {
+            "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal", "duel": "legal",
+            "gladiator": "legal", "historic": "legal", "legacy": "legal", "modern": "legal",
+            "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal", "paupercommander": "not_legal",
+            "penny": "legal", "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+            "timeless": "legal", "tlr": "legal", "vintage": "legal",
+        }
+        body = (
+            "look at target opponent's hand. You may exile a nonland card from it. "
+            "For as long as that card remains exiled, its owner may play it. A spell cast this way costs {2} more to cast."
+        )
+        cards = [
+            {
+                **shared, "oracle_id": binder, "name": cls.names[0], "mana_cost": "{2}{W}",
+                "type_line": "Creature — Human Cleric", "oracle_text": "Flying\nWhen this creature enters, " + body,
+                "power": "3", "toughness": "1", "colors": ["W"], "color_identity": ["W"], "keywords": ["Flying"],
+                "released_at": "2021-04-23",
+                "legalities": {**legalities, "future": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal"},
+            },
+            {
+                **shared, "oracle_id": "746e494e-fdc4-415e-8a82-d35e11ebeccb", "name": cls.names[1],
+                "mana_cost": "{1}{W/B}{W/B}", "type_line": "Legendary Artifact Creature — Medusan Scientist",
+                "oracle_text": "Lifelink\nWhen Zero enters, " + body,
+                "power": "2", "toughness": "2", "colors": ["B", "W"], "color_identity": ["B", "W"],
+                "keywords": ["Lifelink"], "released_at": "2026-11-13",
+                "legalities": {**legalities, "future": "legal", "standard": "legal", "standardbrawl": "legal"},
+            },
+        ]
+        rulings = [
+            {
+                "oracle_id": binder, "published_at": "2021-04-16", "source": "wotc",
+                "comment": (
+                    "If the exiled card is a modal double-faced card and its back face is a land, its owner may play "
+                    "it as a land. (Note that if the front face is also a land, you couldn’t have exiled it to begin with.)"
+                ),
+            },
+            {
+                "oracle_id": binder, "published_at": "2021-04-16", "source": "wotc",
+                "comment": "Playing the exiled card follows all normal timing restrictions.",
+            },
+        ]
+        payload = {
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": rulings,
+        }
+        path = root / "taxed-exile.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        witnesses = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("recipient-control-cards.json", ["Cloudshift", "Fervor"]),
+                ("activation-public-state-cards.json", ["Swamp"]),
+                ("fixed-source-characteristic-effects.json", ["Ornithopter"]),
+                ("spikefield-hazard-cards.json", ["Spikefield Hazard // Spikefield Cave"]),
+                ("commander-land-identity-cards.json", ["Riverglide Pathway // Lavaglide Pathway"]),
+            )
+        ]
+        database = root / "taxed-exile.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, *witnesses], database)
+        finish_bound_native_database(cls, database, deck_name="Private inspection and taxed exile")
+
+    def test_both_entries_require_the_complete_private_inspection_and_tax_contract(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.invasion_of_gobakhan import (
+            ETB_CAPABILITY, ETB_DEPENDENCIES, TAX_FIELD, trigger_dependencies,
+        )
+
+        for name in self.names:
+            with self.subTest(source=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = self.assert_shared_capability_required(card.oracle_id, ETB_CAPABILITY)
+                self.assertEqual((), ir.material_residuals)
+                keyword, trigger = ir.faces[0].nodes
+                self.assertEqual("keyword_ability", keyword.kind)
+                self.assertEqual("permanent.enter.self", trigger.event)
+                self.assertEqual(card.oracle_text.splitlines()[1], card.oracle_text[trigger.span.start:trigger.span.end])
+                self.assertEqual({"zones": ["player"], "categories": ["player"], "player_relation": "opponent",
+                                  "count": 1}, trigger.target_schema)
+                effect, = trigger.effects
+                self.assertEqual(("look", "exile", "$controller", "$target.0", 2), (
+                    effect["inspection"], effect["action"], effect["player"], effect["target"], effect[TAX_FIELD],
+                ))
+                self.assertTrue(set(ETB_DEPENDENCIES) <= set(trigger.capability_dependencies))
+                game = self.session(406003)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                program, = game.engine.semantics.programs_for_oracle(card.oracle_id, event=trigger.event)
+                self.assertEqual(ETB_DEPENDENCIES, trigger_dependencies(program))
+                for malformed in (
+                    replace(program, effects=({**effect, TAX_FIELD: 1},)),
+                    replace(program, target_schema={**trigger.target_schema, "player_relation": "any"}),
+                    replace(program, event="permanent.enter"),
+                ):
+                    bound = bind_semantic_program_runtime(
+                        malformed, capability_registry=self.registry, profile="commander_review",
+                    )
+                    self.assertFalse(bound["strict"], bound)
+
+    def test_adjacent_subject_duration_and_payment_variants_stay_residual(self):
+        card = self.db.lookup(self.names[1], fuzzy=False)
+        for original, changed in (
+            ("When Zero enters", "When another creature enters"),
+            ("target opponent", "target player"), ("a nonland card", "a card"),
+            ("its owner may play it", "you may play it"), ("{2} more", "{1} more"),
+            ("remains exiled", "is in a graveyard"), ("more to cast.", "more to cast. Draw a card."),
+        ):
+            with self.subTest(variant=changed):
+                other = replace(card, oracle_text=card.oracle_text.replace(original, changed))
+                ir = compile_oracle_card(other, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+
+    def _inspect(self, seed, name, *, candidate="Murder", swamps=0, blink=False, combat=False):
+        game = self.session(seed)
+        source = self.add(game.engine, name, zone="hand", ref="inspector")
+        selected = self.add(game.engine, candidate, seat="B", zone="hand", ref="selected-nonland")
+        spare = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="other-nonland")
+        land = self.add(game.engine, "Riverglide Pathway // Lavaglide Pathway", seat="B", zone="hand", ref="land-front")
+        victim = self.add(game.engine, "Grizzly Bears", seat="C", ref="third-seat-creature")
+        for i in range(swamps):
+            self.add(game.engine, "Swamp", seat="B", ref=f"tax-land-{i}")
+        if combat:
+            self.add(game.engine, "Fervor")
+            self.add(game.engine, "Grizzly Bears", seat="B", ref="ground-blocker")
+            self.add(game.engine, "Ornithopter", seat="B")
+        flicker = self.add(game.engine, "Cloudshift", zone="hand") if blink else None
+        lands = [self.add(game.engine, "Generic Bound Plains", ref=f"entry-land-{i}") for i in range(3 + blink)]
+        scenario.prepare_checkpoint(self, game, source, selected)
+        offer = self.action(game, "A", source)
+        command = {"action_id": offer["id"], "pay": "auto"}
+        if offer.get("cost_options"):
+            price = next(option for option in offer["cost_options"] if not option["requirements"].get("B"))
+            command["cost_option"] = price["id"]
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(3, sum(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        reject_unchanged(self, game, "pilot:A", {"action_id": "choose", "targets": ["A"]})
+        self.target(game, "A", ["B"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        decision = game.packet("pilot:A", full=True)["decision"]
+        self.assertIn(land.ref, json.dumps(decision))
+        self.assertCountEqual([selected.ref, spare.ref], decision["legal_actions"][0]["choice_schema"]["legal_refs"])
+        for principal in ("pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(principal, full=True)
+            self.assertIsNone(packet["decision"])
+            for hidden in (land, selected, spare):
+                self.assertNotIn(hidden.ref, json.dumps(packet))
+        for actor, cards in (("B", [selected.ref]), ("A", [land.ref]), ("A", [selected.ref, spare.ref])):
+            reject_unchanged(self, game, "pilot:" + actor, {"action_id": "choose", "cards": cards})
+        return self.replay(game, load=True), source, selected, victim, flicker
+
+    def _exile(self, game, selected):
+        from quorune.rules.invasion_of_gobakhan import gobakhan_exile_play_permission
+
+        old = game.state.cards[selected.object_id].logical_object_id
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [selected.ref]})
+        self.assertIsNone(self.resolve(game))
+        card = game.state.cards[selected.object_id]
+        self.assertEqual(("exile", False), (card.zone, card.face_down))
+        self.assertNotEqual(old, card.logical_object_id)
+        for seat in "ACD":
+            self.assertIsNone(gobakhan_exile_play_permission(card, seat))
+        permission = gobakhan_exile_play_permission(card, "B")
+        self.assertEqual(("B", card.logical_object_id, 2),
+                         (permission.owner, permission.logical_object_id, permission.tax_generic))
+        for principal in ("pilot:C", "pilot:D", "spectator"):
+            view = json.dumps(game.packet(principal, full=True))
+            self.assertIn(card.ref, view)
+            self.assertNotIn("other-nonland", view)
+            self.assertNotIn("land-front", view)
+
+    def test_decline_keeps_hand_and_each_printed_keyword_works_in_combat(self):
+        for index, (name, keyword, damage) in enumerate(zip(self.names, ("flying", "lifelink"), (3, 2), strict=True)):
+            with self.subTest(source=name):
+                game, source, _, _, _ = self._inspect(406010 + index, name, combat=True)
+                before = list(game.state.players["B"].zones["hand"])
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": []})
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before, game.state.players["B"].zones["hand"])
+                self.assertIn(keyword, game.engine._combat_keywords(game.state.cards[source.object_id]))
+                self.attack(game, [(source, "B")])
+                if keyword == "flying":
+                    self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                    reject_unchanged(self, game, "pilot:B", {
+                        "action_id": "block", "blocks": {"ground-blocker": source.ref},
+                    })
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                self.assertEqual(40 - damage, game.state.players["B"].life)
+                self.assertEqual(42 if keyword == "lifelink" else 40, game.state.players["A"].life)
+                self.replay(game, load=True)
+
+    def test_owner_cast_costs_two_more_even_after_the_source_blinks(self):
+        from quorune.rules.invasion_of_gobakhan import gobakhan_exile_play_permission
+
+        for index, name in enumerate(self.names):
+            with self.subTest(source=name):
+                game, source, selected, victim, blink = self._inspect(406020 + index, name, swamps=5, blink=True)
+                self._exile(game, selected)
+                original = game.state.cards[source.object_id].logical_object_id
+                self.cast(game, "A", blink, [source.ref])
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+                self.target(game, "A", ["C"])
+                self.assertIsNone(self.resolve(game))  # C holds only basic lands.
+                game = self.replay(game, load=True)
+                card = game.state.cards[selected.object_id]
+                self.assertIsNotNone(gobakhan_exile_play_permission(card, "B"))
+                self.cast(game, "B", card, [victim.ref])
+                battlefield = game.state.players["B"].zones["battlefield"]
+                self.assertEqual(5, sum(game.state.cards[oid].tapped for oid in battlefield))
+                self.assertIsNone(gobakhan_exile_play_permission(game.state.cards[card.object_id], "B"))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_insufficient_mana_cannot_spend_the_normal_price_from_exile(self):
+        game, _, selected, victim, _ = self._inspect(406030, self.names[1], swamps=4)
+        self._exile(game, selected)
+        self.priority(game, "B")
+        reject_unchanged(self, game, "pilot:B", {
+            "action_id": "cast:" + selected.ref, "targets": [victim.ref], "pay": "auto",
+        })
+        self.assertEqual("exile", game.state.cards[selected.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_nonland_front_allows_untaxed_land_back_only_during_normal_timing(self):
+        from quorune.rules.invasion_of_gobakhan import gobakhan_exile_play_permission
+
+        game, _, card, _, _ = self._inspect(406031, self.names[0], candidate="Spikefield Hazard // Spikefield Cave")
+        self._exile(game, card)
+        play = {"action_id": "play-land:" + card.ref}
+        self.priority(game, "A")
+        reject_unchanged(self, game, "pilot:A", play)
+        self.priority(game, "B")
+        reject_unchanged(self, game, "pilot:B", play)
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        game = self.replay(game, load=True)
+        self.assertFalse(game.state.players["B"].zones["battlefield"])
+        scenario.accepted_action(self, game.act, "pilot:B", play)
+        land = game.state.cards[card.object_id]
+        self.assertEqual(("battlefield", "Spikefield Cave", True), (land.zone, land.active_face, land.tapped))
+        self.assertIsNone(gobakhan_exile_play_permission(land, "B"))
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":
