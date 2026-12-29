@@ -1457,6 +1457,53 @@ class CardImageDatabaseTests(unittest.TestCase):
 
 
 class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_room_detail_preload_includes_linked_token_and_emblem_without_remote_discovery(self):
+        from PIL import Image
+        from quorune.deck import DeckEntry
+        from server.deck_image_preload import deck_images, original_images
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        raw, rulings, path = root / "cards.jsonl", root / "rulings.jsonl", root / "catalog.sqlite3"
+        token_type = "Token Creature — Spirit"
+        token_id = "aaaaaaaa-bbbb-cccc-dddd-123456789012"
+        rows = [
+            {"name": "Caller", "layout": "normal", "type_line": "Planeswalker — Caller",
+             "all_parts": [{"component": "token", "id": token_id, "name": "Spirit", "type_line": token_type}]},
+            {"name": "Caller Emblem", "layout": "emblem", "type_line": "Emblem — Caller"},
+            {"name": "Spirit", "layout": "token", "type_line": token_type, "power": "1", "toughness": "1"},
+            {"name": "Spirit", "layout": "token", "type_line": token_type, "power": "4", "toughness": "4"},
+            {"name": "Other Emblem", "layout": "emblem", "type_line": "Emblem — Other"},
+        ]
+        for index, row in enumerate(rows):
+            printing = token_id if index == 2 else f"print-{index}"
+            row.update(oracle_id=f"0000000{index}-1234-1234-1234-1234567890ab",
+                       image_uris={"png": f"https://cards.scryfall.io/png/front/{printing}.png"})
+        raw.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        rulings.write_text("", encoding="utf-8")
+        build_card_database(raw, rulings, path)
+        db = self.enterContext(CardDatabase(path))
+        deck = DeckDefinition("Fixture", [DeckEntry("Caller", 2)], [])
+        cards = deck_images(db, deck)
+        self.assertEqual(["Caller", "Caller Emblem", "Spirit"], [card.name for card, _ in cards])
+        urls = [img.preview_url() for card, printing in cards for img in original_images(card, printing)]
+        self.assertTrue(all("size=png&face=0&preview=true&preview_width=976" in url for url in urls))
+        self.assertIn("/token/image?", urls[2])
+        self.assertIn("token_name=Spirit+Token&token_art=", urls[2])
+        cache = CardImageCache(root / "cache", lambda: (db,))
+        fetched = []
+
+        def download(url, destination, budget):
+            fetched.append(url)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (64, 80), "navy").save(destination, format="PNG")
+            return "image/png"
+
+        with patch.object(cache, "_download", side_effect=download):
+            await asyncio.gather(cache.prefetch(cards, width=976), cache.prefetch(cards, width=976))
+            await cache.prefetch(cards, width=976)
+        self.assertCountEqual([row["image_uris"]["png"] for row in rows[:3]], fetched)
+        self.assertEqual(3, len(list(cache.root.rglob("*-preview-976-v1.webp"))))
+
     def test_transient_full_print_failure_reuses_the_warmed_card_preview(self):
         from PIL import Image
         from server.app_catalog_routes import register_catalog_routes

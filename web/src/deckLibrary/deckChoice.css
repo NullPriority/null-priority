@@ -1,0 +1,115 @@
+.deck-art {
+  position: absolute;
+  display: flex;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: url("../../../docs/design/tabletop-ui-v2/null-mark.svg") center 32% / auto 36% no-repeat,
+    radial-gradient(ellipse at 50% 6%, #305162, #0b1c27 95%);
+}
+.deck-art img {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.deck-art img[hidden] { display: none; }
+
+/* One surface for list selection. Let the image frame set the usual height,
+   expanding for very long headings and high text zoom. */
+button.room-deck-choice[data-deck-choice] {
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  align-items: end;
+  grid-column: auto;
+  justify-items: stretch;
+  overflow: hidden;
+  min-width: 0;
+  width: 100%;
+  aspect-ratio: 1.33;
+  padding: 2.5rem 0 0;
+  border-radius: .95rem;
+  background: #0b2028;
+  border: 1px solid #7c939966;
+  text-align: start;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #fffaee;
+  line-height: 1.24;
+  container-type: inline-size;
+}
+.room-deck-choice .deck-art { z-index: -2; }
+.room-deck-choice .deck-art::after {
+  content: ""; position: absolute; inset: 0;
+  box-shadow: inset 0 -1rem 2rem -.9rem #020c16ab, inset 0 1px 0 #ffffff40, inset 0 .5rem 1.3rem -.75rem #060d19;
+}
+.room-deck-choice .deck-choice-copy {
+  min-width: 0;
+  width: 100%;
+  display: grid;
+  align-content: end;
+  gap: .21rem;
+  padding: 2rem .92rem .88rem;
+  background: linear-gradient(to bottom, transparent 0%, #040d185c 21%, #04111dcc 52%, #061421f5 100%);
+  color: #fffcf4;
+  text-shadow: 0 1px 4px #020710, 0 0 12px #0008;
+  overflow-wrap: anywhere;
+}
+.deck-choice-copy > * {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  max-width: 100%;
+}
+.deck-choice-copy strong {
+  font: 600 clamp(1.06rem, 9cqw, 1.58rem)/1.12 Georgia, serif;
+  letter-spacing: -.018em;
+  text-wrap: balance;
+}
+.deck-choice-copy small { color: #ffe0a2; font-size: clamp(.77rem, 5.45cqw, .93rem); font-weight: 550; line-height: 1.26; }
+.deck-choice-copy > span { color: #d6e0e1; font-size: .76rem; font-weight: 485; -webkit-line-clamp: 1; }
+.room-deck-choice :is(.deck-choice-bracket, .deck-choice-check, .precon-readiness-badge) {
+  position: absolute; top: .68rem; left: .7rem; padding: .21rem .42rem;
+  font: 700 .7rem/1.24 system-ui, sans-serif;
+  border: 1px solid #ffffff5e; border-radius: .38rem;
+  color: #fff; background: #061520d9;
+  box-shadow: 0 1px 4px #0003;
+}
+.room-deck-choice .precon-readiness-badge { color: #ffda96; }
+.room-deck-choice .precon-readiness-ready { color: #98f3d0; }
+.room-deck-choice .deck-choice-check {
+  left: auto; right: .68rem; border-radius: 50%; width: 1.55rem; height: 1.55rem;
+  display: grid; place-content: center;
+  color: #211400; background: #f6d392; font-size: 1rem; border-color: #fff0c3;
+}
+button.room-deck-choice[data-deck-choice][aria-pressed=true] {
+  border-color: #ffd68d;
+  box-shadow: 0 0 0 1px #ffd68d, 0 .25rem .9rem #0003;
+}
+button.room-deck-choice[data-deck-choice]:hover:not(:disabled) { border-color: #ffe6b7; transform: none; }
+button.room-deck-choice[data-deck-choice]:focus-visible { outline: 3px solid #91e4ea; outline-offset: 2px; }
+button.room-deck-choice[data-deck-choice]:disabled { opacity: .75; }
+@media (prefers-reduced-motion: no-preference) {
+  .room-deck-choice .deck-art img { transition: transform .24s ease; }
+  .room-deck-choice:is(:hover,:focus-visible):not(:disabled) .deck-art img:only-child { transform: scale(1.04); }
+}
+@container (max-width: 12rem) {
+  .room-deck-choice .deck-choice-copy { padding: 1.45rem .6rem .58rem; gap: .12rem; }
+  .room-deck-choices .deck-choice-copy strong { font-size: .97rem; }
+  .room-deck-choices .deck-choice-copy small { font-size: .74rem; }
+  .room-deck-choices .deck-choice-copy > span { font-size: .71rem; }
+  .room-deck-choices .precon-readiness-badge { max-width: calc(100% - 2.65rem); }
+  .room-deck-choice :is(.deck-choice-bracket, .deck-choice-check, .precon-readiness-badge) {
+    top: .5rem; left: .5rem; padding: .16rem .32rem; font-size: .66rem;
+  }
+  .room-deck-choice .deck-choice-check { left: auto; right: .5rem; width: 1.34rem; height: 1.34rem; font-size: .84rem; }
+}
+@media (forced-colors: active) {
+  button.room-deck-choice[data-deck-choice][aria-pressed=true] { border: 3px solid Highlight; }
+  .deck-choice-copy { background: Canvas; text-shadow: none; }
+}

@@ -78,13 +78,15 @@ export function LocalAiSeatForm({ roomId, openSeats, ownSeat, library, meridian,
     }
   }
 
-  return <details ref={panel} className={styles.assign} onToggle={event => {
-    if (event.currentTarget.open && !submitting.current) {
-      setSeat(openSeats[0] ?? "");
-      resetWarning();
-    }
-  }}>
-    <summary>Add Local AI</summary>
+  return <details ref={panel} className={styles.assign}>
+    <summary onClick={() => {
+      // Native toggle events are delivered in a later task. Select the
+      // opening default before a user can change seats, never afterwards.
+      if (!panel.current?.open && !submitting.current) {
+        setSeat(openSeats[0] ?? "");
+        resetWarning();
+      }
+    }}>Add Local AI</summary>
     <form onChange={resetWarning} onSubmit={event => {
       event.preventDefault();
       if (!preview) void assign();

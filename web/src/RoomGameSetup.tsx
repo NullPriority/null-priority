@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import type { Room, Seat, StartingPlayer } from "./api";
 import { tableSeat } from "./SeatLabel";
-import { worldIds, worlds } from "./tabletop/scene/worlds";
+import { worldFor, worldIds, worlds } from "./tabletop/scene/worlds";
 
 const maps = [
-  { id: "", name: "Player preferences" },
+  { id: "", name: "Shared random map" },
   ...worldIds.map(id => ({ id, name: worlds[id].name })),
   { id: "quiet", name: "Quiet felt" },
 ];
@@ -16,16 +16,17 @@ function MapPreview({ id }: { id: string }) {
   </span>;
 }
 
-function TableMapPicker({ value, busy, choose }: {
-  value: string; busy: boolean; choose: (id: string) => Promise<void>;
+export function TableMapPicker({ value, busy, choose, roomId }: {
+  value: string; busy: boolean; choose: (id: string) => Promise<void> | void; roomId?: string;
 }) {
+  const selected = roomId && !value ? worldFor(roomId, "random") : undefined;
   const dialog = useRef<HTMLDialogElement>(null);
   const [opened, setOpened] = useState(false);
   return <div className="table-map-picker">
     <label>Table map
       <select aria-label="Table map" disabled={busy} value={value}
         onChange={event => void choose(event.currentTarget.value)}>
-        {maps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        {maps.map(({ id, name }) => <option key={id} value={id}>{!id && selected ? worlds[selected].name + " · Random" : name}</option>)}
       </select>
     </label>
     <button type="button" className="table-map-browse" aria-haspopup="dialog" disabled={busy}
@@ -34,7 +35,7 @@ function TableMapPicker({ value, busy, choose }: {
         dialog.current?.showModal();
         requestAnimationFrame(() => dialog.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus());
       }}>
-      <MapPreview id={value} />
+      <MapPreview id={selected ?? value} />
       <span>Browse</span>
     </button>
     <dialog ref={dialog} aria-label="Choose a table map" className="table-map-gallery"
@@ -90,7 +91,7 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
   const startingLife = startingLifeInput === "" ? undefined : Number(startingLifeInput);
   const invalidStartingLife = startingLife !== undefined && (!Number.isSafeInteger(startingLife) || startingLife < 1);
   const tableMap = meridian && room.status === "open" &&
-    <TableMapPicker value={room.table_map ?? ""} busy={busy} choose={selectTableMap} />;
+    <TableMapPicker roomId={room.room_id} value={room.table_map ?? ""} busy={busy} choose={selectTableMap} />;
   return (
     <div className="start-bar">
       {meridian && <h2>Game setup</h2>}

@@ -128,3 +128,50 @@ test("A terminal projection retires an unfinished opening", async ({ page }) => 
   stall.release();
   await expect(page.locator("[data-table-opening]")).toHaveCount(0);
 });
+
+test("Ordinary duel holds the visible commander until decode and ignores play shortcuts", async ({ page }) => {
+  const commands: string[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/commands")) commands.push(request.method());
+  });
+  await page.route("**/api/v1/cards/**", route => route.fulfill(print));
+  await page.addInitScript(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    const held = new Promise<void>(resolve => window.addEventListener("commander-ready", () => resolve(), { once: true }));
+    HTMLImageElement.prototype.decode = async function () {
+      await decode.call(this);
+      if (this.closest("[data-zone-offer='cmd']")) await held;
+    };
+  });
+  await duel(page, "ordinary", { scene: false });
+  const cover = page.locator("[data-table-opening]");
+  await expect(cover).toContainText("Battlefield ready");
+  await expect(cover).toContainText("7 of 7 cards ready");
+  await expect(cover).toContainText("Loading commander");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
+  await covered(page);
+  if (process.env.MTG_TABLETOP_EVIDENCE_DIR) {
+    await page.screenshot({ path: process.env.MTG_TABLETOP_EVIDENCE_DIR + "/ordinary-commander.png" });
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("commander-ready")));
+  await expect(page.getByTestId("action-keep")).toBeEnabled();
+  await expect(page.locator("[data-zone-offer='cmd'] img")).toBeVisible();
+  expect(commands).toEqual([]);
+});
+
+test("A stuck opening eventually releases with readable fallback controls", async ({ page }) => {
+  const stall = barrier();
+  await page.clock.install();
+  await page.route("**/api/v1/cards/**", async route => {
+    if (route.request().url().includes("/a3fb7228")) await stall.held;
+    return route.fulfill(print);
+  });
+  await duel(page, "ordinary", { scene: false });
+  await expect(page.locator("[data-hand-print] img")).toHaveCount(7);
+  await covered(page);
+  await page.clock.fastForward(31_000);
+  await expect(page.getByTestId("action-keep")).toBeVisible();
+  await expect(page.locator("[data-hand-print]").first()).toContainText("Mountain");
+  stall.release();
+});

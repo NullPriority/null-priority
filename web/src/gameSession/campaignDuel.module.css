@@ -56,13 +56,13 @@
 .contender[data-winner] .portrait { border-color: currentColor; box-shadow: 0 0 0 3px #081721, 0 0 0 4px #ceac70, 0 0 1em #ebbc6b55; }
 @media (min-width: 901px) {
   /* The commander keeps its own labeled well beside the seven opening cards. */
-  :global(#meridian-hand[data-command-offers]:has([data-campaign-opening])) {
+  :global(#meridian-hand[data-command-offers]:has([data-opening-hand])) {
     --command-position: 24%;
     --command-card-size: clamp(72px, (100vw - var(--meridian-rail, 16vw)) * .0875, 16dvh);
   }
-  :global(#meridian-hand:has([data-campaign-opening]) [data-zone-offer="cmd"]) {
-    height: calc(var(--offer-size) / .715 + var(--offer-cost-height));
-  }
+}
+:global(#meridian-hand:has([data-opening-hand]) [data-zone-offer="cmd"]) {
+  height: calc(var(--offer-size) / .715 + var(--offer-cost-height));
 }
 @media (max-width: 720px) {
   .objective { max-width: 42vw; gap: .24em; padding-inline-start: .38em; font-size: .88em; }

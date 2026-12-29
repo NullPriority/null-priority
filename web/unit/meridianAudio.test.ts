@@ -742,6 +742,24 @@ test("arrival shares only the opening download unless the first section is short
   assert.equal(requests[1], "/assets/score/grove/1234567890123456/1.mp3");
 });
 
+test("changing maps or choosing quiet drops obsolete intro downloads", (t) => {
+  const signals: AbortSignal[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    signals.push(options.signal!);
+    return new Response("sample");
+  });
+  const song = { world: "forge" as const, title: "Test", release: "0234567890123456", tempo: 90,
+    lead: 4410, sampleRate: 44100, parts: [17 * 44100, 17 * 44100] };
+  warmIntro(song);
+  warmIntro({ ...song, world: "tide" });
+  assert.deepEqual(signals.map(signal => signal.aborted), [true, false]);
+  warmIntro();
+  assert.equal(signals[1].aborted, true);
+  warmIntro(song);
+  assert.equal(signals.length, 3);
+  warmIntro();
+});
+
 test("every table has a dedicated local instrumental with a complete loop", () => {
   const versions = new Set<string>();
   for (const world of worldIds) {

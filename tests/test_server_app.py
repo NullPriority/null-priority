@@ -3759,29 +3759,30 @@ class ServerApplicationTests(unittest.TestCase):
             submit()
             self.assertEqual(2, review_count())
 
+            # The first submitted revision is reusable in the editor and the next room.
             checked = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
             self.assertEqual(200, checked.status_code, checked.text)
-            self.assertEqual(3, review_count())
+            self.assertEqual(2, review_count())
             submit()
-            self.assertEqual(3, review_count())
+            self.assertEqual(2, review_count())
             submit(name="Renamed room list")
-            self.assertEqual(4, review_count())
+            self.assertEqual(3, review_count())
             with patch("server.room_rules.current_runtime_capability_fingerprints",
                        return_value=("changed-registry", "changed-evidence")):
                 submit()
-            self.assertEqual(5, review_count())
+            self.assertEqual(4, review_count())
 
             current = self.settings.card_db.stat()
             os.utime(self.settings.card_db, ns=(current.st_atime_ns, current.st_mtime_ns + 2_000_000_000))
             submit()
-            self.assertEqual(6, review_count())
+            self.assertEqual(5, review_count())
             checked_stale = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
             self.assertEqual(200, checked_stale.status_code, checked_stale.text)
-            self.assertEqual(7, review_count())
+            self.assertEqual(6, review_count())
             successor = self.client.post(save_url, headers=auth, json=edited).json()["deck"]["id"]
             submit(status=404)
             submit(name=edited["name"], saved_id=successor)
-            self.assertEqual(8, review_count())
+            self.assertEqual(7, review_count())
 
     def test_library_workspace_share_is_private_read_only_and_revocable(self):
         from server.store import token_hash

@@ -199,6 +199,33 @@ class ColdRoomSeedTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNot(left, right)
         self.assertIsNot(left, seed._semantics)
 
+    async def test_public_matchup_reuses_only_the_same_checked_groups_and_current_inputs(self):
+        manifest = self.preset()
+        with patch("server.room_rules.assess_deck", return_value={"ok": True}):
+            await self.warmer.warm_local_presets(manifest)
+            _, group = await self.warmer.review_submission(self.deck, retained_snapshots=tuple)
+        self.warmer.remember_deck("deck-one", group)
+        seed = await self.warmer.for_start("one", self.spec)
+        self.assertIsNotNone(seed)
+        self.warmer.remember_deck("deck-two", group)
+        other = SimpleNamespace(roster=(("A", "guest-two", "deck-two", 1),), decks=self.spec.decks)
+        self.assertIs(seed, await self.warmer.for_start("two", other))
+        self.assertEqual(1, self.compiles.call_count)
+        # A private or subsequently checked submission cannot borrow the
+        # public seed, even if it would compile exactly the same card names.
+        self.warmer.remember_deck("deck-two", object())
+        self.assertIsNot(seed, await self.warmer.for_start("other-review", other))
+        self.warmer.remember_deck("deck-two", group)
+        changed = DeckDefinition.from_dict(self.deck.to_dict())
+        changed.entries[0].quantity += 1
+        with patch.object(other, "decks", {"A": changed}):
+            self.assertIsNot(seed, await self.warmer.for_start("edited", other))
+        with patch.object(self.db.connection, "in_transaction", True):
+            self.assertIsNot(seed, await self.warmer.for_start("in-write", other))
+        with patch.object(self, "packs", (("pack", "new"),)):
+            self.assertIsNot(seed, await self.warmer.for_start("new-pack", other))
+        self.assertEqual(5, self.compiles.call_count)
+
     async def test_every_runtime_pin_is_rechecked(self):
         self.assertIsNotNone(self.warm())
         spec = self.spec

@@ -323,7 +323,7 @@ export function SessionDecisionTray({
             {choiceMinimized ? <button type="button" onClick={() => setMinimizedChoice(null)}>Show choice</button>
               : tabletop && ["mulligan", "mulligan.declare"].includes(view.decision.kind) ?
                 <>
-                  {deviceOptions.scene && <label data-opening-world>
+                  {deviceOptions.scene && !deviceOptions.sharedMap && <label data-opening-world>
                     <span>My board</span>
                     <select value={deviceOptions.environment} onChange={event => deviceOptions.update("environment", worldSetting(event.currentTarget.value))}>
                       <option value="random">Match the table</option>

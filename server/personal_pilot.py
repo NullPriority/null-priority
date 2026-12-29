@@ -54,7 +54,7 @@ async def assign(runtime, device: Device, token: str, room: str, seat: str, deck
         fingerprint=deck_list_fingerprint(deck), preflight=preflight, replace_own_seat=replace,
         source_deck_id=deck_id, token=token, device=device,
     )
-    runtime.room_rules.remember_deck(assigned, prepared)
+    runtime.room_rules.remember_deck(assigned, prepared, room_id=room, revision=(owner, deck_id))
     runtime.warm_room_artwork(room)
     return await asyncio.to_thread(runtime.store.room, room, owner)
 

@@ -207,6 +207,7 @@ class ServerSettings:
     apple_oidc: OIDCSettings | None = field(default=None, repr=False)
     email_auth: EmailSettings | None = field(default=None, repr=False)
     local_ai_presets: Path | None = None
+    show_campaign: bool = False
 
     def __post_init__(self) -> None:
         for expected, oauth in (("google", self.google_oidc), ("apple", self.apple_oidc)):
@@ -236,6 +237,7 @@ class ServerSettings:
         return cls(
             card_db=Path(os.environ.get("MTG_CARD_DB", managed_data_root / "scryfall-current.sqlite3")),
             local_ai_presets=Path(os.environ["MTG_LOCAL_AI_PRESETS"]) if os.getenv("MTG_LOCAL_AI_PRESETS") else None,
+            show_campaign=os.environ.get("MTG_SHOW_CAMPAIGN") == "1",
             database=data_root / "server.sqlite3",
             game_root=data_root / "games",
             bulk_dir=Path(os.environ.get("MTG_BULK_DIR", managed_data_root / "bulk")),
@@ -615,6 +617,7 @@ class ServerRuntime:
         lesson_session: CommanderSession | None = None,
     ) -> tuple[GameService, BinaryIO]:
         card_db = self.card_db
+        approved = set() if use_reviewed_card_data else self.room_rules.approved_seats(room_id, spec, prepared)
         if use_reviewed_card_data:
             reviewed = reviewed_match_snapshot(
                 card_db, self.retained_card_databases(), spec.decks.values(),
@@ -625,14 +628,16 @@ class ServerRuntime:
                     "Have each player check their saved deck again."
                 )
             card_db = reviewed
-        elif not all(_deck_format_matches(card_db, deck) for deck in spec.decks.values()):
+        elif not all(seat in approved or _deck_format_matches(card_db, deck) for seat, deck in spec.decks.items()):
             # Retained starts already check both catalogs. A ready flag or a
             # prepared rule set alone cannot attest the stored deck contents.
             raise StoreConflict("A submitted deck needs a new format check before starting.")
         with _capability_validation_snapshot():
             # Open rooms can outlive a catalog or code change. Recheck the actual
             # match snapshot before creating or persisting any game state.
-            for deck in spec.decks.values():
+            for seat, deck in spec.decks.items():
+                if seat in approved:
+                    continue
                 checked = self.room_rules.current_preset_report(
                     card_db, deck, prepared, spec.decks, campaign_id=spec.campaign_id,
                 )
@@ -1230,6 +1235,7 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
         build_id=resolved.build_id,
         static_dir=resolved.static_dir,
         system_refresh_token=resolved.system_refresh_token,
+        show_campaign=resolved.show_campaign,
     )
 
 
@@ -1300,7 +1306,9 @@ def _build_lifespan(
             async with runtime_lock:
                 if app.state.runtime is None:
                     runtime = ServerRuntime(resolved)
-                    runtime.room_artwork = RoomArtworkWarmup(runtime.store, app.state.match_artwork)
+                    runtime.room_artwork = RoomArtworkWarmup(
+                        runtime.store, app.state.match_artwork, catalog=runtime.card_db, images=app.state.images,
+                    )
                     app.state.runtime = runtime
 
                     async def begin_services() -> None:

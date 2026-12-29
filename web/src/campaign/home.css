@@ -68,6 +68,12 @@
 .hero-copy .campaign-invitation { margin-block-start: 1.1rem; min-height: 7.4rem; padding: .9rem; }
 .hero-copy .campaign-invitation::before { background-size: cover; background-image: linear-gradient(90deg, #081429f7, #0a1d32a3 60%, #0a1d3210), url("./frontier.svg"); }
 .hero-copy .campaign-invitation strong { font-size: 1.42rem; }
+.campaign-invitation.duel-invitation::before,
+.hero-copy .duel-invitation::before,
+.lobby-profile-adventure .duel-invitation::before {
+  background: linear-gradient(98deg, #071b23 8%, #09191fcf 40%, #11222c5e 75%, #070f16a6),
+    url("/assets/table-previews/tide.webp") center right / cover;
+}
 @media (prefers-reduced-motion: no-preference) {
   .campaign-invitation:hover::before { transform: scale(1.04); }
 }
@@ -75,14 +81,14 @@
   .campaign-invitation-copy > span { display: none; }
   .campaign-invitation::before { background-size: cover; }
   .hero-copy .campaign-invitation { margin-block-start: .5rem; min-height: 5.4rem; }
-  .np-links:has(a[href="#/campaign"]) { gap: .06rem; }
-  .np-links:has(a[href="#/campaign"]) > :is(a, details > summary) { padding-inline: .14rem; font-size: clamp(.72rem, 3.42vw, .88rem); }
+  .np-links:has(a[href="#/duel"]) { gap: .06rem; }
+  .np-links:has(a[href="#/duel"]) > :is(a, details > summary) { padding-inline: .14rem; font-size: clamp(.72rem, 3.42vw, .88rem); }
 }
 @media (max-width: 470px) {
   .campaign-invitation-link > span > span { display: none; }
   .campaign-invitation-link { padding: .54rem .74rem; }
 }
 @media (min-width: 781px) and (max-width: 1040px) {
-  .np-bar:has(a[href="#/campaign"]) .np-links { gap: .05rem; }
-  .np-bar:has(a[href="#/campaign"]) .np-links > a { padding-inline: .38rem; }
+  .np-bar:has(a[href="#/duel"]) .np-links { gap: .05rem; }
+  .np-bar:has(a[href="#/duel"]) .np-links > a { padding-inline: .38rem; }
 }

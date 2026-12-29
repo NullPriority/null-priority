@@ -116,6 +116,9 @@ class CardImageCache:
         self._databases = databases
         self._downloads: dict[str, asyncio.Task[tuple[Path, str]]] = {}
         self._previews: dict[tuple[Path, int], asyncio.Task[Path]] = {}
+        # Bound speculative work across seats and rooms. Visible requests can
+        # always enter get_preview directly and join an in-flight conversion.
+        self._prefetch_slots = asyncio.Semaphore(4)
         self._printing_lock = asyncio.Lock()
         self._printing_option_requests: dict[tuple[str, int, bool, str], asyncio.Task[dict[str, Any]]] = {}
         self._printing_slots = asyncio.Semaphore(4)
@@ -588,40 +591,42 @@ class CardImageCache:
 
     async def prefetch(
         self, cards: Iterable[tuple[CardRecord, CardPrinting | None]], *, concurrency: int = 4,
+        width: Literal[488, 976] = 488,
     ) -> None:
-        semaphore = asyncio.Semaphore(max(1, min(concurrency, 8)))
+        from .deck_image_preload import OriginalImage, original_images
+
         front = {}
         alternate = {}
         for card, printing in cards:
-            # Card tiles use the set/collector URL when the deck supplies both
-            # coordinates and a printing UUID.
-            if printing is not None and printing.set_code and printing.collector_number:
-                printing = CardPrinting(
-                    set_code=printing.set_code,
-                    collector_number=printing.collector_number,
-                    language=printing.language,
-                )
-            elif printing is not None:
-                printing = CardPrinting(scryfall_id=printing.scryfall_id) if printing.scryfall_id else None
+            for image in original_images(card, printing):
+                if image.face == 0:
+                    front[image] = None
+                elif card.layout not in SHARED_ART_LAYOUTS:
+                    alternate[image] = None
 
-            # Printed image paths include the prefix supplied by the card tile.
-            oracle = card.oracle_id[:8] if printing is not None else card.oracle_id
-            front[oracle, printing, 0] = None
-            if len(card.faces) > 1 and card.layout not in SHARED_ART_LAYOUTS:
-                for face in range(1, len(card.faces)):
-                    alternate[oracle, printing, face] = None
-
-        async def warm(oracle: str, printing: CardPrinting | None, face: int) -> None:
-            async with semaphore:
+        async def warm(image: OriginalImage) -> None:
+            oracle = "token" if image.token_name else image.oracle[:8]
+            size = "png" if width == 976 else "normal"
+            async with self._prefetch_slots:
                 try:
-                    await self.get_preview(oracle, face=face, size="normal", printing=printing)
+                    await self.get_preview(
+                        oracle, face=image.face, size=size, width=width, printing=image.printing,
+                        token_name=image.token_name, token_art=image.token_art,
+                    )
                 except (KeyError, ValueError, OSError):
-                    if printing is not None:
+                    if image.printing is not None:
                         try:
-                            await self.get_preview(oracle, face=face, size="normal")
+                            await self.get_preview(oracle, face=image.face, size=size, width=width)
                         except (KeyError, ValueError, OSError):
                             return
 
-        # Give opening-hand and front-face traffic a head start over flips.
+        # Queue a bounded number of jobs per seat so another deck need not
+        # wait for the first hundred images to finish.
         for group in (front, alternate):
-            await asyncio.gather(*(warm(*image) for image in group))
+            queue = iter(group)
+
+            async def worker() -> None:
+                for image in queue:
+                    await warm(image)
+
+            await asyncio.gather(*(worker() for _ in range(min(len(group), max(1, min(concurrency, 8))))))

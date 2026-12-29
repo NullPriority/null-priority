@@ -25,6 +25,11 @@ async function begin(page: Page, commander = "Sram, Senior Edificer") {
 }
 
 test("@browser-lifecycle Campaign is a primary option and a catalog failure stays recoverable", async ({ page }) => {
+  await page.route("**/api/v1/system", async route => {
+    const response = await route.fetch();
+    const system = await response.json();
+    await route.fulfill({ response, json: { ...system, browser: { ...system.browser, show_campaign: true } } });
+  });
   await page.route("**/api/v1/campaign/catalog", route => route.fulfill({ status: 503, json: { detail: "Catalog unavailable" } }));
   await page.goto("/tabletop");
   const campaign = page.getByRole("link", { name: "Commander Campaign", exact: true });
@@ -39,7 +44,10 @@ test("@browser-lifecycle Campaign is a primary option and a catalog failure stay
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByTestId("display-name").fill("Scout");
   await page.getByTestId("create-guest").click();
+  const more = page.locator(".np-more > summary");
+  await more.click();
   await expect(page.getByRole("navigation", { name: "Lobby", exact: true }).getByRole("link", { name: "Campaign" })).toBeVisible();
+  await more.click();
   await expect(page.getByRole("link", { name: "Play Local AI" })).toBeAttached();
   await expect(page.getByTestId("create-room")).toBeAttached();
   await fit(page, 320, "home-phone");

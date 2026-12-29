@@ -27,7 +27,7 @@ export function validRecording(value: unknown, world:World): value is MapRecordi
 }
 
 const partTimeoutMs = 12_000;
-const intro = new Map<string, Promise<ArrayBuffer>>();
+const intro = new Map<string, { bytes: Promise<ArrayBuffer>; controller: AbortController }>();
 const partUrl = (track: MapRecording, index: number) =>
   "/assets/score/" + track.world + "/" + track.release + "/" + index + ".mp3";
 
@@ -39,16 +39,21 @@ async function loadPart(path: string, signal?: AbortSignal) {
 
 // Keep at most the opening two compressed segments. AudioContext decoding
 // detaches the input, so every reader receives its own copy.
-export function warmIntro(track: MapRecording) {
+export function warmIntro(track?: MapRecording) {
   // Playback fetches the next section as soon as the first one starts.
   // Only compete with the opening download for unusually short intros.
-  const urls = [partUrl(track, 0)];
-  if (track.parts[0] / track.sampleRate <= partTimeoutMs / 1000) urls.push(partUrl(track, 1));
-  for (const path of intro.keys()) if (!urls.includes(path)) intro.delete(path);
+  const urls = track ? [partUrl(track, 0)] : [];
+  if (track && track.parts[0] / track.sampleRate <= partTimeoutMs / 1000) urls.push(partUrl(track, 1));
+  for (const [path, job] of intro) if (!urls.includes(path)) {
+    intro.delete(path);
+    job.controller.abort();
+  }
   for (const path of urls) if (!intro.has(path)) {
-    const job = loadPart(path, AbortSignal.timeout(8000));
+    const controller = new AbortController();
+    const bytes = loadPart(path, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
+    const job = { bytes, controller };
     intro.set(path, job);
-    void job.catch(() => { if (intro.get(path) === job) intro.delete(path); });
+    void bytes.catch(() => { if (intro.get(path) === job) intro.delete(path); });
   }
 }
 
@@ -56,7 +61,7 @@ async function scorePart(track: MapRecording, index: number, signal: AbortSignal
   const path = partUrl(track, index);
   const ready = intro.get(path);
   if (ready) {
-    const bytes = await ready.catch(() => null);
+    const bytes = await ready.bytes.catch(() => null);
     if (bytes) return bytes.slice(0);
   }
   return loadPart(path, signal);

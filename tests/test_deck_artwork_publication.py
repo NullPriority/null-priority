@@ -58,8 +58,8 @@ class MatchTokenArtworkTests(unittest.TestCase):
         runtime, store = Mock(), Mock()
         store.preload_faces.return_value = []
         deck = SimpleNamespace(owner="owner", deck_id="deck")
-        runtime.store.saved_deck.return_value.entries = [SimpleNamespace(board="tokens", printing=None)]
-        with patch("server.match_artwork_routes.resolve_saved_deck_card", return_value=catalog):
+        runtime.store.saved_deck.return_value.entries = [DeckEntry("Shark", board="tokens")]
+        with patch("server.deck_image_preload.resolve_saved_deck_card", return_value=catalog):
             def originals(owner):
                 return json.loads(_preload(runtime, store, owner, {"D":deck}, {}).body)["originals"]
             self.assertEqual(originals("visitor"), [])

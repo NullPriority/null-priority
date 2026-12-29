@@ -17,6 +17,7 @@ def configure(db: Path, port: int, client: Path = ROOT / "web/dist") -> None:
         raise SystemExit("Build the client with npm --prefix web run build before starting the demo.")
     data = ROOT / "local" / f"commander-ai-{port}"
     home = data / "no-provider"
+    show_campaign = os.environ.get("MTG_SHOW_CAMPAIGN") == "1"
     home.mkdir(parents=True, exist_ok=True)
     # This local installation deliberately has no global pilot instructions or pairing.
     # Never change the user's signed-in provider home or pin.
@@ -25,6 +26,7 @@ def configure(db: Path, port: int, client: Path = ROOT / "web/dist") -> None:
             del os.environ[key]
     os.environ.update(
         CODEX_HOME=str(home), QUORUNE_ARTWORK_PROVIDER="off",
+        MTG_SHOW_CAMPAIGN="1" if show_campaign else "0",
         MTG_SERVER_DATA=str(data), MTG_WEB_DIST=str(client.resolve()),
         MTG_CARD_DB=str(db.resolve()), MTG_AUTO_UPDATE_CARDS="0",
         MTG_AUTO_PASS_EMPTY_PRIORITY="1", MTG_LOCAL_AI_PRESETS=str(ROOT / "web/src/localAiDecks.json"),
@@ -51,7 +53,8 @@ def main():
 
     sys.argv = ["null-priority-server", "--host", "127.0.0.1", "--port", str(args.port),
                 "--no-open", "--no-build-browser", "--offline"]
-    print(f"Local Commander demo: http://127.0.0.1:{args.port}/#/local-ai", flush=True)
+    print(f"Playtest a duel at http://127.0.0.1:{args.port}/duel", flush=True)
+    print(f"Four-player and observer tables at http://127.0.0.1:{args.port}/tabletop#/local-ai", flush=True)
     serve()
 
 

@@ -4,7 +4,6 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Protocol
-from urllib.parse import urlencode
 import json
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
@@ -19,7 +18,7 @@ from .deck_artwork_publication import public_artwork_version, published_match_re
 from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
 from .match_artwork import MatchArtworkStore, match_artwork_decks, room_artwork_decks
 from .match_artwork_tokens import catalog_token_art_key, match_token_artwork
-from .deck_tokens import resolve_saved_deck_card
+from .deck_image_preload import deck_images, original_images, submitted_lists
 from .request_auth import SHA256_HEX_PATTERN, RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
 from .spectator_delay import game_spectator_delay
 from .store import StoreConflict, StoreForbidden, StoreNotFound
@@ -47,13 +46,14 @@ def saved_artwork_version(revisions: dict[str, str]) -> str | None:
     return sha256(json.dumps(revisions, sort_keys=True).encode("ascii")).hexdigest() if revisions else None
 
 
-def _match_preload(runtime: MatchArtworkRuntime, store: MatchArtworkStore, game_id: str, owner: str):
+def _match_preload(runtime: MatchArtworkRuntime, store: MatchArtworkStore, game_id: str, owner: str, membership: dict):
     decks = match_artwork_decks(runtime.store, game_id)
     revisions = store.selected_revisions(game_id, decks)
-    return _preload(runtime, store, owner, decks, revisions)
+    submitted = submitted_lists(runtime.store, membership["room_id"], viewer=owner)
+    return _preload(runtime, store, owner, decks, revisions, submitted)
 
 
-def _preload(runtime, store, owner, decks, revisions):
+def _preload(runtime, store, owner, decks, revisions, submitted=None):
     faces = store.preload_faces(decks, revisions, owner)
     alternate_faces = {(face["seat"], face["oracle"], face["face"]) for face in faces}
     originals = set()
@@ -66,40 +66,21 @@ def _preload(runtime, store, owner, decks, revisions):
             continue
         if record.layout == "token":
             face["token_key"] = catalog_token_art_key(record)
+    # The frozen list includes session-only imports, which never enter the
+    # saved library. No other seat becomes visible through a public deck name.
+    definitions = {seat: deck for seat, (_, deck) in (submitted or {}).items()}
     for seat, deck in decks.items():
-        if deck.owner != owner:
+        if deck.owner != owner or seat in definitions:
             continue
         try:
-            definition = runtime.store.saved_deck(owner, deck.deck_id)
+            definitions[seat] = runtime.store.saved_deck(owner, deck.deck_id)
         except StoreNotFound:
             continue
-        for entry in definition.entries:
-            try:
-                record = (resolve_saved_deck_card(catalog, entry) if entry.board == "tokens"
-                          else catalog.lookup(entry.name, fuzzy=False))
-            except KeyError:
-                continue
-            if record is None:
-                continue
-            for face in range(len(record.faces) or 1):
-                if (seat, record.oracle_id, face) in alternate_faces:
-                    continue
-                query = {"size": "png", "face": str(face), "preview": "true", "preview_width": "976"}
-                if face == 0 and record.layout in {"token", "double_faced_token"}:
-                    # Generated tokens use a synthetic ID. Preloading the catalog
-                    # UUID instead leaves a cold cache when the token arrives.
-                    token_name = record.name if record.name.endswith(" Token") else record.name + " Token"
-                    query.update(token_name=token_name, token_art=catalog_token_art_key(record))
-                    originals.add(f"/api/v1/cards/token/image?{urlencode(query)}")
-                    continue
-                if entry.printing and entry.printing.set_code and entry.printing.collector_number:
-                    query.update(edition=entry.printing.set_code, collector=entry.printing.collector_number)
-                    if entry.printing.language:
-                        query["language"] = entry.printing.language
-                    query["fallback"] = "true"
-                elif entry.printing and entry.printing.scryfall_id:
-                    query.update(printing=entry.printing.scryfall_id, fallback="true")
-                originals.add(f"/api/v1/cards/{record.oracle_id[:8]}/image?{urlencode(query)}")
+    for seat, definition in definitions.items():
+        for card, printing in deck_images(catalog, definition):
+            for image in original_images(card, printing):
+                if (seat, image.oracle, image.face) not in alternate_faces:
+                    originals.add(image.preview_url())
     return _private({"version": saved_artwork_version(revisions), "faces": faces, "originals": sorted(originals)})
 
 async def _match_artwork_image(store, runtime, member, game_id, owner, reference, face, known, preview, preview_width):
@@ -249,13 +230,18 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
                       runtime: MatchArtworkRuntime = Depends(_runtime)):
         owner = guest["guest_id"]
         try:
-            seat = runtime.store.guest_seat(room_id, owner)
+            room = runtime.store.room(room_id, owner)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
-        # Keep every other seat's manifest, including bots, off this client.
-        deck = room_artwork_decks(runtime.store, room_id).get(seat)
-        decks = {seat: deck} if deck is not None and deck.owner == owner else {}
-        return _preload(runtime, store, owner, decks, store.selected_revisions("", decks))
+        if room["spectator"] and room["game_id"]:
+            membership = _artwork_member(runtime, room["game_id"], owner)
+            policy = game_spectator_delay(runtime.store, room["game_id"])
+            if policy is not None and policy.holds(owner, membership):
+                return _private({"version": None, "faces": [], "originals": []})
+        submitted = submitted_lists(runtime.store, room_id, viewer=owner)
+        decks = {seat: deck for seat, deck in room_artwork_decks(runtime.store, room_id).items()
+                 if seat in submitted and deck.owner == owner}
+        return _preload(runtime, store, owner, decks, store.selected_revisions("", decks), submitted)
 
     @router.get("/preload")
     def preload(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
@@ -264,7 +250,7 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
         policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
         if policy is not None and policy.holds(owner, membership):
             return _private({"version": None, "faces": [], "originals": []})
-        return _match_preload(runtime, store, game_id, owner)
+        return _match_preload(runtime, store, game_id, owner, membership)
 
     @router.put("/selection", dependencies=[Depends(_csrf)])
     def select(game_id: _ID, choice: ArtworkChoice, guest: dict = Depends(_guest),

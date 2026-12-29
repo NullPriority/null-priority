@@ -483,7 +483,9 @@ def _prepare_deck(
         )
     if not source:
         loader.resolve_names(deck)
-    if issues := loader.validate_commander_deck(deck):
+    revision = runtime.room_rules.revision_for(guest_id, deck, body.saved_deck_id, shared)
+    issues, _ = runtime.room_rules.admission.check(loader, deck, revision, strict=True)
+    if issues:
         raise StoreConflict(". ".join(issues))
     return deck, shared
 
@@ -516,9 +518,10 @@ async def _assign_codex_seat(
     )
     try:
         deck, shared_source = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
+        revision = runtime.room_rules.revision_for(guest_id, deck, body.saved_deck_id, shared_source)
         preflight, prepared = await runtime.room_rules.review_submission(
             deck, retained_snapshots=runtime.retained_card_databases,
-            checked_revision=(guest_id, body.saved_deck_id) if body.saved_deck_id else None,
+            checked_revision=revision,
         )
         if has_integrity_blocker(preflight):
             raise StoreConflict("This deck needs a card data review before Codex can use it.")
@@ -533,7 +536,7 @@ async def _assign_codex_seat(
             replace_own_seat=body.replace_own_seat, source_deck_id=body.saved_deck_id,
             token=token, backfill=body.backfill, shared_source=shared_source,
         )
-        runtime.room_rules.remember_deck(deck_id, prepared)
+        runtime.room_rules.remember_deck(deck_id, prepared, room_id=room_id, revision=revision)
         runtime.warm_room_artwork(room_id)
         return {"room": await asyncio.to_thread(runtime.store.room, room_id, guest_id)}
     except (StoreForbidden, StoreNotFound, StoreConflict) as exc:

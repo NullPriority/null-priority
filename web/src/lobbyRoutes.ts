@@ -12,7 +12,7 @@ export type LobbyRoute =
   | { kind: "inbox" }
   | { kind: "public" }
   | { kind: "ai-games" }
-  | { kind: "local-ai"; difficulty?: 5 }
+  | { kind: "local-ai"; difficulty?: 5; duel?: true }
   | { kind: "campaign" }
   | { kind: "practice" }
   | { kind: "tutorials"; course?: "gameplay" | "board" | "editor" | "match" }
@@ -67,6 +67,7 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (hash === "#/public") return { kind: "public" };
   if (hash === "#/games/ai") return { kind: "ai-games" };
   if (hash === "#/campaign") return { kind: "campaign" };
+  if (hash === "#/duel") return { kind: "local-ai", duel: true, difficulty: 5 };
   if (hash === "#/local-ai") return { kind: "local-ai" };
   if (hash === "#/local-ai/navigator") return { kind: "local-ai", difficulty: 5 };
   if (hash === "#/practice") return { kind: "practice" };

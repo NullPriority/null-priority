@@ -161,7 +161,6 @@
 [data-meridian-lobby] .deck-directory .deck-rail-tile::before {
   background: var(--deck-shade);
 }
-[data-meridian-lobby] .deck-directory .deck-rail-art img { object-position: center; }
 [data-meridian-lobby] .deck-directory .deck-rail-tile-copy {
   text-shadow: 0 1px 4px #000;
   line-height: 1.25;

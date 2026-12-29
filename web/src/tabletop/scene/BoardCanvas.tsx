@@ -200,9 +200,19 @@ function Field({ size, waitForTerrain, candidates, payment, volley, sleeves, wor
     const lease = bound.get(key);
     return Boolean(lease?.texture || lease?.failed);
   }
+  const printsReady = () => layout.cards.every(({ card, partner }) => printSettled(card) && printSettled(partner));
+  // While the hand is decoding another projection can replace an already
+  // painted print. Invalidate its receipt until the new material is drawn.
+  const pending = waitForTerrain && (!floor.settled || !printsReady());
+  useLayoutEffect(() => {
+    if (pending) gl.domElement.dataset.paintPending = "true";
+    else if (!waitForTerrain) delete gl.domElement.dataset.paintPending;
+  }, [gl, pending, waitForTerrain]);
   function revealScene() {
     floor.painted();
-    if (notifiedReady.current || (waitForTerrain && !floor.settled) || layout.cards.some(({ card, partner }) => !printSettled(card) || !printSettled(partner))) return;
+    if (pending) return;
+    if (waitForTerrain && gl.domElement.dataset.paintPending) delete gl.domElement.dataset.paintPending;
+    if (notifiedReady.current || !printsReady()) return;
     notifiedReady.current = true;
     ready?.();
   }

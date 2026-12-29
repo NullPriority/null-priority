@@ -388,7 +388,8 @@ def game_summary(store: ServerStore, game_id: str, guest_id: str) -> dict[str, A
     return {
         "game_id": str(row["game_id"]),
         "room_id": str(row["room_id"]),
-        **({"table_map": row["table_map"]} if row["table_map"] else {}),
+        # A shared random table derives its world from room_id on every device.
+        "table_map": row["table_map"] or "random",
         "status": str(row["status"]),
         "state_revision": int(row["state_revision"]),
         "created_at": str(row["created_at"]),

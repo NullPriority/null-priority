@@ -164,12 +164,22 @@ carry their ordinary fields.
 A deck review shares one validated capability snapshot between loading semantic
 packs and checking card readiness. Each fresh review creates its own semantic
 registry. Each card report shares its parsed printed activations across
-material and activation diagnostics. Later checks and submissions of the same
-saved revision can reuse
-its review for the authenticated owner. Each request checks structure and
-format legality and reuses the review only when the full deck, active
-catalog, profile, capabilities, evidence, and semantic packs match. Each
-submission also checks room authorization and persists the submitted deck.
+material and activation diagnostics. The server keeps a bounded, in-memory
+record of clean Commander construction and legality checks. Its key includes
+the owner and the resolved saved or shared revision. A private import uses
+an owner-scoped digest until it has a revision. Authored demo lists use their
+exact public definitions. Each request still resolves the source and rights.
+Concurrent checks of the same revision share the result only when the whole
+ordered definition, catalog, engine version, format, validator, capabilities,
+evidence and semantic packs agree. Preview acknowledgements, invalid decks
+and uncommitted catalog writes cannot grant approval.
+
+Start checks the immutable submitted ID against its room, full definition,
+live rules and prepared roster. Only a current positive approval with a
+matching trusted card report can skip both checks. A missing entry, process
+restart, changed input or eviction falls back to the ordinary checks.
+Retained-snapshot starts validate against both catalogs. Each submission
+still checks room authorization and persists the submitted deck.
 
 Deck checks retain a bounded set of compiled Oracle groups in memory, keyed
 by the saved deck versions. A background worker combines them for the exact
@@ -257,6 +267,15 @@ creation characteristics. The browser observation carries it outside the
 hashed game packet and sends it only for visible, face-up battlefield tokens.
 The image route tries the matching pinned variant first, then the existing
 name fallback. Equal variants share the same image request and cache entry.
+
+When players submit their lists, the server warms 976-pixel originals for
+every ready seat, including linked tokens, emblems and available variants.
+Standard public demo lists can start warming during review. Clients queue
+only authorized URLs at their renderer's width. Browser artwork and map
+preparation do not grant permission to see a card. In-flight jobs transfer
+from a lobby only to its matching guest and game. Visible cards take priority
+over speculative downloads. The cache stores compressed previews and bounds
+the recently decoded originals separately.
 
 The managed-data service builds a pending Scryfall SQLite snapshot beside the
 active database and activates it only at a safe startup boundary. A game pins

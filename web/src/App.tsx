@@ -31,10 +31,13 @@ function AccountTableScope({ guestId, roomScope, roomEntryGeneration, children }
 
 const ArtworkPublicGallery = lazy(() => import("./ArtworkPublicGallery"));
 const LocalAiDemo = lazy(() => import("./LocalAiDemo"));
+const Duel = lazy(() => import("./Duel"));
 const Campaign = lazy(() => import("./campaign/Campaign"));
 // A history-fallback development server may serve the app without the production redirect.
 if (/^\/campaign\/?$/.test(window.location.pathname) && !window.location.hash) {
   window.history.replaceState(window.history.state, "", "/#/campaign");
+} else if (/^\/duel\/?$/.test(window.location.pathname) && !window.location.hash) {
+  window.history.replaceState(window.history.state, "", "/tabletop#/duel");
 }
 const publicGallery = window.location.pathname.replace(/\/+$/, "") === PUBLIC_GALLERY_PATH.slice(0, -1);
 
@@ -219,30 +222,30 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     </section> : <div role="status"><div className="spinner" /><p>Opening Null Priority…</p></div>}
   </main>;
   if (screen === "setup" && system) return <SetupScreen meridian={meridian} initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
+  function exitGuestMode() {
+    clearLobbyRoute();
+    if (guest) setScreen("lobby");
+    // replaceState does not deliver hashchange. Refresh only the route
+    // observer so a late boot cannot undo a new guest's sign-in.
+    else window.dispatchEvent(new Event("hashchange"));
+  }
   const welcomeRoute = screen === "welcome" ? parseLobbyRoute(welcomeHash) : undefined;
   if (welcomeRoute?.kind === "campaign") {
     return <Suspense fallback={<main className="loading-screen" role="status">Opening Commander Campaign…</main>}>
       <Campaign guest={guest} onGuest={player => { setProfile(player.guest_id); setGuest(player); }}
-        onGame={enterGame} onExit={() => {
-          clearLobbyRoute();
-          if (guest) setScreen("lobby");
-          else setBootNonce(value => value + 1);
-        }} />
+        onGame={enterGame} onExit={exitGuestMode} />
     </Suspense>;
   }
   if (welcomeRoute?.kind === "local-ai") {
+    const Launcher = welcomeRoute.duel ? Duel : LocalAiDemo;
     return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
-      <LocalAiDemo guest={guest} initialDifficulty={welcomeRoute.difficulty}
+      <Launcher guest={guest} meridian={meridian} initialDifficulty={welcomeRoute.difficulty}
         onGuest={player => { setProfile(player.guest_id); setGuest(player); }}
         onRoom={(next, code, player) => enterRoom(next, code, undefined, player)}
-        onExit={() => {
-          clearLobbyRoute();
-          if (guest) setScreen("lobby");
-          else setBootNonce(value => value + 1);
-        }} />
+        onExit={exitGuestMode} />
     </Suspense>;
   }
-  if (screen === "welcome") return <Welcome meridian={meridian} onReady={(value) => { setProfile(value.guest_id); setGuest(value); setScreen("lobby"); }} />;
+  if (screen === "welcome") return <Welcome meridian={meridian} showCampaign={system?.browser?.show_campaign === true} onReady={(value) => { setProfile(value.guest_id); setGuest(value); setScreen("lobby"); }} />;
   if (!guest) return null;
   const tableSettingsScope = room?.room_id ?? (screen === "game" ? gameId : "");
   return <RoomSocialScope key={guest.guest_id} guestId={guest.guest_id} onRoom={(next) => {

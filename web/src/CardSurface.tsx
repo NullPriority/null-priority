@@ -91,7 +91,7 @@ export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat,
   }
   const key = approved?.asset ?? src;
   return <img key={key} src={absolute && src.startsWith("/") ? new URL(src, window.location.origin).href : src}
-    alt="" className={className} loading={approved && previewWidth === 976 ? "eager" : "lazy"} decoding={approved ? "sync" : undefined}
+    alt="" className={className} loading={handPrint || (approved && previewWidth === 976) ? "eager" : "lazy"} decoding={approved ? "sync" : undefined}
     draggable={false} onError={() => setFailed(previous => [...previous, key])} />;
 }
 

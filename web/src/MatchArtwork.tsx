@@ -8,7 +8,7 @@ import { localCastOrigin, spellPrintDestination, tableauSpells } from "./tableto
 import { planStackCues } from "./tabletop/motion/planStackMotion";
 import { queueArtwork } from "./cardArtworkPreload";
 import { ArtworkContext } from "./matchArtwork/context.ts";
-import { authorizedPrint, lobbyPrints, preparePrint, warmLobbyPrints } from "./matchArtwork/decode.ts";
+import { authorizedPrint, preparePrint, rendererPreload, takeLobbyPrints, warmLobbyPrints } from "./matchArtwork/decode.ts";
 import {
   type Asset,
   type BoardPrint,
@@ -92,10 +92,13 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
     const version = status.saved_version ?? "";
     const cache: PackedArtwork = { faces: new Map(), images: new Map(), byAsset: new Map(), pending: new Map() };
     let cancelOriginals: (() => void) | undefined;
-    void request<Preload>(path + "/preload", { signal: controller.signal }).then(async (manifest) => {
-      if (controller.signal.aborted || (manifest.version ?? "") !== version) return;
+    void request<Preload>(path + "/preload", { signal: controller.signal }).then(async result => {
+      if (controller.signal.aborted || (result.version ?? "") !== version) return;
+      const manifest = rendererPreload(result, tabletop);
       originalUrls.current = manifest.originals;
       cancelOriginals = queueArtwork(manifest.originals);
+      // The game has now claimed shared queued and in-flight URLs.
+      const lobbyPrints = takeLobbyPrints(gameId);
       for (const face of manifest.faces) cache.faces.set(preloadKey(face.seat, face.oracle, face.face, face.token_key), face);
       const visibleKeys = new Set([...visibleFaces.values()].map((card) =>
         preloadKey(card.seat, card.oracle, card.face, card.token)));
@@ -103,9 +106,8 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
       // Carry previews still authorized by the new manifest for the exact face.
       const faces = manifest.faces.filter((face) => {
         const key = preloadKey(face.seat, face.oracle, face.face, face.token_key);
-        const asset = lobbyPrints.get(keyFor(face)) ?? previous.get(key);
+        const asset = lobbyPrints?.get(keyFor(face)) ?? previous.get(key);
         if (!asset || asset.asset !== face.asset || asset.width < (face.preview_width ?? 488)) return true;
-        lobbyPrints.delete(keyFor(face));
         cache.images.set(key, asset);
         cache.byAsset.set(asset.asset, asset);
         return false;
@@ -166,7 +168,7 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
       }
     });
     return () => { controller.abort(); cancelOriginals?.(); };
-  }, [path, status.saved_version, checkingStatus]);
+  }, [path, tabletop, status.saved_version, checkingStatus]);
 
   // The owner may already be looking at the results of a private search.
   // Promote only those exact faces in the server-authorized warmup list.

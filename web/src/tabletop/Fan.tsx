@@ -37,6 +37,7 @@ interface FanProps<Entry extends FanEntry> {
   reducedMotion?: boolean;
   highlightPlayable?: boolean;
   showSummary?: boolean;
+  openingHand?: boolean;
   reorderable?: boolean;
   shortcutsEnabled?: boolean;
   immediateSelection?: boolean;
@@ -64,7 +65,7 @@ type Drag = {
 
 export function Fan<Entry extends FanEntry>({
   entries: hand, physicalCount, selectedId, selectedCards, epoch, bottomInset, reducedMotion, highlightPlayable, showSummary = true, renderFace,
-  reorderable = false, shortcutsEnabled = true, immediateSelection = false,
+  openingHand, reorderable = false, shortcutsEnabled = true, immediateSelection = false,
   onInspect, onActivate, onPin, onDrop, leadingSpace, railLayout,
 }: FanProps<Entry>) {
   const [order, setOrder] = useState<readonly string[]>([]);
@@ -86,7 +87,8 @@ export function Fan<Entry extends FanEntry>({
 
   const retained = entries.findIndex(entry => entry.id === cursor.id);
   const activeIndex = retained < 0 ? Math.min(cursor.index, entries.length - 1) : retained;
-  const opening = useCampaignDuel()?.opening && !showSummary;
+  const campaignOpening = useCampaignDuel()?.opening && !showSummary;
+  const opening = campaignOpening || openingHand;
   const bounds = { ...size, leftInset: 0, bottomInset, desktop: !showSummary && size.maximumSlots === undefined, opening };
   const full = layoutFan(bounds, entries.length, activeIndex, start);
   // Only a paged landscape hand shares its row with the arrow buttons.
@@ -503,7 +505,7 @@ export function Fan<Entry extends FanEntry>({
       if (sweeping && touchSweep.current === event.pointerId) scrub(event.clientX - event.currentTarget.getBoundingClientRect().left);
     }}
     onLostPointerCapture={event => { if (touchSweep.current === event.pointerId) touchSweep.current = undefined; }}
-    data-campaign-opening={opening || undefined}
+    data-campaign-opening={campaignOpening || undefined} data-opening-hand={opening || undefined}
     data-live-hand={!showSummary || undefined} data-lift-inset={Math.max(24, bounds.liftInset ?? 0)} data-reduced-motion={reducedMotion || undefined}>
     {!showSummary && !reducedMotion && <HandSnapshot field={root} entries={hand} />}
     <div role="group" style={sweeping && !offset ? { clipPath: "inset(0 0 0 " + left + "px)" } : undefined}

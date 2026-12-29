@@ -104,6 +104,26 @@ normal CSRF header. Logout preserves the player's identity and owned records.
 
 ### Local AI seats
 
+`GET /duel` and `GET /duel/` redirect to `/tabletop#/duel`.
+`GET /api/v1/local-ai/decks` returns the public featured lists, commander art
+references and strategy notes. It requires no guest. Starting a game still
+requires the normal authenticated guest, private room, seat submissions and
+start operation. A direct import uses `import_visibility: session`.
+`GET /api/v1/system` exposes `browser.show_campaign` for home and navigation.
+The flag does not change access to `/campaign` or anyone's save.
+
+The host can change `table_map` in an open room using
+`PUT /api/v1/rooms/{room_id}/table-map`. A null selection restores the shared
+random map. A live game returns either its selected map or `random`, derived
+on the client from the public room identifier independently of game randomness.
+
+The authenticated room and game `/artwork/preload` endpoints return private,
+noncacheable manifests. They can include originals for the caller's own
+submitted deck and the local seats explicitly supplied by that caller while
+still hosting. Shared sources require current publication. Original URLs
+are sorted and deduplicated without a library order or hand breakdown.
+No client obtains other players' private lists through preload.
+
 The authenticated host can `PUT /api/v1/rooms/{room_id}/local-ai-seats/{seat}`
 in an open room using a normal deck submission and, when handing over the
 host seat, `replace_own_seat: true`. The ordinary fingerprint, source

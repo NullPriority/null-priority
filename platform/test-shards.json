@@ -1169,6 +1169,7 @@
       "test_retained_legend_partner_copy",
       "test_return_to_hand_rules",
       "test_reviewed_opponent_library_exile_authority",
+      "test_room_admission",
       "test_room_presence",
       "test_rules_b11w4_primitives",
       "test_rules_b14_wave2",

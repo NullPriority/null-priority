@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -97,6 +98,81 @@ class LocalAIServerTests(TestCase):
             sleep(.05)
         self.fail(f"Match did not reach the expected boundary: {state['game']}")
 
+    def test_campaign_visibility_is_optional_and_never_changes_direct_entry(self):
+        from dataclasses import replace
+
+        with patch.object(os, "environ", {**os.environ, "MTG_SHOW_CAMPAIGN": "1"}):
+            self.assertTrue(ServerSettings.from_environment().show_campaign)
+        self.assertFalse(self.client.get("/api/v1/system").json()["browser"]["show_campaign"])
+        for path in ("/duel", "/duel/"):
+            response = self.client.get(path, follow_redirects=False)
+            self.assertEqual((307, "/tabletop#/duel"), (response.status_code, response.headers["location"]))
+            self.assertEqual(200, self.client.get(path).status_code)
+        self.assertEqual("/#/campaign", self.client.get("/campaign", follow_redirects=False).headers["location"])
+        self.runtime.close()
+        with TestClient(create_app(replace(self.settings, show_campaign=True))) as visible:
+            self.assertTrue(visible.get("/api/v1/system").json()["browser"]["show_campaign"])
+            self.assertEqual(200, visible.get("/campaign").status_code)
+
+    def test_public_starters_are_anonymous_and_only_supply_deck_choices(self):
+        runtime = self.client.app.state.runtime
+        with patch.object(runtime.room_rules, "_warm_registered", new_callable=AsyncMock) as warm:
+            first = self.client.get("/api/v1/local-ai/decks")
+            self.assertEqual(200, first.status_code)
+            self.assertEqual(first.json(), self.client.get("/api/v1/local-ai/decks").json())
+            rows = first.json()["decks"]
+            self.assertGreaterEqual(len(rows), 5)
+            self.assertEqual(len(rows), len({d["cid"] for d in rows}))
+            for row in rows:
+                self.assertEqual(set(row), {"name", "cid", "commander", "style", "plan", "bracket", "list"})
+                self.assertEqual(100, parse_deck_text(row["list"], commander=row["commander"]).total_cards())
+            deadline = monotonic() + 6
+            while not warm.await_count and monotonic() < deadline:
+                sleep(.02)
+            warm.assert_awaited_once()
+            self.assertEqual(2, len(warm.await_args.args[0]))
+
+    def test_repeat_duel_reuses_clean_format_and_programs_but_starts_fresh_games(self):
+        from server import app, room_admission, room_rules
+
+        # Deliberate mirror match. The same owner submitted the same frozen
+        # list for both seats. Each match must still own its game and record.
+        with (patch.object(room_admission, "commander_issues", wraps=room_admission.commander_issues) as validate,
+              patch.object(room_rules, "assess_deck", wraps=room_rules.assess_deck) as review,
+              patch.object(app, "_deck_format_matches", wraps=app._deck_format_matches) as checked_again,
+              patch.object(app, "assess_deck", wraps=app.assess_deck) as analyzed_again):
+            one = self.start("B")
+            two = self.start("B")
+            self.assertNotEqual(one, two)
+            self.assertEqual(1, validate.call_count)
+            self.assertEqual(1, review.call_count)
+            checked_again.assert_not_called()
+            analyzed_again.assert_not_called()
+        for url in (one, two):
+            game = self.client.get(url + "/state?full=true", headers=self.host).json()["game"]
+            self.assertEqual("random", game["table_map"])
+
+    def test_changed_stored_deck_under_same_id_is_rechecked_at_start(self):
+        from server import app, store
+        room, _ = self.room(2)
+        self.client.put(room + "/deck", headers=self.host, json=_DECK).raise_for_status()
+        self.client.put(room + "/local-ai-seats/B", headers=self.host, json=_DECK).raise_for_status()
+        obtain = store.ServerStore.start_spec
+
+        def stale(*args, **kwargs):
+            spec = obtain(*args, **kwargs)
+            # A source with identical Oracle names can still have a different size.
+            spec.decks["A"].entries[-1].quantity += 1
+            return spec
+
+        with (patch.object(store.ServerStore, "start_spec", stale),
+              patch.object(app, "_deck_format_matches", wraps=app._deck_format_matches) as rechecked):
+            denied = self.client.post(room + "/start", headers=self.host, json={"first_player": "A"})
+            self.assertEqual(409, denied.status_code, denied.text)
+            self.assertIn("new format check", denied.text)
+            self.assertGreater(rechecked.call_count, 0)
+        self.assertIsNone(self.client.get(room, headers=self.host).json()["room"]["game_id"])
+
     def test_assignment_requires_host_and_preserves_existing_seats_and_deck_checks(self):
         other = self.guest("Guest", "2" * 32)
         self.host["X-CSRF-Token"] = other["X-CSRF-Token"]
@@ -118,6 +194,56 @@ class LocalAIServerTests(TestCase):
         self.assertEqual("Guest", rows[1]["display_name"])
         self.assertFalse(any(row.get("local_ai") for row in rows))
         self.assertFalse(any("local_ai_difficulty" in row for row in rows))
+
+    def test_preload_is_scoped_to_the_submitter_and_host_selected_local_seats(self):
+        other = self.guest("Guest", "2" * 32)
+        self.host["X-CSRF-Token"] = other["X-CSRF-Token"]
+        room, invite = self.room(4)
+        path = room + "/artwork/preload"
+        self.assertEqual(403, self.client.get(path, headers=other).status_code)
+        self.client.post("/api/v1/rooms/join", headers=other,
+                         json={"invite_code": invite, "seat": "B"}).raise_for_status()
+        self.client.put(room + "/local-ai-seats/C", headers=self.host, json=_DECK).raise_for_status()
+        lobby = self.client.get(path, headers=self.host).raise_for_status()
+        self.assertEqual("private, no-store", lobby.headers["cache-control"])
+        originals = lobby.json()["originals"]
+        self.assertEqual(2, len(originals))
+        self.assertEqual(sorted(set(originals)), originals)
+        self.assertTrue(all(url.endswith("size=png&face=0&preview=true&preview_width=976") for url in originals))
+        self.assertEqual([], self.client.get(path, headers=other).json()["originals"])
+        self.client.put(room + "/deck", headers=other, json={
+            **_DECK, "decklist": "99 Forest", "import_visibility": "session",
+        }).raise_for_status()
+        other_urls = self.client.get(path, headers=other).json()["originals"]
+        self.assertEqual(2, len(other_urls))
+        self.assertEqual(1, len(set(other_urls) & set(originals)))
+        self.assertEqual(originals, self.client.get(path, headers=self.host).json()["originals"])
+        # A later host cannot see the original submitter's bot list just
+        # because the room belongs to them now.
+        runtime = self.client.app.state.runtime
+        with runtime.store._connection(write=True) as db:
+            db.execute("UPDATE rooms SET owner_guest_id=(SELECT guest_id FROM room_seats "
+                       "WHERE room_id=? AND seat='B') WHERE room_id=?", (room.split("/")[-1],) * 2)
+        self.assertEqual([], self.client.get(path, headers=self.host).json()["originals"])
+        self.assertEqual(other_urls, self.client.get(path, headers=other).json()["originals"])
+
+    def test_host_selected_public_ai_preload_tracks_the_selected_public_revision(self):
+        author = self.guest("Author", "2" * 32)
+        self.host["X-CSRF-Token"] = author["X-CSRF-Token"]
+        store = self.client.app.state.runtime.store
+        owner = self.client.get("/api/v1/me", headers=author).json()["guest"]["guest_id"]
+        deck = parse_deck_text(_DECK["decklist"], commander=_DECK["commander"], name="Published")
+        saved = store.save_library_deck(
+            owner, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None, public=True,
+        )
+        room, _ = self.room(2)
+        self.client.put(room + "/local-ai-seats/B", headers=self.host, json={
+            "name": deck.name, "public_deck_id": saved["id"],
+        }).raise_for_status()
+        path = room + "/artwork/preload"
+        self.assertEqual(2, len(self.client.get(path, headers=self.host).json()["originals"]))
+        store.delete_saved_deck(owner, saved["id"])
+        self.assertEqual([], self.client.get(path, headers=self.host).json()["originals"])
 
     def test_difficulty_is_a_strict_local_setting_and_legacy_seats_get_the_default(self):
         room, _ = self.room(2)

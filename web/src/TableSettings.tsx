@@ -125,14 +125,15 @@ export function TableSettings({
                 <option value="amount">Damage numbers only</option>
               </select>
             </label>}
-          <label>Table environment
+          {meridianOptions.sharedMap ? <div>Table map · {meridianOptions.environment === "quiet" || meridianOptions.environment === "random"
+            ? "Quiet felt" : worlds[meridianOptions.environment].name}</div> : <label>Table environment
             <select value={meridianOptions.environment} disabled={!meridianOptions.scene}
               onChange={event => meridianOptions.update("environment", worldSetting(event.currentTarget.value))}>
               <option value="random">Match the table</option>
               {worldIds.map(key => <option key={key} value={key}>{worlds[key].name}</option>)}
               <option value="quiet">Quiet felt</option>
             </select>
-          </label>
+          </label>}
           {meridianOptions.scene && meridianOptions.motion && meridianOptions.environment!=="quiet" &&
             <small className="environment-hint">
               {meridianOptions.environment==="random" ? "Click an empty part of the table to explore." :

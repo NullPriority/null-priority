@@ -47,6 +47,14 @@ npm --prefix web run build
 .\.venv\Scripts\python.exe -m scripts.start_local_ai --port 8131
 ```
 
+Open [Play a bot](http://127.0.0.1:8131/duel) to playtest a saved, shared or
+imported deck. This entry uses Navigator, a two-seat private room and 40
+starting life. To check the exact featured lists against the selected
+catalog, run `python -m scripts.duel_deck_audit --db <catalog>`. Add
+`--report <new-json-path>` for itemized results and `--manifest <new-json-path>`
+to export the same lineup for `scripts.local_ai_eval`. Card-level readiness
+and full-format certification are separate report fields.
+
 Open [Commander with Local AI](http://127.0.0.1:8131/#/local-ai) for the default
 Strategist or [start with Navigator selected](http://127.0.0.1:8131/#/local-ai/navigator).
 The local pilots use the same deck admission checks and run without
@@ -58,7 +66,8 @@ before launch and disables paired pilots and generated artwork in its process.
 It leaves normal installation settings alone. The launcher checks the
 shipped public decks in the background. A first click may still wait
 for review. Reuse requires a matching ordered list, card database and rule
-inputs. Private submissions retain the normal review path. To serve a
+inputs. Private submissions reuse successful checks within their own account.
+An eviction, server restart or changed input triggers a fresh review. To serve a
 separately built client directory, pass `--client` followed by its path. Images and public deck imports
 can still use their ordinary network services. Use **Paste list** for local
 deck input. Stop this server with Ctrl+C. Do not run two instances on the
@@ -68,6 +77,11 @@ See [playing with Local AI](../product/browser.md#play-with-local-ai) and
 [offline trials](../testing/strategy.md#local-ai-evaluation).
 
 ## Commander Campaign
+
+Set `MTG_SHOW_CAMPAIGN=1` before starting the server to show the campaign
+in navigation and on the home screen. Unset it or use `0` and restart to
+hide the invitation. No browser rebuild is needed for the switch. It controls
+discovery only. The direct URL and the authenticated save routes stay available.
 
 Open [The Ember March](http://127.0.0.1:8131/campaign) on the same
 [local server](#local-commander-demo). Use a CPython 3.12 environment

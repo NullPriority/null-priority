@@ -38,6 +38,7 @@ import { useTablePriorityLoop } from "./useTablePriority";
 import { attachedBattlefieldCards } from "./PlayerBoard";
 import { projectedCardSeat, tableSeat } from "./SeatLabel";
 import { MatchArtworkProvider } from "./MatchArtwork";
+import { useLobbyPrintHandoff } from "./matchArtwork/decode";
 import { SessionOutcomes, useResultPanel } from "./SessionOutcomes";
 import { usePinnedTableViewer, useViewerSizing } from "./TableCardViewer";
 import { relatedCardIndex } from "./table/inspection/relatedCards";
@@ -135,12 +136,15 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const sizing = useViewerSizing(tabletop, Boolean(review));
   const cachedMap = useLobbyMap(guest.guest_id, gameId);
   const hostMap = lifecycle ? worldSetting(lifecycle.table_map) : cachedMap;
-  const options = useMeridianDeviceOptions(guest.guest_id, tabletop && !review,
-    hostMap === "random" ? deckLook : { ...deckLook, environment: hostMap });
+  const boardSeed = useBoardSeed(guest.guest_id, gameId);
+  useLobbyPrintHandoff(boardSeed, guest.guest_id, gameId, !review);
+  const mapSeed = lifecycle?.room_id || boardSeed;
+  const sharedMap = !review && !lifecycle?.practice && (lifecycle ? !!lifecycle.table_map : boardSeed !== gameId);
+  const environment = sharedMap ? worldFor(mapSeed, hostMap) ?? "quiet" : undefined;
+  const options = useMeridianDeviceOptions(guest.guest_id, tabletop && !review, deckLook, environment);
   const deviceOptions = review ? { ...options, motion: review.motion, scene: review.scene,
     environment: review.world ?? options.environment, effects: review.effects ?? options.effects, update: () => {} } : options;
-  const boardSeed = useBoardSeed(guest.guest_id, gameId);
-  const tableWorld = review?.world ?? worldFor(lifecycle?.room_id || boardSeed,
+  const tableWorld = review?.world ?? worldFor(mapSeed,
     deviceOptions.environment === "random" ? hostMap : deviceOptions.environment);
   useTableArrival(tabletop && !review, deviceOptions.scene, tableWorld);
   const appearance = useArrivalAppearance(deckLook?.entry);
@@ -293,7 +297,13 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const inspectBoard = useBoardInspection(inspection.channel, Boolean(loopPlayback));
   useResultSound(gameId, sleeveSeat, connection, lifecycle, Boolean(loopPlayback));
   const topbar = useLoopHeader(tabletop && Boolean(view), Boolean(loopPlayback));
-  const liveDecision = liveTable && !loopPending && !loopPlayback && !lessonFinished && !lesson.instructionGate;
+  // Hold the initial deal only. Reloading a game in progress, watching
+  // another seat and reviewing a lesson must not interrupt an active turn.
+  const opening = Boolean(tabletop && !review && !isSpectator && !departedPilot && !isTerminal
+    && connection !== "STOPPED" && !lifecycle?.practice && view?.principal.startsWith("pilot:")
+    && (lifecycle?.campaign || lifecycle?.turn_sequence === 0 || view.decision?.kind.startsWith("mulligan."))
+    && openedFor !== view.principal);
+  const liveDecision = liveTable && !opening && !loopPending && !loopPlayback && !lessonFinished && !lesson.instructionGate;
   const loopResult = liveTable && !loopPending && lifecycle?.loop_result?.id !== dismissedLoopResult
     ? lifecycle?.loop_result : null;
   const {
@@ -330,7 +340,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
     prioritySession: tabletop ? { stream: acceptedStream, ready: accountTable.ready } : undefined,
     preferences: accountTable.ready ? tablePreferences : { ...tablePreferences, autoPass: false },
     responseQueued: responseQueue.queued,
-    busy: chapter.active || busyDeciding || responseQueue.hold || lessonFinished || !accountTable.ready || loopPending || Boolean(loopPlayback),
+    busy: opening || chapter.active || busyDeciding || responseQueue.hold || lessonFinished || !accountTable.ready || loopPending || Boolean(loopPlayback),
     shortcutHold: detectedLoopHold, observer: loopObserver, act, lastMove,
   });
   useEffect(() => {
@@ -493,10 +503,8 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
     </main>;
   }
   if (!view || departedPilot || (isSpectator && view.principal !== "spectator")) return <TableLoading connection={connection}
-    notice={departedPilot ? "Synchronizing the public table…" : notice} onExit={exitGame} />;
+    tabletop={tabletop && !review} notice={departedPilot ? "Synchronizing the public table…" : notice} onExit={exitGame} />;
   const currentView = view;
-  const opening = Boolean(tabletop && lifecycle?.campaign && !review && !isTerminal && !isSpectator
-    && view.principal.startsWith("pilot:") && openedFor !== view.principal);
   const state = view.state;
   const codexSpeeds = lifecycle?.owner ? lifecycle.codex_seats ?? [] : [];
   const waitingCodexSeats = lifecycle?.status === "active"

@@ -19,6 +19,7 @@ export interface TabletopHandProps {
   selectedCards?: readonly string[];
   epoch: TableEpoch;
   view: Pick<ProjectedView, "tokenArt" | "definitions">;
+  openingHand?: boolean;
   highlightPlayable?: boolean;
   reducedMotion?: boolean;
   shortcutsEnabled?: boolean;
@@ -44,7 +45,7 @@ function HandFallback({ entry, view }: { entry: HandFanEntry; view: TabletopHand
   </span>;
 }
 
-export default function TabletopHand({ entries, count, seat, selectedRef, selectedCards, epoch, view, highlightPlayable, reducedMotion, shortcutsEnabled, immediateSelection, onActivate, onDrop }: TabletopHandProps) {
+export default function TabletopHand({ entries, openingHand, count, seat, selectedRef, selectedCards, epoch, view, highlightPlayable, reducedMotion, shortcutsEnabled, immediateSelection, onActivate, onDrop }: TabletopHandProps) {
   const inspection = useContext(InspectionContext);
   const handHover = useRef<symbol | undefined>(undefined);
   const offerHover = useRef<{ anchor: HTMLButtonElement; token: symbol } | undefined>(undefined);
@@ -86,7 +87,7 @@ export default function TabletopHand({ entries, count, seat, selectedRef, select
     style={{ "--zone-card-count": visibleWidth(zones), "--commander-card-count": visibleWidth(command) } as CSSProperties}>
     <div className={styles.hand}>
       <Fan key={JSON.stringify([epoch.game, epoch.principal, epoch.timeline, seat])}
-      leadingSpace={command.length ? alignCommand : undefined} railLayout={visibleWidth(command) + "/" + visibleWidth(zones)}
+      openingHand={openingHand} leadingSpace={command.length ? alignCommand : undefined} railLayout={visibleWidth(command) + "/" + visibleWidth(zones)}
       reorderable shortcutsEnabled={shortcutsEnabled} immediateSelection={immediateSelection} reducedMotion={reducedMotion} entries={cards} physicalCount={count} selectedCards={selectedCards} selectedId={selectedCards ? undefined : selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
       epoch={JSON.stringify(epoch)} onInspect={inspectHand} onActivate={activate} onDrop={drop}
       renderFace={entry => <span className={styles.portrait} data-hand-print="">

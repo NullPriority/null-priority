@@ -127,5 +127,5 @@ export interface SystemStatus {
     downloaded: number;
     ready: boolean;
   };
-  browser: { served_by_server: boolean };
+  browser: { served_by_server: boolean; show_campaign?: boolean };
 }

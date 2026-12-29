@@ -71,7 +71,7 @@ export async function duel(page: Page, mode: "campaign" | "unrelated" | "ordinar
     const hand = Array.from({ length: 7 }, (_, i) => ({ id: "A" + (i + 1), n: "Mountain",
       cid: "a3fb7228-e76b-4e96-a40e-20b5fed75685", t: "Basic Land — Mountain", o: "{T}: Add {R}." }));
     const state = { game: { id }, players: {
-      A: { life: 36, in: 1, hand, hand_n: 7, cmd: [{ id: "A0", cid: hero.id, n: hero.name }],
+      A: { life: 36, in: 1, hand, hand_n: 7, cmd: [{ id: "A0", cid: hero.id, n: hero.name, cmd: mode === "ordinary" ? 1 : 0 }],
         bf: playing || complete ? [{ id: "A8", cid: "228fbae1-423e-461d-b8c3-55786938a3cb", n: "Thermo-Alchemist",
           p: 0, q: 3, t: "Creature — Human Shaman" }] : [], turns_begun: 8 },
       B: { life: complete && !draw ? -2 : 40, in: complete && !draw ? 0 : 1, hand_n: 7,

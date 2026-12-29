@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { request } from "../api.ts";
 import { readArtworkPreview, type ArtworkPreviewWidth } from "../artworkPreview.ts";
 import { queueArtwork } from "../cardArtworkPreload.ts";
@@ -26,29 +27,86 @@ export async function preparePrint(asset: Asset) {
 
 // A short-lived handoff from the lobby. Only reuse a face after the game
 // returns the same authorized immutable revision path, appearance and width.
-export const lobbyPrints = new Map<string, Asset>();
+const lobbyPrints = new Map<string, Asset>();
 let expiry: number | undefined;
+let lobbyScope = "";
+type Warmup = { scope: string; game?: string; release: () => void };
+let warming: Warmup | undefined;
 
-export function warmLobbyPrints(room: string) {
+// Claim the same room's work in the layout phase, before the departing
+// lobby releases its passive effects. Never infer card visibility here.
+export function useLobbyPrintHandoff(room: string, guest: string, game: string, enabled: boolean) {
+  useLayoutEffect(() => {
+    const job = warming;
+    if (!enabled || !job || job.scope !== JSON.stringify([room, guest])) return;
+    job.game = game;
+    const timeout = window.setTimeout(job.release, 15_000);
+    return () => {
+      window.clearTimeout(timeout);
+      job.release();
+    };
+  }, [room, guest, game, enabled]);
+}
+
+export function takeLobbyPrints(game: string) {
+  if (!warming || warming.game !== game) return;
+  warming.release();
+  const claimed = new Map(lobbyPrints);
+  lobbyPrints.clear();
+  return claimed;
+}
+
+// The room and match return the same authorized list of full prints.
+// Classic renders the normal preview. Preserve every face, token key and
+// printing coordinate, changing only the image variant and preview width.
+export function rendererPreload(manifest: Preload, tabletop: boolean): Preload {
+  if (tabletop) return manifest;
+  return {
+    ...manifest,
+    originals: (manifest.originals ?? []).map(url => url.replace("?size=png&", "?size=normal&").replace("&preview_width=976", "")),
+    faces: manifest.faces.map(face => ({ ...face, preview_width: 488 })),
+  };
+}
+
+export function warmLobbyPrints(room: string, guest: string, tabletop = true) {
   const controller = new AbortController();
   const { signal } = controller;
   let cancel: (() => void) | undefined;
+  warming?.release();
   window.clearTimeout(expiry);
-  lobbyPrints.clear();
+  const scope = JSON.stringify([room, guest]);
+  const job: Warmup = { scope, release() {
+    if (warming !== job) return;
+    warming = undefined;
+    controller.abort();
+    cancel?.();
+    expiry = window.setTimeout(() => lobbyPrints.clear(), 60_000);
+  } };
+  warming = job;
+  if (lobbyScope !== scope) lobbyPrints.clear();
+  lobbyScope = scope;
   void request<Preload>("/api/v1/rooms/" + encodeURIComponent(room) + "/artwork/preload", { signal })
-    .then(async manifest => {
+    .then(async result => {
       if (signal.aborted) return;
+      const manifest = rendererPreload(result, tabletop);
+      // Queue the exact renderer URLs. A new seat need not download an
+      // already-authorized revision again, even when readiness toggles.
       cancel = queueArtwork(manifest.originals);
+      const faces = new Map(manifest.faces.map(face => [keyFor(face), face]));
+      for (const key of lobbyPrints.keys()) if (!faces.has(key)) lobbyPrints.delete(key);
+      const missing = [...faces.values()].filter(face => !lobbyPrints.has(keyFor(face)));
+      const limit = 64 * 1024 * 1024;
+      let bytes = [...lobbyPrints.values()].reduce((total, asset) => total + asset.src.length, 0);
       let index = 0;
-      let bytes = 0;
       async function worker() {
-        while (!signal.aborted && index < manifest.faces.length && bytes < 64 * 1024 * 1024) {
-          const face = manifest.faces[index++];
+        while (!signal.aborted && index < missing.length && bytes < limit) {
+          const face = missing[index++];
           const width = face.preview_width ?? 488;
           try {
-            const payload = await readArtworkPreview<ImagePayload>(face.path, signal, width);
+            const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+            const payload = await readArtworkPreview<ImagePayload>(face.path, deadline, width);
             const asset = previewAsset(payload, face.asset, width);
-            if (!signal.aborted && asset && asset.asset === face.asset) {
+            if (!signal.aborted && asset && asset.asset === face.asset && bytes + asset.src.length <= limit) {
               bytes += asset.src.length;
               await preparePrint(asset);
               if (!signal.aborted) lobbyPrints.set(keyFor(face), asset);
@@ -58,11 +116,7 @@ export function warmLobbyPrints(room: string) {
       }
       await Promise.all([worker(), worker()]);
     }).catch(() => { /* Warmup must never prevent a match from starting. */ });
-  return () => {
-    controller.abort();
-    cancel?.();
-    expiry = window.setTimeout(() => lobbyPrints.clear(), 60_000);
-  };
+  return () => { if (!job.game) job.release(); };
 }
 
 // The current player's own approved deck is known before play. Only reuse

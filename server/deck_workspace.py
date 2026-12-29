@@ -227,10 +227,7 @@ def _validate_commander(
     loader: DeckLoader, deck: DeckDefinition, *, as_of: date | None = None,
 ) -> tuple[list[str], list[dict[str, Any]]]:
     loader.resolve_names(deck)
-    return (
-        loader.validate_commander_deck(deck, check_legality=False),
-        loader.commander_legality_issues(deck, as_of=as_of),
-    )
+    return loader.check_commander_deck(deck, as_of=as_of)
 
 
 def _revision_view(revision: int, deck: DeckDefinition) -> dict[str, Any]:
@@ -264,7 +261,9 @@ def _check_definition(runtime, owner: str, body: WorkspaceDraft, *, coverage: bo
         if prior.to_dict() == deck.to_dict():
             checked_revision = (owner, body.previous_id)
     try:
-        issues, legality = _validate_commander(_loader(runtime), deck)
+        loader = _loader(runtime)
+        loader.resolve_names(deck)
+        issues, legality = runtime.room_rules.admission.check(loader, deck, checked_revision)
     except DeckParseError as exc:
         if not coverage:
             raise

@@ -14,6 +14,29 @@
 .cover h1 { margin: 0; font: 600 clamp(1.6rem, 4vw, 2.5rem)/1.1 Georgia, serif; }
 .cover p { margin: 0; color: #d0dfd5; font-variant-numeric: tabular-nums; }
 :global(.game-shell[data-table-preparing]) { visibility: hidden; opacity: 0; }
+.cover p { min-height: 2.6em; text-wrap: balance; }
+.seal {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 5rem;
+  aspect-ratio: 1;
+  background: #0a2424;
+  border: 1px solid #94774d;
+  border-radius: 50%;
+  box-shadow: 0 0 3rem #74b7a629;
+}
+.seal img { width: 64%; }
+.seal::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 2px solid #d6b98230;
+  border-top-color: #ffdf9f;
+  border-radius: 50%;
+  animation: orbit 1.3s linear infinite;
+}
+@keyframes orbit { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
-  .cover :global(.spinner) { animation: none; }
+  .seal::before { animation: none; }
 }

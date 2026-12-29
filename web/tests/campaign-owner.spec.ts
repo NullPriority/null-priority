@@ -11,7 +11,8 @@ test("Campaign keeps the current lobby owner through direct entry and reload", a
   await page.getByTestId("display-name").fill("Vale Runner");
   await page.getByTestId("create-guest").click();
   const profile = page.getByTestId("lobby-profile");
-  const adventure = page.getByRole("link", { name: "Commander Campaign", exact: true });
+  const adventure = page.getByRole("link", { name: "Play a bot", exact: true });
+  await expect(page.locator('a[href="#/campaign"]')).toHaveCount(0);
   await expect(profile).toBeVisible();
   await expect(adventure).toBeVisible();
   for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 768], [390, 844]]) {
@@ -28,7 +29,7 @@ test("Campaign keeps the current lobby owner through direct entry and reload", a
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await adventure.click();
+  await page.goto("/campaign");
   const account = page.getByTestId("campaign-player");
   await expect(account).toContainText("Vale Runner");
   await expect(account).toContainText("Guest");

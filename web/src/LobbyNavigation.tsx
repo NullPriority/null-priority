@@ -85,10 +85,11 @@ type Props = {
   admin: boolean;
   title: string;
   onWarmDecks: () => void;
+  showCampaign?: boolean;
   children: ReactNode;
 };
 
-export function LobbyNavigation({ community, guest, route, admin, title, onWarmDecks, children }: Props) {
+export function LobbyNavigation({ community, guest, route, admin, title, onWarmDecks, children, showCampaign }: Props) {
   const { artwork } = usePersonalModel();
   const header = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -143,7 +144,7 @@ export function LobbyNavigation({ community, guest, route, admin, title, onWarmD
       <a className="lobby-brand" href="#"><img src={nullMark} alt="" /><span>Null Priority</span></a>
       <nav aria-label="Lobby" className="np-links">
         <a href="#" aria-current={playing ? "page" : undefined}>Tables</a>
-        <a href="#/campaign">Campaign</a>
+        <a href="#/duel">Duel a bot</a>
         <a href="#/decks" onPointerEnter={onWarmDecks} onFocus={onWarmDecks}
           aria-current={isDeckRoute(route) ? "page" : undefined}>Decks</a>
         <a href="#/tutorials" aria-current={learn ? "page" : undefined}>Tutorials</a>
@@ -151,6 +152,7 @@ export function LobbyNavigation({ community, guest, route, admin, title, onWarmD
           <summary>More <span aria-hidden="true">▾</span></summary>
           <div className="np-popover">
             <strong>Play</strong>
+            {showCampaign && <a href="#/campaign">Campaign</a>}
             <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
             <a href="#/inbox" aria-current={route.kind === "inbox" ? "page" : undefined}>Inbox</a>
             <a href="#/profiles" aria-current={people ? "page" : undefined}>Find players</a>

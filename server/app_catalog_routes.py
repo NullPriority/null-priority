@@ -125,6 +125,7 @@ def register_catalog_routes(
     build_id: str,
     static_dir: Path,
     system_refresh_token: str | None,
+    show_campaign: bool = False,
 ) -> None:
     @app.get("/api/v1/health")
     async def health(request: Request) -> dict[str, str]:
@@ -151,7 +152,8 @@ def register_catalog_routes(
                 "ready": data.ready,
             },
             "browser": {
-                "served_by_server": (static_dir / "index.html").is_file()
+                "served_by_server": (static_dir / "index.html").is_file(),
+                "show_campaign": show_campaign,
             },
         }
 

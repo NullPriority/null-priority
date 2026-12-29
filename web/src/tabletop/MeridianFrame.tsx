@@ -24,6 +24,7 @@ import { useSeatReflow } from "./useSeatReflow";
 import { useTapLabels } from "./motion/useTapLabels";
 import { useAttachmentPeek } from "./scene/useAttachmentPeek";
 import { useRemovalLayout } from "./motion/useRemovalLayout";
+import { meridianCardBackImage } from "./cardBack";
 import { useMeridianAudio } from "./audio/useMeridianAudio";
 import type { CombatMotion } from "./renderingOptions";
 import type { Loadout } from "./motion/effectLibrary";
@@ -732,8 +733,13 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
               activate?.(opened, card);
               if (compact && !opened.zone && !selectingOnBoard && rail) display.showPanel("viewer");
             }}>
-            {card.art && <img key={card.art} src={card.art} alt="" draggable={false}
-              onError={commandGallery ? event => { event.currentTarget.hidden = true; } : undefined} />}
+            {(card.art || commandGallery) && <img key={card.art} src={card.art || meridianCardBackImage()} alt="" draggable={false}
+              onError={commandGallery ? event => {
+                // Keep both partner footprints stable if the remote print
+                // fails. The adjacent name and tax stay fully readable.
+                const image = event.currentTarget;
+                if (image.src !== meridianCardBackImage()) image.src = meridianCardBackImage();
+              } : undefined} />}
             {commandGallery ? <span>
               <strong>{card.name}</strong>
               {tax !== undefined && <small className={styles.commandTax}>Commander tax +{tax}</small>}

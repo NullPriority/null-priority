@@ -70,9 +70,7 @@
   box-shadow: inset .16rem 0 var(--accent);
 }
 .deck-rail-tile:focus-visible { outline-offset: -.19rem; }
-.deck-rail-art { z-index: -2; position: absolute; inset: 0; display: flex; background: linear-gradient(115deg, #253629, #1a251d); }
-.deck-rail-art img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; object-position: center 40%; }
-.deck-rail-art img[hidden] { display: none; }
+.deck-rail-art { z-index: -2; }
 .deck-rail-tile::before {
   z-index: -1;
   position: absolute;

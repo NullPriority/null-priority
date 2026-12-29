@@ -231,6 +231,24 @@ an authenticated game stream after changing the route. If verification fails,
 restore the prior `http://127.0.0.1:8000` service and its origin parameters.
 The application stays on the same runtime and data in either case.
 
+## Verify the public hostname
+
+The apex HTTP redirect uses status 308 and preserves the path and query.
+The HTTPS response rules apply only to `nullpriority.com`. Verify the
+one-day HSTS policy without preload or subdomain scope, `nosniff`, correct
+JavaScript and CSS MIME types and ordinary guest entry. The document
+policy restricts the base URL, plug-ins, framing and inline event handlers.
+API and shared-deck paths retain their own referrer and content policies.
+Check the homepage, guide, sign-in return, live game stream and artwork after
+an origin or response-rule change. Avoid replacing a stronger route policy.
+
+The domain is configured for no email. Its apex has a null MX and a
+negative SPF policy. DMARC rejects unauthenticated mail, including subdomains,
+and wildcard DKIM has an empty public key. Before enabling a mailbox,
+forwarding or a domain sender, configure the provider's routing and
+authentication records and verify alignment. The separate Outlook contact
+uses its provider's mail policy.
+
 ## Public search discovery
 
 The static lobby at `/` and the JavaScript-free player guide at `/guide.html`

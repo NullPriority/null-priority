@@ -11,6 +11,10 @@ export function materialWidth(width: number) {
   return width < 650 ? 960 : width > 2020 ? 2304 : 1536;
 }
 
+export function discardOtherTerrain(world?: World) {
+  if (retained?.world !== world) retained = undefined;
+}
+
 export function cachedPigment(world?: World) {
   return retained?.world === world ? retained : undefined;
 }
@@ -55,9 +59,12 @@ export function requestPigment(world: World, width: number, deliver: Client["del
   current.clients.add(client);
   return () => {
     current.clients.delete(client);
-    if (!current.clients.size && jobs.get(key) === current) {
-      current.worker.terminate();
-      jobs.delete(key);
-    }
+    // Allow the game to subscribe in the same commit as the lobby unmount.
+    queueMicrotask(() => {
+      if (!current.clients.size && jobs.get(key) === current) {
+        current.worker.terminate();
+        jobs.delete(key);
+      }
+    });
   };
 }

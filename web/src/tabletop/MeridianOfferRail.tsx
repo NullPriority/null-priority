@@ -290,6 +290,6 @@ function OfferButton({ entry, view, enabled, raised, selected, onActivate, onDro
 function OfferArt({ entry, view }: { entry: HandFanEntry; view: Pick<ProjectedView, "tokenArt"> }) {
   return <>
     <span className={styles.fallback}>{entry.name}</span>
-    <CardArtworkThumbnail value={entry.card} size="png" previewWidth={976} view={view} className={styles.art} />
+    <CardArtworkThumbnail handPrint={entry.zone === "cmd"} value={entry.card} size="png" previewWidth={976} view={view} className={styles.art} />
   </>;
 }

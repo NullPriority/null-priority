@@ -1,5 +1,5 @@
 import type { DeckTileData, PublicDeckSummary, SavedDeck } from "../api";
-import { cardImageUrl } from "../CardSurface";
+import { artCrop, DeckArt } from "./DeckArt";
 import { queueArtwork } from "../cardArtworkPreload";
 import { assessBracket } from "../commanderBracket";
 import { bracketLabel, deckFormatLabel } from "../DeckWorkspace";
@@ -16,16 +16,13 @@ export function DeckTile({ deck, path, selected, prepare, showWorkspace, saved }
     ? assessBracket(saved.game_changers.map(card => ({ ...card, board: "mainboard" }))) : undefined;
   const warn = check && (!deck.bracket || deck.bracket < check.minimum);
   function warm() {
-    queueArtwork((deck.commander_art ?? []).map(({ cid, name }) => cardImageUrl({ n: name, cid }, "art_crop")), "intent");
+    queueArtwork((deck.commander_art ?? []).map(artCrop), "intent");
     prepare?.();
   }
   return <a className="deck-rail-tile" href={path} aria-current={selected ? "page" : undefined}
     title={[deck.name, ...deck.commanders].join(" · ")}
     onFocus={warm} onPointerEnter={warm} onClick={showWorkspace}>
-    <div className="deck-rail-art" aria-hidden="true">
-      {deck.commander_art?.map(({ cid, name }) => <img key={cid} alt="" loading="lazy"
-        src={cardImageUrl({ n: name, cid }, "art_crop")} onError={(event) => { event.currentTarget.hidden = true; }} />)}
-    </div>
+    <DeckArt faces={deck.commander_art} className="deck-rail-art" />
     {saved && <div className="deck-tile-meta">
       <span>{saved.public ? "Public" : "Private"}</span>
       {saved.draft && <span>Rev. {saved.draft.revision}</span>}

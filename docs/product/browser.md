@@ -310,6 +310,11 @@ Open **Room rules** before starting. The host can set the Commander bracket
 and add house rules, such as a restriction on extra turns. Seated players
 can read both in the lobby. Use **Clear room rules** to reset them.
 
+In **Game setup**, the host can browse the available maps or keep the shared
+random map. The lobby shows the same selection to the other seats. Changing it
+before Start replaces the pending terrain and music. The soundtrack follows the
+map. Volume, mute, reduced motion and the 2D option stay local to each player.
+
 Choose a saved deck or enter a public deck URL. Open **Paste a deck list**
 to enter a deck name, commander, and list. Public URLs can come from Moxfield,
 Archidekt, TappedOut, MTGGoldfish, MTGTop8, or MTG.WTF. Paste the deck page
@@ -386,12 +391,12 @@ on servers configured to use OpenAI for artwork.
 
 ### Play Commander Campaign
 
-Open **Commander Campaign** from Home or visit `/campaign`. A new
+Visit `/campaign` directly. When enabled by the operator, **Commander Campaign** also appears on Home. A new
 guest chooses a name and a commander. Use **Deck & reserves** to inspect
 the starting list and **Preview a pack** to see the reveal without
 collecting anything. Choose **Begin campaign** to start *The Ember March*.
 
-- Isamaru equips a cheap commander and attacks early.
+- Sram draws cards from Equipment and Auras. Kemba turns Equipment into Cats.
 - Goreclaw develops mana for large creatures that can trample over blockers.
 - Talrand rewards well-timed instants and sorceries with flying Drakes.
 - Ayara trades creatures for cards and life swings.
@@ -473,10 +478,23 @@ make the changes yourself. Your original deck stays available either way.
 
 ### Play with Local AI
 
-Open the [local demo](../operations/local-app.md#local-commander-demo)
-as a guest. Pick a commander, inspect the list below the portraits and
-select an opponent. **1v1 duel** starts at 20 life by default and also
-offers 40. This uses the app's Commander duel profile and deck checks.
+Open **Play a bot** or visit `/duel`. Choose a featured commander, browse
+**Discover**, select **My decks** with your current account or use **Import**
+for a pasted list, text file or supported public link. Mark your commander
+in the list or enter it separately. **Choose bot deck** uses the same choices.
+Imports in this mode stay with the private table. Browsing creates no account
+or game. If you need a guest, **Start duel** creates one using the name shown.
+
+The featured lists come from the authored starter catalog. The mono-color
+lists were built offline with the commander-only deck builder and reviewed
+before inclusion. Tatyova carries forward an earlier two-color list.
+The pilot can also play unfamiliar lists that pass normal room checks.
+
+The direct duel defaults to 40 life and Navigator. Choose 20 life for a shorter
+game. To set up a pod, observe a game, or create a custom table, open
+**Four-player & observer modes** in the [local demo](../operations/local-app.md#local-commander-demo).
+That launcher's **1v1 duel** defaults to 20 life and Strategist and also
+offers 40. Both use the app's Commander duel profile and deck checks.
 The separate tournament Duel Commander ban list is outside this preset.
 
 - **Start duel** gives you seat A. Try Isamaru against Goreclaw to compare
@@ -1149,6 +1167,11 @@ practice** to start a new run. Practice games stay out of the public directory
 and competitive results.
 
 ## Use the table
+
+The opening screen waits for the selected terrain and visible cards. If a
+print is slow, choose **Play while artwork loads** after eight seconds.
+A timeout releases the controls after 30 seconds. The rest of your deck can
+continue loading during play.
 
 Open **Cmd** to see each commander with its current tax and available
 actions. At game end the summary appears over the board while recent

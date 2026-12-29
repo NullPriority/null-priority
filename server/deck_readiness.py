@@ -125,9 +125,8 @@ def _deck_format_matches(snapshot: CardDatabase, deck: DeckDefinition) -> bool:
             snapshot.lookup(entry.name, fuzzy=False)
         loader = DeckLoader(snapshot)
         expected_issues = (deck.metadata.get("format_legality") or {}).get("issues", [])
-        if loader.validate_commander_deck(deck, check_legality=False):
-            return False
-        return loader.commander_legality_issues(deck) == expected_issues
+        construction, legality = loader.check_commander_deck(deck)
+        return not construction and legality == expected_issues
     except KeyError:
         return False
 

@@ -36,6 +36,7 @@ const TutorialHub = lazy(() => import("./tutorials/TutorialHub"));
 const TutorialCourse = lazy(() => import("./tutorials/TutorialCourse"));
 const Campaign = lazy(() => import("./campaign/Campaign"));
 const LocalAiDemo = lazy(() => import("./LocalAiDemo"));
+const Duel = lazy(() => import("./Duel"));
 const warmDeckLibrary = () => { void loadDeckLibrary().catch(() => {}); };
 
 const meridianPageNames: Partial<Record<LobbyRoute["kind"], string>> = {
@@ -77,11 +78,12 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
   const [signOutProblem, setSignOutProblem] = useState("");
   const pending = useRef(false);
   const invited = route.kind === "invite";
+  const showCampaign = system?.browser?.show_campaign === true;
   const browsing = route.kind === "public" || route.kind === "watch";
   const showingAi = route.kind === "ai-games";
   const showingPlaylists = route.kind === "replay-playlists" || route.kind === "shared-replay-playlist";
   const methods = useSignInMethods();
-  const communityPage = !showingPlaylists && !["watch", "recap", "replay-chapter", "administration", "campaign"].includes(route.kind)
+  const communityPage = !showingPlaylists && !["watch", "recap", "replay-chapter", "administration", "campaign", "local-ai"].includes(route.kind)
     && !(route.kind === "tutorials" && route.course);
   const membership = useDiscordMembership(guest.guest_id, linkedMethods(guest).includes("discord"), communityPage && !signingOut);
   const browsingDecks = isDeckRoute(route);
@@ -254,8 +256,9 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
     </Suspense>;
   }
   if (route.kind === "local-ai") {
+    const Launcher = route.duel ? Duel : LocalAiDemo;
     return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
-      <LocalAiDemo key={route.difficulty} initialDifficulty={route.difficulty}
+      <Launcher meridian={meridian} key={route.difficulty} initialDifficulty={route.difficulty}
         guest={guest} onRoom={(next, code) => onRoom(next, code)}
         onExit={() => navigate.current("", true)} />
     </Suspense>;
@@ -370,7 +373,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
   </>;
   return (
     <main className="page-shell lobby-shell" data-meridian-lobby={meridian || undefined}>
-      {meridian ? <LobbyNavigation community={community} guest={guest} route={route} title={title}
+      {meridian ? <LobbyNavigation community={community} guest={guest} route={route} title={title} showCampaign={showCampaign}
         admin={hasAdministrationAccess(access)} onWarmDecks={warmDeckLibrary}>{tools}</LobbyNavigation> : <>
       <header className="lobby-header">
         <div>
@@ -395,7 +398,8 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
         <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
         {artwork && <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>}
-        <a href="#/campaign">Campaign</a>
+        <a href="#/duel">Duel a bot</a>
+        {showCampaign && <a href="#/campaign">Campaign</a>}
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/inbox" aria-current={route.kind === "inbox" ? "page" : undefined}>Inbox</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
@@ -406,7 +410,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
       {dismissReturn && route.kind === "lobby" && <div ref={setReturnSlot} className="guest-return-slot" />}
       {route.kind === "lobby" ? <div className="lobby-profile-adventure">
         <LobbyProfile />
-        <CampaignHome />
+        <CampaignHome showCampaign={showCampaign} />
       </div> : tables && !invited && <LobbyProfile />}
       {meridian && signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
       {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
@@ -451,7 +455,9 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
   );
 }
 
-export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest) => void; meridian?: boolean }) {
+export function Welcome({ onReady, meridian = false, showCampaign = false }: {
+  onReady: (guest: Guest) => void; meridian?: boolean; showCampaign?: boolean;
+}) {
   const route = parseLobbyRoute(window.location.hash);
   const invite = route.kind === "invite";
   const watch = route.kind === "watch" || route.kind === "public" || route.kind === "ai-games";
@@ -497,7 +503,7 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
             : playlist ? "Sign in to open the shared replay playlist."
             : <>Play Magic: The Gathering Commander online in a duel or with three friends.{" "}
               <a className="np-gallery-link" href="/guide.html">Player guide</a></>}</p>
-          {route.kind === "lobby" && <CampaignHome welcome />}
+          {route.kind === "lobby" && <CampaignHome welcome showCampaign={showCampaign} />}
         </div>
         <div className="stack-form entry-form">
           <SignInMethods methods={methods} disabled={joining} />

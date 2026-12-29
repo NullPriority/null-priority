@@ -123,6 +123,14 @@ image route resolves short identities against local metadata. Because opposing
 hidden cards never enter a view, they also never enter another seat's DOM or
 image-request working set.
 
+Artwork warming uses frozen deck definitions before shuffling. The server
+can populate its own image cache for all ready seats. A browser can receive
+originals for a list it submitted and local bot decks that viewer supplied
+while hosting. Spectators who did not supply those lists have no such access.
+Public-source availability is rechecked. A coordinator or analyst has no
+additional artwork permission through these endpoints. A warm image never
+changes a game observation or exposes a library position to a pilot.
+
 ## Extension rule
 
 Every new state field, choice, event, zone, semantic node, protocol schema, or

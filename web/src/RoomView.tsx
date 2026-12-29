@@ -121,9 +121,15 @@ export function RoomView({
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
   const [codexConnectionRefresh, setCodexConnectionRefresh] = useState(0);
   const mine = room.seats.find((seat) => seat.mine);
+  // Seat changes invalidate authorization. Only the authenticated manifest
+  // can name prints, including on a spectator's or an unready pilot's tab.
+  const hasDecks = room.seats.some(seat => seat.deck);
+  const printScope = hasDecks ? JSON.stringify([room.spectator, room.visibility,
+    room.seats.map(seat => [seat.seat, seat.mine, seat.guest_id, seat.local_ai, seat.ready,
+      seat.deck?.deck_id, seat.deck?.deck_list_fingerprint])]) : "";
   useEffect(() => {
-    if (meridian && mine?.ready && !room.game_id && !room.spectator) return warmLobbyPrints(room.room_id);
-  }, [meridian, room.room_id, room.game_id, room.spectator, mine?.ready, mine?.deck?.deck_id, mine?.seat]);
+    if (!room.game_id && printScope) return warmLobbyPrints(room.room_id, guest.guest_id, Boolean(meridian));
+  }, [meridian, guest.guest_id, room.room_id, room.game_id, printScope]);
   const owner = room.owner_guest_id === guest.guest_id;
   const occupiedSeats = room.seats.filter((seat) => seat.codex || seat.guest_id !== null);
   const hasOpenSeat = occupiedSeats.length < room.seat_count || occupiedSeats.some(seat => seat.codex_replaceable);
@@ -599,10 +605,10 @@ export function RoomView({
     try { return JSON.parse(localStorage.getItem("np:tabletop:v1:" + guest.guest_id) ?? "null"); }
     catch { return null; }
   }, [guest.guest_id]);
-  const environment = worldSetting(room.table_map ?? look?.environment ?? device?.environment);
-  useTableArrival(Boolean(meridian && !room.game_id && mine?.ready && !room.spectator),
+  const tableWorld = worldFor(room.room_id, worldSetting(room.table_map));
+  useTableArrival(Boolean(meridian && !room.game_id),
     import.meta.env.VITE_TABLETOP_SCENE_ENABLED !== "0" && device?.scene !== false,
-    worldFor(room.room_id, environment));
+    tableWorld, hasDecks);
 
   async function selectTableMap(value: string) {
     setBusy(true);
@@ -636,8 +642,7 @@ export function RoomView({
     {meridian && room.status === "open" && <div className="room-ready-summary">
       <strong>{occupiedSeats.length} of {room.seat_count} seats filled</strong>
       <span>{readyCount} ready</span>
-      {!owner && room.table_map && <span>Table map · {environment === "quiet" || environment === "random"
-        ? "Quiet felt" : worlds[environment].name}</span>}
+      {!owner && <span>Table map · {tableWorld ? worlds[tableWorld].name : "Quiet felt"}</span>}
     </div>}
     <RoomSeats seats={room.seats} count={room.seat_count} localFigure={localFigure} meridian={meridian}
       busy={busy} onRemove={owner ? removeSeat : undefined}
