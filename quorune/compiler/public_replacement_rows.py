@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Retain raw spans while joining closed public-state spell clauses."""
+"""Retain raw spans while grouping independent and conditional spell clauses."""
 
 from ..delayed_triggers import fixed_next_upkeep_payment_cost
 from . import regex_working_set as re
@@ -11,7 +11,65 @@ from .tap_state_templates import COMBAT_PREVENTION_ATTACKERS_UNTAP_TEMPLATE
 from .fixed_control_templates import TWO_CONTROLLER_CREATURE_TRANSFER_TEMPLATE
 
 
+def _condition_then_independent_result(rows, source_name, compile_effect):
+    """Keep the first sentence's condition off a separately owned second instruction."""
+    if not 1 <= len(rows) <= 2:
+        return None
+    kicked = len(rows) == 2 and rows[1][1].startswith("If this spell was kicked, draw ")
+    if rows[0][1].startswith("Surveil ") and " if you have no cards in hand. Then draw " in rows[0][1]:
+        if len(rows) == 2 and not rows[1][1].startswith("Plot "):
+            return None
+        index = 0
+        expected = ("fixed-resolution-public-condition-v1", "surveil", "draw-controller-v1")
+    elif kicked:
+        from ..kicker import compile_fixed_mana_kicker
+
+        line, cost, span = rows[0]
+        if compile_fixed_mana_kicker(material_line=cost, oracle_line=line, line_index=span.line - 1) is None:
+            return None
+        index = 1
+        expected = ("fixed-kicked-spell-condition-v1", "draw", "public-query-damage-amount-v1")
+    else:
+        return None
+
+    from ..native_rules import native
+
+    line, material, span = rows[index]
+    pair = native.split_fixed_effect_sentences(material)
+    if pair is None or not line.startswith(material):
+        return None
+    first, last = pair
+    if kicked:
+        from ..rules.source_references import SourceReferenceSpec
+
+        subject, _, amount = last.partition(" deals damage to target creature or planeswalker ")
+        if amount != "equal to the number of cards in your hand." or not SourceReferenceSpec(source_name).matches(subject):
+            return None
+    body = last.removeprefix("Then ")
+    condition, effects, schema, _ = compile_effect(first, card_name=source_name)
+    if schema is not None or len(effects) != 1 or effects[0].get("op") != "apply_if_public_condition":
+        return None
+    children = effects[0].get("effects", ())
+    if len(children) != 1:
+        return None
+    result, instructions, targets, _ = compile_effect(body, card_name=source_name)
+    if len(instructions) != 1 or (condition, children[0].get("op"), result) != expected:
+        return None
+    if kicked != (targets is not None) or (targets is not None and targets.get("count") != 1):
+        return None
+
+    offset = len(material) - len(last)
+    return [
+        *rows[:index],
+        (first, first, SourceSpan(span.start, span.start + len(first), span.line)),
+        (line[offset:], body, SourceSpan(span.start + offset, span.end, span.line)),
+        *rows[index + 1:],
+    ]
+
+
 def public_replacement_material_rows(rows, *, oracle_text, source_name, compile_effect):
+    if split := _condition_then_independent_result(rows, source_name, compile_effect):
+        return split
     if len(rows) == 2 and rows[1][1].casefold().startswith("if x is "):
         from ..rules.announced_x_damage_protection import TEMPLATE as PROTECTED_DAMAGE_TEMPLATE
 

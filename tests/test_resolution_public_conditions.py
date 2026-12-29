@@ -22,6 +22,7 @@ from scripts.build_test_database import build_fixture_database
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ResolutionPublicConditionCompilerTests(unittest.TestCase):
@@ -1642,6 +1643,423 @@ class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
         self.replay(game, load=True)
+
+
+class ConditionalFirstInstructionTests(InheritedNativeFixture, unittest.TestCase):
+    # CR 608.2b–c, 701.25, 702.33, 702.170. Only the first instruction is conditional.
+    CARDS = (
+        {
+            "oracle_id": "a9471b33-b5b0-408a-9900-6964e5fe42da", "name": "Plan the Heist",
+            "mana_cost": "{2}{U}{U}", "type_line": "Sorcery",
+            "oracle_text": (
+                "Surveil 3 if you have no cards in hand. Then draw three cards. (To surveil 3, look at the "
+                "top three cards of your library, then put any number of them into your graveyard and the "
+                "rest on top of your library in any order.)\n"
+                "Plot {3}{U} (You may pay {3}{U} and exile this card from your hand. Cast it as a sorcery "
+                "on a later turn without paying its mana cost. Plot only as a sorcery.)"
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2024-04-19", "colors": ["U"], "color_identity": ["U"],
+            "keywords": ["Surveil", "Plot"], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "legal", "standardbrawl": "legal",
+                "timeless": "legal", "tlr": "not_legal", "vintage": "legal",
+            },
+            "faces": [], "cmc": 4.0,
+        },
+        {
+            "oracle_id": "d6afb1a9-c9ed-4a56-ba7d-700ab71f2e0d", "name": "Fires of Victory",
+            "mana_cost": "{1}{R}", "type_line": "Instant",
+            "oracle_text": (
+                "Kicker {2}{U} (You may pay an additional {2}{U} as you cast this spell.)\n"
+                "If this spell was kicked, draw a card. Fires of Victory deals damage to target creature or "
+                "planeswalker equal to the number of cards in your hand."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2022-09-09", "colors": ["R"], "color_identity": ["R", "U"], "keywords": ["Kicker"],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal",
+                "standardbrawl": "not_legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+            },
+            "faces": [], "cmc": 2.0,
+        },
+    )
+    RULINGS = (
+        ("a9471b33-b5b0-408a-9900-6964e5fe42da", (
+            ("2024-04-12",
+             "Exiling a card using its plot ability is a special action. Once you announce you\u2019re "
+             "taking that action, no other player can respond by trying to remove that card from your "
+             "hand."),
+            ("2024-04-12",
+             "If a plotted card has {X} in its mana cost, you must choose 0 as the value of X when "
+             "casting it without paying its mana cost."),
+            ("2024-04-12",
+             "If you\u2019re casting a plotted card from exile without paying its mana cost, you "
+             "can\u2019t choose to cast it for any other alternative costs. You can, however, pay "
+             "additional costs, such as kicker costs. If the plotted card has any mandatory additional "
+             "costs, those must still be paid to cast the spell."),
+            ("2024-04-12",
+             "Plot abilities are written \u201cPlot [cost],\u201d which means \u201cAny time you have "
+             "priority during your main phase while the stack is empty, you may pay [cost] and exile "
+             "this card from your hand. It becomes plotted.\u201d"),
+            ("2024-04-12",
+             "You can\u2019t cast a plotted card on the same turn it became plotted. On any future "
+             "turn, you may cast that card from exile without paying its mana cost during your main "
+             "phase while the stack is empty."),
+            ("2024-04-12",
+             "You\u2019ll only surveil 3 if you have no cards in hand when Plan the Heist resolves, "
+             "but you\u2019ll still draw three cards either way."),
+        )),
+        ("d6afb1a9-c9ed-4a56-ba7d-700ab71f2e0d", (
+            ("2022-09-09",
+             "You will draw a card only if Fires of Victory was kicked, but it will deal damage to the "
+             "target creature or planeswalker whether it was kicked or not."),
+            ("2024-11-08",
+             "If a card or token enters as a copy of a permanent, the new permanent isn't kicked, even "
+             "if the original was."),
+            ("2024-11-08",
+             "If a spell's kicker cost was paid, the spell is \"kicked.\""),
+            ("2024-11-08",
+             "If you copy a kicked spell on the stack, the copy is also kicked. If the copied spell is "
+             "a permanent spell, the token the copy of that spell becomes when it enters is also "
+             "kicked."),
+            ("2024-11-08",
+             "If you put a permanent with a kicker ability onto the battlefield without casting it, "
+             "you can't kick it."),
+            ("2024-11-08",
+             "The kicker ability doesn't let you pay a kicker cost more than once."),
+            ("2024-11-08",
+             "To determine a spell's total cost, start with the mana cost (or an alternative cost if "
+             "another card's effect allows you to pay one instead), add any cost increases (such as "
+             "kicker), then apply any cost reductions. The spell's mana value remains unchanged, no "
+             "matter what the total cost to cast it was."),
+        )),
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        originals = folder / "conditional-first.json"
+        originals.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cls.CARDS,
+            "rulings": [
+                {"oracle_id": oracle_id, "source": "wotc", "published_at": date, "comment": comment}
+                for oracle_id, entries in cls.RULINGS for date, comment in entries
+            ],
+        }), encoding="utf-8")
+        path = folder / "conditional-first.sqlite3"
+        build_fixture_database([
+            originals,
+            write_fixture_card_subset(fixtures, folder, "bound-effect-program-cards.json",
+                                      {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body", "Unsummon"}),
+            write_fixture_card_subset(fixtures, folder, "public-history-query-cards.json", {"Island"}),
+            write_fixture_card_subset(fixtures, folder, "all-player-turn-rule-cards.json", {"Twincast", "Mountain"}),
+            write_fixture_card_subset(fixtures, folder, "public-condition-self-replacement-cards.json",
+                                      {"Generic Public Replacement Chandra"}),
+        ], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Conditional first instructions")
+
+    def test_separate_spans_and_bound_results_preserve_plot_and_kicker(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.query_effect_amount_model import PublicQueryAmountSpec
+        from test_controller_creature_keyword_absence import register_card
+
+        for name, keyword, price, child, tail in (
+            ("Plan the Heist", "plot", "{3}{U}", "surveil", "draw"),
+            ("Fires of Victory", "kicker", "{2}{U}", "draw", "damage"),
+        ):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                nodes = ir.faces[0].nodes
+                self.assertEqual(3, len(nodes))
+                for node in nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                special, = (node for node in nodes if node.kind == "keyword_ability")
+                first, second = (node for node in nodes if node.kind == "spell_ability")
+                self.assertEqual(first.span.line, second.span.line)
+                self.assertEqual(card.oracle_text.splitlines()[first.span.line - 1], first.text + " " + second.text)
+                self.assertEqual(price, special.handlers[0]["lifecycle" if keyword == "plot" else "kicker"]["cost_text"])
+                self.assertIn(RESOLUTION_CONDITION_CAPABILITY, first.capability_dependencies)
+                self.assertIsNone(first.target_schema)
+                binding, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                program, = (p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "resolve")
+                guard, unconditional = program.effects
+                self.assertEqual("apply_if_public_condition", guard["op"])
+                self.assertEqual([child], [effect["op"] for effect in guard["effects"]])
+                self.assertEqual(tail, unconditional["op"])
+                self.assertEqual(second.target_schema, program.target_schema)
+                if keyword == "plot":
+                    self.assertEqual(("controller_hand_count_at_most", 0),
+                                     (guard["condition"]["kind"], guard["condition"]["amount"]))
+                    self.assertEqual((3, 3), (guard["effects"][0]["count"], unconditional["count"]))
+                    self.assertIsNone(program.target_schema)
+                else:
+                    self.assertEqual("$context.kicked", guard["cast_fact"])
+                    self.assertEqual(1, guard["effects"][0]["count"])
+                    self.assertEqual(["creature", "planeswalker"], program.target_schema["types_any"])
+                    self.assertEqual(1, program.target_schema["count"])
+                    self.assertIn("quantity_expression.public_query_effect_amount", second.capability_dependencies)
+                    amount = PublicQueryAmountSpec.from_dict(unconditional["amount"])
+                    self.assertEqual(("hand",), amount.quantity.query.zones)
+
+    def test_unsupported_conditions_or_followups_keep_the_full_card_unresolved(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        for name, changes in (
+            ("Plan the Heist", (("no cards in hand", "no creature cards in hand"),
+                                ("Then draw three cards.", "Then draw three cards if you do."),
+                                ("Then draw three cards.", "Then draw three cards. Rewrite the game."))),
+            ("Fires of Victory", (("If this spell was kicked", "If this spell was kicked twice"),
+                                  ("Fires of Victory deals", "Another source deals"),
+                                  ("cards in your hand.", "cards in your hand this way."))),
+        ):
+            record = self.db.lookup(name, fuzzy=False)
+            for old, new in changes:
+                with self.subTest(name=name, changed=new):
+                    altered = replace(record, oracle_text=record.oracle_text.replace(old, new, 1))
+                    ir = compile_oracle_card(altered, capability_registry=self.registry,
+                                             capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+                    self.assertTrue(ir.material_residuals)
+
+    def clear_hand(self, game, seat="A"):
+        for card_id in tuple(game.state.players[seat].zones["hand"]):
+            game.engine.move_card(card_id, "library", log=False)
+
+    def lands(self, game, seat, *names):
+        return [self.add(game.engine, name, seat=seat, ref=f"land-{seat}-{i}") for i, name in enumerate(names)]
+
+    def reloaded(self, game):
+        expected = authoritative_state_hash(game.state)
+        resumed = self.replay(game, load=True)
+        self.assertEqual(expected, authoritative_state_hash(resumed.state))
+        return resumed
+
+    def assert_private(self, game, actor, card_ids):
+        for viewer in (*("pilot:" + seat for seat in "ABCD" if seat != actor), "spectator"):
+            packet = json.dumps(game.packet(viewer, full=True))
+            for card_id in card_ids:
+                self.assertNotIn(game.state.cards[card_id].ref, packet)
+
+    def test_surveil_checks_the_hand_at_resolution_and_only_then_draws_three(self):
+        for index, mode in enumerate(("nonempty", "empty", "last card in response")):
+            with self.subTest(mode=mode):
+                game = self.session(608204100 + index)
+                self.clear_hand(game)
+                spell = self.add(game.engine, "Plan the Heist", zone="hand")
+                if mode != "empty":
+                    response = self.add(game.engine, "Unsummon", zone="hand")
+                target = self.add(game.engine, "Generic Bound Body", seat="B")
+                self.lands(game, "A", *("Island",) * 5)
+                scenario.prepare_checkpoint(self, game, spell)
+                self.cast(game, "A", spell)
+                if mode == "last card in response":
+                    self.cast(game, "A", response, [target.ref])
+                    self.resolve_top(game)
+                hand = set(game.state.players["A"].zones["hand"])
+                top = list(reversed(game.state.players["A"].zones["library"][-4:]))
+                pending = self.resolve(game)
+                if mode == "nonempty":
+                    self.assertIsNone(pending)
+                    draws = top[:3]
+                else:
+                    self.assertFalse(hand)
+                    self.assertEqual("semantic.choice", pending.kind)
+                    refs = [game.state.cards[card_id].ref for card_id in top]
+                    schema = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
+                    self.assertEqual(refs[:3], schema["legal_refs"])
+                    self.assert_private(game, "A", top[:3])
+                    command = {"action_id": "choose", "cards": {"top": [refs[2], refs[0]], "graveyard": [refs[1]]}}
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                        "action_id": "choose", "cards": {"top": refs[:2], "graveyard": [refs[3]]},
+                    })
+                    game = self.reloaded(game)
+                    scenario.accepted_action(self, game.act, "pilot:A", command)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[top[1]].zone)
+                    draws = [top[2], top[0], top[3]]
+                self.assertEqual(hand | set(draws), set(game.state.players["A"].zones["hand"]))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assert_private(self.reloaded(game), "A", draws)
+
+    def test_plot_is_a_special_action_with_a_later_free_main_phase_cast(self):
+        game = self.session(608204110)
+        for seat in "ABCD":
+            self.clear_hand(game, seat)
+        spell = self.add(game.engine, "Plan the Heist", zone="hand")
+        lands = self.lands(game, "A", "Island", "Mountain", "Mountain", "Mountain")
+        scenario.prepare_checkpoint(self, game, spell)
+
+        def offers():
+            rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            return [row for row in rows if row.get("card") == game.state.cards[spell.object_id].ref]
+
+        stage, = [row for row in offers() if row.get("action") == "stage_cast_lifecycle"]
+        command = {"action_id": stage["id"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertFalse(game.state.stack)
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        plotted = game.state.cards[spell.object_id]
+        self.assertEqual("exile", plotted.zone)
+        self.assertFalse(plotted.face_down)
+        self.priority(game, "A")
+        self.assertFalse(offers())
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "cast:" + plotted.ref, "cost_option": "plot", "pay": "auto",
+        })
+        game = self.reloaded(game)
+        for seat in "BCDA":
+            self.until(game, lambda s: s.state.active_player == seat and s.state.phase == "precombat_main")
+            self.priority(game, "A")
+            if seat != "A":
+                self.assertFalse(offers())
+        cast, = [row for row in offers() if row.get("action") == "cast"]
+        option, = cast["cost_options"]
+        self.assertEqual("plot", option["id"])
+        self.assertEqual(0, sum(option["requirements"].values()))
+        hand = len(game.state.players["A"].zones["hand"])
+        self.assertGreater(hand, 0)
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": cast["id"], "cost_option": "plot", "pay": "auto",
+        })
+        self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + 3, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.reloaded(game)
+
+    def cast_hand_damage(self, game, spell, target, *, kicked):
+        self.priority(game, "A")
+        action = self.action(game, "A", spell)
+        options = {option["id"]: option for option in action["cost_options"]}
+        self.assertEqual({"normal", "kicked"}, set(options))
+        for mode, expected in (("normal", {"R": 1, "GENERIC": 1}), ("kicked", {"R": 1, "U": 1, "GENERIC": 3})):
+            self.assertEqual(expected, {k: v for k, v in options[mode]["requirements"].items() if v})
+        command = {"action_id": action["id"], "cost_option": "kicked" if kicked else "normal",
+                   "targets": [target.ref], "pay": "auto"}
+        for targets in ([], ["B"], [target.ref, target.ref]):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": targets})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        cast, = game.state.stack
+        self.assertIs(kicked, cast.context["kicked"])
+        self.assertEqual([target.ref], cast.targets)
+        return cast.ref
+
+    def test_damage_uses_the_current_hand_after_the_conditional_draw(self):
+        cases = (
+            (False, False, False, 0), (False, False, False, 1), (False, False, True, 1),
+            (True, False, False, 1), (True, True, False, 1),
+        )
+        for index, (kicked, walker, respond, held) in enumerate(cases):
+            with self.subTest(kicked=kicked, walker=walker, respond=respond, held=held):
+                game = self.session(608204120 + index)
+                self.clear_hand(game)
+                spell = self.add(game.engine, "Fires of Victory", zone="hand")
+                if held:
+                    self.add(game.engine, "Island", zone="hand", ref="held-card")
+                if respond:
+                    answer = self.add(game.engine, "Unsummon", zone="hand")
+                    other = self.add(game.engine, "Generic Bound Body", seat="C", ref="returned-body")
+                target = self.add(game.engine, "Generic Public Replacement Chandra" if walker else "Generic Bound Body",
+                                  seat="B", ref="damage-recipient")
+                if walker:
+                    target.counters["loyalty"] = 4
+                lands = self.lands(game, "A", "Mountain", "Island", "Island", "Island", "Island")
+                scenario.prepare_checkpoint(self, game, spell)
+                self.cast_hand_damage(game, spell, target, kicked=kicked)
+                self.assertEqual(5 if kicked else 2, sum(game.state.cards[c.object_id].tapped for c in lands))
+                if respond:
+                    self.cast(game, "A", answer, [other.ref])
+                    self.resolve_top(game)
+                hand = set(game.state.players["A"].zones["hand"])
+                self.assertEqual(held, len(hand))
+                game = self.reloaded(game)
+                self.assertIsNone(self.resolve(game))
+                drawn = set(game.state.players["A"].zones["hand"]) - hand
+                self.assertEqual(int(kicked), len(drawn))
+                current = game.state.cards[target.object_id]
+                self.assertEqual(held + int(kicked),
+                                 4 - current.counters["loyalty"] if walker else current.marked_damage)
+                self.assert_private(self.reloaded(game), "A", drawn)
+
+    def test_departed_sole_target_suppresses_even_the_paid_draw(self):
+        game = self.session(608204130)
+        spell = self.add(game.engine, "Fires of Victory", zone="hand")
+        target = self.add(game.engine, "Generic Bound Body", seat="B")
+        response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        lands = self.lands(game, "A", "Mountain", "Island", "Island", "Island", "Island")
+        self.lands(game, "B", "Island")
+        scenario.prepare_checkpoint(self, game, spell, response)
+        self.cast_hand_damage(game, spell, target, kicked=True)
+        hand = set(game.state.players["A"].zones["hand"])
+        self.cast(game, "B", response, [target.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        game = self.reloaded(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand, set(game.state.players["A"].zones["hand"]))
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.reloaded(game)
+
+    def test_copy_keeps_kicker_but_reads_its_own_controller_hand_and_target(self):
+        game = self.session(608204140)
+        for seat, count in (("A", 1), ("B", 3)):
+            self.clear_hand(game, seat)
+            for i in range(count):
+                self.add(game.engine, "Island", seat=seat, zone="hand", ref=f"held-{seat}-{i}")
+        spell = self.add(game.engine, "Fires of Victory", zone="hand")
+        copy_spell = self.add(game.engine, "Twincast", seat="B", zone="hand")
+        first = self.add(game.engine, "Generic Bound Body", seat="C", ref="original-target")
+        second = self.add(game.engine, "Generic Bound Body", seat="D", ref="copy-target")
+        self.lands(game, "A", "Mountain", "Island", "Island", "Island", "Island")
+        self.lands(game, "B", "Island", "Island")
+        scenario.prepare_checkpoint(self, game, spell, copy_spell)
+        original = self.cast_hand_damage(game, spell, first, kicked=True)
+        self.cast(game, "B", copy_spell, [original])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        command = {"action_id": "choose", "targets": [second.ref]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        scenario.accepted_action(self, game.act, "pilot:B", command)
+        copied, = (item for item in game.state.stack if item.kind == "spell_copy")
+        self.assertIs(True, copied.context["kicked"])
+        self.assertEqual(("B", [second.ref]), (copied.controller, copied.targets))
+        hands = {seat: set(game.state.players[seat].zones["hand"]) for seat in "AB"}
+        game = self.reloaded(game)
+        self.resolve_top(game)
+        self.assertEqual(4, game.state.cards[second.object_id].marked_damage)
+        self.assertEqual(0, game.state.cards[first.object_id].marked_damage)
+        self.assertEqual(hands["A"], set(game.state.players["A"].zones["hand"]))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[first.object_id].marked_damage)
+        for seat, hand in hands.items():
+            drawn = set(game.state.players[seat].zones["hand"]) - hand
+            self.assertEqual(1, len(drawn))
+            self.assert_private(game, seat, drawn)
+        self.reloaded(game)
 
 
 class EntryUntapSubtypeCounterTests(InheritedNativeFixture, unittest.TestCase):
