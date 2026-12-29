@@ -387,3 +387,265 @@ class PerPlayerQueryDamageNativeTests(InheritedNativeFixture,unittest.TestCase):
             registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             for name in ORIGINALS:self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status,name)
             self.assertEqual('exact',compile_oracle_card(record('Draw a card.'),capability_registry=registry,capability_profile='commander_review').status)
+
+
+_FLYING_DAMAGE_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "c593f66d-0e9a-4d46-a9c6-ac7a70bf17ea",
+            "name": "Wing Storm",
+            "mana_cost": "{2}{G}",
+            "type_line": "Sorcery",
+            "oracle_text": (
+                "Wing Storm deals damage to each player equal to twice the number of creatures that "
+                "player controls with flying."
+            ),
+            "power": None,
+            "toughness": None,
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2000-06-05",
+            "colors": ["G"],
+            "color_identity": ["G"],
+            "keywords": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "legal", "vintage": "legal",
+            },
+            "faces": [],
+            "cmc": 3.0,
+        },
+        {
+            "oracle_id": "e9da499c-fa43-4e94-8395-5c030ff39502",
+            "name": "Price of Progress",
+            "mana_cost": "{1}{R}",
+            "type_line": "Instant",
+            "oracle_text": (
+                "Price of Progress deals damage to each player equal to twice the number of nonbasic "
+                "lands that player controls."
+            ),
+            "power": None,
+            "toughness": None,
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2010-11-08",
+            "colors": ["R"],
+            "color_identity": ["R"],
+            "keywords": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "banned", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "banned", "paupercommander": "legal", "penny": "legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "banned", "vintage": "legal",
+            },
+            "faces": [],
+            "cmc": 2.0,
+        },
+    ],
+    "rulings": [],
+}
+
+
+class PerPlayerFlyingDamageTests(InheritedNativeFixture, unittest.TestCase):
+    start = PerPlayerQueryDamageNativeTests.start
+    lives = PerPlayerQueryDamageNativeTests.lives
+    finish = PerPlayerQueryDamageNativeTests.finish
+    reject = PerPlayerQueryDamageNativeTests.reject
+
+    @classmethod
+    def setUpClass(cls):
+        from native_database_fixture import finish_native_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        pool = json.loads((ROOT / "tests/fixtures/shared-card-records.json").read_bytes())["cards"]
+        names = ("Isamaru, Hound of Konda", "Plains", "Island", "Mountain", "Forest", "Wastes",
+                 "Darksteel Citadel", "Grizzly Bears", "Giant Spider", "Wind Drake", "Ornithopter",
+                 "Jump", "Reverberate", "Counterspell")
+        cards = [*_FLYING_DAMAGE_FIXTURE["cards"], *(pool[name] for name in names)]
+        fixture = root / "flying-damage.json"
+        fixture.write_text(json.dumps({**_FLYING_DAMAGE_FIXTURE, "cards": cards}), encoding="utf-8")
+        path = root / "flying-damage.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_native_database(cls, path, deck_name="Per-player flying damage")
+
+    def test_exact_spell_and_raw_live_count_require_their_own_authorities(self):
+        from quorune.card_programs.descriptor_requirements import typed_result_amount_runtime_dependencies
+        from quorune.live_battlefield_quantity_model import LIVE_BATTLEFIELD_QUANTITY_CAPABILITY, LiveBattlefieldQuantitySpec
+        from quorune.rules.per_player_query_damage import per_player_query_damage_program_dependencies
+        from scripts.build_test_database import _card_payload
+        from test_controller_creature_keyword_absence import register_card
+
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for expected in _FLYING_DAMAGE_FIXTURE["cards"]:
+            name = expected["name"]
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(expected, {**_card_payload(record), "faces": list(record.faces)})
+                self.assertEqual([], self.db.rulings(record))
+                ir = compile_oracle_card(record, **profile)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual(record.oracle_text, node.text)
+                report, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+                self.assertEqual("capability_closed", report["trust_basis"])
+                program, = (p for p in semantics.programs_for_oracle(record.oracle_id) if CAP in p.capability_dependencies)
+                self.assertEqual(("resolve", "stack", None), (program.event, program.active_zone, program.target_schema))
+                effect, = program.effects
+                amount = Spec.from_dict(effect["amount"])
+                self.assertEqual((Relation.ALL, 2), (amount.relation, amount.amount.coefficient))
+                required = {CAP, "damage.batch.fixed_set", "quantity_expression.public_query_effect_amount"}
+                if name == "Wing Storm":
+                    required.add(LIVE_BATTLEFIELD_QUANTITY_CAPABILITY)
+                    expected_query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                                     keywords_all=("flying",))
+                    self.assertEqual(LiveBattlefieldQuantitySpec("source_controller", expected_query),
+                                     amount.amount.quantity)
+                    self.assertIn(LIVE_BATTLEFIELD_QUANTITY_CAPABILITY,
+                                  typed_result_amount_runtime_dependencies(program.effects))
+                else:
+                    self.assertIsInstance(amount.amount.quantity, CharacteristicQuantitySpec)
+                    self.assertEqual(("basic",), amount.amount.quantity.query.excluded_supertypes)
+                    self.assertNotIn(LIVE_BATTLEFIELD_QUANTITY_CAPABILITY, program.capability_dependencies)
+                self.assertTrue(required <= set(node.capability_dependencies))
+                self.assertTrue(required <= set(per_player_query_damage_program_dependencies(program)))
+                for capability in sorted(required):
+                    deps = tuple(key for key in program.capability_dependencies if key != capability)
+                    missing = replace(program, coverage=(), capability_dependencies=deps,
+                                      capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                    bound = bind_semantic_program_runtime(missing, capability_registry=self.registry,
+                                                          profile="commander_review")
+                    self.assertFalse(bound["strict"])
+                    self.assertIn("capability:undeclared_runtime_dependency:" + capability, bound["blockers"])
+
+    def test_flying_count_rejects_changed_recipients_qualifiers_and_stale_bindings(self):
+        record = self.db.lookup("Wing Storm", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        text = record.oracle_text
+        for old, new in (
+            ("Wing Storm", "Another Source"), ("each player", "each opponent"), ("twice ", ""),
+            ("that player controls", "that player owns"), ("creatures", "permanents"),
+            ("with flying", "without flying"), ("flying", "flying or reach"),
+            ("flying.", "flying. Draw a card."),
+        ):
+            with self.subTest(change=new):
+                changed = text.replace(old, new)
+                self.assertIsNone(per_player_query_damage_template(
+                    changed, source_name=record.name, compile_fixed=lambda body: _effect_template(body, card_name=record.name)))
+        with patch("quorune.compiler.live_battlefield_quantities.resolution_quantity", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
+            self.assertEqual("exact", compile_oracle_card(self.db.lookup("Price of Progress"), **profile).status)
+        effect, = compile_oracle_card(record, **profile).faces[0].nodes[0].effects
+        original = Spec.from_dict(effect["amount"])
+        quantity = original.amount.quantity
+        for changed in (
+            replace(quantity, controller_relation="any"), replace(quantity, controller_relation="source_opponents"),
+            replace(quantity, exclude_source=True), replace(quantity, query=replace(quantity.query, tapped=True)),
+            replace(quantity, query=replace(quantity.query, keywords_all=("reach",))),
+        ):
+            with self.assertRaises(ValueError):
+                Spec(replace(original.amount, quantity=changed), Relation.ALL)
+        with self.assertRaises(ValueError):
+            Spec(original.amount, Relation.OPPONENTS)
+        with self.assertRaises(ValueError):
+            Spec(replace(original.amount, coefficient=1), Relation.ALL)
+        with self.assertRaises(ValueError):
+            Spec(PublicQueryAmountSpec(quantity, schema_version=2, binding_id="shared"), Relation.ALL)
+
+    def test_copy_and_original_each_count_current_flyers_in_one_apnap_batch(self):
+        import quorune.fixed_damage_set as owner
+
+        game, private = self.start(718041)
+        game.state.config.semantic_policy = "trusted_only"
+        storm = self.add(game.engine, "Wing Storm", seat="D", zone="hand")
+        copy = self.add(game.engine, "Reverberate", zone="hand")
+        jump = self.add(game.engine, "Jump", seat="B", zone="hand")
+        for i, seat in enumerate("DDDAA"):
+            self.add(game.engine, "Forest" if seat == "D" else "Mountain", seat=seat, ref=f"payment-{i}")
+        island = self.add(game.engine, "Island", seat="B")
+        for seat in "ACD":
+            flyer = self.add(game.engine, "Wind Drake", seat=seat, ref=f"drake-{seat}")
+            flyer.tapped = seat == "A"
+        borrowed = self.add(game.engine, "Ornithopter", seat="D")
+        game.engine.change_control(borrowed.object_id, "A", reason="Borrowed flyer")
+        ground = self.add(game.engine, "Grizzly Bears", seat="B")
+        self.add(game.engine, "Giant Spider", seat="B")
+        scenario.prepare_checkpoint(self, game, storm, copy, jump, actor="D", active="D")
+        self.reject(game, "A", {"action_id": "cast:" + storm.ref, "pay": "auto"})
+        self.reject(game, "D", {"action_id": "cast:" + storm.ref, "targets": ["B"], "pay": "auto"})
+        self.cast(game, "D", storm)
+        self.cast(game, "A", copy, [game.state.stack[-1].ref])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertEqual([("spell", "D"), ("spell_copy", "A")],
+                         [(item.kind, item.controller) for item in game.state.stack])
+        self.assertTrue(all(not item.targets for item in game.state.stack))
+        self.assertEqual("A", game.state.cards[borrowed.object_id].controller)
+
+        original = owner.resolve_damage_batch
+        batches = []
+
+        def observe(host, proposals, **options):
+            proposals = tuple(proposals)
+            batches.append([(p.effect_controller, p.recipient.ref, p.amount) for p in proposals])
+            return original(host, proposals, **options)
+
+        with patch.object(owner, "resolve_damage_batch", observe):
+            self.resolve_top(game)
+        self.assertEqual([[("A", "D", 2), ("A", "A", 4), ("A", "C", 2)]], batches)
+        self.assertEqual([36, 40, 38, 38], self.lives(game))
+        self.priority(game, "B")
+        self.reject(game, "B", {"action_id": "cast:" + jump.ref, "targets": [island.ref], "pay": "auto"})
+        self.cast(game, "B", jump, [ground.ref])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIn("flying", game.engine._combat_keywords(game.state.cards[ground.object_id]))
+        with patch.object(owner, "resolve_damage_batch", observe):
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, len(batches))
+        self.assertEqual([("D", "D", 2), ("D", "A", 4), ("D", "B", 2), ("D", "C", 2)], batches[1])
+        self.assertEqual([32, 38, 36, 36], self.lives(game))
+        self.assertEqual("graveyard", game.state.cards[storm.object_id].zone)
+        self.assertNotIn(private.ref, json.dumps(game.packet("spectator", full=True)))
+        self.finish(game, private)
+
+    def test_zero_flyers_and_nonbasic_lands_are_distinct_live_counts(self):
+        game, private = self.start(718042)
+        game.state.config.semantic_policy = "trusted_only"
+        storm = self.add(game.engine, "Wing Storm", zone="hand")
+        price = self.add(game.engine, "Price of Progress", seat="D", zone="hand")
+        lands = [self.add(game.engine, "Forest", ref=f"storm-land-{i}") for i in range(3)]
+        for i in range(2):
+            self.add(game.engine, "Mountain", seat="D", ref=f"price-land-{i}")
+        self.add(game.engine, "Giant Spider", seat="B")
+        self.add(game.engine, "Darksteel Citadel", seat="C")
+        self.add(game.engine, "Wastes", seat="C")
+        scenario.prepare_checkpoint(self, game, storm, price)
+        self.cast(game, "A", storm)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[card.object_id].tapped for card in lands))
+        self.assertEqual([40] * 4, self.lives(game))
+        self.assertFalse(tuple(game.engine._current_turn_history("damage")))
+        self.assertEqual("graveyard", game.state.cards[storm.object_id].zone)
+        self.cast(game, "D", price)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 40, 38, 40], self.lives(game))
+        self.finish(game, private)

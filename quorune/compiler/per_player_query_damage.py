@@ -3,15 +3,27 @@ from . import regex_working_set as re
 from .query_characteristic_templates import query_characteristic_quantity
 from ..query_effect_amount_model import PublicQueryAmountSpec
 from ..fixed_damage_set_model import PlayerDamageRelation
-from ..per_player_query_damage_model import PerPlayerQueryDamageSpec,PER_PLAYER_QUERY_DAMAGE_MECHANIC
+from ..per_player_query_damage_model import (
+    CONTROLLED_FLYING_CREATURE_COUNT, PerPlayerQueryDamageSpec, PER_PLAYER_QUERY_DAMAGE_MECHANIC,
+)
 from ..rules.source_references import SourceReferenceSpec
 
 
 def per_player_query_damage_template(text,*,source_name,compile_fixed):
     match=re.fullmatch(r'(?P<source>.+?) deals damage to each (?P<players>player|opponent) equal to '
-        r'(?P<twice>twice )?the number of (?P<objects>.+?) (?:they control|that player controls)\.',text.strip(),re.I)
+        r'(?P<twice>twice )?the number of (?P<objects>.+?) (?P<control>they control|that player controls)'
+        r'(?P<flying> with flying)?\.',text.strip(),re.I)
     if match is None or not SourceReferenceSpec(source_name).matches(match['source']):return None
-    quantity=query_characteristic_quantity(match['objects']+' you control',source_name=source_name)
+    if match["flying"]:
+        from .live_battlefield_quantities import resolution_quantity
+
+        if match["objects"].casefold() != "creatures" or match["control"].casefold() != "that player controls":
+            return None
+        quantity = resolution_quantity("creatures you control with flying", source_name=source_name)
+        if quantity != CONTROLLED_FLYING_CREATURE_COUNT:
+            return None
+    else:
+        quantity=query_characteristic_quantity(match['objects']+' you control',source_name=source_name)
     if quantity is None:return None
     relation=PlayerDamageRelation.ALL if match['players'].casefold()=='player' else PlayerDamageRelation.OPPONENTS
     try:spec=PerPlayerQueryDamageSpec(PublicQueryAmountSpec(quantity,2 if match['twice'] else 1),relation)

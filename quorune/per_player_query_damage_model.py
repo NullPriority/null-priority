@@ -1,15 +1,19 @@
 """Explicit resolution-time public quantities for one heterogeneous player batch."""
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from .announced_damage import AllocatedDamageRecipient
 from .characteristic_fragments import CharacteristicQuantitySpec,CharacteristicQuantityScope,CharacteristicQuantityReduction
 from .fixed_damage_set_model import PlayerDamageRelation
+from .live_battlefield_quantity_model import CREATURE_MEMBERS, LiveBattlefieldQuantitySpec
 from .query_effect_amount_model import PublicQueryAmountSpec,PublicQueryAmountError
 
 PER_PLAYER_QUERY_DAMAGE_KIND='per_player_public_query_damage_amount'
 BOUND_PER_PLAYER_QUERY_DAMAGE_KIND='bound_per_player_public_query_damage_amount'
 PER_PLAYER_QUERY_DAMAGE_CAPABILITY='damage.batch.per_player_public_quantity'
 PER_PLAYER_QUERY_DAMAGE_MECHANIC='per-player-public-query-damage'
+CONTROLLED_FLYING_CREATURE_COUNT = LiveBattlefieldQuantitySpec(
+    "source_controller", replace(CREATURE_MEMBERS, keywords_all=("flying",)),
+)
 
 
 @dataclass(frozen=True,slots=True)
@@ -24,6 +28,11 @@ class PerPlayerQueryDamageSpec:
                 or not isinstance(self.amount,PublicQueryAmountSpec)):
             raise PublicQueryAmountError('Per-player damage requires explicit version, relation and quantity')
         quantity=self.amount.quantity
+        if isinstance(quantity, LiveBattlefieldQuantitySpec):
+            if (self.relation is not PlayerDamageRelation.ALL or self.amount.schema_version != 1
+                    or self.amount.coefficient != 2 or quantity != CONTROLLED_FLYING_CREATURE_COUNT):
+                raise PublicQueryAmountError("Live damage requires twice each player's own flying creature count")
+            return
         if (self.amount.schema_version!=1 or self.amount.binding_id is not None or self.amount.coefficient<=0
                 or not isinstance(quantity,CharacteristicQuantitySpec)
                 or quantity.schema_version!=1 or quantity.scope is not CharacteristicQuantityScope.CONTROLLER_ZONE

@@ -36,7 +36,9 @@ def per_player_query_damage_value_dependencies(value):
         return (CAP,PUBLIC_QUERY_AMOUNT_CAPABILITY,'damage.batch.fixed_set')
     if value.get('kind')!=KIND:return ()
     spec=PerPlayerQueryDamageSpec.from_dict(value)
-    return tuple(sorted({CAP,PUBLIC_QUERY_AMOUNT_CAPABILITY,*characteristic_quantity_capabilities(spec.amount.quantity)}))
+    # The nested descriptor carries the producer authority for live counts.
+    required = characteristic_quantity_capabilities(spec.amount.quantity.to_dict())
+    return tuple(sorted({CAP, PUBLIC_QUERY_AMOUNT_CAPABILITY, *required}))
 
 
 def per_player_query_damage_spec(effect):
