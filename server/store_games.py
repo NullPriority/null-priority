@@ -161,6 +161,7 @@ def rematch(store: ServerStore, game_id: str, guest_id: str, *, seed: int) -> tu
 
 def start_spec(
     store: ServerStore, room_id: str, owner_guest_id: str, *, use_reviewed_card_data: bool = False,
+    campaign: bool = False,
 ) -> RoomStartSpec:
     from . import store as _store
 
@@ -176,6 +177,12 @@ def start_spec(
             raise StoreConflict("Room has already started")
         if not lobby_is_active(connection, room_id, lobby_time()):
             raise StoreConflict("Room is no longer open")
+        locked = connection.execute("""
+            SELECT e.campaign_id FROM campaign_encounters e JOIN campaign_saves s USING(campaign_id)
+            WHERE e.room_id=? AND s.owner=? AND s.current=1 AND s.current_room=e.room_id
+        """, (room_id, owner_guest_id)).fetchone()
+        if bool(locked) != campaign:
+            raise StoreConflict("Start this encounter from its campaign.")
         site_controls.require_match_capacity(connection)
         rows = connection.execute(
             """
@@ -218,6 +225,7 @@ def start_spec(
             for row in occupied
         ),
         codex_seats=codex_seats,
+        campaign_id=locked["campaign_id"] if locked else None,
     )
 
 
@@ -432,7 +440,7 @@ def game_row(store: ServerStore, game_id: str) -> dict[str, Any]:
 
 
 def update_game_state(
-    store: ServerStore, game_id: str, revision: int, status: str
+    store: ServerStore, game_id: str, revision: int, status: str, *, completed_state=None
 ) -> None:
     from . import store as _store
 
@@ -448,6 +456,9 @@ def update_game_state(
         )
         if updated.rowcount != 1:
             raise StoreNotFound("Game not found")
+        if status == "complete" and completed_state is not None:
+            from .campaign_store import terminal_result
+            terminal_result(connection, game_id, revision, completed_state)
         connection.execute(
             """
             UPDATE rooms SET status = ?, updated_at = ?

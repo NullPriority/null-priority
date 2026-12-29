@@ -129,20 +129,21 @@ class RoomRulesWarmup:
 
     def current_preset_report(
         self, card_db: CardDatabase, deck: DeckDefinition, prepared: PreparedSessionRules | None,
-        roster: Mapping[str, DeckDefinition],
+        roster: Mapping[str, DeckDefinition], *, campaign_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Recheck the complete catalog, roster and rule inputs before reuse."""
-        if not self._presets or card_db is not self._card_db or prepared is None:
+        if not (self._presets or campaign_id) or card_db is not self._card_db or prepared is None:
             return None
         digest = _deck_review_hash(deck)
-        if digest not in self._presets or card_db.connection.in_transaction:
+        if (not campaign_id and digest not in self._presets) or card_db.connection.in_transaction:
             return None
         try:
             if not prepared.matches_runtime_inputs(
                 card_db, roster, BROWSER_REVIEW_PROFILE, current_runtime_capability_fingerprints(),
             ):
                 return None
-            checked = self._reuse_checked_revision((_PRESET_SOURCE, digest), deck)
+            key = "campaign/" + campaign_id if campaign_id else _PRESET_SOURCE
+            checked = self._reuse_checked_revision((key, digest), deck)
         except (OSError, ValueError, RuntimeError) as exc:
             LOG.debug("Demo deck review needs a fresh check (%s)", type(exc).__name__)
             return None
@@ -219,9 +220,13 @@ class RoomRulesWarmup:
 
     async def review_submission(
         self, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
-        checked_revision: SavedRevision | None = None,
+        checked_revision: SavedRevision | None = None, campaign_id: str | None = None,
     ) -> ReviewResult:
-        """Only identical owned revisions or exact public demo lists may join a review."""
+        """Join a review only for exact public presets, owned revisions or the same private campaign."""
+        if campaign_id:
+            if checked_revision is not None:
+                raise ValueError("A campaign submission cannot refer to another revision")
+            checked_revision = ("campaign/" + campaign_id, _deck_review_hash(deck))
         if checked_revision is None and self._preset_index is not None:
             # This event covers manifest parsing only, never a deck's rules work.
             await self._preset_index.wait()
@@ -246,7 +251,7 @@ class RoomRulesWarmup:
 
         def review() -> tuple[ReviewResult, CatalogFilePin | None]:
             pin = _catalog_file_pin(self._card_db) if key else None
-            if preset:
+            if preset or campaign_id:
                 result = self._remember_review(checked_revision, deck, retained_snapshots)
             else:
                 result = self.review_deck(deck, retained_snapshots=retained_snapshots, checked_revision=checked_revision)

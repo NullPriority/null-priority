@@ -232,6 +232,30 @@ class AccountAPIIntegrationTests(unittest.TestCase):
             self.assertTrue(previous != _token(client))
             self._denied(previous)
 
+    def test_guest_campaign_follows_linked_identity_through_a_fresh_browser(self):
+        from test_campaign_server import playable_fixture
+
+        self.enterContext(patch("server.campaign_content.load_content", side_effect=lambda _: playable_fixture()))
+        first = self._browser()
+        owner = self._guest(first)
+        url = "/api/v1/campaign"
+        started = first.post(url, headers=_headers(first, csrf=True), json={
+            "campaign_id": None, "revision": 0, "action": {"op": "new", "starter": "host"},
+        })
+        self.assertEqual(200, started.status_code, started.text[:160])
+        save = started.json()
+        self._email(first, link=True)
+        self.assertEqual(save, first.get(url, headers=_headers(first)).json())
+        self._logout(first)
+        self._restart()
+        returning = self._browser()
+        self._email(returning, link=False)
+        self.assertEqual(owner, self._me(returning)["guest_id"])
+        self.assertEqual(save, returning.get(url, headers=_headers(returning)).json())
+        stranger = self._browser()
+        self._guest(stranger)
+        self.assertEqual("new", stranger.get(url, headers=_headers(stranger)).json()["status"])
+
     def test_guest_restart_isolation_and_explicit_logout(self):
         first, second = self._browser(), self._browser()
         a = self._save(first, "First deck", 41)

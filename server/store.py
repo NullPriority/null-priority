@@ -77,6 +77,7 @@ class RoomStartSpec:
     decks: dict[str, DeckDefinition]
     roster: tuple[tuple[str, str, str, int], ...]
     codex_seats: dict[str, CodexSeatConfig] = field(default_factory=dict)
+    campaign_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +172,7 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
         from .discord_presence import Presence
         from .permissions import initialize_permissions
         from .practice import initialize_practice
+        from .campaign_store import initialize_campaign
 
         self.path = Path(path).resolve()
         self.admin_guest_id = admin_guest_id
@@ -195,6 +197,7 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
             initialize_deck_primers(connection)
             initialize_saved_deck_reviews(connection)
             initialize_practice(connection)
+            initialize_campaign(connection)
             initialize_permissions(connection)
             initialize_bug_reports(connection)
 
@@ -707,10 +710,10 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
         return _store_decks.clear_deck(self, guest_id, room_id)
 
     def start_spec(
-        self, room_id: str, owner_guest_id: str, *, use_reviewed_card_data: bool = False,
+        self, room_id: str, owner_guest_id: str, *, use_reviewed_card_data: bool = False, campaign: bool = False,
     ) -> RoomStartSpec:
         return _store_games.start_spec(
-            self, room_id, owner_guest_id, use_reviewed_card_data=use_reviewed_card_data,
+            self, room_id, owner_guest_id, use_reviewed_card_data=use_reviewed_card_data, campaign=campaign,
         )
 
     def assign_codex_seat(
@@ -816,9 +819,9 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
         return _store_games.game_row(self, game_id)
 
     def update_game_state(
-        self, game_id: str, revision: int, status: str
+        self, game_id: str, revision: int, status: str, *, completed_state=None
     ) -> None:
-        return _store_games.update_game_state(self, game_id, revision, status)
+        return _store_games.update_game_state(self, game_id, revision, status, completed_state=completed_state)
 
     def update_game_revision(self, game_id: str, revision: int) -> None:
         """Compatibility wrapper for callers that do not change lifecycle."""

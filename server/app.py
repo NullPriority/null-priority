@@ -69,6 +69,8 @@ from .codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
 from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_routes
 from .local_ai import attach_local_ai_runner
 from .local_ai_routes import register_local_ai_routes
+from .campaign_routes import register_campaign_routes
+from .campaign_service import CampaignService
 from .personal_model_routes import register_personal_model_routes
 from .community_games import describe_game_open_status, warm_game_list_availability
 from .community_routes import register_community_routes
@@ -413,6 +415,7 @@ class _StoreGamePersistence(GamePersistence):
         measure_game_work(
             "Update saved game index", self.store.update_game_state,
             service.session.state.game_id, service.session.state.revision, status,
+            **({"completed_state": service.session.state} if status == "complete" else {}),
         )
         if status == "complete" and self.notify_completed is not None:
             self.notify_completed()
@@ -473,6 +476,7 @@ class ServerRuntime:
         self.game_response_times = GameResponseTimes(self.store)
         self.game_performance = GamePerformance(self.store)
         self.card_db = CardDatabase(settings.card_db)
+        self.campaign = CampaignService(self)
         self.precons = PreconCatalog(
             settings.precon_cache if settings.precon_cache is not None else (settings.game_root.parent / "precons"),
             self.card_db,
@@ -628,7 +632,9 @@ class ServerRuntime:
             # Open rooms can outlive a catalog or code change. Recheck the actual
             # match snapshot before creating or persisting any game state.
             for deck in spec.decks.values():
-                checked = self.room_rules.current_preset_report(card_db, deck, prepared, spec.decks)
+                checked = self.room_rules.current_preset_report(
+                    card_db, deck, prepared, spec.decks, campaign_id=spec.campaign_id,
+                )
                 if not programs_ready(checked if checked is not None else assess_deck(card_db, deck)):
                     raise StoreConflict("A deck needs trusted card programs. Have each player check their deck again.")
             lesson = lesson_for_room(self.store, room_id=room_id)
@@ -713,6 +719,7 @@ class ServerRuntime:
             self.records.save(service)
         self.store.update_game_state(
             game_id, service.session.state.revision, _server_game_status(service),
+            **({"completed_state": service.session.state} if service.session.state.game_over else {}),
         )
         return service
 
@@ -1084,7 +1091,8 @@ class ServerRuntime:
             **control,
             **lifecycle,
             "timeline_id": rewind.get("timeline_id") if rewind else None,
-            **({"practice": practice} if practice is not None else {}),
+            **({"campaign": True} if practice and practice.get("campaign") else
+               {"practice": practice} if practice is not None else {}),
             **({"rewind": rewind} if rewind is not None and control["seat"] is not None else {}),
             **({"codex_seats": speeds} if speeds else {}),
             **({"reconnecting_seats": reconnecting} if reconnecting else {}),
@@ -1374,6 +1382,7 @@ def _register_app_routes(
     register_match_operator_routes(app)
     register_community_routes(app, resolved.game_root)
     register_practice_routes(app)
+    register_campaign_routes(app)
     register_turn_clock_routes(app)
     register_game_recap_routes(app, may_release_public_result=may_publish_public_spectator_result)
     register_table_emote_routes(app, can_receive_live_emotes=lambda runtime, game_id, guest_id, membership:

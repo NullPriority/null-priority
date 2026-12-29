@@ -68,6 +68,39 @@ class ColdRoomSeedTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(PreparedDeckRules, "from_preflight", return_value=prepared))
         return manifest
 
+    async def test_campaign_review_stays_with_one_chapter_deck_and_current_roster(self):
+        self.preset()
+        with patch("server.room_rules.assess_deck", return_value={"cards": ["public"]}) as assess:
+            report, _ = await self.warmer.review_submission(
+                self.deck, retained_snapshots=tuple, campaign_id="one",
+            )
+            report["cards"].clear()
+            rules = self.warm()
+            def read(chapter, deck=None, roster=None):
+                return self.warmer.current_preset_report(
+                    self.db, deck or self.deck, rules, roster or self.spec.decks, campaign_id=chapter,
+                )
+            self.assertEqual(["public"], read("one")["cards"])
+            self.assertIsNone(read(None))
+            self.assertIsNone(read("two"))
+            from copy import deepcopy
+            edited = deepcopy(self.deck)
+            edited.name += " edited"
+            self.assertIsNone(read("one", edited))
+            self.assertIsNone(read("one", roster={"A": self.deck, "B": edited}))
+            self.db.connection.in_transaction = True
+            self.assertIsNone(read("one"))
+            self.db.connection.in_transaction = False
+            await self.warmer.review_submission(self.deck, retained_snapshots=tuple, campaign_id="one")
+            self.assertEqual(1, assess.call_count)
+            self.capabilities = ("changed", "proof")
+            self.assertIsNone(read("one"))
+            await self.warmer.review_submission(self.deck, retained_snapshots=tuple, campaign_id="one")
+            self.assertEqual(2, assess.call_count)
+            with self.assertRaises(ValueError):
+                await self.warmer.review_submission(self.deck, retained_snapshots=tuple, campaign_id="one",
+                                                    checked_revision=("other", "deck"))
+
     async def test_only_exact_public_list_reuses_the_review_and_stale_rules_still_require_assessment(self):
         manifest = self.preset(broken_first=True)
         with patch("server.room_rules.assess_deck", return_value={"ok": True, "cards": ["visible"]}) as assess:
