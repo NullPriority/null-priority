@@ -79,7 +79,7 @@ def cast_source_copy_node(*, printed_card_types, source_name, **scope):
         node = compiler(source_name=source_name, **scope)
         if node is not None:
             return node
-    for compiler in (_paid_cast_spell_copy_node, _direct_cast_token_node, _cast_target_token_node, counter_kinds_cast_copy_node):
+    for compiler in (_paid_cast_spell_copy_node, _direct_cast_token_node, _cast_target_token_node, _single_controlled_creature_spell_copy_node, counter_kinds_cast_copy_node):
         node = compiler(printed_card_types=printed_card_types, **scope)
         if node is not None:
             return node
@@ -160,6 +160,35 @@ def _direct_cast_token_node(*, printed_card_types, node_id, line, material_line,
         dependencies=event_spell_copy_runtime_dependencies,
         dependency_reason="Direct cast token copies require the exact permanent spell and canonical token creation",
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+
+
+def _single_controlled_creature_spell_copy_node(*, printed_card_types, node_id, line, material_line, span,
+                                                capability_registry, capability_profile, residuals):
+    if not re.fullmatch(
+        r"Whenever you cast an instant or sorcery spell that targets only a single creature you control, "
+        r"copy that spell\. You may choose new targets for the copy\.",
+        material_line.strip(), re.I,
+    ):
+        return None
+    from ..event_spell_copy_model import EVENT_SPELL_COPY_MECHANIC
+    from ..rules.leyline_opening_hand_enter import (
+        SINGLE_CREATURE_SPELL_COPY_DEPENDENCIES,
+        SINGLE_CREATURE_SPELL_COPY_TEMPLATE,
+        single_controlled_creature_spell_copy_condition,
+        single_controlled_creature_spell_copy_effect,
+    )
+    return _cast_copy_trigger_node(
+        node_id=node_id, line=line, span=span,
+        condition=single_controlled_creature_spell_copy_condition(("instant", "sorcery")),
+        effect=single_controlled_creature_spell_copy_effect(retarget=True),
+        active_zone="battlefield",
+        template_id=SINGLE_CREATURE_SPELL_COPY_TEMPLATE,
+        dependencies=lambda _prog: SINGLE_CREATURE_SPELL_COPY_DEPENDENCIES,
+        dependency_reason="Single-controlled-creature spell copies require the exact cast target predicate",
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        mechanics=(EVENT_SPELL_COPY_MECHANIC, "cr-707-copying-objects", "cr-115-targets",
+                   "trigger-event-normalized-spell-cast", "cr-603-handling-triggered-abilities"),
+    )
 
 
 def _cast_target_token_node(*, printed_card_types, node_id, line, material_line, span,

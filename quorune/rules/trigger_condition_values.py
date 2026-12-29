@@ -191,6 +191,10 @@ def _extended_board_and_copy_condition_actual(host, field, condition, *, source,
         return True, cast_creature_set_copy_condition_value(host, condition, context, source)
     if field == CAST_TARGET_COPY_CONDITION_FIELD:
         return True, cast_target_copy_condition_holds(host, condition, context, source)
+    if field == "targets_only_single_controlled_creature":
+        from .leyline_opening_hand_enter import single_controlled_creature_spell_copy_condition_holds
+
+        return True, single_controlled_creature_spell_copy_condition_holds(host, condition, context, source)
     if field == SOURCE_CAST_COPY_CONDITION_FIELD:
         return True, source_cast_copy_condition_holds(host, condition, context, source)
     if field == ATTACK_CAST_COPY_FIELD:

@@ -53,7 +53,7 @@ TEMPLATE = "opening-hand-battlefield-permission-v1"
 OPENING_HAND_LINE_TEMPLATE = TEMPLATE
 PROTECTED_TARGET_DAMAGE_TEMPLATE = "leyline-protected-target-damage-trigger-v1"
 NONLAND_LEGENDARY_STATIC_TEMPLATE = "leyline-nonland-permanents-legendary-static-v1"
-SINGLE_CREATURE_SPELL_COPY_TEMPLATE = "leyline-single-controlled-creature-spell-copy-v1"
+SINGLE_CREATURE_SPELL_COPY_TEMPLATE = "single-controlled-creature-spell-copy-v1"
 
 NONLAND_LEGENDARY_STATIC_HANDLER = "continuous.supertype.nonland-legendary.v1"
 NONLAND_LEGENDARY_STATIC_CAPABILITY = "continuous.supertype.nonland_legendary"
@@ -313,7 +313,7 @@ def single_controlled_creature_spell_copy_condition(
     return {
         "all": [
             {"field": "controller", "op": "eq", "value": "$source.controller"},
-            {"field": "card_types", "op": "contains_any", "value": list(normalized)},
+            {"field": "types", "op": "contains_any", "value": list(normalized)},
             {"field": "targets_only_single_controlled_creature", "op": "eq", "value": True},
         ]
     }

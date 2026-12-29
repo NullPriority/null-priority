@@ -679,14 +679,142 @@ class LeylineOpeningHandEnterE2ETests(unittest.TestCase):
         self.assertEqual(session.state.players["B"].life, 38)
         assert_replay_hash_match(self, self, session)
 
-    def test_leyline_opening_hand_enter_resonance_catalog_contract(self) -> None:
+    def test_leyline_opening_hand_enter_resonance_e2e_catalog_action(self) -> None:
         resonance = require_catalog_card(self, self.db, "Leyline of Resonance")
         self.assertEqual(resonance.oracle_id, "f69574dd-097f-4908-9cab-344b0eb39c62")
-        r_compiled = leyline_opening_hand_enter_template(resonance.oracle_text)
-        self.assertIsNotNone(r_compiled)
-        assert r_compiled is not None
-        self.assertEqual(r_compiled[0], owner.SINGLE_CREATURE_SPELL_COPY_TEMPLATE)
-        self.assertEqual(r_compiled[1][0]["op"], "copy_stack_item")
+        r_ir = compile_oracle_card(
+            resonance,
+            capability_registry=self.registry,
+            capability_profile="commander_review",
+        )
+        self.assertEqual(r_ir.status, "exact", r_ir.material_residuals)
+
+        sentinel = make_unique_sentinel("leyline-opening-hand-enter", "resonance")
+        session = self._opening_session(84301120, {"A": ["Leyline of Resonance"]})
+        card = self._hand_card(session, "Leyline of Resonance", "A")
+        card.ref = sentinel
+        self._keep_all(session)
+
+        # Pre-turn-1 opening.hand window + privacy + negative rollback.
+        self.assertFalse(session.state.started)
+        self.assertEqual(session.state.pending_decision.kind, "opening.hand")
+        self.assertEqual(list(session.state.pending_decision.actors), ["A"])
+        assert_sentinel_hidden(self, session, sentinel, ("pilot:B", "pilot:C", "pilot:D"))
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:B", {"action_id": "choose", "choices": {"refs": [sentinel]}}),
+        )
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:A", {"action_id": "choose", "choices": {"refs": [sentinel, sentinel]}}),
+        )
+
+        # Traverse unmodified legal action -> battlefield before turn 1.
+        packet_a = session.packet("pilot:A", full=True)
+        choose_action = _opening_legal_action(packet_a, action_id="choose")
+        self.assertIsNotNone(choose_action)
+        res = session.act("pilot:A", {"action_id": "choose", "choices": {"refs": [sentinel]}})
+        self.assertTrue(res.ok, res.summary)
+        self.assertEqual(session.state.cards[card.object_id].zone, "battlefield")
+        self.assertEqual(session.state.turn_sequence, 1)
+        assert_replay_hash_match(self, self, session)
+
+        # Stage two controlled creatures (g1, g2), opponent creature (b_bears), spells, and seat C sentinel.
+        self._advance_to_main(session)
+        g1 = self._add_catalog_card(session, "Grizzly Bears", seat="A", zone="battlefield", ref="lor-bears-a1")
+        g2 = self._add_catalog_card(session, "Grizzly Bears", seat="A", zone="battlefield", ref="lor-bears-a2")
+        b_bears = self._add_catalog_card(session, "Grizzly Bears", seat="B", zone="battlefield", ref="lor-bears-b1")
+        gg1 = self._add_catalog_card(session, "Giant Growth", seat="A", zone="hand", ref="lor-gg-a1")
+        gg2 = self._add_catalog_card(session, "Giant Growth", seat="A", zone="hand", ref="lor-gg-a2")
+        bolt = self._add_catalog_card(session, "Lightning Bolt", seat="A", zone="hand", ref="lor-bolt-a1")
+        twin = self._add_catalog_card(session, "Twin Bolt", seat="A", zone="hand", ref="lor-twin-a1")
+        hidden_c = self._add_catalog_card(session, "Grizzly Bears", seat="C", zone="hand", ref="sentinel-lor-c-hand-9a7f3c2e")
+        hidden_c.known_to = ["C"]
+        session.state.players["A"].mana_pool.update({"G": 2, "R": 2, "C": 1})
+        session.engine.permissions.invalidate_current()
+        session.engine.state.pending_decision = None
+        session.engine._grant_priority("A")
+        session.engine.pump()
+
+        # Positive: cast Giant Growth targeting single controlled creature g1 -> triggers copy, retarget to g2!
+        a_packet = session.packet("pilot:A", full=True)
+        self.assertIsNotNone(find_legal_action(a_packet, action_id=f"cast:{gg1.ref}"))
+        cast_res = session.act("pilot:A", {"action_id": f"cast:{gg1.ref}", "targets": [g1.ref], "pay": "auto"})
+        self.assertTrue(cast_res.ok, cast_res.summary)
+        self.assertEqual(len(session.state.stack), 2)
+        self.assertEqual(session.state.stack[1].kind, "triggered_ability")
+        self.assertEqual(session.state.stack[1].source_object_id, card.object_id)
+        assert_sentinel_hidden(self, session, hidden_c.ref, ("pilot:A", "pilot:B", "pilot:D"))
+
+        for _ in range(8):
+            if session.state.pending_decision and session.state.pending_decision.kind != "priority":
+                break
+            p_res = session.act(session.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(p_res.ok, p_res.summary)
+        self.assertEqual(session.state.pending_decision.kind, "semantic.choice")
+        choice_payload = session.state.pending_decision.payload_by_actor["A"]
+        self.assertEqual(choice_payload["operation"], "copy_stack_item")
+        # Retarget copy to g2; illegal wrong-seat choice leaves hash unchanged.
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:B", {"action_id": "choose", "targets": [g2.ref]}),
+        )
+        choose_res = session.act("pilot:A", {"action_id": "choose", "targets": [g2.ref]})
+        self.assertTrue(choose_res.ok, choose_res.summary)
+        self.assertEqual(len(session.state.stack), 2)
+        self.assertEqual(session.state.stack[1].kind, "spell_copy")
+        self.assertEqual(list(session.state.stack[1].targets), [g2.ref])
+        self._resolve_all(session)
+        # Both g1 (original) and g2 (retargeted copy) got +3/+3 -> 5/5!
+        for creature in (g1, g2):
+            eff = session.engine._effective_card_data(creature)
+            self.assertEqual((int(eff["power"]), int(eff["toughness"])), (5, 5))
+        assert_replay_hash_match(self, self, session)
+
+        # Negative control 1: spell targeting opponent's creature does NOT trigger Leyline of Resonance.
+        session.engine.permissions.invalidate_current()
+        session.engine.state.pending_decision = None
+        session.engine._grant_priority("A")
+        session.engine.pump()
+        neg1 = session.act("pilot:A", {"action_id": f"cast:{gg2.ref}", "targets": [b_bears.ref], "pay": "auto"})
+        self.assertTrue(neg1.ok, neg1.summary)
+        self.assertEqual(len(session.state.stack), 1)
+        self.assertEqual(session.state.stack[0].kind, "spell")
+        self._resolve_all(session)
+
+        # Negative control 2: spell targeting a player does NOT trigger Leyline of Resonance.
+        session.engine.permissions.invalidate_current()
+        session.engine.state.pending_decision = None
+        session.engine._grant_priority("A")
+        session.engine.pump()
+        neg2 = session.act("pilot:A", {"action_id": f"cast:{bolt.ref}", "targets": ["B"], "pay": "auto"})
+        self.assertTrue(neg2.ok, neg2.summary)
+        self.assertEqual(len(session.state.stack), 1)
+        self.assertEqual(session.state.stack[0].kind, "spell")
+        self._resolve_all(session)
+
+        # Negative control 3: spell targeting TWO controlled creatures does NOT trigger Leyline of Resonance.
+        session.engine.permissions.invalidate_current()
+        session.engine.state.pending_decision = None
+        session.engine._grant_priority("A")
+        session.engine.pump()
+        neg3 = session.act(
+            "pilot:A",
+            {
+                "action_id": f"cast:{twin.ref}",
+                "targets": [g1.ref, g2.ref],
+                "damage_allocation": {g1.ref: 1, g2.ref: 1},
+                "pay": "auto",
+            },
+        )
+        self.assertTrue(neg3.ok, neg3.summary)
+        self.assertEqual(len(session.state.stack), 1)
+        self.assertEqual(session.state.stack[0].kind, "spell")
+        self._resolve_all(session)
+        assert_replay_hash_match(self, self, session)
 
 
 if __name__ == "__main__":
