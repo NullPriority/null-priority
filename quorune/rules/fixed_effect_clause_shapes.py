@@ -646,9 +646,12 @@ def is_closed_optional_composed_effect_program(program):
         except (TypeError, ValueError):
             return False
         return bool(required) and set(required) <= set(program.capability_dependencies)
+    from .temp_self_copy_exception import is_closed_temp_self_copy_exception_program
+
     return (is_closed_optional_as_unblocked_program(program) or is_closed_upkeep_refacing_program(program)
             or is_closed_retained_color_upkeep_program(program) or is_closed_persistent_self_copy_trigger(program)
-            or is_closed_optional_player_life_exchange_program(program))
+            or is_closed_optional_player_life_exchange_program(program)
+            or is_closed_temp_self_copy_exception_program(program))
 
 
 def _versioned_optional_wrapper_is_closed(wrapper, target_schema, mechanics):

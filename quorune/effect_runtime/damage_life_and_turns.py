@@ -1377,6 +1377,20 @@ HANDLERS = {
         source_object_id=effect.get('source_object_id'),
         source_logical_object_id=effect.get('source_logical_object_id'), reason=reason,
     ),
+    'free_hand_spell_attack': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.free_hand_spell_attack', fromlist=('execute_free_hand_spell_attack',),
+    ).execute_free_hand_spell_attack(host, effect, actor=actor, operation=operation, reason=reason),
+    'grant_equipped_and_controlled_subtype_keyword_eot': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.equipped_combat_subtype_deathtouch', fromlist=('resolve_equipped_subtype_deathtouch',),
+    ).resolve_equipped_subtype_deathtouch(
+        host, effect, actor=actor, equipped_ref=effect.get('card'), reason=reason,
+    ),
+    'attack_copy_attacking_modified_creatures': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.backup_attack_triggers', fromlist=('resolve_attack_copy_modified_creatures',),
+    ).resolve_attack_copy_modified_creatures(host, effect, actor=actor, reason=reason),
+    'attack_look_top_power_permanent': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.backup_attack_triggers', fromlist=('resolve_attack_look_top_power',),
+    ).resolve_attack_look_top_power(host, effect, actor=actor, reason=reason),
     'control_next_turn': _apply_control_next_turn,
     'counter_opponent_abilities': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_ability_sweep', fromlist=('apply_counter_opponent_abilities',),

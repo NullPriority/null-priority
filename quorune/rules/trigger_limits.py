@@ -260,6 +260,8 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
             }):
         return {'source_logical_object_id':source.logical_object_id}
 
+    from .temp_self_copy_exception import is_closed_temp_self_copy_exception_program
+
     if (has_distinct_turn_trigger_modes(program.target_schema)
             or {DEPARTURE_COUNTER_COPY_CAPABILITY, OPTIONAL_COMBAT_ALL_COUNTER_MOVEMENT_CAPABILITY}.intersection(program.capability_dependencies)
             or "trigger.vigilance.parley_beginning_combat_counters" in program.capability_dependencies
@@ -268,7 +270,8 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
             or program.provenance.get("template_id") == GRAVEYARD_AURA_ENTRY_TEMPLATE
             or program.provenance.get("template_id") == RESOLVED_LAND_NAME_TEMPLATE
             or is_closed_retained_color_upkeep_program(program)
-            or is_closed_persistent_self_copy_trigger(program)):
+            or is_closed_persistent_self_copy_trigger(program)
+            or is_closed_temp_self_copy_exception_program(program)):
         return {"source_logical_object_id": source.logical_object_id}
     return {}
 

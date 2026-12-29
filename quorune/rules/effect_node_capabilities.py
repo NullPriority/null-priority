@@ -563,8 +563,11 @@ def effect_node_capabilities(
             update(found)
     from .alternate_pt_pump import alternate_pt_pump_node_capabilities
     from .eot_subtype_combat_damage import eot_subtype_combat_damage_node_capabilities
+    from .free_hand_spell_attack import free_hand_spell_attack_node_capabilities
     from .opponent_ability_sweep import opponent_ability_sweep_node_capabilities
     if found := eot_subtype_combat_damage_node_capabilities(effects, target_schema):
+        update(found)
+    if found := free_hand_spell_attack_node_capabilities(effects, target_schema, mechanics):
         update(found)
     for resolver in (
         alternate_pt_pump_node_capabilities,

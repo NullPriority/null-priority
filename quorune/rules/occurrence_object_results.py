@@ -763,6 +763,17 @@ def _attack_and_tap_occurrence_dependencies(program):
                 and (len(program.effects) != 1
                      or program.effects[0].get('op') != 'apply_source_characteristics_until_end_of_turn')):
             raise ValueError('Blocked occurrence requires one closed stat characteristic result')
+        from .equipped_combat_subtype_deathtouch import (
+            ATTACK_BLOCK_FIELD as EQUIPPED_SUBTYPE_DT_FIELD,
+            equipped_subtype_deathtouch_node_capabilities,
+        )
+        if any(EQUIPPED_SUBTYPE_DT_FIELD in e for e in program.effects):
+            required = equipped_subtype_deathtouch_node_capabilities(
+                effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+            )
+            if not required:
+                raise ValueError('Equipped subtype deathtouch requires one closed untargeted result')
+            return required
         from .attack_event_results import attack_event_characteristic_capabilities
         required=attack_event_characteristic_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
         if not required:raise ValueError('Attack occurrence characteristics require one closed untargeted result')

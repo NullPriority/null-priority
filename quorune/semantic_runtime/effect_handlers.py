@@ -443,6 +443,15 @@ def effect_descriptor_capability_dependencies(effect, registered):
         if is_persistent_self_copy_trigger(effect):
             validate_self_copy_upkeep_instruction(effect)
             return PERSISTENT_SELF_COPY_TRIGGER_LEAF
+        from ..rules.temp_self_copy_exception import (
+            LEAF_DEPENDENCIES as TEMP_SELF_COPY_EXCEPTION_LEAF,
+            is_temp_self_copy_exception_effect,
+            validate_temp_self_copy_exception_instruction,
+        )
+
+        if is_temp_self_copy_exception_effect(effect):
+            validate_temp_self_copy_exception_instruction(effect)
+            return TEMP_SELF_COPY_EXCEPTION_LEAF
         if is_retained_color_upkeep_copy(effect):
             return (RETAINED_COLOR_COPY_CAPABILITY, "target.revalidate_resolution")
         from ..rules.linked_exile_copy import (
@@ -515,6 +524,39 @@ def _domain_capabilities(operation):
         from ..rules.exile_donate_source import DEPENDENCIES as EXILE_DONATE_SOURCE_DEPS
 
         return EXILE_DONATE_SOURCE_DEPS
+    if operation == "free_hand_spell_attack":
+        return (
+            "casting.resolution.fixed_bounded_hand",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+        )
+    if operation == "grant_equipped_and_controlled_subtype_keyword_eot":
+        return (
+            "attachment.reference.current_or_lki",
+            "combat.damage.assignment.deathtouch",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "damage.result.deathtouch",
+            "resolution.event_object.fixed_result",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.subscription.fixed_multi_event",
+        )
+    if operation == "attack_copy_attacking_modified_creatures":
+        return (
+            "token.creation.fixed_copy",
+            "token.creation.fixed_definition_cleanup",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+        )
+    if operation == "attack_look_top_power_permanent":
+        return (
+            "library.select.variable_controller",
+            "library.select.fixed_controller",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+        )
     if operation == "return_uncast_random_hand_exile":
         from ..rules.random_hand_exile_cast import DEPENDENCIES
 

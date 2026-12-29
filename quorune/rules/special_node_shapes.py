@@ -293,6 +293,33 @@ def _independent_cohort_result_capabilities(effects, target_schema, mechanics, c
         return animate_land_source_power_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
+    from .backup_attack_triggers import (
+        COPY_MODIFIED_MECHANIC,
+        LOOK_TOP_POWER_MECHANIC,
+        REANIMATE_MECHANIC,
+        attack_copy_modified_node_capabilities,
+        attack_look_top_power_node_capabilities,
+        attack_reanimate_nonland_node_capabilities,
+    )
+    if REANIMATE_MECHANIC in mechanics:
+        return attack_reanimate_nonland_node_capabilities(effects, target_schema, mechanics)
+    if COPY_MODIFIED_MECHANIC in mechanics:
+        return attack_copy_modified_node_capabilities(effects, target_schema, mechanics)
+    if LOOK_TOP_POWER_MECHANIC in mechanics:
+        return attack_look_top_power_node_capabilities(effects, target_schema, mechanics)
+    from .equipped_combat_subtype_deathtouch import (
+        ATTACK_BLOCK_FIELD as EQUIPPED_SUBTYPE_DEATHTOUCH_FIELD,
+        equipped_combat_damage_token_node_capabilities,
+        equipped_subtype_deathtouch_node_capabilities,
+    )
+    if any(EQUIPPED_SUBTYPE_DEATHTOUCH_FIELD in effect for effect in effects):
+        return equipped_subtype_deathtouch_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if (combat_tokens := equipped_combat_damage_token_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+    )):
+        return combat_tokens
     if any(isinstance(effect.get("followup"), MappingABC) and SPHINX_MILL_FIELD in effect["followup"]
            for effect in effects):
         owner = sphinx_mill_capabilities

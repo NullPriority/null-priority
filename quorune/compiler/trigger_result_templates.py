@@ -154,6 +154,10 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
 
     if _allow_optional and (revealed := revealed_top_copy_result(binding, body)) is not None:
         return revealed, True
+    from .temp_self_copy_exception_templates import temp_self_copy_exception_result
+
+    if _allow_optional and (copy_exc := temp_self_copy_exception_result(binding, body, card_name=card_name)) is not None:
+        return copy_exc
     if share := combat_keyword_share_template(binding, body):
         return share, True
     from .magecraft_rummage_ordinal_templates import magecraft_rummage_ordinal_template
@@ -173,6 +177,15 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
         compile_result=lambda clause: effect_template(clause, card_name=card_name))
     if shared is not None:
         return shared, False
+    from .equipped_combat_subtype_deathtouch_templates import (
+        equipped_combat_damage_token_result,
+        equipped_subtype_deathtouch_result,
+    )
+    if (equipped_deathtouch := (
+        equipped_subtype_deathtouch_result(binding, body)
+        or equipped_combat_damage_token_result(binding, body)
+    )) is not None:
+        return equipped_deathtouch
     window = _combat_damage_library_result(binding, body)
     if window is not None:
         return window

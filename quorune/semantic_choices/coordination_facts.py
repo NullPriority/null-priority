@@ -150,6 +150,10 @@ class SemanticChoiceFactsQueryMixin:
         if offer:
             return offer(self, item=stack_item, actor=actor, effect=effect)
         from ..semantic_runtime.mana_casting_02_runtime import PERCEPTION_BOBBLEHEAD_OP, perception_bobblehead_cast_options
+        from ..rules.free_hand_spell_attack import FIELD as FREE_HAND_SPELL_ATTACK_FIELD
+        if FREE_HAND_SPELL_ATTACK_FIELD in effect:
+            from ..rules.free_hand_spell_attack import free_hand_spell_attack_options
+            return free_hand_spell_attack_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == PERCEPTION_BOBBLEHEAD_OP:
             return perception_bobblehead_cast_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == FIRST_REVEAL and "revealed" in effect:

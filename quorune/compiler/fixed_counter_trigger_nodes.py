@@ -1201,6 +1201,15 @@ def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, truste
         }}
         if bpc_caps else set()
     )
+    from ..rules.subtype_gy_return_power_life import (
+        REQUIRED_MECHANICS as SUBTYPE_GY_POWER_LIFE_MECHS,
+        subtype_gy_return_power_life_node_capabilities,
+    )
+    gy_pl_caps = (
+        subtype_gy_return_power_life_node_capabilities(effects, target_schema, mechanics)
+        if SUBTYPE_GY_POWER_LIFE_MECHS.issubset(mechanics) else ()
+    )
+    gy_pl_mechs = set(SUBTYPE_GY_POWER_LIFE_MECHS) if gy_pl_caps else set()
     from ..rules.exile_donate_source import (
         MECHANIC as EXILE_DONATE_SOURCE_MECHANIC,
         exile_donate_source_node_capabilities,
@@ -1223,11 +1232,73 @@ def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, truste
         )
     ):
         return al_caps, frozenset(trusted_mechanics) | {ANIMATE_LAND_POWER_MECHANIC}
+    from ..rules.temp_self_copy_exception import (
+        TEMP_SELF_COPY_EXCEPTION_MECHANIC as TEMP_SELF_COPY_EXC_MECHANIC,
+        temp_self_copy_exception_node_capabilities,
+    )
+    if TEMP_SELF_COPY_EXC_MECHANIC in mechanics and (
+        tsc_caps := temp_self_copy_exception_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return tsc_caps, frozenset(trusted_mechanics) | {
+            m for m in mechanics if m in {
+                TEMP_SELF_COPY_EXC_MECHANIC, "cr-115-targets", "cr-707-copying-objects",
+                "fixed-optional-effect-choice",
+            }
+        }
+    from ..rules.free_hand_spell_attack import (
+        MECHANIC as FREE_HAND_ATTACK_MECHANIC,
+        free_hand_spell_attack_node_capabilities,
+    )
+    if FREE_HAND_ATTACK_MECHANIC in mechanics and (
+        fha_caps := free_hand_spell_attack_node_capabilities(effects, target_schema, mechanics)
+    ):
+        return fha_caps, frozenset(trusted_mechanics) | {FREE_HAND_ATTACK_MECHANIC}
+    from ..rules.equipped_combat_subtype_deathtouch import (
+        ATTACK_BLOCK_MECHANIC as EQUIPPED_SUBTYPE_DT_MECHANIC,
+        equipped_subtype_deathtouch_node_capabilities,
+    )
+    if EQUIPPED_SUBTYPE_DT_MECHANIC in mechanics and (
+        esd_caps := equipped_subtype_deathtouch_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return esd_caps, frozenset(trusted_mechanics) | {EQUIPPED_SUBTYPE_DT_MECHANIC}
+    from ..rules.backup_attack_triggers import (
+        COPY_MODIFIED_MECHANIC as BACKUP_COPY_MOD_MECHANIC,
+        LOOK_TOP_POWER_MECHANIC as BACKUP_LOOK_TOP_MECHANIC,
+        REANIMATE_MECHANIC as BACKUP_REANIMATE_MECHANIC,
+        attack_copy_modified_node_capabilities,
+        attack_look_top_power_node_capabilities,
+        attack_reanimate_nonland_node_capabilities,
+    )
+    if BACKUP_REANIMATE_MECHANIC in mechanics and (
+        br_caps := attack_reanimate_nonland_node_capabilities(effects, target_schema, mechanics)
+    ):
+        return br_caps, frozenset(trusted_mechanics) | {BACKUP_REANIMATE_MECHANIC}
+    if BACKUP_COPY_MOD_MECHANIC in mechanics and (
+        bc_caps := attack_copy_modified_node_capabilities(effects, target_schema, mechanics)
+    ):
+        return bc_caps, frozenset(trusted_mechanics) | {
+            m for m in mechanics if m in {
+                BACKUP_COPY_MOD_MECHANIC, "cr-508-1", "cr-508-4", "cr-603-7", "cr-700-9", "cr-707-2",
+            }
+        }
+    if BACKUP_LOOK_TOP_MECHANIC in mechanics and (
+        bl_caps := attack_look_top_power_node_capabilities(effects, target_schema, mechanics)
+    ):
+        return bl_caps, frozenset(trusted_mechanics) | {
+            m for m in mechanics if m in {
+                BACKUP_LOOK_TOP_MECHANIC, "cr-107-numbers-and-symbols", "cr-202-3-mana-value",
+                "cr-401-4-bottom-random-order", "cr-701-13-look-at-top",
+            }
+        }
     extra_mechs = (
-        frozenset(trusted_mechanics) | tfu_mechs | bpc_mechs
+        frozenset(trusted_mechanics) | tfu_mechs | bpc_mechs | gy_pl_mechs
         | ({TARGET_EACH_KIND_INCREMENT_MECHANIC} if each_kind_caps else set())
     )
-    return (*each_kind_caps, *tfu_caps, *bpc_caps), extra_mechs if (tfu_mechs or bpc_mechs or each_kind_caps) else trusted_mechanics
+    return (*each_kind_caps, *tfu_caps, *bpc_caps, *gy_pl_caps), extra_mechs if (tfu_mechs or bpc_mechs or gy_pl_mechs or each_kind_caps) else trusted_mechanics
 
 
 def fixed_typed_event_effect_trigger_node(

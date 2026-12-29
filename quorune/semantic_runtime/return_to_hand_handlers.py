@@ -162,6 +162,41 @@ class ReturnGraveyardCardToOwnerHandHandler:
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
             return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
+        from ..rules.subtype_gy_return_power_life import (
+            FIELD as SUBTYPE_POWER_LIFE_FIELD,
+            ReturnGraveyardCardSubtypePowerLifeIntent,
+            validate_subtype_gy_return_power_life,
+        )
+        if SUBTYPE_POWER_LIFE_FIELD in effect:
+            descriptor = dict(effect)
+            snapshot = descriptor.pop("target_snapshot", None)
+            if "target_snapshot" in effect and snapshot is None:
+                raise SemanticNodeError("Graveyard-return target identity snapshot is malformed")
+            try:
+                subtype = validate_subtype_gy_return_power_life(descriptor, materialized=True)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            fields = validate_direct_target_effect(
+                descriptor,
+                context,
+                operation=self.operation,
+                reference_field="card",
+                family_label="Graveyard-card return",
+                allow_replacement_selections=True,
+                additional_allowed_fields=(SUBTYPE_POWER_LIFE_FIELD,),
+            )
+            try:
+                intent = ReturnGraveyardCardSubtypePowerLifeIntent(
+                    actor=context.actor,
+                    object_ref=fields.object_ref,
+                    reason=fields.reason,
+                    replacement_selections=fields.replacement_selections,
+                    target_snapshot=snapshot,
+                    subtype=subtype,
+                )
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
         scope = GraveyardReturnScope.OWN
         if effect.get("schema_version") == PUBLIC_GRAVEYARD_RETURN_VERSION:
             if type(effect["schema_version"]) is not int:

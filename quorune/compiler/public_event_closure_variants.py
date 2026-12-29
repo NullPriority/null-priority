@@ -126,6 +126,7 @@ MULTI_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "source_transform_pair",
         "source_artifact_enters_and_is_sacrificed",
         "enchanted_creature_attacks_or_blocks",
+        "equipped_creature_attacks_or_blocks",
         "enchanted_creature_blocks_or_becomes_blocked",
         COMBAT_PARTICIPANT_DAMAGE_VARIANT,
         SOURCE_POWER_OPPONENT_DAMAGE_VARIANT,

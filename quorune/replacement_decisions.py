@@ -276,6 +276,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .source_sacrifice_model import FixedSourceSacrificeIntent
     from .rules.library_bottom_results import LibraryBottomResultIntent
     from .rules.graveyard_return_subtype_draw import ReturnGraveyardCardSubtypeDrawIntent
+    from .rules.subtype_gy_return_power_life import ReturnGraveyardCardSubtypePowerLifeIntent
     from .semantic_runtime.graveyard_card_result_intent import GraveyardCardCounterLifeIntent
     from .semantic_runtime.graveyard_exile_branch_intent import GraveyardExileBranchIntent
     from .semantic_runtime.graveyard_exile_token_intent import GraveyardExileTokenIntent
@@ -327,6 +328,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
             GraveyardExileTokenIntent, GraveyardExileTypeOutcomeIntent, TargetedGraveyardExileOutcomeIntent,
             CommittedTargetExileIntent, ExileDistributedCopyIntent, ReturnedCreatureCounterIntent))
         or isinstance(intent, ReturnGraveyardCardSubtypeDrawIntent)
+        or isinstance(intent, ReturnGraveyardCardSubtypePowerLifeIntent)
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast
         or isinstance(intent, GraveyardRecyclingIntent) and intent.recycling.gain_life_for_nonlands
         or isinstance(intent, DistributedTokenCreationIntent) and (

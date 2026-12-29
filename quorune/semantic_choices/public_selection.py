@@ -213,6 +213,7 @@ class PublicObjectChoiceHandler:
         "_gravestorm_copies",
         "counter_kinds_cast_copy",
         "_counter_kinds_cast_copy_count",
+        "free_hand_spell_attack",
         "copy_source",
         "player",
         "creature_damage_table_spare_choice",
@@ -407,6 +408,10 @@ class PublicObjectChoiceHandler:
         if EXILE_DONATE_SOURCE_FIELD in effect:
             from ..rules.exile_donate_source import complete_exile_donate_source
             return complete_exile_donate_source(continuation, response, query)
+        from ..rules.free_hand_spell_attack import FIELD as FREE_HAND_SPELL_ATTACK_FIELD
+        if FREE_HAND_SPELL_ATTACK_FIELD in effect:
+            from ..rules.free_hand_spell_attack import complete_free_hand_spell_attack
+            return complete_free_hand_spell_attack(continuation, response, query)
         if SPARE_PERMANENT_FIELD in effect:
             return _complete_spared_permanent(continuation, response, query)
         if uses_announced_linked_exile_copy(effect):
@@ -526,6 +531,12 @@ def _prepare_special_public_choice(
         from ..rules.exile_donate_source import prepare_exile_donate_source
 
         return prepare_exile_donate_source(effect, context)
+    from ..rules.free_hand_spell_attack import FIELD as FREE_HAND_SPELL_ATTACK_FIELD
+
+    if FREE_HAND_SPELL_ATTACK_FIELD in effect:
+        from ..rules.free_hand_spell_attack import prepare_free_hand_spell_attack
+
+        return prepare_free_hand_spell_attack(effect, context)
     if SPARE_PERMANENT_FIELD in effect:
         return _prepare_spared_permanent(effect, context)
     if uses_announced_linked_exile_copy(effect):

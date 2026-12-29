@@ -16,6 +16,8 @@ def _hand_cast_event_requirements(program):
         legendary_wizard_hand_cast_runtime_dependencies, own_combat_hand_cast_runtime_dependencies,
     )
 
+    from ..rules.free_hand_spell_attack import free_hand_spell_attack_runtime_dependencies
+
     return (
         *kellan_runtime_dependencies(program),
         *legendary_wizard_hand_cast_runtime_dependencies(program),
@@ -23,6 +25,7 @@ def _hand_cast_event_requirements(program):
         *hidden_hand_guess_runtime_dependencies(program),
         *own_combat_hand_cast_runtime_dependencies(program),
         *equipped_damage_hand_cast_runtime_dependencies(program),
+        *free_hand_spell_attack_runtime_dependencies(program),
     )
 
 

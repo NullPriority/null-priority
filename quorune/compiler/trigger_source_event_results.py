@@ -156,6 +156,11 @@ def _bound_source_return_result(binding, body, *, card_name):
         selected = exile_donate_source_trigger_template(binding, body)
         if selected is not None:
             return selected
+    if body == binding.body and body.casefold().startswith("return target "):
+        from .subtype_gy_return_power_life_templates import subtype_gy_return_power_life_trigger_template
+        selected = subtype_gy_return_power_life_trigger_template(binding, body)
+        if selected is not None:
+            return selected
 
 
 def _enchanted_damage_life_result(binding, body):

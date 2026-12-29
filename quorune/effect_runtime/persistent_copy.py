@@ -18,6 +18,7 @@ _PERSISTENT_COPY_HANDLERS: tuple[tuple[str, str, str, str], ...] = (
     ("..rules.graveyard_exile_copy", "is_graveyard_exile_copy_effect", ".persistent_copy_handlers", "apply_graveyard_exile_copy"),
     ("..rules.persistent_public_copy", "is_controlled_artifact_copy_effect", ".persistent_public_copy", "apply_controlled_artifact_copy"),
     ("..rules.persistent_public_copy", "is_persistent_public_copy_effect", ".persistent_public_copy", "apply_persistent_public_copy"),
+    ("..rules.temp_self_copy_exception", "is_temp_self_copy_exception_effect", "..rules.temp_self_copy_exception", "apply_temp_self_copy_exception"),
 )
 
 

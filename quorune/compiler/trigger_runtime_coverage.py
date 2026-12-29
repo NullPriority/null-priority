@@ -49,11 +49,14 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
         return True
     if OWNED_SUBTYPE_DEATH_DRAW in binding.public_capabilities:
         return True
+    from ..rules.free_hand_spell_attack import TEMPLATE as FREE_HAND_SPELL_ATTACK_TEMPLATE
+
     if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE,
                     MILL_ATTACK_ARTIFACT_TEMPLATE, PUBLIC_CREATURE_TOKEN_TEMPLATE,
                     FIRST_MAIN_NAMED_COPY, "end-step-poison-private-exile-v1",
                     "protected-target-counter-unless-pay-v2", LANDFALL_DAMAGE_MANA_TEMPLATE,
-                    OWN_COMBAT_HAND_CAST_TEMPLATE, ENTRY_AURA_REATTACHMENT_TEMPLATE, LEGENDARY_ATTACK_TOKEN_TEMPLATE}:
+                    OWN_COMBAT_HAND_CAST_TEMPLATE, ENTRY_AURA_REATTACHMENT_TEMPLATE, LEGENDARY_ATTACK_TOKEN_TEMPLATE,
+                    FREE_HAND_SPELL_ATTACK_TEMPLATE}:
         return True
     from .impulse_access_templates import UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE
 

@@ -921,6 +921,27 @@ def fixed_public_multi_event_binding_spec(
                 "attachment.reference.current_or_lki",
             ),
         )
+    from .equipped_combat_subtype_deathtouch_templates import (
+        equipped_creature_attacks_or_blocks_body,
+    )
+    if (equipped_body := equipped_creature_attacks_or_blocks_body(material_line)) is not None:
+        from ..rules.equipped_combat_subtype_deathtouch import (
+            ATTACK_BLOCK_EVENT,
+            ATTACK_BLOCK_VARIANT,
+            equipped_attack_block_condition,
+        )
+        return _spec(
+            ATTACK_BLOCK_EVENT,
+            ATTACK_BLOCK_VARIANT,
+            equipped_body,
+            "fixed-counter-public-multi-event-trigger-v1",
+            "trigger-event-normalized-public-action",
+            condition=equipped_attack_block_condition(),
+            capabilities=(
+                "trigger.subscription.fixed_multi_event",
+                "attachment.reference.current_or_lki",
+            ),
+        )
     dinosaur = _SOURCE_ATTACK_BLOCK_DINOSAUR.fullmatch(material_line)
     if dinosaur is None:
         return None

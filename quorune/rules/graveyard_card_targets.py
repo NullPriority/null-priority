@@ -1045,6 +1045,9 @@ def targeted_own_graveyard_return_node_capabilities(
     from .graveyard_return_subtype_draw import FIELD as SUBTYPE_DRAW_FIELD, graveyard_return_subtype_draw_node_capabilities
     if any(isinstance(e, Mapping) and SUBTYPE_DRAW_FIELD in e for e in effects):
         return graveyard_return_subtype_draw_node_capabilities(effects, target_schema, mechanic_ids)
+    from .subtype_gy_return_power_life import FIELD as SUBTYPE_POWER_LIFE_FIELD, subtype_gy_return_power_life_node_capabilities
+    if any(isinstance(e, Mapping) and SUBTYPE_POWER_LIFE_FIELD in e for e in effects):
+        return subtype_gy_return_power_life_node_capabilities(effects, target_schema, mechanic_ids)
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if (
         not {"return-to-owner-hand", "cr-115-targets"}.issubset(mechanics)

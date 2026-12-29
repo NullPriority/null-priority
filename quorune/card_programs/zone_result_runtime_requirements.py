@@ -349,6 +349,12 @@ def _zone_move_counter_and_return_resolvers():
     from ..rules.controlled_return import controlled_return_runtime_dependencies
     from ..rules.bounce_power_counters import bounce_power_counters_runtime_dependencies
     from ..rules.exile_donate_source import exile_donate_source_runtime_dependencies
+    from ..rules.subtype_gy_return_power_life import subtype_gy_return_power_life_runtime_dependencies
+    from ..rules.backup_attack_triggers import (
+        attack_copy_modified_runtime_dependencies,
+        attack_look_top_power_runtime_dependencies,
+        attack_reanimate_nonland_runtime_dependencies,
+    )
     from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
     from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
     from ..rules.commander_return_choice import commander_return_runtime_dependencies
@@ -407,6 +413,10 @@ def _zone_move_counter_and_return_resolvers():
         (controlled_return_runtime_dependencies, 'controlled_return'),
         (bounce_power_counters_runtime_dependencies, 'bounce_power_counters'),
         (exile_donate_source_runtime_dependencies, 'exile_donate_source'),
+        (subtype_gy_return_power_life_runtime_dependencies, 'subtype_gy_return_power_life'),
+        (attack_reanimate_nonland_runtime_dependencies, 'attack_reanimate_nonland'),
+        (attack_copy_modified_runtime_dependencies, 'attack_copy_modified'),
+        (attack_look_top_power_runtime_dependencies, 'attack_look_top_power'),
         (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
         (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
         (commander_return_runtime_dependencies, 'commander_return'),
