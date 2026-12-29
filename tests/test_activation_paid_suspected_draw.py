@@ -209,7 +209,7 @@ IT_DOESNT_ADD_UP_RECORD = {
     "layout": "normal",
     "released_at": "2024-02-09",
     "legalities": {
-        "alchemy": "legal",
+        "alchemy": "not_legal",
         "brawl": "legal",
         "commander": "legal",
         "competitivebrawl": "legal",
@@ -223,7 +223,7 @@ IT_DOESNT_ADD_UP_RECORD = {
         "oldschool": "not_legal",
         "pauper": "not_legal",
         "paupercommander": "not_legal",
-        "penny": "legal",
+        "penny": "not_legal",
         "pioneer": "legal",
         "predh": "not_legal",
         "premodern": "not_legal",
@@ -345,7 +345,7 @@ class ReanimateAndSuspectTests(InheritedNativeFixture, unittest.TestCase):
     def test_reanimate_and_suspect_runtime_positive_ability_loss_and_replay(self):
         game = self.session(701600401)
         spell = self.add(game.engine, IT_DOESNT_ADD_UP, zone="hand")
-        corpse = self.add(game.engine, "Alley Strangler", zone="graveyard")
+        corpse = self.add(game.engine, "Agency Coroner", zone="graveyard")
         frog = self.add(game.engine, "Turn to Frog", zone="hand")
         other = self.add(game.engine, "Person of Interest", zone="battlefield")
         self.assert_closed(game, spell)
@@ -383,7 +383,7 @@ class ReanimateAndSuspectTests(InheritedNativeFixture, unittest.TestCase):
     def test_reanimate_and_suspect_fizzles_when_target_leaves_graveyard(self):
         game = self.session(701600402)
         spell = self.add(game.engine, IT_DOESNT_ADD_UP, zone="hand")
-        corpse = self.add(game.engine, "Alley Strangler", zone="graveyard")
+        corpse = self.add(game.engine, "Agency Coroner", zone="graveyard")
         self.assert_closed(game, spell)
         scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
         self.cast_for(game, "A", spell, [corpse.ref])
@@ -393,3 +393,4 @@ class ReanimateAndSuspectTests(InheritedNativeFixture, unittest.TestCase):
         after = game.state.cards[corpse.object_id]
         self.assertEqual("exile", after.zone)
         self.assertIsNone(after.suspected_at)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
