@@ -17,8 +17,10 @@ _LINKED_TRIGGER_PREFIX = "When this creature enters or the creature it haunts di
 
 
 def _add_linked_effect_haunt_nodes(
-    blocks, rows, *, face_id, oracle_text, capability_registry, capability_profile,
+    blocks, rows, *, card_name, face_id, oracle_text, capability_registry, capability_profile,
 ):
+    if not card_name:
+        return blocks
     haunt_rows = [index for index, row in enumerate(rows) if haunt.parse_haunt_line(row[1])]
     trigger_rows = [
         index for index, row in enumerate(rows)
@@ -37,7 +39,7 @@ def _add_linked_effect_haunt_nodes(
 
     effect_text = body[0].upper() + body[1:]
     compiled = typed_resolution_effect_template(
-        effect_text, card_name="", source_is_permanent=True,
+        effect_text, card_name=card_name, source_is_permanent=True,
     )
     if compiled is None:
         return blocks
@@ -93,6 +95,7 @@ def _add_linked_effect_haunt_nodes(
 
 def add_haunt_context_nodes(
     blocks, rows, *, type_line, face_id, oracle_text, capability_registry, capability_profile,
+    card_name="",
 ):
     """Leave other keyword forms and incomplete modal bodies to the residual owner."""
     if (blocks.nodes or blocks.consumed_rows
@@ -103,7 +106,7 @@ def add_haunt_context_nodes(
             or not haunt.parse_haunt_line(rows[0][1])
             or tuple(row[1] for row in rows[1:]) != _LINKED_MODES):
         return _add_linked_effect_haunt_nodes(
-            blocks, rows, face_id=face_id, oracle_text=oracle_text,
+            blocks, rows, card_name=card_name, face_id=face_id, oracle_text=oracle_text,
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
     nodes = {}
