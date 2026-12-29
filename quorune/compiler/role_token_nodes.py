@@ -26,7 +26,7 @@ ROLE_DEFINITIONS = {
 }
 _CREATION = re.compile(
     r'Create a (?P<role>Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) Role token '
-    r'attached to (?P<subject>(?:up to one )?(?:another )?target creature(?: you control| an opponent controls)?|it)\.', re.I)
+    r'attached to (?P<subject>(?:up to one )?(?:another |other )?target creature(?: you control| an opponent controls)?|it)\.', re.I)
 
 
 def role_creation_parts(text: str):
@@ -38,7 +38,12 @@ def role_creation_parts(text: str):
     if subject.casefold() == 'it':
         return role, '$source.zone_object', None
     optional = subject.casefold().startswith('up to one ')
-    direct = direct_permanent_target_spec(subject.removeprefix('up to one '))
+    target_subject = subject[len('up to one '):] if optional else subject
+    if target_subject.casefold().startswith('other target '):
+        if not optional:
+            return None
+        target_subject = 'another ' + target_subject[len('other '):]
+    direct = direct_permanent_target_spec(target_subject)
     if direct is None:
         return None
     schema = direct.to_target_schema()

@@ -4,7 +4,40 @@ import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import bound_native_database_setup
+from quorune.compiler.role_token_nodes import role_creation_parts
 from quorune.record import authoritative_state_hash
+
+
+class RoleCreationGrammarTests(unittest.TestCase):
+    def test_optional_other_target_preserves_source_exclusion_and_bounds(self):
+        for text, expected_relation in (
+            ("Create a Sorcerer Role token attached to up to one other target creature you control.", "you"),
+            ("create a Sorcerer Role token attached to up to one other target creature you control.", "you"),
+            ("Create a Wicked Role token attached to Up to one other target creature an opponent controls.", "opponent"),
+            ("Create a Cursed Role token attached to up to one other target creature.", "any"),
+        ):
+            with self.subTest(text=text):
+                parsed = role_creation_parts(text)
+                self.assertIsNotNone(parsed)
+                role, target_ref, schema = parsed
+                self.assertIn(role, {"Sorcerer", "Wicked", "Cursed"})
+                self.assertEqual("$target.0", target_ref)
+                self.assertEqual(0, schema["min"])
+                self.assertEqual(1, schema["max"])
+                self.assertNotIn("count", schema)
+                self.assertTrue(schema["source_exclusion"])
+                if expected_relation == "any":
+                    self.assertNotIn("controller_relation", schema)
+                else:
+                    self.assertEqual(expected_relation, schema["controller_relation"])
+
+    def test_bare_other_target_without_up_to_one_is_rejected(self):
+        self.assertIsNone(
+            role_creation_parts("Create a Sorcerer Role token attached to other target creature you control.")
+        )
+        self.assertIsNone(
+            role_creation_parts("Create a Sorcerer Role token attached to other target creature.")
+        )
 
 
 class EntryRoleChoiceModesTests(InheritedNativeFixture, unittest.TestCase):
