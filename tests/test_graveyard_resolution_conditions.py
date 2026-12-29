@@ -246,6 +246,8 @@ class CalmingVerseResolutionTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     session = actions.SpreeModeCostRuntimeTests.session
     add = actions.SpreeModeCostRuntimeTests.add
+    prepare = actions.SpreeModeCostRuntimeTests.prepare
+    checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
     replay = actions.SpreeModeCostRuntimeTests.replay
     resolve = actions.SpreeModeCostRuntimeTests.resolve
     assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
@@ -302,7 +304,7 @@ class CalmingVerseResolutionTests(unittest.TestCase):
 
         cards = [
             *keep,
-            {**cls.CALMING_VERSE, "legalities": legalities},
+            {**cls.CALMING_VERSE, "legalities": {**legalities, "penny": "not_legal", "tlr": "not_legal"}},
             enchantment(1, "Test Own Enchantment"),
             enchantment(2, "Test Opp Enchantment"),
         ]

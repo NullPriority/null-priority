@@ -19,6 +19,7 @@ from ..resolution_conditions import (
     RESOLUTION_ALTERNATIVE_SCHEMA_VERSION,
     RESOLUTION_CONDITION_MECHANIC,
     RESOLUTION_CONDITION_OPERATION,
+    _fixed_set_destroy_result_is_fixed,
     controller_damage_result_is_fixed,
     resolution_condition_is_closed,
     resolution_result_is_fixed,
@@ -562,6 +563,7 @@ def _compile_resolution_condition_candidate(
         mastery and not otherwise and spell_mastery_mana_result_is_fixed(condition, conditional[1], conditional[3])
         or not otherwise and controller_damage_result_is_fixed(conditional[1], conditional[3])
         or not otherwise and _fixed_set_damage_result_is_fixed(conditional[1], conditional[3])
+        or not otherwise and _fixed_set_destroy_result_is_fixed(conditional[1], conditional[3])
     ):
         return None
     if "fixed-next-turn-upkeep-draw" in (*mandatory[3], *conditional[3]):

@@ -522,6 +522,29 @@ def validate_upkeep_power_counter_stage(effect):
     return condition, (counter,)
 
 
+def _fixed_set_destroy_result_is_fixed(effects, mechanic_ids, *, resolved: bool = False):
+    if len(effects) != 1 or set(mechanic_ids) != {"destroy", "destroy-fixed-set"} or len(mechanic_ids) != 2:
+        return False
+    child = effects[0]
+    source = child.get("source")
+    valid_source = (
+        type(source) is str and bool(source) and not source.startswith("$")
+        if resolved
+        else source == "$source"
+    )
+    set_spec = child.get("set") if isinstance(child, Mapping) else None
+    return (
+        isinstance(child, Mapping)
+        and child.get("op") == "destroy_all"
+        and set(child) == {"op", "source", "set"}
+        and valid_source
+        and isinstance(set_spec, Mapping)
+        and set_spec.get("exclude_source") is False
+        and set_spec.get("target_controller") is None
+        and not _contains_derived_result_value(set_spec)
+    )
+
+
 def _fixed_set_damage_result_is_fixed(effects, mechanic_ids, *, resolved: bool = False):
     if len(effects) != 1 or tuple(mechanic_ids) != ("cr-120-damage",):
         return False
@@ -679,6 +702,7 @@ def validate_resolution_condition_instruction(
             spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
             or controller_damage_result_is_fixed(nested, effect["mechanic_ids"], player=effect["player"])
             or _fixed_set_damage_result_is_fixed(nested, effect["mechanic_ids"], resolved=resolved)
+            or _fixed_set_destroy_result_is_fixed(nested, effect["mechanic_ids"], resolved=resolved)
         )
     ):
         raise ValueError("Derived or source-relative results require a separate binding and timing boundary")
