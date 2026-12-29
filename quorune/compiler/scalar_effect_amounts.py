@@ -18,6 +18,12 @@ _CONTROLLER_NONCREATURE_CAST = _compiler.controller_noncreature_cast_condition()
 
 def _characteristic(value: str, *, source_name: str, body: str, schema: Any,
                     event: str | None, source_event: bool) -> ScalarEffectAmountSpec | None:
+    if (source_event and event == "creature.attacks" and schema is None
+            and body.casefold() == "it gets +x/+x until end of turn"):
+        from .public_characteristic_aggregates import other_creature_growth_amount
+
+        if amount := other_creature_growth_amount(value):
+            return amount
     return _compiler.characteristic(value, source_name, body, schema, event, source_event)
 
 

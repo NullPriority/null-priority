@@ -170,6 +170,9 @@ def current_public_characteristic_aggregate(host,controller:str,spec:PublicChara
             value = public_mana_value(data)
         elif 'creature' not in parts[0]:
             value = 0
+        elif spec.characteristic == "power_or_toughness":
+            values.extend((row.effective_power, row.effective_toughness))
+            continue
         else:
             value = row.effective_power if spec.characteristic == "power" else row.effective_toughness
         values.append(value)

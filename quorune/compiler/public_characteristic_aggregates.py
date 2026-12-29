@@ -58,6 +58,20 @@ def public_creature_power_threshold(text: str):
     )
 
 
+def other_creature_growth_amount(value: str) -> ScalarEffectAmountSpec | None:
+    """A source-bound combat bonus uses the same maximum for both stats."""
+    characteristic = {
+        "the greatest power among other creatures you control": "power",
+        "the greatest power and/or toughness among other creatures you control": "power_or_toughness",
+    }.get(" ".join(value.casefold().split()))
+    if characteristic is None:
+        return None
+    aggregate = PublicCharacteristicAggregateSpec(
+        characteristic, "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY, schema_version=7,
+    )
+    return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate)
+
+
 def public_characteristic_aggregate(value:str):
     normalized = " ".join(value.strip().rstrip(".").split())
     if normalized.casefold().endswith("among other creatures you control"):
