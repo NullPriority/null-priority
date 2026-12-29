@@ -256,6 +256,29 @@ class AccountAPIIntegrationTests(unittest.TestCase):
         self._guest(stranger)
         self.assertEqual("new", stranger.get(url, headers=_headers(stranger)).json()["status"])
 
+    def test_discord_link_before_campaign_preserves_its_owner_after_sign_in(self):
+        from test_campaign_server import playable_fixture
+
+        self.enterContext(patch("server.campaign_content.load_content", side_effect=lambda _: playable_fixture()))
+        first = self._browser()
+        owner = self._guest(first)
+        self._oauth(first, "discord", link=True)
+        self.assertEqual(owner, self._me(first)["guest_id"])
+        url = "/api/v1/campaign"
+        response = first.post(url, headers=_headers(first, csrf=True), json={
+            "campaign_id": None, "revision": 0, "action": {"op": "new", "starter": "host"},
+        })
+        self.assertEqual(200, response.status_code)
+        self._logout(first)
+        other = self._browser()
+        self._guest(other)
+        self.assertIsNone(other.get(url, headers=_headers(other)).json()["campaign_id"])
+        self._restart()
+        fresh = self._browser()
+        self._oauth(fresh, "discord", link=False)
+        self.assertEqual(owner, self._me(fresh)["guest_id"])
+        self.assertEqual(response.json(), fresh.get(url, headers=_headers(fresh)).json())
+
     def test_guest_restart_isolation_and_explicit_logout(self):
         first, second = self._browser(), self._browser()
         a = self._save(first, "First deck", 41)

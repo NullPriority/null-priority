@@ -3,6 +3,7 @@ import type { Guest } from "../api";
 import type { LobbyNavigationGuard } from "../lobbyRoutes";
 import mark from "../../../docs/design/tabletop-ui-v2/null-mark.svg";
 import { CampaignEntry } from "./CampaignEntry";
+import { CampaignPlayer } from "./CampaignPlayer";
 import { Icon } from "./CampaignIcons";
 import { Chapter } from "./Chapter";
 import { FieldGuide } from "./FieldGuide";
@@ -39,7 +40,7 @@ export default function Campaign({ guest, onGuest, onGame, onExit, navigationGua
       </button>
       <div className="em-tools">
         {state && <>
-          <span className="em-hint">{guest?.display_name}</span>
+          {guest && <CampaignPlayer guest={guest} />}
           <span className="em-gold"><Icon name="coin" size={18} /> {state.gold} gold</span>
         </>}
         <button className="em-quiet" type="button" aria-label="Campaign guide" disabled={!catalog}

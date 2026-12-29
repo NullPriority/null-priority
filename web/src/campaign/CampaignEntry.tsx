@@ -5,6 +5,7 @@ import { CardLink, Dialog } from "./Collection";
 import { Icon } from "./CampaignIcons";
 import { AllyPreview, Identity, initialLeaders, StarterCards, StarterGallery } from "./StarterGallery";
 import { PreviewPack } from "./PreviewPack";
+import { CampaignPlayer } from "./CampaignPlayer";
 import type { Apply, Catalog } from "./types";
 import "./entry.css";
 
@@ -51,7 +52,7 @@ export function CampaignEntry({ catalog, guest, apply, busy, replacing, onBack }
           </div>
         </div>
         <div className="em-start-strip">
-          {guest ? <span>Playing as <strong>{guest.display_name}</strong></span>
+          {guest ? <CampaignPlayer guest={guest} />
             : <label>Guest name<input value={name} autoComplete="nickname" required maxLength={40} disabled={busy}
               onChange={event => setName(event.target.value)} /></label>}
           <button type="submit" className="em-primary" disabled={busy || (!guest && !name.trim())}>

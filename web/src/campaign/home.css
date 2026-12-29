@@ -1,3 +1,36 @@
+.lobby-profile-adventure {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(.75rem, 1.25vw, 1.35rem);
+  align-items: stretch;
+  min-width: 0;
+}
+.lobby-profile-adventure .profile-banner { margin: 0; }
+.lobby-profile-adventure .campaign-invitation {
+  grid-column: auto;
+  min-width: 0;
+  border-radius: var(--radius-lg, 1rem);
+  padding: clamp(1rem, 2vw, 2rem);
+}
+.lobby-profile-adventure .campaign-invitation::before {
+  background-image: linear-gradient(95deg, #061422 0%, #081829ee 30%, #0b1b3199 57%, #08192820 92%), url("./frontier.svg");
+  background-position: center, 90% 39%;
+  background-size: cover, cover;
+}
+.lobby-profile-adventure .campaign-invitation-copy { min-width: 0; text-shadow: 0 1px 5px #020912; }
+.lobby-profile-adventure .campaign-invitation-copy > span { max-width: 39ch; }
+@media (min-width: 541px) {
+  .lobby-profile-adventure .profile-banner:has(.profile-banner-image) { aspect-ratio: 10/3; width: 100%; }
+}
+@media (min-width: 1000px) and (max-width: 1300px) {
+  .lobby-profile-adventure .campaign-invitation { display: grid; justify-items: start; }
+  .lobby-profile-adventure .profile-banner { padding-inline: 1.1rem; }
+}
+@media (max-width: 999px) {
+  .lobby-profile-adventure { grid-template-columns: minmax(0,1fr); }
+  .lobby-profile-adventure .campaign-invitation { min-height: 7rem; }
+}
 .campaign-invitation {
   isolation: isolate;
   position: relative;

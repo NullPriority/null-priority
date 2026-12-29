@@ -54,7 +54,26 @@
 .em-tools, .em-gold, .em-kicker, .em-actions, .em-inline { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
 .em-actions { justify-content: flex-end; }
 .em-tools { gap: 1rem; }
-.em-tools > .em-hint { max-width: 15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.em-player { display: inline-flex; align-items: center; gap: .58rem; min-width: 0; max-width: 100%; }
+.em-player > span:last-child { display: grid; min-width: 0; }
+.em-player strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .93rem; }
+.em-player .em-portrait {
+  display: grid; place-items: center; width: 2.24rem; height: 2.24rem; border-radius: 50%;
+  border: 1px solid var(--em-foil); background: linear-gradient(155deg,#284552,#10192a);
+  overflow: hidden; font: 600 1rem var(--em-serif); color: var(--accent); flex-shrink: 0;
+}
+.em-player img { width: 100%; height: 100%; object-fit: cover; }
+.em-tools .em-player { max-width: 14rem; }
+.em-player small { line-height: 1.15; font-size: .74rem; }
+@media (max-width: 640px) {
+  .em-tools .em-player > span:last-child { display: none; }
+  .em-tools .em-player .em-portrait { width: 1.95rem; height: 1.95rem; }
+}
+@media (max-width: 400px) {
+  .ember-march .em-tools { gap: .38rem; }
+  .ember-march .em-top:has(.em-player) .em-brand > span { display: none; }
+  .em-start-strip .em-player .em-portrait { display: none; }
+}
 .em-gold { color: var(--accent); font-weight: 700; gap: .3rem; font-size: .9rem; }
 .em-kicker { color: var(--accent); font-size: .7rem; text-transform: uppercase; letter-spacing: .155em; font-weight: 760; gap: .5rem; }
 .em-hint { color: var(--muted); font-size: .85rem; }

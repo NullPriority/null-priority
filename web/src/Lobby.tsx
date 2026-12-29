@@ -404,8 +404,10 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
       </nav>
       </>}
       {dismissReturn && route.kind === "lobby" && <div ref={setReturnSlot} className="guest-return-slot" />}
-      {route.kind === "lobby" && <CampaignHome />}
-      {tables && !invited && <LobbyProfile />}
+      {route.kind === "lobby" ? <div className="lobby-profile-adventure">
+        <LobbyProfile />
+        <CampaignHome />
+      </div> : tables && !invited && <LobbyProfile />}
       {meridian && signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
       {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
         <ArtworkPublicGallery embedded />
