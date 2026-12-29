@@ -1259,6 +1259,41 @@ def _early_trigger_node(*, material_line, **kwargs):
     if "this creature enters or attacks" in folded:
         if node := _etb_or_attack_triggers_node(material_line=material_line, **kwargs):
             return node
+    if (
+        "at the beginning of combat on your turn" in folded
+        and "choose an opponent at random" in folded
+        and "attacks that player this combat if able" in folded
+    ):
+        if node := _begin_combat_random_opponent_must_attack_node(material_line=material_line, **kwargs):
+            return node
+
+
+def _begin_combat_random_opponent_must_attack_node(
+    *, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused,
+):
+    normalized = " ".join(material_line.casefold().split()).removesuffix(".")
+    if normalized != (
+        "at the beginning of combat on your turn, choose an opponent at random. "
+        "this creature attacks that player this combat if able"
+    ):
+        return None
+    from ..rules.condition_schema_common import controller_step_condition
+    from ..semantic_runtime.static_control_04_runtime import RUHAN_CAPABILITY, RUHAN_OP
+
+    mechanics = ("cr-400-7", "cr-507-1", "cr-508-1d", "cr-603-2")
+    compiled = (
+        "begin-combat-random-opponent-must-attack-v1",
+        ({"op": RUHAN_OP, "p2_b4_60_version": 1, "player": "$controller"},),
+        None,
+        mechanics,
+    )
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="step.begin",
+        event_condition=controller_step_condition("beginning_combat"),
+        compiled=compiled, dependencies=(RUHAN_CAPABILITY,),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Begin-combat random opponent attack requirement requires its trusted runtime",
+    )
 
 
 def _etb_each_opponent_effect_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):

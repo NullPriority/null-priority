@@ -703,8 +703,8 @@ def _execute_ruhan_of_the_fomori(
         )
 
     # Multiple combat phases: supersede any prior combat's active requirement.
-    if actor_pstate is not None:
-        riders = _ensure_stats_list(actor_pstate, RUHAN_STATS_KEY)
+    riders = _ensure_stats_list(actor_pstate, RUHAN_STATS_KEY) if actor_pstate is not None else None
+    if riders is not None:
         for existing in riders:
             if (
                 isinstance(existing, dict)
@@ -714,30 +714,24 @@ def _execute_ruhan_of_the_fomori(
                 existing["active"] = False
                 existing["ended_reason"] = "superseded_by_new_combat"
 
-        rider = {
-            "source_object_id": source_oid,
-            "source_ref": intent.source_ref,
-            "controller": actor,
-            "chosen_opponent": chosen,
-            "must_attack_player_only": True,
-            "turn_sequence": turn_seq,
-            "combat_index": combat_index,
-            "active": True,
-            "ended_reason": None,
-        }
+    rider = {
+        "source_object_id": source_oid,
+        "source_logical_object_id": (
+            str(getattr(source, "logical_object_id", "") or "")
+            if source is not None
+            else ""
+        ),
+        "source_ref": intent.source_ref,
+        "controller": actor,
+        "chosen_opponent": chosen,
+        "must_attack_player_only": True,
+        "turn_sequence": turn_seq,
+        "combat_index": combat_index,
+        "active": True,
+        "ended_reason": None,
+    }
+    if riders is not None:
         riders.append(rider)
-    else:
-        rider = {
-            "source_object_id": source_oid,
-            "source_ref": intent.source_ref,
-            "controller": actor,
-            "chosen_opponent": chosen,
-            "must_attack_player_only": True,
-            "turn_sequence": turn_seq,
-            "combat_index": combat_index,
-            "active": True,
-            "ended_reason": None,
-        }
 
     _ensure_annotations_list(state).append(
         {
@@ -759,14 +753,83 @@ def _execute_ruhan_of_the_fomori(
         "must_attack_player_only": True,
         "turn_sequence": turn_seq,
     }
+    source_label = (
+        str(getattr(source, "printed_name", "") or "") if source is not None else ""
+    ) or RUHAN_NAME
     _log_event(
         sink,
         actor,
         RUHAN_EVENT,
-        f"{RUHAN_NAME} chose {chosen} at random (combat #{combat_index}); must attack that player if able",
+        f"{source_label} chose {chosen} at random (combat #{combat_index}); must attack that player if able",
         details,
     )
     return RUHAN_EVENT, details
+
+
+def random_opponent_attack_requirements(
+    host_or_query: Any,
+    attacker: Any,
+    *,
+    active_seats: Any,
+) -> tuple[Any, ...]:
+    """Emit CR 508.1d attack requirement for a resolved random-opponent begin-combat rider."""
+    from ..combat_constraints import DeclarationRequirement
+    from ..team import TeamLedger
+
+    state = _resolve_state(host_or_query)
+    if getattr(state, "phase", None) != "combat":
+        return ()
+    controller = _card_controller(attacker)
+    if not controller:
+        return ()
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(controller)
+    if pstate is None:
+        return ()
+    stats = getattr(pstate, "stats", None) or {}
+    riders = stats.get(RUHAN_STATS_KEY)
+    if not isinstance(riders, list) or not riders:
+        return ()
+    target_oid = str(getattr(attacker, "object_id", "") or "")
+    target_logical = str(getattr(attacker, "logical_object_id", "") or "")
+    current_turn = _current_turn_sequence(host_or_query)
+    active_rider: Mapping[str, Any] | None = None
+    for candidate in reversed(riders):
+        if not isinstance(candidate, Mapping) or not candidate.get("active", False):
+            continue
+        if candidate.get("controller") != controller:
+            continue
+        if candidate.get("source_object_id") != target_oid:
+            continue
+        if candidate.get("turn_sequence") != current_turn:
+            continue
+        rider_logical = str(candidate.get("source_logical_object_id") or "")
+        if rider_logical and target_logical and rider_logical != target_logical:
+            continue
+        active_rider = candidate
+        break
+    if active_rider is None:
+        return ()
+    chosen = str(active_rider.get("chosen_opponent") or "")
+    if not chosen or chosen == controller or chosen not in active_seats:
+        return ()
+    if not TeamLedger.read(state).are_opponents(controller, chosen):
+        return ()
+    combat_index = int(active_rider.get("combat_index") or 1)
+    name = (
+        host_or_query.display_name(attacker.object_id)
+        if callable(getattr(host_or_query, "display_name", None))
+        else str(getattr(attacker, "printed_name", "") or getattr(attacker, "ref", ""))
+    )
+    return (
+        DeclarationRequirement(
+            requirement_id=f"attack:{attacker.ref}:random-opponent:{target_oid}:{combat_index}",
+            kind="choose_option",
+            variable=attacker.ref,
+            option=chosen,
+            label=f"{name} attacks {chosen} this combat if able.",
+        ),
+    )
 
 
 def evaluate_ruhan_attack_requirement(

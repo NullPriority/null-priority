@@ -484,6 +484,10 @@ def exact_choice_handler_type(effect, *, instructions=()):
             from ..rules.saga_chapter_grants import SagaCreatureCohortHandler
 
             return SagaCreatureCohortHandler
+    if operation == "p2_b4_60_ruhan_of_the_fomori" and effect.get("p2_b4_60_version") == 1:
+        from ..semantic_choices.static_control_ray_ruhan_choices import RuhanOfTheFomoriChoiceHandler
+
+        return RuhanOfTheFomoriChoiceHandler
     return None
 
 
