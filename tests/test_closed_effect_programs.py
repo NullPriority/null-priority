@@ -40,6 +40,7 @@ from quorune.rules.closed_effect_program_shapes import (
     closed_effect_program_node_capabilities,
 )
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from stack_item_support import make_rules_fixture_session
 from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
@@ -645,6 +646,295 @@ class ActivatedSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(7, game.engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(1, game.state.cards[bear.object_id].marked_damage)
         self.replay(game, load=True)
+
+
+class ActivatedLandwalkDamageTests(InheritedNativeFixture, unittest.TestCase):
+    # CR 702.14c and 509.1h. Landwalk restricts declarations, never an existing block.
+    # CR 113.7a and 400.7. A new incarnation cannot inherit the original ability's grant.
+    CREATURES = (("Wormwood Dryad", 1, 3), ("Wormwood Treefolk", 2, 4))
+    MODES = (("G", "Forest", "Forestwalk"), ("B", "Swamp", "Swampwalk"))
+    CARDS = (
+        {
+            "oracle_id": "277bd0c7-2400-4c94-ba82-4c9472badb60",
+            "name": "Wormwood Dryad",
+            "mana_cost": "{2}{G}",
+            "type_line": "Creature \u2014 Dryad",
+            "oracle_text": (
+                "{G}: This creature gains forestwalk until end of turn and deals 1 damage to you."
+                " (It can't be blocked as long as defending player controls a Forest.)\n"
+                "{B}: This creature gains swampwalk until end of turn and deals 1 damage to you."
+                " (It can't be blocked as long as defending player controls a Swamp.)"
+            ),
+            "power": "3",
+            "toughness": "1",
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2006-10-06",
+            "colors": ["G"],
+            "color_identity": ["B", "G"],
+            "keywords": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "legal",
+                "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "legal",
+                "paupercommander": "legal", "penny": "legal", "pioneer": "not_legal", "predh": "legal",
+                "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+                "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+            },
+            "faces": [],
+            "cmc": 3.0,
+        },
+        {
+            "oracle_id": "2a014ef1-0450-4485-8a8c-8210a985be4c",
+            "name": "Wormwood Treefolk",
+            "mana_cost": "{3}{G}{G}",
+            "type_line": "Creature \u2014 Treefolk",
+            "oracle_text": (
+                "{G}{G}: This creature gains forestwalk until end of turn and deals 2 damage to you."
+                " (It can't be blocked as long as defending player controls a Forest.)\n"
+                "{B}{B}: This creature gains swampwalk until end of turn and deals 2 damage to you."
+                " (It can't be blocked as long as defending player controls a Swamp.)"
+            ),
+            "power": "4",
+            "toughness": "4",
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "1994-08-01",
+            "colors": ["G"],
+            "color_identity": ["B", "G"],
+            "keywords": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "not_legal",
+                "oathbreaker": "legal", "oldschool": "legal", "pauper": "not_legal",
+                "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "not_legal",
+                "predh": "legal", "premodern": "not_legal", "standard": "not_legal",
+                "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "not_legal",
+                "vintage": "legal",
+            },
+            "faces": [],
+            "cmc": 5.0,
+        },
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        source = folder / "activated-landwalk.json"
+        source.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cls.CARDS,
+            "rulings": [{
+                "oracle_id": "2a014ef1-0450-4485-8a8c-8210a985be4c",
+                "published_at": "2009-10-01", "source": "wotc",
+                "comment": (
+                    "Causing Wormwood Treefolk to gain forestwalk or swampwalk is useful only during the "
+                    "declare attackers step or earlier. Once it becomes blocked, giving it a landwalk "
+                    "ability won't change that."
+                ),
+            }],
+        }), encoding="utf-8")
+        path = folder / "activated-landwalk.sqlite3"
+        build_fixture_database([
+            source,
+            write_fixture_card_subset(fixtures, folder, "bound-effect-program-cards.json",
+                                      {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body", "Forest"}),
+            write_fixture_card_subset(fixtures, folder, "public-history-query-cards.json",
+                                      {"Swamp", "Island", "Cloudshift", "Unsummon"}),
+        ], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Activated landwalk")
+
+    def test_two_printed_prices_bind_one_source_grant_and_controller_damage(self):
+        from dataclasses import replace
+
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for name, amount, _ in self.CREATURES:
+            record = self.db.lookup(name, fuzzy=False)
+            ir = compile_oracle_card(record, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertFalse(ir.material_residuals)
+            for node, line, (color, _, keyword) in zip(
+                ir.faces[0].nodes, record.oracle_text.splitlines(), self.MODES, strict=True,
+            ):
+                with self.subTest(name=name, color=color):
+                    self.assertEqual("activated_ability", node.kind)
+                    self.assertEqual(CLOSED_EFFECT_PROGRAM_TEMPLATE_ID, node.template_id)
+                    self.assertEqual(line, record.oracle_text[node.span.start:node.span.end])
+                    self.assertEqual({color: amount}, {k: v for k, v in node.cost["mana"].items() if v})
+                    self.assertFalse(node.cost["tap_source"])
+                    self.assertIsNone(node.target_schema)
+                    grant, damage = node.effects
+                    self.assertEqual("apply_source_characteristics_until_end_of_turn", grant["op"])
+                    self.assertEqual("$source.zone_object", grant["card"])
+                    self.assertEqual([keyword], grant["keywords"])
+                    self.assertEqual({"op": "damage", "source": "$source", "target": "$controller",
+                                      "amount": amount}, damage)
+                    self.assertLessEqual({
+                        CLOSED_EFFECT_PROGRAM_CAPABILITY, "combat.block.landwalk.basic_type",
+                        "damage.source.stack_current_or_lki", "damage.result.player_life",
+                    }, set(node.capability_dependencies))
+            for original, changed in (
+                ("forestwalk", "legendary desertwalk"),
+                ("and deals", "and may deal"),
+                ("damage to you.", "damage to you for each Forest you control."),
+            ):
+                with self.subTest(name=name, changed=changed):
+                    text = record.oracle_text.replace(original, changed, 1)
+                    rejected = compile_oracle_card(replace(record, oracle_text=text), **options)
+                    self.assertNotEqual("exact", rejected.status)
+                    self.assertTrue(rejected.material_residuals)
+
+    def test_shared_subject_requires_a_creature_and_two_independent_clauses(self):
+        compile_component = partial(
+            _reviewed_atomic_effect_template, card_name="Example",
+            source_is_permanent=True, source_card_types=("creature",),
+        )
+        grant = "This creature gains islandwalk until end of turn"
+        damage = "deals 3 damage to you."
+        program = closed_effect_program_template(f"{grant} and {damage}", compile_component=compile_component)
+        self.assertIsNotNone(program)
+        self.assertEqual(["Islandwalk"], program.effects[0]["keywords"])
+        self.assertEqual(3, program.effects[1]["amount"])
+        for text in (
+            f"{grant}. {damage}",
+            f"{grant}, then {damage}",
+            f"{grant} and deals 3 damage to target opponent.",
+            f"Target creature gains islandwalk until end of turn and {damage}",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(closed_effect_program_template(text, compile_component=compile_component))
+
+    def activate(self, game, source, color, lands):
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in rows if row["id"].startswith("activate:" + source.ref + ":")
+                  and row["cost_summary"]["m"] == {color: len(lands)}]
+        command = {"action_id": offer["id"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            **command, "pay": "manual", "payment": {color: len(lands) - 1},
+        })
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+        self.assertEqual(40, game.state.players["A"].life)
+        self.assertEqual(1, len(game.state.stack))
+
+    def assert_damage(self, game, incarnation, amount):
+        damage, = (fact for fact in game.state.turn_history.events if fact.kind == "player_damaged")
+        self.assertEqual((incarnation, "A", "A", amount),
+                         (damage.object_incarnation, damage.actor, damage.target, damage.amount))
+        self.assertNotIn("history:combat", damage.types)
+        self.assertEqual([40 - amount, 40, 40, 40], [game.state.players[s].life for s in "ABCD"])
+
+    def assert_private_replay(self, game):
+        private = game.state.cards[game.state.players["D"].zones["hand"][0]].ref
+        expected = authoritative_state_hash(game.state)
+        resumed = self.replay(game, load=True)
+        self.assertEqual(expected, authoritative_state_hash(resumed.state))
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private, json.dumps(resumed.packet(viewer, full=True)))
+
+    def stage_source(self, game, name, land, amount):
+        source = self.add(game.engine, name)
+        source.acquired_control_turn_count = -1
+        lands = [self.add(game.engine, land, ref=f"activation-land-{i}") for i in range(amount)]
+        return source, lands
+
+    def test_both_walks_restrict_only_matching_blocks_and_expire_at_cleanup(self):
+        for index, (name, amount, power) in enumerate(self.CREATURES):
+            for mode, (color, land, keyword) in enumerate(self.MODES):
+                for matching in (False, True):
+                    with self.subTest(name=name, land=land, matching=matching):
+                        game = self.session(608203100 + index * 4 + mode * 2 + matching)
+                        source, lands = self.stage_source(game, name, land, amount)
+                        ordinary = self.add(game.engine, "Generic Bound Body", ref="ordinary")
+                        ordinary.acquired_control_turn_count = -1
+                        blocker = self.add(game.engine, "Generic Bound Body", seat="B", ref="blocker")
+                        self.add(game.engine, land if matching else "Island", seat="B", ref="defending-land")
+                        scenario.prepare_checkpoint(self, game, source)
+                        self.attack(game, [(source, "B"), (ordinary, "B")])
+                        self.activate(game, source, color, lands)
+                        self.assertIsNone(self.resolve(game))
+                        self.assert_damage(game, source.logical_object_id, amount)
+                        current = game.state.cards[source.object_id]
+                        self.assertIn(keyword.casefold(), game.engine._combat_keywords(current))
+                        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                        blocks = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+                        self.assertIn(ordinary.ref, blocks[blocker.ref])
+                        self.assertEqual(not matching, source.ref in blocks[blocker.ref])
+                        command = {"action_id": "block", "blocks": {blocker.ref: source.ref}}
+                        if matching:
+                            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                            command = {"action_id": "block", "blocks": {blocker.ref: ordinary.ref}}
+                        scenario.accepted_action(self, game.act, "pilot:B", command)
+                        self.until(game, lambda s: s.state.active_player == "B")
+                        self.assertEqual(40 - (power if matching else 2), game.state.players["B"].life)
+                        if matching:
+                            current = game.state.cards[source.object_id]
+                            self.assertEqual("battlefield", current.zone)
+                            self.assertNotIn(keyword.casefold(), game.engine._combat_keywords(current))
+                        self.assert_private_replay(game)
+
+    def test_gaining_landwalk_after_blockers_does_not_undo_the_block(self):
+        for index, (color, land, keyword) in enumerate(self.MODES):
+            with self.subTest(land=land):
+                game = self.session(608203120 + index)
+                source, lands = self.stage_source(game, "Wormwood Treefolk", land, 2)
+                self.add(game.engine, land, seat="B", ref="defending-land")
+                blocker = self.add(game.engine, "Generic Bound Body", seat="B")
+                scenario.prepare_checkpoint(self, game, source)
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "block", "blocks": {blocker.ref: source.ref},
+                })
+                self.activate(game, source, color, lands)
+                self.assertIsNone(self.resolve(game))
+                self.assert_damage(game, source.logical_object_id, 2)
+                self.assertIn(keyword.casefold(), game.engine._combat_keywords(game.state.cards[source.object_id]))
+                self.assertEqual([blocker.object_id], game.state.combat.blockers[source.object_id])
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                self.assertEqual(40, game.state.players["B"].life)
+                self.assertEqual(4, game.state.cards[blocker.object_id].marked_damage)
+                self.assert_private_replay(game)
+
+    def test_departure_and_blink_leave_damage_with_the_original_source(self):
+        for index, (name, amount, _) in enumerate(self.CREATURES):
+            for mode, (color, land, keyword) in enumerate(self.MODES):
+                blink = mode == 1
+                with self.subTest(name=name, blink=blink):
+                    game = self.session(608203130 + index * 2 + mode)
+                    source, lands = self.stage_source(game, name, land, amount)
+                    original = source.logical_object_id
+                    actor = "A" if blink else "B"
+                    response = self.add(game.engine, "Cloudshift" if blink else "Unsummon", seat=actor, zone="hand")
+                    self.add(game.engine, "Generic Bound Plains" if blink else "Island", seat=actor)
+                    scenario.prepare_checkpoint(self, game, source, response)
+                    self.activate(game, source, color, lands)
+                    self.cast(game, actor, response, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual(1, len(game.state.stack))
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    current = game.state.cards[source.object_id]
+                    self.assertEqual("battlefield" if blink else "hand", current.zone)
+                    self.assertNotEqual(original, current.logical_object_id)
+                    if blink:
+                        self.assertNotIn(keyword.casefold(), game.engine._combat_keywords(current))
+                    self.assert_damage(game, original, amount)
+                    self.assert_private_replay(game)
 
 
 class OrderedControllerDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):

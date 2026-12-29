@@ -216,6 +216,21 @@ def _has_unowned_linkage(clauses: tuple[str, ...]) -> bool:
     )
 
 
+def _explicit_landwalk_damage_subject(text: str) -> str:
+    """Carry the creature subject across the conjunction for two independent effects."""
+    if " and deals " not in text:
+        return text
+    from ..landwalk_vocabulary import BASIC_LANDWALK_TYPES
+
+    grant, _, damage = text.partition(" and ")
+    if not re.fullmatch(r"deals [1-9][0-9]* damage to you\.", damage, re.I):
+        return text
+    subject = grant.casefold()
+    if any(subject == f"this creature gains {word} until end of turn" for word, _ in BASIC_LANDWALK_TYPES):
+        return f"{grant}. This creature {damage}"
+    return text
+
+
 def closed_effect_program_template(
     text: str,
     *,
@@ -231,7 +246,7 @@ def closed_effect_program_template(
         return None
     from .attraction_templates import ATTRACTION_OPERATION
 
-    for clauses in _candidate_partitions(normalized):
+    for clauses in _candidate_partitions(_explicit_landwalk_damage_subject(normalized)):
         if has_linkage and _has_unowned_linkage(clauses):
             continue
         compiled = tuple(compile_component(clause) for clause in clauses)
