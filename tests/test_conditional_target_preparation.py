@@ -280,7 +280,15 @@ class EnteredThisTurnPreparationTests(InheritedNativeFixture, unittest.TestCase)
                         present.add(c['name'])
         db_path = root / 'malamet-battle-glyph.sqlite3'
         cards_path = root / 'malamet-battle-glyph-cards.json'
-        cards_path.write_text(json.dumps({'cards': cards}), encoding='utf-8')
+        cards_path.write_text(
+            json.dumps({
+                'schema_version': 1,
+                'source': 'Pinned Malamet Battle Glyph',
+                'cards': cards,
+                'rulings': [],
+            }),
+            encoding='utf-8',
+        )
         build_fixture_database([cards_path], db_path)
         cls.db = CardDatabase(db_path)
         cls.registry = load_default_capability_registry()
@@ -293,11 +301,12 @@ class EnteredThisTurnPreparationTests(InheritedNativeFixture, unittest.TestCase)
 
     @classmethod
     def tearDownClass(cls):
+        cls.db.close()
         cls._tmpdir.cleanup()
 
     def test_malamet_battle_glyph_compiles_exact_with_entry_turn_target_scope(self):
         ir = compile_oracle_card(
-            MALAMET_BATTLE_GLYPH_CARD,
+            self.db.lookup('Malamet Battle Glyph', fuzzy=False),
             capability_registry=self.registry,
             capability_profile='commander_review',
         )
@@ -328,10 +337,10 @@ class EnteredThisTurnPreparationTests(InheritedNativeFixture, unittest.TestCase)
         bounce = self.add(s.engine, 'Boomerang', seat='B', zone='hand', ref='malamet-bounce')
         blink = self.add(s.engine, 'Cloudshift', zone='hand', ref='malamet-blink')
         own.entered_battlefield_turn_sequence = s.state.turn_sequence if entered_this_turn else max(0, s.state.turn_sequence - 1)
-        s.state.players['A'].mana_pool['G'] = 4
-        s.state.players['A'].mana_pool['W'] = 4
-        s.state.players['B'].mana_pool['U'] = 4
         self.assert_closed(s, spell)
+        self.prepare(s, mana={'G': 4, 'W': 4})
+        s.state.players['B'].mana_pool['U'] = 4
+        self.checkpoint(s)
         return s, spell, own, other, bounce, blink
 
     def _cast(self, s, spell, own, other):
