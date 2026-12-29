@@ -27,7 +27,7 @@ _THRESHOLD_CREATURE_AND_CONTROLLER_DAMAGE_RE = re.compile(
 )
 _THRESHOLD_UNPREVENTABLE_DAMAGE_RE = re.compile(
     r"^(?P<base>(?P<src>.+?) deals (?P<base_amt>\d+) damage to any target\.) "
-    r"If (?P<condition>there are seven or more cards in your graveyard), "
+    r"If (?P<condition>there are seven or more cards in your graveyard|you attacked this turn), "
     r"instead (?P<alt_src>.+?) deals (?P<alt_amt>\d+) damage to that permanent or player "
     r"and the damage can't be prevented\.$",
     re.I,
@@ -154,7 +154,7 @@ def _targeted_threshold_unpreventable_damage(normalized, source_name, compile_co
 
 
 def threshold_destruction(text, source_name, compile_component):
-    normalized = " ".join(text.split()).replace(". Threshold — If ", ". If ")
+    normalized = " ".join(text.split()).replace(". Threshold — If ", ". If ").replace(". Raid — If ", ". If ")
     base = "Destroy all creatures. They can't be regenerated."
     condition = "there are seven or more cards in your graveyard"
     reward = "create two 1/1 white Spirit creature tokens with flying"

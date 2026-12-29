@@ -352,3 +352,99 @@ class CalmingVerseResolutionTests(unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 session = self.replay(session, load=True)
                 self.assertEqual(before, authoritative_state_hash(session.state))
+
+
+class ArrowStormResolutionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = actions.SpreeModeCostRuntimeTests.session
+    add = actions.SpreeModeCostRuntimeTests.add
+    prepare = actions.SpreeModeCostRuntimeTests.prepare
+    checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
+    replay = actions.SpreeModeCostRuntimeTests.replay
+    resolve = actions.SpreeModeCostRuntimeTests.resolve
+    assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
+
+    ARROW_STORM = {
+        "oracle_id": "a0ce2f5a-9c0b-4801-9105-72f84d8a4a1f",
+        "name": "Arrow Storm",
+        "mana_cost": "{3}{R}{R}",
+        "cmc": 5.0,
+        "type_line": "Sorcery",
+        "oracle_text": (
+            "Arrow Storm deals 4 damage to any target.\n"
+            "Raid \u2014 If you attacked this turn, instead Arrow Storm deals 5 damage "
+            "to that permanent or player and the damage can't be prevented."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["R"],
+        "color_identity": ["R"],
+        "keywords": ["Raid"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2019-11-07",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = Path(cls.temp.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        keep = [row for row in base["cards"] if row["name"] in {
+            "Generic Bound Commander", "Generic Bound Plains",
+        }]
+        legalities = keep[0]["legalities"]
+        cards = [
+            *keep,
+            {**cls.ARROW_STORM, "legalities": legalities},
+        ]
+        fixture = folder / "arrow-storm.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "arrow-storm.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Arrow Storm", land_count=20)
+
+    tearDownClass = native_database_teardown(temporary_attribute="temp")
+
+    def test_arrow_storm_compiles_with_raid_unpreventable_replacement(self):
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+        card = self.db.lookup("Arrow Storm")
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("public-same-target-self-replacement-v1", node.template_id)
+        wrapper, = node.effects
+        self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
+        self.assertEqual(8, wrapper["schema_version"])
+        self.assertEqual(5, wrapper["effects"][0]["amount"])
+        self.assertIs(True, wrapper["effects"][0]["unpreventable"])
+        self.assertEqual(4, wrapper["otherwise_effects"][0]["amount"])
+        self.assertNotIn("unpreventable", wrapper["otherwise_effects"][0])
+
+    def test_arrow_storm_runtime_raid_false_vs_true_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        for attacked, expected_damage in ((False, 4), (True, 5)):
+            with self.subTest(attacked=attacked):
+                session = self.session(932100 + int(attacked))
+                spell = self.add(session.engine, "Arrow Storm", zone="hand")
+                if attacked:
+                    session.state.turn_history.record_attack("A", "fixture:attacker", "B")
+                life_before = session.state.players["B"].life
+                scenario.prepare_checkpoint(self, session, mana={"C": 3, "R": 2})
+                self.assert_closed(session, spell)
+                accepted = session.act("pilot:A", {
+                    "action_id": "cast:" + spell.ref,
+                    "targets": ["B"],
+                    "pay": "auto",
+                })
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.resolve(session)
+                self.assertEqual(life_before - expected_damage, session.state.players["B"].life)
+                before = authoritative_state_hash(session.state)
+                session = self.replay(session, load=True)
+                self.assertEqual(before, authoritative_state_hash(session.state))
