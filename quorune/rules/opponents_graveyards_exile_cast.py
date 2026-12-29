@@ -74,9 +74,11 @@ def exile_pool_runtime_dependencies(program):
         return ()
     required = exile_pool_node_capabilities(program.effects, program.target_schema, program.coverage)
     if required == TARGET_REQUIREMENTS:
-        if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
-                or program.event_condition is not None or program.cost_schema is not None):
-            raise ValueError("The targeted exile cast grant requires its original entry trigger")
+        is_entry = program.event == "permanent.enter.self" and program.cost_schema is None
+        is_activated = program.event == "activate" and program.cost_schema is not None
+        if (program.active_zone != "battlefield" or not (is_entry or is_activated)
+                or program.event_condition is not None):
+            raise ValueError("The targeted exile cast grant requires its original entry trigger or battlefield activation")
         return required
     if (not required or not is_unconditional_direct_spell_program(program) or program.destination != "exile"):
         raise ValueError("Graveyard exile cast requires its whole self-exiling resolving spell")
@@ -175,11 +177,11 @@ def _targeted_exile(host, effect, body, actor, reason):
     from ..zone_transitions import ZoneTransitionOwner
 
     source, item = resolving_stack_item(host, effect)
-    if (item is None or item.kind != "triggered_ability" or item.controller != actor
+    if (item is None or item.kind not in {"triggered_ability", "activated_ability"} or item.controller != actor
             or item.context.get("currently_resolving") is not True or len(item.targets) != 1
             or type(body["schema_version"]) is not int or body.get("exile_on_graveyard") is not True
             or body != {**TARGET_INSTRUCTION, "player": actor, "card": item.targets[0]}):
-        raise GameRuleError("Targeted graveyard exile requires its original trigger and target")
+        raise GameRuleError("Targeted graveyard exile requires its original trigger or activation and target")
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or exile_pool_runtime_dependencies(program) != TARGET_REQUIREMENTS):
