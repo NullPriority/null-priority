@@ -662,6 +662,102 @@ class ConvokeRuntimeTests(unittest.TestCase):
             json.dumps(session.packet("pilot:A", full=True)["state"], sort_keys=True),
         )
 
+    def test_four_player_chord_maximum_counts_each_creature_or_mana_source_once(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests
+
+        session, chord, _ = self.fixture(7025109, players=4, creature_count=0)
+        engine = session.engine
+
+        def stage(name, owner="B", controller="B"):
+            card = self.card(engine, owner, name)
+            engine.move_card(card.object_id, "battlefield", controller=controller, log=False)
+            return card
+
+        # CR 702.51. Four creatures and two lands pay {3}{G}{G}{G}.
+        # The borrowed creature pays G and Birds must supply mana exactly once.
+        forest, island = stage("Forest"), stage("Island")
+        birds = stage("Birds of Paradise")
+        birds.acquired_control_turn_count = -1
+        borrowed = stage("Cankerbloom", owner="D")
+        foreign = stage("Cankerbloom", controller="D")
+        payers = (stage("Gravecrawler"), borrowed, stage("Bloodghast"))
+        target = self.card(engine, "B", "Ophiomancer")
+        if target.zone != "library":
+            engine.move_card(target.object_id, "library", log=False)
+        engine.state.priority_player = None
+        engine._grant_priority("B")
+        engine.pump()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
+
+        before = authoritative_state_hash(session.state)
+        offer = build_cast_offer(engine, "B", chord)
+        self.assertEqual("payable", offer.status)
+        option, = offer.cost_options
+        actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in actions if row.get("card") == chord.ref]
+        public, = action["cost_options"]
+        for schema in (option.to_dict()["choice_schema"], public["choice_schema"]):
+            self.assertEqual((0, 3), (schema["x"]["minimum"], schema["x"]["maximum"]))
+            self.assertCountEqual([c.ref for c in (*payers, birds)], schema["convoke_cards"]["legal_refs"])
+        for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(json.dumps(chord.ref), json.dumps(session.packet(principal, full=True)))
+
+        refs = [card.ref for card in payers]
+        response = {"card": chord.ref, "x": 3, "pay": "auto", "convoke_cards": refs.copy()}
+        proposal = build_cast_proposal(engine, CastProposalRequest.from_submission("B", response))
+        selected = proposal.to_dict()["details"]["selected_cost_option"]
+        plan = ConvokePaymentPlan.from_dict(selected["convoke_payment"])
+        self.assertEqual(canonical_mana_requirements({"G": 2, "GENERIC": 1}), plan.remaining_dict)
+        self.assertCountEqual(
+            [(card.ref, card.object_id, card.logical_object_id, symbol)
+             for card, symbol in zip(payers, ("GENERIC", "G", "GENERIC"), strict=True)],
+            [(c.candidate.ref, c.candidate.object_id, c.candidate.logical_object_id, c.symbol)
+             for c in plan.contributions],
+        )
+        self.assertEqual(refs, response["convoke_cards"])
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        for card in (chord, *payers, birds):
+            self.assertIs(card, session.state.cards[card.object_id])
+
+        command = {"action_id": action["id"], "x": 3, "pay": "auto", "convoke_cards": refs}
+        for actor, changes in (
+            ("pilot:D", {}),
+            ("pilot:B", {"x": 4}),
+            ("pilot:B", {"convoke_cards": [refs[0], foreign.ref, refs[2]]}),
+            ("pilot:B", {"convoke_cards": [refs[0], borrowed.ref, refs[0]]}),
+            ("pilot:B", {"convoke_cards": [birds.ref, borrowed.ref, refs[2]]}),
+        ):
+            assert_rejected_action_preserves_state_hash(self, session, actor, {**command, **changes})
+        scenario.accepted_action(self, session.act, "pilot:B", command)
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
+        item, = session.state.stack
+        self.assertEqual((chord.object_id, "B", 3, 3),
+                         (item.card_object_id, item.controller, item.x_value, item.context["mana_spent_total"]))
+        cast, = [event.details for event in session.state.events if event.code == "stack.cast"]
+        self.assertEqual({"G": 2, "U": 1}, cast["payment"])
+        self.assertCountEqual(refs, cast["tap_cost_objects"])
+        self.assertEqual("B", session.state.cards[borrowed.object_id].controller)
+        self.assertEqual("D", session.state.cards[foreign.object_id].controller)
+        self.assertTrue(all(session.state.cards[c.object_id].tapped for c in (*payers, birds, forest, island)))
+        self.assertFalse(session.state.cards[foreign.object_id].tapped)
+        self.assertFalse(any(session.state.players["B"].mana_pool.values()))
+
+        for _ in range(4):
+            scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id": "pass"})
+        self.assertEqual("semantic.search", session.state.pending_decision.kind)
+        resumed = BoundEffectProgramRuntimeTests.replay(self, session, load=True)
+        choices = resumed.packet("pilot:B", full=True)["decision"]["ctx"]["search_cards"]
+        self.assertIn(target.ref, {row["id"] for row in choices})
+        for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(json.dumps(target.ref), json.dumps(resumed.packet(principal, full=True)))
+        shuffles = resumed.state.players["B"].stats.get("shuffle_count", 0)
+        scenario.accepted_action(self, resumed.act, "pilot:B", {"action_id": "choose", "search_card": target.ref})
+        self.assertEqual(shuffles + 1, resumed.state.players["B"].stats["shuffle_count"])
+        self.assertEqual("battlefield", resumed.state.cards[target.object_id].zone)
+        self.assertEqual("graveyard", resumed.state.cards[chord.object_id].zone)
+        BoundEffectProgramRuntimeTests.replay(self, resumed, load=True)
+
     def test_convoke_payment_replays_exactly(self):
         session, chord, creatures = self.fixture(7025107)
         engine = session.engine

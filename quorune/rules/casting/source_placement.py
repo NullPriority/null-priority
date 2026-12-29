@@ -1,8 +1,10 @@
 """Casting source authority, prospective prices, and immediate triggers."""
 from collections import ChainMap
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from ...cast_source_placement_model import cast_source_placement_version
+from ...cost_payments import _cost_is_affordable as _stock_payment_check, cost_affordability_quote as _stock_cost_quote
 from .public_conditions import prospective_cost_condition_view
 from ...characteristic_read_frames import CharacteristicReadHost as _ProspectiveCharacteristicReadHost
 from ...characteristic_read_frames import CharacteristicStateView, memoized_characteristic_read
@@ -89,15 +91,54 @@ def revalidate_cast_source(host, proposal, details, response):
     return card, record, host.semantics.get(proposal.semantic_key)
 
 
+@dataclass(frozen=True, slots=True)
+class _XPaymentQuote:
+    """Share discovery, never a payment result, across one X search."""
+
+    source: object
+    caster: str
+    context: object
+    prepare: Callable
+
+
+_CONVOKE_CAPACITY_MINIMUM = 6
+
+
+@dataclass(slots=True)
+class _CastManaInputs:
+    """One prospective source snapshot for the solver and its upper bound."""
+
+    view: _ProspectiveCharacteristicReadHost
+    caster: str
+    context: object
+    sources: tuple | None = None
+
+    def __getattr__(self, name):
+        return getattr(self.view, name)
+
+    def available_mana_sources(self, seat, *, spend_context=None):
+        if seat != self.caster or spend_context is not self.context:
+            return self.view.available_mana_sources(seat, spend_context=spend_context)
+        if self.sources is None:
+            self.sources = tuple(self.view.available_mana_sources(seat, spend_context=spend_context))
+        return self.sources
+
+
 @dataclass(frozen=True,slots=True)
 class _CastAffordabilityHost:
     original: object
     source: object
+    x_quote: _XPaymentQuote | None = field(default=None, compare=False, repr=False)
 
     def __getattr__(self,name):return getattr(self.original,name)
 
     def _mana_quote(self, seat, spend_context):
-        from ...cost_payments import cost_affordability_quote
+        from ...cost_payments import _cost_is_affordable, cost_affordability_quote
+
+        bound = self.x_quote
+        if (bound is not None and bound.source is self.source
+                and bound.caster == seat and bound.context is spend_context):
+            return bound.prepare()
 
         def prepare():
             read_host = memoized_characteristic_read(
@@ -105,6 +146,13 @@ class _CastAffordabilityHost:
                 lambda: prospective_characteristic_read_host(self.original, seat, self.source),
                 identity=self.source, immutable=True,
             )
+            if (type(self) is _CastAffordabilityHost and type(read_host) is _ProspectiveCharacteristicReadHost
+                    and cost_affordability_quote is _stock_cost_quote and _cost_is_affordable is _stock_payment_check
+                    and len(read_host.state.players[seat].zones.get("battlefield", ())) >= _CONVOKE_CAPACITY_MINIMUM):
+                inputs = _CastManaInputs(read_host, seat, spend_context)
+                quote = cost_affordability_quote(inputs, seat, spend_context=spend_context)
+                quote.cast_inputs = inputs
+                return quote
             return cost_affordability_quote(read_host, seat, spend_context=spend_context)
 
         # The quote retains a single exact prospective source and seat. A
@@ -116,6 +164,9 @@ class _CastAffordabilityHost:
 
     def _cost_is_affordable(self, seat, requirements, *, spend_context=None, **kwargs):
         return self._mana_quote(seat, spend_context)(requirements, **kwargs)
+
+
+_stock_cast_payment = _CastAffordabilityHost._cost_is_affordable
 
 
 def prospective_characteristic_read_host(host,seat,source):
@@ -169,27 +220,29 @@ def quote_cast_affordability(host, caster, spend_context):
 
     quote = None
 
-    def can_pay(requirements, life_budget=None, *, exclude_sources=None, snow_required=0):
+    def prepared_quote():
         nonlocal quote
+        if quote is None:
+            quote = host._mana_quote(caster, spend_context)
+        return quote
+
+    def can_pay(requirements, life_budget=None, *, exclude_sources=None, snow_required=0):
         budget = {} if life_budget is None else {"life_budget": life_budget}
         if not isinstance(host, _CastAffordabilityHost):
             return host._cost_is_affordable(
                 caster, requirements, spend_context=spend_context,
                 exclude_sources=exclude_sources, snow_required=snow_required, **budget,
             )
-        if quote is None:
-            quote = host._mana_quote(caster, spend_context)
-        return quote(requirements, exclude_sources=exclude_sources, snow_required=snow_required, **budget)
+        return prepared_quote()(requirements, exclude_sources=exclude_sources, snow_required=snow_required, **budget)
 
     def batch_for_plain_costs(demands):
-        nonlocal quote
         if not isinstance(host, _CastAffordabilityHost):
             return None
-        if quote is None:
-            quote = host._mana_quote(caster, spend_context)
-        return quote.batch_for_plain_costs(demands)
+        return prepared_quote().batch_for_plain_costs(demands)
 
     can_pay.batch_for_plain_costs = batch_for_plain_costs
+    if type(host) is _CastAffordabilityHost and _CastAffordabilityHost._cost_is_affordable is _stock_cast_payment:
+        can_pay.payment_host = replace(host, x_quote=_XPaymentQuote(host.source, caster, spend_context, prepared_quote))
     return can_pay
 
 

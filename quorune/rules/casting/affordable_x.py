@@ -12,6 +12,68 @@ if TYPE_CHECKING:
     from .costs import CastCostHost
 
 
+_POOL_COVERS_DEMAND = object()
+
+
+def _plain_convoke_capacity(sources, pool, candidates):
+    """Bound payment units by counting each physical permanent only once."""
+    from ...convoke import ConvokeCandidate
+    from ...mana import MANA_COLORS, ManaSource
+    from ...mana_planning import _fixed_mana_fields
+
+    if (type(sources) is not tuple or type(candidates) is not tuple
+            or type(pool) is not dict or set(pool) != set(MANA_COLORS)
+            or any(type(key) is not str or type(value) is not int or value < 0 for key, value in pool.items())):
+        return None
+    if (any(type(candidate) is not ConvokeCandidate for candidate in candidates)
+            or any(len({getattr(candidate, key) for candidate in candidates}) != len(candidates)
+                   for key in ("ref", "object_id", "logical_object_id"))):
+        return None
+    if any(type(source) is not ManaSource or type(source.object_id) is not str or not source.object_id
+           or type(source.modes) is not tuple or not source.modes for source in sources):
+        return None
+    if _fixed_mana_fields((source, source.modes) for source in sources) is None:
+        return None
+    units = {}
+    for source in sources:
+        if source.object_id in units:
+            return None
+        for mode in source.modes:
+            if (mode.tap_source is not True or mode.price is not None or mode.land_mana_replacement_providers
+                    or any(type(color) is not str or color not in MANA_COLORS or type(amount) is not int or amount < 0
+                           for color, amount in mode.bundle.items())):
+                return None
+        units[source.object_id] = max(mode.total for mode in source.modes)
+    # Convoke excludes this object from every remaining mana payment.
+    for candidate in candidates:
+        units[candidate.object_id] = max(1, units.get(candidate.object_id, 0))
+    return sum(pool.values()) + sum(units.values())
+
+
+def _convoke_capacity(host, seat, spend_context, *, demand=None):
+    from ...cost_payments import _uses_stock_fixed_mana_quote, current_mana_spending_policy, mana_provenance_lots
+    from .costs import _convoke_candidates
+    from .source_placement import _CONVOKE_CAPACITY_MINIMUM, _CastManaInputs
+
+    candidates = _convoke_candidates(host, seat)
+    if len(candidates) < _CONVOKE_CAPACITY_MINIMUM or not _uses_stock_fixed_mana_quote():
+        return None
+    inputs = getattr(host._mana_quote(seat, spend_context), "cast_inputs", None)
+    if (type(inputs) is not _CastManaInputs or inputs.caster != seat or inputs.context is not spend_context
+            or mana_provenance_lots(inputs.state.players[seat])
+            or current_mana_spending_policy(inputs, seat, spend_context) is not None):
+        return None
+    pool = inputs._spendable_mana_pool(seat, spend_context)
+    # A quantity bound cannot reject this price. Let the solver check
+    # colors from the pool first and defer discovery until it is needed.
+    if type(pool) is not dict or any(type(value) is not int or value < 0 for value in pool.values()):
+        return None
+    if demand is not None and sum(pool.values()) >= demand:
+        return _POOL_COVERS_DEMAND
+    sources = inputs.available_mana_sources(seat, spend_context=spend_context)
+    return _plain_convoke_capacity(sources, pool, candidates)
+
+
 def quoted_printed_x_price(host, card, option, response):
     """Keep the exact base and surcharges behind a composed X quote."""
     from ...harmonize import FINGERPRINT as HARMONIZE_FINGERPRINT
@@ -80,14 +142,22 @@ def _maximum_affordable_x_with_mechanics(
     reserved_credit_sources: Collection[str] = (),
     quoted_price: tuple[Mapping[str, Any], int] | None = None,
 ) -> int:
+    from ...mana import valid_payment_requirements
     from ...semantic_runtime.cast_costs import active_spell_mana_floor
     from .costs import _apply_payment_mechanics, _finish_mana_total
-    from .source_placement import quote_cast_affordability
+    from .source_placement import _CONVOKE_CAPACITY_MINIMUM, _CastAffordabilityHost, quote_cast_affordability
     from .static_modifiers import apply_cast_static_reductions
 
     mana_floor = active_spell_mana_floor(host)
     credit_sources = set(reserved_credit_sources)
     can_pay = quote_cast_affordability(host, seat, spend_context)
+    payment_host = host
+    if any(str(mechanic.get("kind") or "").casefold() == "convoke" for mechanic in mechanics):
+        quoted = getattr(can_pay, "payment_host", None)
+        if type(quoted) is _CastAffordabilityHost and quoted.source is card:
+            payment_host = quoted
+    check_capacity = payment_host is not host and not (reserved_cards or generic_credit or credit_sources)
+    capacity = None
     batch_pay = getattr(can_pay, "batch_for_plain_costs", None)
     if (batch_pay is not None and quoted_price is not None
             and set(quoted_price[0]) == {"requirements"} and not mechanics
@@ -154,8 +224,20 @@ def _maximum_affordable_x_with_mechanics(
                 program=program,
             )
             payments = _finish_mana_total(host, seat, option, mechanics, mana_floor)
+            # CR 601.2f-h. Only the adjusted price is comparable. A failed
+            # alternative says nothing about other printed choices at this X.
+            if (len(payments) == 1 and payments[0].get("kind") == "convoke" and "snow" not in option
+                    and valid_payment_requirements(option["requirements"], 0)):
+                demand = sum(option["requirements"].values())
+                if check_capacity and demand > _CONVOKE_CAPACITY_MINIMUM:
+                    bound = _convoke_capacity(payment_host, seat, spend_context, demand=demand)
+                    if bound is not _POOL_COVERS_DEMAND:
+                        capacity = bound
+                        check_capacity = False
+                if capacity is not None and demand > capacity:
+                    continue
             payment = _apply_payment_mechanics(
-                host,
+                payment_host,
                 seat,
                 option,
                 payments,
