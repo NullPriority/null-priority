@@ -1248,7 +1248,10 @@ fn evaluate_amount<'py>(
         "target_opponent_hand_excess" => {
             let controller = item.getattr("controller")?;
             if controller.eq(hand_target)? {
-                return Err(query_amount_error(py, "Hand difference requires an opponent"));
+                return Err(query_amount_error(
+                    py,
+                    "Hand difference requires an opponent",
+                ));
             }
             let opposing = current_hand_count(host, hand_target)?;
             let own = current_hand_count(host, &controller)?;

@@ -323,9 +323,11 @@ fn distinct_land_names(quantity: &Value<'_>) -> PyResult<bool> {
             "CharacteristicQuantityReduction",
             "DISTINCT_PUBLIC_NAMES",
         )?
-        && quantity
-            .getattr("query")?
-            .eq(attr(quantity.py(), CHAR, "DISTINCT_LAND_NAMES_QUERY")?)?)
+        && quantity.getattr("query")?.eq(attr(
+            quantity.py(),
+            CHAR,
+            "DISTINCT_LAND_NAMES_QUERY",
+        )?)?)
 }
 
 fn local_authority(quantity: &Value<'_>) -> PyResult<()> {

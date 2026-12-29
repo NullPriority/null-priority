@@ -408,7 +408,12 @@ fn graveyard_compiler<'py>(
     compiler: &Object<'py>,
 ) -> PyResult<Option<Object<'py>>> {
     let text = text.call_method0("strip")?;
-    if text.cast::<PyString>()?.to_str()?.strip_suffix(NONHAND_TAKE_ALL) == Some(PRIVATE_ONE) {
+    if text
+        .cast::<PyString>()?
+        .to_str()?
+        .strip_suffix(NONHAND_TAKE_ALL)
+        == Some(PRIVATE_ONE)
+    {
         let Some(normal) = Compiled::compile(compiler, PRIVATE_ONE)? else {
             return Ok(None);
         };
