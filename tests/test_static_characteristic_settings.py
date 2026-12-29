@@ -1350,4 +1350,360 @@ class LiveTypeSettingTests(InheritedNativeFixture, unittest.TestCase):
         self._reload(game)
 
 
+class AdditiveSnowSettingTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 205.4, 613.1d and 107.4h. Snow is a supertype of the live mana source."""
+
+    _game = LiveTypeSettingTests._game
+    _lands = LiveTypeSettingTests._lands
+    _reload = LiveTypeSettingTests._reload
+    _parts = LiveTypeSettingTests._parts
+    _stats = LiveTypeSettingTests._stats
+    _activation = LiveTypeSettingTests._activation
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        frost = "2013df0b-9e8c-4dbf-87b2-0dec983266fa"
+        owl = "3c0f7c4d-ac93-4a58-a87f-bf694c709624"
+        common = {"layout": "normal", "loyalty": None, "defense": None, "faces": []}
+        legalities = {
+            "alchemy": "not_legal", "commander": "legal", "duel": "legal", "future": "not_legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal", "vintage": "legal",
+        }
+        cards = [
+            {
+                **common, "oracle_id": frost, "name": "Glittering Frost", "type_line": "Snow Enchantment — Aura",
+                "mana_cost": "{2}{G}", "cmc": 3.0, "power": None, "toughness": None, "released_at": "2021-02-05",
+                "colors": ["G"], "color_identity": ["G"], "keywords": ["Enchant"], "produced_mana": ["B", "G", "R", "U", "W"],
+                "legalities": {
+                    **legalities, "brawl": "legal", "competitivebrawl": "legal", "gladiator": "legal",
+                    "historic": "legal", "pauper": "legal", "paupercommander": "legal", "penny": "not_legal",
+                    "pioneer": "legal", "predh": "not_legal", "timeless": "legal", "tlr": "legal",
+                },
+                "oracle_text": (
+                    "Enchant land\nEnchanted land is snow.\nWhenever enchanted land is tapped for mana, "
+                    "its controller adds an additional one mana of any color."
+                ),
+            },
+            {
+                **common, "oracle_id": owl, "name": "Rimefeather Owl", "type_line": "Snow Creature — Bird",
+                "mana_cost": "{5}{U}{U}", "cmc": 7.0, "power": "*", "toughness": "*", "released_at": "2006-07-21",
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying"], "produced_mana": [],
+                "legalities": {
+                    **legalities, "brawl": "not_legal", "competitivebrawl": "not_legal", "gladiator": "not_legal",
+                    "historic": "not_legal", "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                    "pioneer": "not_legal", "predh": "legal", "timeless": "not_legal", "tlr": "not_legal",
+                },
+                "oracle_text": (
+                    "Flying\nRimefeather Owl's power and toughness are each equal to the number of snow permanents "
+                    "on the battlefield.\n{1}{S}: Put an ice counter on target permanent.\n"
+                    "Permanents with ice counters on them are snow."
+                ),
+            },
+        ]
+        rulings = [
+            {
+                "oracle_id": frost, "published_at": "2021-02-05", "source": "wotc",
+                "comment": (
+                    "Snow is a supertype, not a card type. It has no rules meaning or function by itself, but "
+                    "spells and abilities may refer to it."
+                ),
+            },
+            {
+                "oracle_id": frost, "published_at": "2021-02-05", "source": "wotc",
+                "comment": (
+                    "Snow isn’t a type of mana. If an effect says you may spend mana as though it were any type, "
+                    "you can’t pay for {S} using mana that wasn’t produced by a snow source."
+                ),
+            },
+            {
+                "oracle_id": frost, "published_at": "2021-02-05", "source": "wotc",
+                "comment": (
+                    "Some cards have additional effects for each {S} spent to cast them. You can cast these "
+                    "spells even if you don’t spend any snow mana to cast them; their additional effects simply "
+                    "won’t do anything."
+                ),
+            },
+            {
+                "oracle_id": frost, "published_at": "2021-02-05", "source": "wotc",
+                "comment": (
+                    "The Kaldheim set doesn’t have any cards with mana costs that include {S}, but some previous "
+                    "sets do. If an effect says such a spell costs {1} less to cast, that reduction doesn’t "
+                    "apply to any {S} costs. This is also true for activated abilities that include {S} in their "
+                    "activation costs and effects that reduce those costs."
+                ),
+            },
+            {
+                "oracle_id": frost, "published_at": "2021-02-05", "source": "wotc",
+                "comment": (
+                    "The enchanted land will retain any other supertypes it may have, such as basic or "
+                    "legendary. It will also retain any subtypes it may have, such as Forest or Island."
+                ),
+            },
+            {
+                "oracle_id": frost, "published_at": "2021-02-05", "source": "wotc",
+                "comment": (
+                    "The {S} symbol is a generic mana symbol. It represents a cost that can be paid by one mana "
+                    "that was produced by a snow source. That mana can be any color or colorless."
+                ),
+            },
+            {
+                "oracle_id": owl, "published_at": "2006-07-15", "source": "wotc",
+                "comment": (
+                    "Rimefeather Owl’s last ability affects all permanents with ice counters on them, whether or "
+                    "not it put the ice counters on them."
+                ),
+            },
+        ]
+        payload = {
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": rulings,
+        }
+        path = root / "snow-settings.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        support = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("fixed-triggered-mana-cards.json", ["Island", "Snow-Covered Forest"]),
+                ("activated-self-transform-cards.json", ["Vampire Hexmage"]),
+                ("announced-reinforce-cards.json", ["Training Grounds"]),
+                ("chosen-type-event-cards.json", ["Confiscate"]),
+            )
+        ]
+        database = root / "snow-settings.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, *support], database)
+        finish_bound_native_database(cls, database, deck_name="Snow settings")
+
+    def test_snow_has_only_two_live_recipients_and_all_siblings_bind(self):
+        from quorune.continuous_effect_model import Layer
+        from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+        from quorune.semantic_runtime.continuous_components import default_continuous_effect_component_registry
+        from quorune.triggered_mana_model import CHOSEN_TRIGGERED_MANA_CAPABILITY
+
+        registry = default_continuous_effect_component_registry()
+        capability = "continuous.characteristics.fixed_public_setting"
+        for name, line, kind, controller, query in (
+            ("Glittering Frost", 2, "attached", None, ObjectQuerySpec(zones=("battlefield",), types_all=("land",))),
+            ("Rimefeather Owl", 4, "fixed_query", "any", ObjectQuerySpec(
+                zones=("battlefield",), state_predicate=PermanentStatePredicateSpec(counter_name="ice", minimum_counter_count=1),
+            )),
+        ):
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                ir = self.assert_shared_capability_required(record.oracle_id, capability)
+                self.assertEqual((), ir.material_residuals)
+                nodes = ir.faces[0].nodes
+                self.assertEqual(record.oracle_text.splitlines(), [record.oracle_text[n.span.start:n.span.end] for n in nodes])
+                setting, = (n for n in nodes if capability in n.capability_dependencies)
+                self.assertEqual(line, setting.span.line)
+                self.assertIn("state_query.permanent.public_state_predicate", setting.capability_closure)
+                descriptor, = setting.handlers
+                self.assertEqual(Layer.TYPE, registry.source_component_layer(descriptor))
+                self.assertEqual({"kind": kind, "predicate": query.to_dict(), "controller": controller,
+                                  "exclude_source": False}, descriptor["target"])
+                self.assertEqual([{"op": "add_types", "field": "supertypes", "values": ["Snow"]}],
+                                 descriptor["modifier"]["type_operations"])
+                if kind == "attached":
+                    self.assertIn(CHOSEN_TRIGGERED_MANA_CAPABILITY, nodes[-1].capability_dependencies)
+                else:
+                    self.assertIn("combat.block.flying", nodes[0].capability_dependencies)
+                    self.assertIn("continuous.characteristics.query_power_toughness_definition",
+                                  nodes[1].capability_dependencies)
+                    option, = nodes[2].cost["mana_cost_options"]
+                    self.assertEqual((1, 1), (option["requirements"]["GENERIC"], option["snow_payment"]))
+                    self.assertEqual("ice", nodes[2].effects[0]["counter"])
+
+    def test_snow_rejects_changed_operation_subject_and_counter_threshold(self):
+        for line in ("Enchanted land is snow.", "Permanents with ice counters on them are snow."):
+            original = fixed_characteristic_setting_handler(line)[1]
+            target = original["target"]
+            for wrong in (
+                {**target, "controller": "source_controller"},
+                {**target, "exclude_source": True},
+                {**target, "predicate": {**target["predicate"], "types_all": ["creature"]}},
+            ):
+                with self.assertRaises(ValueError):
+                    FixedCharacteristicSettingsHandler().validate({**original, "target": wrong})
+            for mutation in ({"op": "set_types"}, {"field": "card_types"}, {"values": ["Snow", "Legendary"]}):
+                changed = deepcopy(original)
+                changed["modifier"]["type_operations"][0].update(mutation)
+                with self.assertRaises(ValueError):
+                    FixedCharacteristicSettingsHandler().validate(changed)
+            extra = deepcopy(original)
+            extra["modifier"]["power"] = 1
+            with self.assertRaises(ValueError):
+                FixedCharacteristicSettingsHandler().validate(extra)
+        ice = fixed_characteristic_setting_handler("Permanents with ice counters on them are snow.")[1]
+        for change in ({"counter_name": "charge"}, {"minimum_counter_count": 2}):
+            changed = deepcopy(ice)
+            changed["target"]["predicate"]["state_predicate"].update(change)
+            with self.assertRaises(ValueError):
+                FixedCharacteristicSettingsHandler().validate(changed)
+        for text in ("Enchanted creature is snow.", "All permanents are snow.",
+                     "Permanents with ice counters on them are snow until end of turn.",
+                     "Permanents with charge counters on them are snow."):
+            self.assertIsNone(fixed_characteristic_setting_handler(text), text)
+
+    def _tap_enchanted_island(self, game, actor, land):
+        from quorune.mana_provenance import mana_provenance_lots
+        from quorune.triggered_mana_model import TRIGGERED_MANA_OPTION_FIELD as field
+        from test_fixed_mana_abilities import FixedTriggeredManaRuntimeTests
+
+        bonus = FixedTriggeredManaRuntimeTests.bonus_option
+        offer = self._activation(game, actor, land)
+        self.assertCountEqual([bonus({"U": 1}, {color: 1}) for color in "WUBRG"],
+                              offer["choice_schema"][field]["legal_values"])
+        principal = "pilot:" + actor
+        command = {"action_id": offer["id"], field: bonus({"U": 1}, {"G": 1})}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+        assert_rejected_action_preserves_state_hash(
+            self, game, principal, {**command, field: bonus({"U": 1}, {"C": 1})})
+        scenario.accepted_action(self, game.act, principal, command)
+        player = game.state.players[actor]
+        self.assertEqual((1, 1), (player.mana_pool["U"], player.mana_pool["G"]))
+        self.assertCountEqual([({"U": 1}, True), ({"G": 1}, True)],
+                              [(dict(lot.bundle), lot.snow) for lot in mana_provenance_lots(player)])
+        self.assertFalse(game.state.stack)
+
+    def _place_ice(self, game, actor, owl, target, *, generic):
+        offer = self._activation(game, actor, owl)
+        price, = offer["cost_options"]
+        self.assertEqual((generic, 1), (price["requirements"]["GENERIC"], price["snow_payment"]))
+        command = {"action_id": offer["id"], "cost_option": price["id"], "targets": [target.ref], "pay": "auto"}
+        principal = "pilot:" + actor
+        assert_rejected_action_preserves_state_hash(self, game, principal, {**command, "targets": ["D"]})
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+        scenario.accepted_action(self, game.act, principal, command)
+        self.assertIsNone(self.resolve(game))
+
+    def test_foreign_land_and_aura_supply_two_snow_units_for_the_land_controller(self):
+        from quorune.triggered_mana_model import TRIGGERED_MANA_OPTION_FIELD
+
+        game = self._game(6134801)
+        frost = self.add(game.engine, "Glittering Frost", zone="hand")
+        land = self.add(game.engine, "Island", seat="B")
+        owl = self.add(game.engine, "Rimefeather Owl", seat="B")
+        target = self.add(game.engine, "Grizzly Bears")
+        remove = self.add(game.engine, "Disenchant", seat="C", zone="hand")
+        self._lands(game, "A", "Forest", 3)
+        self._lands(game, "C", "Generic Bound Plains", 2)
+        scenario.prepare_checkpoint(self, game, frost, owl)
+        self.assertEqual((1, 1), self._stats(game, owl))
+        offer = self.action(game, "A", frost)
+        self.assertIn(land.ref, offer["target_schema"]["legal_refs"])
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"})
+        self.cast(game, "A", frost, [land.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertEqual(land.object_id, game.state.cards[frost.object_id].attached_to)
+        self.assertEqual(({"land"}, {"island"}, {"basic", "snow"}), self._parts(game, land))
+        self.assertEqual((3, 3), self._stats(game, owl))
+        self._tap_enchanted_island(game, "B", land)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        game = self._reload(game)
+        self._place_ice(game, "B", owl, target, generic=1)
+        self.assertFalse(any(game.state.players["B"].mana_pool.values()))
+        self.assertEqual(1, game.state.cards[target.object_id].counters["ice"])
+        self.assertEqual(({"creature"}, {"bear"}, {"snow"}), self._parts(game, target))
+        self.assertEqual((4, 4), self._stats(game, owl))
+        self.cast(game, "C", remove, [frost.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(({"land"}, {"island"}, {"basic"}), self._parts(game, land))
+        self.assertEqual((2, 2), self._stats(game, owl))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        plain = self._activation(game, "B", land)
+        self.assertNotIn(TRIGGERED_MANA_OPTION_FIELD, plain.get("choice_schema", {}))
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": plain["id"]})
+        self.assertEqual(1, game.state.players["B"].mana_pool["U"])
+        self.assertEqual(0, game.engine._snow_mana_pool("B", None)["U"])
+        self._reload(game)
+
+    def test_control_change_keeps_the_attachment_and_moves_both_mana_outputs(self):
+        game = self._game(6134802)
+        frost = self.add(game.engine, "Glittering Frost", zone="hand")
+        land = self.add(game.engine, "Island", seat="B")
+        steal = self.add(game.engine, "Confiscate", zone="hand")
+        self._lands(game, "A", "Forest", 3)
+        self._lands(game, "A", "Island", 6)
+        scenario.prepare_checkpoint(self, game, frost, steal)
+        for spell in (frost, steal):
+            self.cast(game, "A", spell, [land.ref])
+            self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertEqual("A", game.state.cards[land.object_id].controller)
+        self.assertEqual(land.object_id, game.state.cards[frost.object_id].attached_to)
+        self.assertEqual(({"land"}, {"island"}, {"basic", "snow"}), self._parts(game, land))
+        self._tap_enchanted_island(game, "A", land)
+        self.assertFalse(any(game.state.players["B"].mana_pool.values()))
+        self._reload(game)
+
+    def test_existing_ice_counts_once_across_controllers_until_counter_or_source_leaves(self):
+        game = self._game(6134803)
+        owl = self.add(game.engine, "Rimefeather Owl", zone="hand")
+        body = self.add(game.engine, "Grizzly Bears", seat="B")
+        body.counters["ice"] = 2
+        land = self.add(game.engine, "Forest", seat="C")
+        land.counters["ice"] = 1
+        ordinary = self.add(game.engine, "Generic Bound Body")
+        ordinary.counters["charge"] = 1
+        native = self.add(game.engine, "Snow-Covered Forest", seat="D")
+        hexmage = self.add(game.engine, "Vampire Hexmage", seat="B")
+        bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        self._lands(game, "A", "Island", 7)
+        self._lands(game, "C", "Island", 1)
+        scenario.prepare_checkpoint(self, game, owl, hexmage)
+        self.assertNotIn("snow", self._parts(game, body)[2])
+        self.cast(game, "A", owl)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("flying", game.engine._combat_keywords(game.state.cards[owl.object_id]))
+        self.assertEqual((4, 4), self._stats(game, owl))
+        self.assertIn("snow", self._parts(game, body)[2])
+        self.assertNotIn("snow", self._parts(game, ordinary)[2])
+        self.assertEqual(({"land"}, {"forest"}, {"basic", "snow"}), self._parts(game, land))
+        action = self._activation(game, "B", hexmage)
+        scenario.accepted_action(self, game.act, "pilot:B",
+                                 {"action_id": action["id"], "targets": [body.ref], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertNotIn("ice", game.state.cards[body.object_id].counters)
+        self.assertNotIn("snow", self._parts(game, body)[2])
+        self.assertEqual((3, 3), self._stats(game, owl))
+        self.cast(game, "C", bounce, [owl.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[owl.object_id].zone)
+        self.assertEqual(1, game.state.cards[land.object_id].counters["ice"])
+        self.assertNotIn("snow", self._parts(game, land)[2])
+        self.assertIn("snow", self._parts(game, native)[2])
+        self._reload(game)
+
+    def test_reduction_preserves_the_snow_requirement_and_another_ice_counter_adds_no_permanent(self):
+        for snow in (False, True):
+            with self.subTest(snow=snow):
+                game = self._game(6134804 + snow)
+                owl = self.add(game.engine, "Rimefeather Owl")
+                grounds = self.add(game.engine, "Training Grounds")
+                marked = self.add(game.engine, "Generic Bound Mentor", seat="C")
+                marked.counters["ice"] = 1
+                land = self.add(game.engine, "Snow-Covered Forest" if snow else "Forest")
+                scenario.prepare_checkpoint(self, game, owl, grounds)
+                if not snow:
+                    action = "activate:" + owl.ref + ":ab3"
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    self.assertNotIn(action, {row["id"] for row in actions})
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": action, "targets": [marked.ref], "pay": "auto"})
+                    self.assertFalse(game.state.cards[land.object_id].tapped)
+                else:
+                    self.assertEqual((3, 3), self._stats(game, owl))
+                    self._place_ice(game, "A", owl, marked, generic=0)
+                    self.assertTrue(game.state.cards[land.object_id].tapped)
+                    self.assertEqual(2, game.state.cards[marked.object_id].counters["ice"])
+                    self.assertEqual((3, 3), self._stats(game, owl))
+                self._reload(game)
+
+
 if __name__=='__main__':unittest.main()

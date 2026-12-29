@@ -251,6 +251,14 @@ def _controlled_aura_receiver_setting(text):
 def fixed_characteristic_setting_handler(text: str, *, source_name: str | None = None):
     from ..native_rules import native
 
+    snow_subject = {
+        "enchanted land is snow.": "attached",
+        "permanents with ice counters on them are snow.": "fixed_query",
+    }.get(text.strip().casefold())
+    if snow_subject is not None:
+        from ..semantic_runtime.fixed_characteristic_settings import snow_supertype_setting_descriptor
+
+        return "static-fixed-characteristic-setting-v1", snow_supertype_setting_descriptor(snow_subject), (SETTING_CAPABILITY,)
     if native.is_slime_counter_creature_settings_text(text):
         from ..semantic_runtime.fixed_characteristic_settings import slime_counter_creature_settings_descriptor
 
