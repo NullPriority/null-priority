@@ -401,10 +401,11 @@ class BellowingFiendNativeTests(InheritedNativeFixture, unittest.TestCase):
         basic = Path(cls.temporary.name) / "basic.json"
         basic.write_text(json.dumps(base), encoding="utf-8")
         fiend_doc = Path(cls.temporary.name) / "bellowing-fiend.json"
-        fiend_doc.write_text(
-            json.dumps({"schema_version": 1, "cards": [_BELLOWING_FIEND_FIXTURE], "rulings": []}),
-            encoding="utf-8",
-        )
+        support = json.loads((ROOT / "tests/fixtures/grouped-trample-damage-cards.json").read_text(encoding="utf-8"))
+        fire, = (card for card in support["cards"] if card.get("name") == "Soul's Fire")
+        support["cards"] = [_BELLOWING_FIEND_FIXTURE, fire]
+        support["rulings"] = [row for row in support["rulings"] if row["oracle_id"] == fire["oracle_id"]]
+        fiend_doc.write_text(json.dumps(support), encoding="utf-8")
         build_fixture_database(
             [basic, ROOT / "tests/fixtures/fixed-target-controller-damage-cards.json", fiend_doc],
             path,
@@ -424,20 +425,26 @@ class BellowingFiendNativeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(994170)
         fiend = self.add(session.engine, "Bellowing Fiend")
         bear = self.add(session.engine, "Grizzly Bears", seat="B")
-        self.assert_closed(session, fiend)
-        self.prepare(session)
+        first = self.add(session.engine, "Soul's Fire", zone="hand")
+        second = self.add(session.engine, "Soul's Fire", zone="hand")
+        for card in (fiend, first, second):
+            self.assert_closed(session, card)
+        self.prepare(session, mana={"C": 4, "R": 2})
         self.checkpoint(session)
-        # Positive: damage from Bellowing Fiend to opponent B's creature triggers 3 to B + 3 to A
-        session.engine.deal_damage_to_permanent(fiend, bear, 3, combat=False, reason="test")
-        session.engine.pump()
-        self.assertTrue(session.state.stack)
+        self.cast_for(session, "A", first, [fiend.ref, bear.ref])
+        self.resolve_top(session)
+        self.assertEqual("graveyard", session.state.cards[bear.object_id].zone)
+        self.assertEqual((40, 40), tuple(session.state.players[s].life for s in "AB"))
+        self.assertEqual(1, len(session.state.stack))
+        self.assertEqual("triggered_ability", session.state.stack[-1].kind)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(37, session.state.players["B"].life)
         self.assertEqual(37, session.state.players["A"].life)
         # Negative: damage directly to player B does NOT trigger creature-damage ability
-        session.engine.deal_damage_to_player(fiend, "B", 3, combat=False, reason="test")
-        session.engine.pump()
+        second = session.state.cards[second.object_id]
+        self.cast_for(session, "A", second, [fiend.ref, "B"])
+        self.assertIsNone(self.resolve(session))
         self.assertEqual([], session.state.stack)
         self.assertEqual(34, session.state.players["B"].life)
         self.assertEqual(37, session.state.players["A"].life)
