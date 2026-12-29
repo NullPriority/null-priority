@@ -291,7 +291,7 @@ def target_recipient_result_runtime_dependencies(program):
         from .public_zone_move_capability_shapes import creature_owner_shuffle_is_closed
         if (creature_owner_shuffle_is_closed(program.effects[0], program.target_schema)
                 or _opposing_owner_shuffle(program.effects[0], program.target_schema)):
-            from ..compiler.activated_costs import activated_ability_cost
+            from ..compiler.activated_costs import activated_ability_cost, activated_ability_cost_capabilities
             from ..replacement.immutable import thaw_value
             from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
             from ..util import stable_json
@@ -311,7 +311,7 @@ def target_recipient_result_runtime_dependencies(program):
                     or thaw_value(ability.target_schema) != thaw_value(program.target_schema)
                     or stable_json(activated_ability_cost(ability)) != stable_json(thaw_value(program.cost_schema))):
                 raise ValueError("Owner shuffle requires its original nonmana activation, price and target")
-            return required
+            return tuple(sorted({*required, *activated_ability_cost_capabilities(ability)}))
         if artifact_enchantment_owner_shuffle_is_closed(program.effects[0], program.target_schema):
             if ((program.event, program.active_zone) != ("resolve", "stack")
                     or program.cost_schema is not None or program.event_condition is not None or handlers

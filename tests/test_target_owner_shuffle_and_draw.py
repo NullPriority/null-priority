@@ -374,6 +374,31 @@ class ActivatedOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
                 )
                 self.assertFalse(rejected["strict"], (mutation, rejected))
 
+    def test_raw_activation_requires_each_price_target_and_move_authority_with_recomputed_closure(self):
+        profile = "commander_review"
+        report, semantics = register_card(self.db, self.registry, self.LIBRARY)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = semantics.programs_for_oracle(report["oracle_id"])
+        expected = {
+            "activation.source_zone_change.fixed", "target.permanent.characteristic_predicate",
+            "target.revalidate_resolution", "zone.single_owner_move.fixed_destination",
+        }
+        original = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(original["strict"], original["blockers"])
+        self.assertEqual(sorted(expected), original["declared_capabilities"])
+        self.assertEqual(sorted(expected), original["required_registered_capabilities"])
+        for missing in sorted(expected):
+            with self.subTest(missing=missing):
+                remaining = tuple(cap for cap in program.capability_dependencies if cap != missing)
+                closure = self.registry.closure(remaining, profile=profile).to_dict()
+                self.assertTrue(closure["trusted"], closure)
+                stripped = replace(program, capability_dependencies=remaining, capability_closure=closure)
+                rejected = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile=profile)
+                self.assertFalse(rejected["strict"], rejected)
+                self.assertEqual(sorted(expected - {missing}), rejected["declared_capabilities"])
+                self.assertEqual(sorted(expected), rejected["required_registered_capabilities"])
+                self.assertEqual([f"capability:undeclared_runtime_dependency:{missing}"], rejected["blockers"])
+
     def test_other_recipients_and_imperative_shuffles_do_not_borrow_owner_authority(self):
         card = self.db.lookup(self.LIBRARY)
         for old, new in (
