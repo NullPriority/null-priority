@@ -1216,7 +1216,12 @@ class StaticDamageRedirectionHandler:
                     )):
                 raise SemanticNodeError("Untapped redirection requires qualified damage to the controller")
             return StaticDamageRedirectionNode(condition, requires_untapped_source=True)
-        return StaticDamageRedirectionNode(condition=_condition(raw))
+        condition = _condition(raw)
+        # Both historical self-redirections match every damage source. A
+        # qualified scope without its tap condition is an incomplete program.
+        if condition.source_types_all:
+            raise SemanticNodeError("Qualified damage redirection requires the untapped-source condition")
+        return StaticDamageRedirectionNode(condition=condition)
 
     def replacement_effect(
         self,

@@ -449,6 +449,40 @@ class UntappedDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
                                                    capability_profile="commander_review")
                     self.assertTrue(neighbor.material_residuals, text)
 
+    def test_qualified_program_cannot_drop_its_tap_condition(self):
+        from quorune.compiler.damage_templates import static_damage_handler
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime.damage_replacements import default_damage_replacement_registry
+
+        registry = default_damage_replacement_registry()
+        game = self.session(6149160)
+        for name in self.SOURCES:
+            with self.subTest(name=name):
+                guard = self.add(game.engine, name, seat="B")
+                self.assert_closed(game, guard)
+                program, = game.engine.semantics.runtime_handler_programs_for_oracle(
+                    guard.oracle_id, active_zone="battlefield", event="damage",
+                )
+                self.assertEqual("trusted", program.trust_level)
+                self.assertFalse(program.requires_arbiter)
+                descriptor, = program.handlers
+                condition = dict(descriptor["condition"])
+                self.assertIs(condition.pop("redirector_untapped"), True)
+                qualified = condition["source_types_all"]
+                for sources in (qualified, [f" {value.upper()} " for value in qualified]):
+                    missing = {**descriptor, "condition": {**condition, "source_types_all": sources}}
+                    with self.assertRaisesRegex(SemanticNodeError, "untapped-source"):
+                        registry.validate(missing)
+                    with self.assertRaisesRegex(SemanticNodeError, "untapped-source"):
+                        replace(program, handlers=[missing])
+        for recipients in ("you", "you and other permanents you control"):
+            _, legacy, _ = static_damage_handler(
+                f"All damage that would be dealt to {recipients} is dealt to this creature instead."
+            )
+            self.assertEqual([], legacy["condition"]["source_types_all"])
+            self.assertNotIn("redirector_untapped", legacy["condition"])
+            registry.validate(legacy)
+
     def _ping(self, game, artifact, target):
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -562,6 +596,32 @@ class UntappedDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(36, game.state.players["B"].life)
         self.assertEqual(0, game.state.cards[guard.object_id].marked_damage)
         self.replay(game, load=True)
+
+    def test_late_attacker_redirects_after_skipped_blockers_but_not_before_declaration(self):
+        from engine_advance_support import grant_priority_and_reset_checkpoint, reset_to_combat_step
+        from quorune.model import CombatState
+        from quorune.rules.attacking_card_entry import AttackingEntryRecipient, commit_attacking_entry
+        from quorune.turn_step_owner import TURN_STEPS
+
+        for step, life, marked in (("declare_attackers", 39, 0), ("end_combat", 40, 1)):
+            with self.subTest(step=step):
+                game = self.session(6149170 + marked)
+                guard = self.add(game.engine, "Veteran Bodyguard", seat="B")
+                attacker = self.add(game.engine, "Triskelion")
+                attacker.counters["+1/+1"] = 3
+                self.assert_closed(game, guard)
+                self.assert_closed(game, attacker)
+                reset_to_combat_step(game.engine, step, phase_index=TURN_STEPS.index(("combat", step)))
+                game.state.combat = CombatState(attackers_declared=True, blockers_declared=False)
+                commit_attacking_entry(game.engine, attacker, AttackingEntryRecipient("B", None))
+                self.assertEqual("B", attacker.attacking)
+                self.assertFalse(game.state.combat.blockers_declared)
+                grant_priority_and_reset_checkpoint(game, checkpoint_fn=checkpoint_envelope)
+                self._ping(game, attacker, "B")
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(life, game.state.players["B"].life)
+                self.assertEqual(marked, game.state.cards[guard.object_id].marked_damage)
+                self.replay(game, load=True)
 
     def test_paid_redirector_receives_own_artifact_damage_only_with_the_matching_scope(self):
         for index, (name, life, marked) in enumerate((("Martyrs of Korlis", 40, 1), ("Veteran Bodyguard", 39, 0))):

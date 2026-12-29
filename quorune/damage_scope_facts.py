@@ -21,11 +21,14 @@ def canonical_damage_partner_identities(values):
 
 
 def current_damage_scope_facts(host,card,data: Mapping):
+    from .combat_relationship_state import is_unblocked_attacker_after_declaration
+
     facts=[]
     if card.is_token:facts.append('token')
     if card.object_id in host.state.combat.attackers:
         facts.append('attacking')
-        if host.state.combat.blockers_declared and card.object_id not in host.state.combat.blockers:facts.append('unblocked')
+        if is_unblocked_attacker_after_declaration(host.state.combat, card, step=host.state.step):
+            facts.append('unblocked')
     if data.get('enchanted') is True:facts.append('enchanted')
     if card.counters.get('+1/+1',0)==0:facts.append('no-plus-one-counter')
     return tuple(sorted(facts))
