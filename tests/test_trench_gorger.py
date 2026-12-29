@@ -191,6 +191,21 @@ class TestTrenchGorger(unittest.TestCase):
         self.assertEqual(len(ir.faces), 1)
         face = ir.faces[0]
         self.assertEqual(len(face.nodes), 2)
+        from quorune.rules.capabilities import load_default_capability_registry
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
+        original = compile_oracle_card(record, capability_registry=load_default_capability_registry())
+        keyword, entry = original.faces[0].nodes
+        self.assertTrue(keyword.exact and keyword.lowerable)
+        self.assertEqual(keyword.template_id, "printed-keyword-list-v1")
+        self.assertEqual(keyword.capability_dependencies, ("combat.damage.assignment.trample",))
+        self.assertEqual(entry.template_id, TRENCH_GORGER_TEMPLATE_ID)
+        self.assertEqual(bind_trench_gorger_effect(entry.effects[0]), TRENCH_GORGER_OP)
+        self.assertEqual(face.nodes[0].template_id, keyword.template_id)
+        self.assertTrue(face.nodes[0].lowerable)
+        self.assertNotEqual(ir.status, "exact")
+        self.assertTrue(any("capability:evidence_index:unverified" in r.blockers for r in ir.material_residuals))
+        face = dispatch_unclaimed_nodes(face, (0, 1), registry=reg, profile="commander_review")
         res_by_id = {r.residual_id: r for r in face.residuals}
         trample_node, etb_node = face.nodes
         self.assertEqual(trample_node.template_id, "trench-gorger-trample-v1")

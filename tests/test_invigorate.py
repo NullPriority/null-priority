@@ -163,8 +163,27 @@ class InvigorateWireAndFragmentTests(unittest.TestCase):
         # Under fragment cap: both nodes rewrite via invigorate_alt_cost.json with
         # exact templates, effects, target_schema, and capability closures; the only
         # blocker prior to central evidence-shard merge is evidence_index:unverified.
-        ir = compile_oracle_card(card, capability_registry=_registry_with_fragment())
-        face = ir.faces[0]
+        from quorune.rules.capabilities import load_default_capability_registry
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
+        default = compile_oracle_card(card, capability_registry=load_default_capability_registry())
+        self.assertEqual("exact", default.status, default.material_residuals)
+        price, pump = default.faces[0].nodes
+        self.assertEqual("invigorate-alt-cost-opponent-life-gain-v1", price.template_id)
+        self.assertEqual(INVIGORATE_ALT_COST_OP, price.effects[0]["op"])
+        self.assertTrue(pump.exact and pump.lowerable)
+        self.assertEqual("fixed-target-characteristics-until-end-of-turn-v1", pump.template_id)
+        self.assertEqual(
+            {"target.revalidate_resolution", "continuous.resolution.fixed_characteristics_until_end_of_turn"},
+            set(pump.capability_dependencies),
+        )
+        registry = _registry_with_fragment()
+        ir = compile_oracle_card(card, capability_registry=registry)
+        self.assertNotEqual("exact", ir.status)
+        self.assertFalse(ir.faces[0].nodes[1].exact)
+        self.assertEqual(pump.template_id, ir.faces[0].nodes[1].template_id)
+        self.assertTrue(any("capability:evidence_index:unverified" in r.blockers for r in ir.material_residuals))
+        face = dispatch_unclaimed_nodes(ir.faces[0], (0, 1), registry=registry, profile="commander_review")
         self.assertEqual(len(face.nodes), 2)
         self.assertEqual(face.nodes[0].template_id, "invigorate-alt-cost-opponent-life-gain-v1")
         self.assertEqual(face.nodes[0].effects[0]["op"], INVIGORATE_ALT_COST_OP)
@@ -186,7 +205,8 @@ class InvigorateWireAndFragmentTests(unittest.TestCase):
             face.nodes[1].capability_closure,
             (INVIGORATE_PUMP_CAPABILITY,),
         )
-        for residual in ir.material_residuals:
+        self.assertTrue(face.residuals)
+        for residual in face.residuals:
             self.assertEqual(residual.blockers, ("capability:evidence_index:unverified",))
 
     def test_invigorate_choice_handlers_register_cleanly(self) -> None:

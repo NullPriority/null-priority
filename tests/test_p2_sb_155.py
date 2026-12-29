@@ -179,9 +179,26 @@ class TestP2Sb155(unittest.TestCase):
         gyrus_ir = compile_oracle_card(gyrus_rec)
         gyrus_nodes = gyrus_ir.faces[0].nodes
         self.assertEqual(len(gyrus_nodes), 2)
+        from quorune.rules.capabilities import load_default_capability_registry
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
         self.assertTrue(gyrus_nodes[0].lowerable)
-        self.assertEqual(gyrus_nodes[0].template_id, GYRUS_ETB_TEMPLATE_ID)
-        self.assertIn(GYRUS_ETB_CAPABILITY, gyrus_nodes[0].capability_dependencies)
+        self.assertEqual(gyrus_nodes[0].template_id, "dynamic-self-entry-counter-v1")
+        registry = load_default_capability_registry()
+        production = compile_oracle_card(gyrus_rec, capability_registry=registry, capability_profile="commander_review")
+        entry = production.faces[0].nodes[0]
+        self.assertTrue(entry.exact and entry.lowerable)
+        self.assertEqual(entry.template_id, gyrus_nodes[0].template_id)
+        self.assertEqual(
+            set(entry.capability_dependencies),
+            {"casting.payment.mana_unit_counts", "counter.producer.dynamic_self_entry"},
+        )
+        legacy = dispatch_unclaimed_nodes(gyrus_ir.faces[0], (0, 1), registry=None, profile="commander_review")
+        self.assertTrue(legacy.nodes[0].lowerable)
+        self.assertEqual(legacy.nodes[0].template_id, GYRUS_ETB_TEMPLATE_ID)
+        self.assertIn(GYRUS_ETB_CAPABILITY, legacy.nodes[0].capability_dependencies)
+        self.assertEqual(legacy.nodes[1].template_id, GYRUS_ATTACK_TEMPLATE_ID)
+        self.assertIn(GYRUS_ATTACK_CAPABILITY, legacy.nodes[1].capability_dependencies)
         self.assertTrue(gyrus_nodes[1].lowerable)
         self.assertEqual(gyrus_nodes[1].template_id, GYRUS_ATTACK_TEMPLATE_ID)
         self.assertIn(GYRUS_ATTACK_CAPABILITY, gyrus_nodes[1].capability_dependencies)
