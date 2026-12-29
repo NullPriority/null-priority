@@ -845,6 +845,16 @@ failure but cannot certify later source edits. `--check-history --tracked-only`
 is a pre-corpus source-identity check and does not replace the full assembled
 history comparison. Refresh downstream scheduler outputs after the ledger.
 
+For a new transition on a branch where the card frontier lives in artifacts,
+the cohort job reads the baseline from the exact event base. It uses the same
+committed ledger and bundle validation as the history owner. A shallow job
+fetches that commit when absent. For a local reproduction, make the base
+commit available, set `HARVEST_HISTORY_BASE_SHA` to its full SHA and pass
+`--base-bundle <zip>` to the cohort writer with `--write --db <path>`.
+The current generated frontier describes the proposal and cannot serve as
+its own baseline. A tracked checkpoint or a recorded transition keeps its
+existing selection and validation rules.
+
 An explicit history update can read durable-main reports from the exact-commit
 generated bundle when main stores them as artifacts. Pass the ZIP as
 `--base-bundle` to `scripts/update_rules_scheduler.py --update-history` and

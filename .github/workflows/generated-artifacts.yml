@@ -562,6 +562,9 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ steps.cohort-remote-cache.outputs.run_id }}
       - name: Generate cohort measurements
+        env:
+          HARVEST_HISTORY_BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: >-
           python scripts/cloud_generated_artifacts.py run-owner
           --owner work-selection-cohort-measurements

@@ -5167,6 +5167,49 @@ class RulesSchedulerTests(unittest.TestCase):
             )
         )
 
+    def test_new_cohort_on_artifact_only_branch_uses_verified_base_not_generated_head(self):
+        from scripts import update_work_selection_cohort_measurements as owner
+        from scripts import harvest_outcome_history as history
+
+        base = "e" * 40
+        raw = gzip.compress(json.dumps({"fingerprint": "verified-main"}).encode(), mtime=0)
+        reports = {"coverage/card-unlock-frontier.json.gz": ("b" * 40, raw)}
+        absent = SimpleNamespace(returncode=1, stdout=b"")
+        ok = SimpleNamespace(returncode=0, stdout=b"")
+        with (mock.patch.object(owner, "os", SimpleNamespace(environ={
+                  "HARVEST_HISTORY_BASE_SHA": base, "GITHUB_REPOSITORY": "org/repo",
+              })),
+              mock.patch.object(owner, "read_json", return_value={}),
+              mock.patch.object(owner, "run_git", side_effect=[absent, ok, absent, ok]) as git,
+              mock.patch.object(history, "durable_report_blobs", return_value=reports) as read):
+            self.assertEqual({"fingerprint": "verified-main"}, owner._source_checkpoint_frontier("new"))
+            self.assertEqual(("fetch", "--no-tags", "--depth=1", "origin", base), git.call_args.args[1:])
+            read.assert_called_once_with(owner.ROOT, base, base_bundle=None)
+
+        with (mock.patch.object(owner, "os", SimpleNamespace(environ={"HARVEST_HISTORY_BASE_SHA": base})),
+              mock.patch.object(owner, "read_json", return_value={}),
+              mock.patch.object(owner, "run_git", side_effect=[absent, ok, ok]),
+              mock.patch.object(history, "durable_report_blobs", side_effect=ValueError("stale bundle")) as read):
+            with self.assertRaisesRegex(ValueError, "stale bundle"):
+                owner._source_checkpoint_frontier("new", base_bundle=Path("base.zip"))
+            read.assert_called_once_with(owner.ROOT, base, base_bundle=Path("base.zip"))
+
+    def test_new_cohort_never_replaces_a_corrupt_or_unreadable_tracked_checkpoint(self):
+        from scripts import update_work_selection_cohort_measurements as owner
+
+        failed = SimpleNamespace(returncode=1, stdout=b"")
+        tracked = SimpleNamespace(returncode=0, stdout=b"tracked")
+        with (mock.patch.object(owner, "read_json", return_value={}),
+              mock.patch.object(owner, "_untracked_checkpoint_frontier") as recover):
+            for results in ([failed, failed], [failed, tracked], [tracked]):
+                with mock.patch.object(owner, "run_git", side_effect=results), self.assertRaises(ValueError):
+                    owner._source_checkpoint_frontier("new")
+            recover.assert_not_called()
+        for value in ("", "main", "0" * 40, "not-a-sha"):
+            with (mock.patch.object(owner, "os", SimpleNamespace(environ={"HARVEST_HISTORY_BASE_SHA": value})),
+                  self.assertRaises(ValueError)):
+                owner._untracked_checkpoint_frontier(None)
+
     def test_transition_probe_recovers_immutable_source_frontier(self):
         from scripts import update_work_selection_cohort_measurements as owner
 

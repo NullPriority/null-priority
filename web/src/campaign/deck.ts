@@ -15,7 +15,7 @@ export function inventory(catalog: Catalog, state: Progress, deck: Deck) {
     return available > 0 ? [{ card, available, compatible }] : [];
   });
   return rows.sort((a, b) => Number(b.compatible) - Number(a.compatible) ||
-    Number(b.card.basic) - Number(a.card.basic) || a.card.name.localeCompare(b.card.name));
+    Number(a.card.basic) - Number(b.card.basic) || a.card.name.localeCompare(b.card.name));
 }
 
 export function editor(catalog: Catalog, deck: Deck, flexible: string[]) {

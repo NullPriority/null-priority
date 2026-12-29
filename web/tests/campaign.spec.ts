@@ -479,8 +479,12 @@ test("Campaign live · recover a lost purchase response and keep loadouts indepe
   await nav.getByRole("button", { name: "Deck", exact: true }).click();
   const name = page.getByLabel("Deck name");
   const starterName = await name.inputValue();
-  await page.getByRole("button", { name: /^Compare / }).first().click();
-  await page.getByRole("button", { name: /^Compare with / }).first().click();
+  const reserves = page.getByRole("complementary", { name: "Owned reserves" });
+  const compare = reserves.getByRole("button", { name: /^Compare / }).first();
+  // Show the owned cards ahead of free basics. Another Island has no different land in this deck.
+  await expect(compare).not.toHaveAccessibleName(/^Compare (Island|Wastes)$/);
+  await compare.click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Compare with / }).first().click();
   await page.getByRole("button", { name: "Swap cards" }).click();
   await page.locator('[data-deck-entry="1"]').first().click();
   await page.getByLabel("Mark flexible").check();

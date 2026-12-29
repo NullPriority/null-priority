@@ -505,15 +505,15 @@ def _receipt(root: Path, commit: str) -> dict[str, Any]:
     return _receipt_from_reports(commit=commit, reports=_decode_reports(_blobs(root, commit, paths)))
 
 
-def _durable_report_receipt(
+def durable_report_blobs(
     root: Path, commit: str, *, base_bundle: Path | None,
-) -> dict[str, Any]:
-    """Read durable-main reports from Git or its ledger-bound artifact."""
+) -> dict[str, tuple[str, bytes]]:
+    """Read exact Git bytes, or authenticate the complete artifact against the committed ledger."""
     paths = tuple(path for path, _compressed in _report_specs())
     tracked = _git(root, "ls-tree", "-r", "-z", "--name-only", commit, "--", *paths)
     tracked_paths = set(tracked.decode("utf-8").split("\0")) - {""}
     if tracked_paths == set(paths):
-        return _receipt(root, commit)
+        return _blobs(root, commit, paths)
 
     repository = None
     if base_bundle is None and os.environ.get("HARVEST_HISTORY_BASE_SHA") == commit:
@@ -582,6 +582,13 @@ def _durable_report_receipt(
         raise HarvestOutcomeHistoryError("Durable-main report identities are incomplete") from exc
     except CloudGeneratedArtifactError as exc:
         raise HarvestOutcomeHistoryError(f"Unable to read durable-main generated reports: {exc}") from exc
+    return blobs
+
+
+def _durable_report_receipt(
+    root: Path, commit: str, *, base_bundle: Path | None,
+) -> dict[str, Any]:
+    blobs = durable_report_blobs(root, commit, base_bundle=base_bundle)
     return _receipt_from_reports(commit=commit, reports=_decode_reports(blobs))
 
 

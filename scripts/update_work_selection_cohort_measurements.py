@@ -69,7 +69,7 @@ def _inputs() -> tuple[dict, dict, list[dict], dict[str, str]]:
 
 
 @cohort_compilation_snapshot()
-def _build(database: Path) -> dict:
+def _build(database: Path, *, base_bundle: Path | None = None) -> dict:
     frontier, coverage, bundles, fingerprints = _inputs()
     with CardDatabase(database) as cards:
         records = {
@@ -77,7 +77,7 @@ def _build(database: Path) -> dict:
             for card in cards.iter_cards(commander_legal_only=True)
         }
         transition_measurements = _transition_measurements(
-            records=records, coverage=coverage, bundles=bundles, database=cards,
+            records=records, coverage=coverage, bundles=bundles, database=cards, base_bundle=base_bundle,
         )
         value = build_work_selection_cohort_measurements(
             frontier=frontier, bundle_policies=bundles, cards_by_oracle_id=records,
@@ -276,7 +276,29 @@ def _measurement_frontier_before_non_harvest_updates(
     return None
 
 
-def _source_checkpoint_frontier(transition_id: str) -> dict:
+def _untracked_checkpoint_frontier(base_bundle: Path | None) -> dict:
+    """A new transition must measure from durable main, never the freshly built head frontier."""
+    from scripts.harvest_outcome_history import durable_report_blobs
+
+    base = os.environ.get("HARVEST_HISTORY_BASE_SHA", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", base) or base == "0" * 40:
+        raise ValueError("Cannot read the source-checkpoint card frontier without an exact history base")
+    # Shallow PR jobs have only the proposed commit. Fetch just the verified
+    # event base so the manifest, source fingerprint and ledger can be checked.
+    present = run_git(ROOT, "cat-file", "-e", f"{base}^{{commit}}", check=False, return_result=True)
+    if present.returncode:
+        if base_bundle is not None or not os.environ.get("GITHUB_REPOSITORY"):
+            raise ValueError("The exact cohort base commit is missing from the local repository")
+        fetched = run_git(ROOT, "fetch", "--no-tags", "--depth=1", "origin", base,
+                          check=False, return_result=True)
+        if fetched.returncode:
+            raise ValueError("Unable to fetch the exact cohort base commit")
+    reports = durable_report_blobs(ROOT, base, base_bundle=base_bundle)
+    _, raw = reports["coverage/card-unlock-frontier.json.gz"]
+    return _decode_frontier(raw, label="Durable-main checkpoint")
+
+
+def _source_checkpoint_frontier(transition_id: str, *, base_bundle: Path | None = None) -> dict:
     try:
         history = read_json(HARVEST_HISTORY)
     except (OSError, UnicodeError, json.JSONDecodeError):
@@ -391,11 +413,13 @@ def _source_checkpoint_frontier(transition_id: str) -> dict:
         check=False,
         return_result=True,
     )
-    if completed.returncode:
-        raise ValueError(
-            "Cannot read the source-checkpoint card frontier for transition measurement"
-        )
-    return _decode_frontier(completed.stdout, label="Source-checkpoint")
+    if not completed.returncode:
+        return _decode_frontier(completed.stdout, label="Source-checkpoint")
+    tracked = run_git(ROOT, "ls-tree", "HEAD", "--", "coverage/card-unlock-frontier.json.gz",
+                      check=False, return_result=True)
+    if tracked.returncode or tracked.stdout:
+        raise ValueError("Cannot read the source-checkpoint card frontier for transition measurement")
+    return _untracked_checkpoint_frontier(base_bundle)
 
 
 def _prior_frontier_is_current_main(prior: dict) -> bool:
@@ -576,7 +600,7 @@ def _transition_coverage(coverage: dict, *, transition_id: str) -> dict:
 
 
 def _transition_measurements(
-    *, records: dict, coverage: dict, bundles: list[dict], database=None
+    *, records: dict, coverage: dict, bundles: list[dict], database=None, base_bundle: Path | None = None
 ) -> list[dict]:
     catalog = read_json(POLICY)
     declaration = catalog["work_selection"].get(
@@ -610,7 +634,7 @@ def _transition_measurements(
         transition_id
     )
     probe_id = str(bundle.get("measurement_probe_id") or "")
-    frontier = _source_checkpoint_frontier(transition_id)
+    frontier = _source_checkpoint_frontier(transition_id, base_bundle=base_bundle)
     fingerprints = {
         bundle_id: bundle_measurement_fingerprint(frontier, bundle)
     }
@@ -704,12 +728,16 @@ def main() -> int:
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
     parser.add_argument("--db", type=Path)
+    parser.add_argument("--base-bundle", type=Path,
+                        help="Exact generated reports ZIP for HARVEST_HISTORY_BASE_SHA on artifact-only branches")
     args = parser.parse_args()
+    if args.base_bundle is not None and not args.write:
+        parser.error("--base-bundle requires --write")
     if args.write:
         if args.db is None:
             parser.error("--write requires --db")
         OUTPUT.write_text(
-            stable_json(_build(args.db)) + "\n",
+            stable_json(_build(args.db, base_bundle=args.base_bundle)) + "\n",
             encoding="utf-8",
             newline="\n",
         )
