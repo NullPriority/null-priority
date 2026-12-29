@@ -52,7 +52,7 @@ from .life_state import (
 from .model import CardInstance, GameState, StackItem
 from .relative_power_target import pin_host_relative_power_source_departures
 from .zone_trigger_processing import _damage_source_characteristics
-from .rules.permanent_event_state import with_zone_event_numerics
+from .rules.permanent_event_state import departure_zone_event_characteristics
 from .scalar_effect_amounts import pin_scalar_characteristic_departures
 from .self_graveyard_exile_model import RevealForOwnerLibraryShuffle
 from .station import pin_host_station_departures
@@ -1131,7 +1131,6 @@ class ZoneTransitionOwner:
         exiling_controller: str | None = None,
     ) -> ZoneDepartureSnapshot:
         from .conditional_exile_model import source_conditional_bindings
-        from .creature_power_damage import with_occurrence_power_departure
         attachments = tuple(
             self.state.cards[attachment_id].ref
             for attachment_id in card.attachments
@@ -1143,28 +1142,12 @@ class ZoneTransitionOwner:
             card,
         )
         characteristics = (
-            with_occurrence_power_departure(
-                self.host, card,
-                with_zone_event_numerics(self.host, card, _damage_source_characteristics(self.host, card)),
+            departure_zone_event_characteristics(
+                self.host, card, _damage_source_characteristics(self.host, card),
             )
             if semantic_events
             else {}
         )
-        from .death_history_names import capture_departure_rules_names
-        characteristics = capture_departure_rules_names(self.host, card, characteristics) if semantic_events else characteristics
-        if semantic_events and card.zone == "battlefield":
-            from .rules.bounty_counter_death_reward import (
-                ANNOTATION_KEY as _DEATH_REWARD_ANNOTATION_KEY,
-                read_card_death_reward_grants,
-            )
-
-            if isinstance(card.annotations, Mapping) and _DEATH_REWARD_ANNOTATION_KEY in card.annotations:
-                captured_grants = read_card_death_reward_grants(card)
-                if captured_grants:
-                    characteristics = {
-                        **characteristics,
-                        _DEATH_REWARD_ANNOTATION_KEY: tuple(grant.to_dict() for grant in captured_grants),
-                    }
         if card.zone == "battlefield":
             capture_explore_source_departure(self.host, card)
             from .connive import capture_connive_source_departure

@@ -650,9 +650,6 @@ def _protection_prevention_effects(
     proposals: Sequence[DamageProposal],
 ) -> tuple[ReplacementEffect, ...]:
     from .replacement.damage_redirection import protection_identity
-    from .rules.extra_turn_player_protection import (
-        protection_from_player_damage_verdict_for_player,
-    )
     from .semantic_runtime.player_target_protection import player_protection_verdict_for_damage
 
     effects: dict[str, ReplacementEffect] = {}
@@ -662,15 +659,6 @@ def _protection_prevention_effects(
         protected = False
         if recipient.kind == "player":
             verdict = player_protection_verdict_for_damage(host, recipient.ref, source)
-            if verdict is not ProtectionVerdict.BLOCKED:
-                extra_verdict = protection_from_player_damage_verdict_for_player(
-                    host, recipient.ref, source
-                )
-                if extra_verdict is ProtectionVerdict.BLOCKED or (
-                    extra_verdict is ProtectionVerdict.UNRESOLVED
-                    and verdict is ProtectionVerdict.ALLOWED
-                ):
-                    verdict = extra_verdict
             if verdict is ProtectionVerdict.UNRESOLVED:
                 raise DamageError("Damage recipient has unresolved protection semantics")
             protected = verdict is ProtectionVerdict.BLOCKED

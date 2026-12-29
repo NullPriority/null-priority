@@ -81,13 +81,7 @@ def default_continuous_effect_component_registry(
     from .combat_metadata import CombatCounterpartLifelinkHandler
     from .battlefield_cascade_grants import ConditionalStackCascadeHandler
     from .counter_placement_keyword_grants import CounterPlacementKeywordGrantHandler
-    from .graveyard_grants import GraveyardQueryAbilityGrantHandler, GraveyardConditionalAbilityGrantHandler
-    from .hand_ninjutsu_grants import HandNinjutsuGrantHandler
-    from .hand_warp_grants import HAND_WARP_GRANT_CAPABILITY, HandWarpGrantHandler
-    from ..rules.hand_zone_cycling_grant import (
-        CAPABILITY_ID as HAND_ZONE_CYCLING_GRANT_CAPABILITY,
-        HandZoneCyclingGrantHandler,
-    )
+    from .graveyard_grants import GraveyardConditionalAbilityGrantHandler
     from .composite_grants import CompositeAbilityGrantHandler, FixedTypeReplacementGrantHandler
     from .subtype_composite_grants import FixedSubtypeCompositeGrantHandler
     from .artifact_equipment_grants import (
@@ -101,7 +95,6 @@ def default_continuous_effect_component_registry(
         ConditionalAsUnblockedAssignmentHandler,
         ConditionalBlockCapacityHandler,
         ConditionalDeclarationGrantHandler,
-        GraveyardStaticCharacteristicsHandler,
         ConditionalTypedKeywordHandler,
     )
 
@@ -163,14 +156,8 @@ def default_continuous_effect_component_registry(
             ConditionalAsUnblockedAssignmentHandler(),
             ConditionalBlockCapacityHandler(),
             ConditionalDeclarationGrantHandler(),
-            GraveyardStaticCharacteristicsHandler(),
-            GraveyardQueryAbilityGrantHandler(),
             *_graveyard_grant_components(),
-            HandNinjutsuGrantHandler(),
-            *((HandWarpGrantHandler(),)
-              if load_default_capability_registry().capability(HAND_WARP_GRANT_CAPABILITY) is not None else ()),
-            *((HandZoneCyclingGrantHandler(),)
-              if load_default_capability_registry().capability(HAND_ZONE_CYCLING_GRANT_CAPABILITY) is not None else ()),
+            *_hand_grant_components(),
             CompositeAbilityGrantHandler(),
             FixedTypeReplacementGrantHandler(),
             FixedSubtypeCompositeGrantHandler(),
@@ -203,6 +190,8 @@ def default_continuous_effect_component_registry(
 
 
 def _graveyard_grant_components():
+    from .conditional_continuous import GraveyardStaticCharacteristicsHandler
+    from .graveyard_grants import GraveyardQueryAbilityGrantHandler
     from .graveyard_unearth_grants import GraveyardUnearthGrantHandler
     from .graveyard_encore_grants import (
         GRAVEYARD_ENCORE_MV_GRANT_CAPABILITY,
@@ -214,7 +203,29 @@ def _graveyard_grant_components():
         if load_default_capability_registry().capability(GRAVEYARD_ENCORE_MV_GRANT_CAPABILITY) is not None
         else ()
     )
-    return (GraveyardUnearthGrantHandler(), *encore)
+    return (
+        GraveyardStaticCharacteristicsHandler(),
+        GraveyardQueryAbilityGrantHandler(),
+        GraveyardUnearthGrantHandler(),
+        *encore,
+    )
+
+
+def _hand_grant_components():
+    from .hand_ninjutsu_grants import HandNinjutsuGrantHandler
+    from .hand_warp_grants import HAND_WARP_GRANT_CAPABILITY, HandWarpGrantHandler
+    from ..rules.hand_zone_cycling_grant import (
+        CAPABILITY_ID as HAND_ZONE_CYCLING_GRANT_CAPABILITY,
+        HandZoneCyclingGrantHandler,
+    )
+
+    handlers = [HandNinjutsuGrantHandler()]
+    capabilities = load_default_capability_registry()
+    if capabilities.capability(HAND_WARP_GRANT_CAPABILITY) is not None:
+        handlers.append(HandWarpGrantHandler())
+    if capabilities.capability(HAND_ZONE_CYCLING_GRANT_CAPABILITY) is not None:
+        handlers.append(HandZoneCyclingGrantHandler())
+    return tuple(handlers)
 
 
 def _linked_characteristic_components():

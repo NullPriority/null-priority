@@ -34,7 +34,6 @@ from quorune.protection import (
 )
 from quorune.record import authoritative_state_hash
 from quorune.rules import extra_turn_player_protection as owner
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_snapshots import recipient_snapshot, source_snapshot
 from quorune.rules.entry_cast_information import (
     SOURCE_ENTRY_CAST_INFORMATION_FIELD,
@@ -201,7 +200,6 @@ class ExtraTurnPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         database = folder / "extra-turn-player-protection.sqlite3"
         build_fixture_database([fixture], database)
-        cls.registry = load_default_capability_registry()
         finish_bound_native_database(cls, database, deck_name="Extra turn player protection")
 
     def _entry_cast_context(

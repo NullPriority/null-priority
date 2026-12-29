@@ -998,69 +998,9 @@ def _special_node_bindings():
 
 
 def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
-    from .bounty_counter_death_reward import (
-        MECHANIC as BOUNTY_MECH,
-        counter_bound_death_reward_node_capabilities,
-    )
-    from .colored_hand_reveal_shrink import (
-        MECHANIC as COLORED_REVEAL_MECH,
-        colored_hand_reveal_shrink_node_capabilities,
-    )
-    from .copy_single_target_all_others import (
-        MECHANIC as COPY_SINGLE_MECH,
-        node_capabilities as copy_single_node_capabilities,
-    )
-    from .cycling_gy_batch_return import (
-        MECHANIC as CYCLING_BATCH_MECH,
-        cycling_gy_batch_return_node_capabilities,
-    )
     from .dual_opponent_offering import (
         MECHANIC as DUAL_OFFERING_MECH,
         dual_opponent_node_capabilities,
-    )
-    from .dynamic_punisher_sacrifice import (
-        MECHANIC as PUNISHER_SAC_MECH,
-        dynamic_punisher_sacrifice_node_capabilities,
-    )
-    from .each_player_reveal_mv_loss import (
-        MECHANIC as REVEAL_MV_LOSS_MECH,
-        each_player_reveal_mv_loss_node_capabilities,
-    )
-    from .extra_turn_player_protection import (
-        MECHANIC as EXTRA_TURN_PROT_MECH,
-        extra_turn_player_protection_node_capabilities,
-    )
-    from .gy_free_spell_cast_exile import (
-        MECHANIC as GY_FREE_CAST_MECH,
-        gy_free_spell_cast_exile_node_capabilities,
-    )
-    from .land_search_recipient import (
-        MECHANIC as LAND_RECIPIENT_MECH,
-        land_search_recipient_node_capabilities,
-    )
-    from .life_gained_pay_token import (
-        MECHANIC as LIFE_GAIN_TOKEN_MECH,
-        life_gained_pay_token_node_capabilities,
-    )
-    from .opponent_gy_library_reanimate import (
-        MECHANIC as OPP_GY_LIB_MECH,
-        node_dependencies as opp_gy_lib_node_capabilities,
-    )
-    from .optional_pay_x_search import (
-        MECHANIC as PAY_X_SEARCH_MECH,
-        optional_pay_x_search_node_capabilities,
-    )
-    from .sac_power_loss_or_penalty import (
-        MECHANIC as SAC_POWER_MECH,
-        sac_power_loss_or_penalty_node_capabilities,
-    )
-    from .subtype_sacrifice_reflexive import (
-        MECHANIC as SUBTYPE_SAC_MECH,
-        subtype_sacrifice_reflexive_node_capabilities,
-    )
-    from .turn_died_gy_batch_return import (
-        MECHANIC as TURN_DIED_BATCH_MECH,
-        turn_died_gy_batch_return_node_capabilities,
     )
     from .variable_mv_gy_exile_token import (
         MECHANIC as VAR_MV_EXILE_MECH,
@@ -1071,28 +1011,9 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         return dual_opponent_node_capabilities(effects, target_schema, cost_schema)
     if VAR_MV_EXILE_MECH in mechanics:
         return variable_mv_gy_exile_token_node_capabilities(effects=effects, target_schema=target_schema)
-    if EXTRA_TURN_PROT_MECH in mechanics:
-        return extra_turn_player_protection_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    if GY_FREE_CAST_MECH in mechanics:
-        return gy_free_spell_cast_exile_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    for mech, fn in (
-        (REVEAL_MV_LOSS_MECH, each_player_reveal_mv_loss_node_capabilities),
-        (OPP_GY_LIB_MECH, opp_gy_lib_node_capabilities),
-        (LIFE_GAIN_TOKEN_MECH, life_gained_pay_token_node_capabilities),
-        (SAC_POWER_MECH, sac_power_loss_or_penalty_node_capabilities),
-        (PAY_X_SEARCH_MECH, optional_pay_x_search_node_capabilities),
-        (PUNISHER_SAC_MECH, dynamic_punisher_sacrifice_node_capabilities),
-        (TURN_DIED_BATCH_MECH, turn_died_gy_batch_return_node_capabilities),
-        (BOUNTY_MECH, counter_bound_death_reward_node_capabilities),
-        (CYCLING_BATCH_MECH, cycling_gy_batch_return_node_capabilities),
-        (LAND_RECIPIENT_MECH, land_search_recipient_node_capabilities),
-        (COLORED_REVEAL_MECH, colored_hand_reveal_shrink_node_capabilities),
-        (SUBTYPE_SAC_MECH, subtype_sacrifice_reflexive_node_capabilities),
-        (COPY_SINGLE_MECH, copy_single_node_capabilities),
-    ):
-        if mech in mechanics:
-            return fn(effects, target_schema) if cost_schema is None else ()
-    return None
+    from .event_outcome_shapes import bound_trigger_result_capabilities
+
+    return bound_trigger_result_capabilities(effects, target_schema, mechanics, cost_schema)
 
 
 def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None):

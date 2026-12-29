@@ -129,6 +129,23 @@ class BackupAttackTriggerTemplateTests(unittest.TestCase):
         cls.db = CardDatabase(cls.db_path)
         cls.addClassCleanup(cls.db.close)
 
+    def test_attack_results_require_their_registered_runtime_owners(self) -> None:
+        from quorune.effect_runtime.triggered_effects import RESOLUTION_HANDLERS
+        from quorune.semantic_runtime import default_semantic_handler_registry
+        from quorune.semantics import VALID_EFFECT_OPERATIONS
+
+        registry = default_semantic_handler_registry()
+        for operation, dependencies in (
+            (owner.COPY_MODIFIED_OPERATION, owner.COPY_MODIFIED_DEPENDENCIES),
+            (owner.LOOK_TOP_POWER_OPERATION, owner.LOOK_TOP_POWER_DEPENDENCIES),
+        ):
+            with self.subTest(operation=operation):
+                self.assertNotIn(operation, VALID_EFFECT_OPERATIONS)
+                self.assertIn(operation, RESOLUTION_HANDLERS)
+                handler = registry.describe(operation)
+                self.assertIsNotNone(handler)
+                self.assertCountEqual(handler["capability_dependencies"], dependencies)
+
     def test_reanimate_template_positive_and_negative(self) -> None:
         compiled = attack_reanimate_nonland_body(EXACT_REANIMATE_BODY)
         self.assertIsNotNone(compiled)

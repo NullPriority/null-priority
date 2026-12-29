@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -10,13 +9,11 @@ import json
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 from common import ROOT
 from native_database_fixture import finish_bound_native_database, native_database_teardown
 from quorune.ability_fragments import protection_specs
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.compiler import resolution_effect_templates
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
 from quorune.compiler.ir_model import SourceSpan
 from quorune.compiler.source_protection_choices import (
@@ -39,7 +36,6 @@ from quorune.compiler.untap_protection_choice_templates import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules import source_protection_choice_shapes
 from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
 import scenario_protocol_fixture as scenario
 from scripts.build_test_database import build_fixture_database
@@ -153,51 +149,6 @@ def _fixture_cards_payload() -> dict:
             },
         ],
     }
-
-
-def _hub_hooks() -> ExitStack:
-    """Temporarily activate the two minimal hub hooks pending hub integration."""
-    original_template = resolution_effect_templates.source_protection_choice_template
-    original_caps = source_protection_choice_shapes.source_protection_choice_capabilities
-
-    def patched_template(text, *, source_is_permanent, source_card_types, source_name):
-        composed = untap_source_protection_choice_template(
-            text,
-            source_is_permanent=source_is_permanent,
-            source_card_types=source_card_types,
-            source_name=source_name,
-        )
-        if composed is not None:
-            return composed
-        return original_template(
-            text,
-            source_is_permanent=source_is_permanent,
-            source_card_types=source_card_types,
-            source_name=source_name,
-        )
-
-    def patched_caps(*, effects, target_schema, mechanic_ids):
-        composed = untap_source_protection_choice_capabilities(
-            effects=effects,
-            target_schema=target_schema,
-            mechanic_ids=mechanic_ids,
-        )
-        if composed:
-            return composed
-        return original_caps(
-            effects=effects,
-            target_schema=target_schema,
-            mechanic_ids=mechanic_ids,
-        )
-
-    stack = ExitStack()
-    stack.enter_context(
-        patch.object(resolution_effect_templates, "source_protection_choice_template", patched_template)
-    )
-    stack.enter_context(
-        patch.object(source_protection_choice_shapes, "source_protection_choice_capabilities", patched_caps)
-    )
-    return stack
 
 
 class UntapProtectionChoiceUnitTests(unittest.TestCase):
@@ -444,28 +395,17 @@ class UntapProtectionChoiceRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         db_path = Path(cls.temporary.name) / "untap-protection-choice.sqlite3"
-        cls._hub_stack = _hub_hooks()
-        cls._hub_stack.__enter__()
-        try:
-            source_files = [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/source-protection-choice-cards.json",
-            ]
-            synth_path = Path(cls.temporary.name) / "synth-cards.json"
-            synth_path.write_text(json.dumps(_fixture_cards_payload()), encoding="utf-8")
-            build_fixture_database([*source_files, synth_path], db_path)
-            finish_bound_native_database(cls, db_path, deck_name="Untap protection choice fixture")
-        except Exception:
-            cls._hub_stack.__exit__(None, None, None)
-            cls.temporary.cleanup()
-            raise
+        cls.addClassCleanup(cls.temporary.cleanup)
+        source_files = [
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/source-protection-choice-cards.json",
+        ]
+        synth_path = Path(cls.temporary.name) / "synth-cards.json"
+        synth_path.write_text(json.dumps(_fixture_cards_payload()), encoding="utf-8")
+        build_fixture_database([*source_files, synth_path], db_path)
+        finish_bound_native_database(cls, db_path, deck_name="Untap protection choice fixture")
 
-    @classmethod
-    def tearDownClass(cls):
-        try:
-            native_database_teardown().__func__(cls)
-        finally:
-            cls._hub_stack.__exit__(None, None, None)
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def protection(self, session, source):
         return {

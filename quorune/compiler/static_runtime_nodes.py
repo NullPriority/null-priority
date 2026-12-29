@@ -149,101 +149,14 @@ def static_runtime_node(
             residuals=residuals,
         )
     if not source_is_class and card_types.intersection(permanent_card_types):
-        from .hand_zone_cycling_grant_templates import compile_hand_zone_cycling_grant_nodes
-        if cycling_grant := compile_hand_zone_cycling_grant_nodes(
+        permanent_node = _permanent_static_runtime_node(
             node_id=node_id, line=line, material_line=material_line, span=span,
-            capability_registry=capability_registry, capability_profile=capability_profile,
-            residuals=residuals, source_is_permanent=True,
-        ):
-            return cycling_grant[0] if isinstance(cycling_grant, tuple) else cycling_grant
-    from .devotion_templates import fixed_devotion_increase_handler
-    from .token_templates import static_token_creation_replacement_handler
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    current_rule = (_current_static_rule_fragment(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if current_rule is not None:
-        compiled, reason = current_rule
-        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=compiled,
-            kind='static_ability', event='continuous',
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason=reason,
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
-    from .crew_nodes import crew_power_bonus_handler, crew_toughness_handler, crew_prohibition_handler
-    crew_power = (crew_power_bonus_handler(material_line) or crew_toughness_handler(material_line)
-        or crew_prohibition_handler(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if crew_power is not None:
-        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=crew_power,
-            kind='static_ability', event='characteristics.evaluate',
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Crew and Saddle contributions require their shared cost owner',
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
-    from .counter_permission_templates import static_counter_prohibition_handler
-    from ..counter_permission import COUNTER_PROHIBITION_EVENT
-    counter_prohibition = (static_counter_prohibition_handler(material_line, source_name=source_name)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if counter_prohibition is not None:
-        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=counter_prohibition,
-            kind='static_ability', event=COUNTER_PROHIBITION_EVENT,
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Counter placement requires its typed current prohibition owner',
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
-    from .damage_permission_templates import static_damage_unpreventability_handler
-    from ..damage_prevention_permission import UNPREVENTABLE_EVENT
-    unpreventable = (static_damage_unpreventability_handler(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if unpreventable is not None:
-        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=unpreventable,
-            kind='static_ability',event=UNPREVENTABLE_EVENT,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Static unpreventable damage requires its typed permission owner',
-            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    from .life_templates import (
-        static_all_life_gain_zero_handler,
-        static_life_gain_prohibition_handler,
-        static_opponent_life_gain_to_loss_handler,
-    )
-    from ..life_gain_permission import LIFE_GAIN_PROHIBITION_EVENT
-    prohibition = (static_life_gain_prohibition_handler(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if prohibition is not None:
-        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=prohibition,
-            kind='static_ability',event=LIFE_GAIN_PROHIBITION_EVENT,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Static life-change permission requires its typed rules owner',
-            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    life_gain_replacement = (
-        (static_opponent_life_gain_to_loss_handler(material_line) or static_all_life_gain_zero_handler(material_line))
-        if not source_is_class and card_types.intersection(permanent_card_types) else None
-    )
-    if life_gain_replacement is not None:
-        return runtime_handler_node(
-            node_id=node_id, line=line, span=span, compiled=life_gain_replacement,
-            kind="replacement_effect", event="life.change", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason="Life-gain replacement requires its typed current replacement owner",
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            source_name=source_name, capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals,
         )
-    devotion = (fixed_devotion_increase_handler(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if devotion is not None:
-        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=devotion,
-            kind='static_ability',event='devotion.evaluate',runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Devotion requires its current public-query capability',
-            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    token = (static_token_creation_replacement_handler(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if token is not None:
-        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=token,
-            kind='replacement_effect',event='token.create',runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Token creation replacement requires its canonical replacement owner',
-            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    from .static_recipient_qualifiers import recipient_qualified_static_handler
-    qualified = (recipient_qualified_static_handler(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if qualified is not None:
-        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=qualified,
-            kind='static_ability', event='characteristics.evaluate',
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Recipient qualifications require the live public query and characteristic owners',
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+        if permanent_node is not None:
+            return permanent_node
+
     template = static_runtime_template(
         material_line,
         source_name=source_name,
@@ -269,6 +182,111 @@ def static_runtime_node(
         capability_profile=capability_profile,
         residuals=residuals,
     )
+
+
+def _permanent_static_runtime_node(
+    *,
+    node_id: str,
+    line: str,
+    material_line: str,
+    span: SourceSpan,
+    source_name: str,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    residuals: list[OracleResidual],
+) -> OracleNode | None:
+    """Check permanent-only grants, permissions, and replacements in precedence order."""
+    from .hand_zone_cycling_grant_templates import compile_hand_zone_cycling_grant_nodes
+    if cycling_grant := compile_hand_zone_cycling_grant_nodes(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, source_is_permanent=True,
+    ):
+        return cycling_grant[0] if isinstance(cycling_grant, tuple) else cycling_grant
+    from .devotion_templates import fixed_devotion_increase_handler
+    from .token_templates import static_token_creation_replacement_handler
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    current_rule = _current_static_rule_fragment(material_line)
+    if current_rule is not None:
+        compiled, reason = current_rule
+        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=compiled,
+            kind='static_ability', event='continuous',
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason=reason,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    from .crew_nodes import crew_power_bonus_handler, crew_toughness_handler, crew_prohibition_handler
+    crew_power = (
+        crew_power_bonus_handler(material_line)
+        or crew_toughness_handler(material_line)
+        or crew_prohibition_handler(material_line)
+    )
+    if crew_power is not None:
+        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=crew_power,
+            kind='static_ability', event='characteristics.evaluate',
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason='Crew and Saddle contributions require their shared cost owner',
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    from .counter_permission_templates import static_counter_prohibition_handler
+    from ..counter_permission import COUNTER_PROHIBITION_EVENT
+    counter_prohibition = static_counter_prohibition_handler(material_line, source_name=source_name)
+    if counter_prohibition is not None:
+        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=counter_prohibition,
+            kind='static_ability', event=COUNTER_PROHIBITION_EVENT,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason='Counter placement requires its typed current prohibition owner',
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    from .damage_permission_templates import static_damage_unpreventability_handler
+    from ..damage_prevention_permission import UNPREVENTABLE_EVENT
+    unpreventable = static_damage_unpreventability_handler(material_line)
+    if unpreventable is not None:
+        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=unpreventable,
+            kind='static_ability',event=UNPREVENTABLE_EVENT,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason='Static unpreventable damage requires its typed permission owner',
+            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
+    from .life_templates import (
+        static_all_life_gain_zero_handler,
+        static_life_gain_prohibition_handler,
+        static_opponent_life_gain_to_loss_handler,
+    )
+    from ..life_gain_permission import LIFE_GAIN_PROHIBITION_EVENT
+    prohibition = static_life_gain_prohibition_handler(material_line)
+    if prohibition is not None:
+        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=prohibition,
+            kind='static_ability',event=LIFE_GAIN_PROHIBITION_EVENT,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason='Static life-change permission requires its typed rules owner',
+            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
+    life_gain_replacement = (
+        static_opponent_life_gain_to_loss_handler(material_line)
+        or static_all_life_gain_zero_handler(material_line)
+    )
+    if life_gain_replacement is not None:
+        return runtime_handler_node(
+            node_id=node_id, line=line, span=span, compiled=life_gain_replacement,
+            kind="replacement_effect", event="life.change", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Life-gain replacement requires its typed current replacement owner",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+    devotion = fixed_devotion_increase_handler(material_line)
+    if devotion is not None:
+        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=devotion,
+            kind='static_ability',event='devotion.evaluate',runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason='Devotion requires its current public-query capability',
+            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
+    token = static_token_creation_replacement_handler(material_line)
+    if token is not None:
+        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=token,
+            kind='replacement_effect',event='token.create',runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason='Token creation replacement requires its canonical replacement owner',
+            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
+    from .static_recipient_qualifiers import recipient_qualified_static_handler
+    qualified = recipient_qualified_static_handler(material_line)
+    if qualified is not None:
+        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=qualified,
+            kind='static_ability', event='characteristics.evaluate',
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason='Recipient qualifications require the live public query and characteristic owners',
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    return None
 
 
 __all__ = ["runtime_handler_node", "static_runtime_node"]

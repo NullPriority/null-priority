@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...activation_usage import ActivationLimit, ActivationUsageError, activation_usage_verdict, commit_activation_usage
 from ...errors import GameRuleError
+from ...life_state import LifeStateError, pay_life_cost
 from ...paid_activation_card_types import has_bounded_sacrifice
 from ..action_proposals import thaw_json
 
@@ -52,6 +53,40 @@ def capture_activation_mana_lots(host, proposal, ability, capture_treasure: bool
         if records_mana_origins(host.state):
             lots_before = mana_origin_lots(host.state.players[proposal.seat])
     return capture_lots, lots_before
+
+
+def activation_life_payment_amount(ability, details, mana_option) -> int:
+    """Use the same locked cost for payment and the activation journal."""
+    from .fractional_life_cost import activation_life_payment_from_proposal
+
+    quoted = activation_life_payment_from_proposal(ability, details)
+    return quoted + (mana_option.life_payment if mana_option is not None else 0)
+
+
+def commit_activation_life_payment(host, proposal, source, ability, mana_option) -> None:
+    """Pay the quoted life cost at the resource step of the activation transaction."""
+    from .model import ActivationProposalError
+
+    amount = activation_life_payment_amount(ability, proposal.details, mana_option)
+    if not amount:
+        return
+    if not ability.mana_ability:
+        from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+        if cast_activate_life_payment_prohibited(host, proposal.seat):
+            raise ActivationProposalError(
+                "Players can't pay life to activate abilities that aren't mana abilities",
+                status="unpayable",
+                reason="life_payment_prohibited",
+            )
+    try:
+        pay_life_cost(host, proposal.seat, amount, source_ref=source.ref)
+    except LifeStateError as exc:
+        raise ActivationProposalError(
+            "Cannot pay more life than the player has",
+            status="unpayable",
+            reason="life_cost_unpayable",
+        ) from exc
 
 
 def commit_activation_payments(host, proposal, source, ability, response, mana_option):

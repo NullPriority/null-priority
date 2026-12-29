@@ -1,4 +1,6 @@
 """Capture public state and completed battlefield statistics for occurrences."""
+from collections.abc import Mapping
+
 from ..characteristic_read_frames import characteristic_read_method
 from ..object_query import exact_numeric_characteristic
 from ..permanent_event_state_model import (
@@ -33,6 +35,27 @@ def with_zone_event_numerics(host, card, characteristics):
         field: exact_numeric_characteristic(card, characteristics, field)
         for field in ('power', 'toughness')
     }}
+
+
+def departure_zone_event_characteristics(host, card, characteristics):
+    """Seal the departing incarnation's final values and active death grants in order."""
+    from ..creature_power_damage import with_occurrence_power_departure
+    from ..death_history_names import capture_departure_rules_names
+
+    captured = with_zone_event_numerics(host, card, characteristics)
+    captured = with_occurrence_power_departure(host, card, captured)
+    captured = capture_departure_rules_names(host, card, captured)
+    if card.zone != "battlefield":
+        return captured
+
+    from .bounty_counter_death_reward import ANNOTATION_KEY, read_card_death_reward_grants
+
+    if not isinstance(card.annotations, Mapping) or ANNOTATION_KEY not in card.annotations:
+        return captured
+    grants = read_card_death_reward_grants(card)
+    if not grants:
+        return captured
+    return {**captured, ANNOTATION_KEY: tuple(grant.to_dict() for grant in grants)}
 
 
 @characteristic_read_method

@@ -30,6 +30,11 @@ from .dependency_gate import dependency_gate
 from .modal_templates import FIXED_NONREPEATING_MODAL_MECHANIC
 from . import trigger_result_templates
 from .trigger_result_templates import accepts_counter_binding_result
+from .trigger_source_event_results import (
+    _extended_binding_effect_template,
+    _extended_self_entry_node,
+    _extended_trigger_closure,
+)
 from .fixed_public_event_trigger_bindings import source_damage_incarnation_condition, validate_public_trigger_metadata
 from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .trigger_runtime_coverage import fixed_typed_result_requires_current_ability
@@ -866,177 +871,6 @@ def _event_runtime_coverage(
     )
 
 
-def _extended_binding_effect_template(binding, body):
-    from .bounty_counter_death_reward_templates import counter_bound_death_reward_trigger_template
-    from .colored_hand_reveal_shrink_templates import colored_hand_reveal_shrink_trigger_template
-    from .copy_single_target_all_others_templates import copy_single_target_all_others_template
-    from .cycling_gy_batch_return_templates import cycling_gy_batch_return_trigger_template
-    from .dynamic_punisher_sacrifice_templates import dynamic_punisher_sacrifice_trigger_template
-    from .each_player_reveal_mv_loss_templates import each_player_reveal_mv_loss_trigger_template
-    from .extra_turn_player_protection_templates import extra_turn_player_protection_trigger_template
-    from .gy_free_spell_cast_exile_templates import gy_free_spell_cast_exile_trigger_template
-    from .land_search_recipient_templates import land_search_recipient_trigger_template
-    from .life_gained_pay_token_templates import life_gained_pay_token_trigger_template
-    from .opponent_gy_library_reanimate_templates import opponent_gy_library_reanimate_trigger_template
-    from .optional_pay_x_search_templates import optional_pay_x_search_trigger_template
-    from .sac_power_loss_or_penalty_templates import sac_power_loss_or_penalty_trigger_template
-    from .subtype_sacrifice_reflexive_templates import subtype_sacrifice_reflexive_trigger_template
-    from .turn_died_gy_batch_return_templates import turn_died_gy_batch_return_trigger_template
-
-    for fn in (
-        each_player_reveal_mv_loss_trigger_template,
-        opponent_gy_library_reanimate_trigger_template,
-        life_gained_pay_token_trigger_template,
-        sac_power_loss_or_penalty_trigger_template,
-        optional_pay_x_search_trigger_template,
-        dynamic_punisher_sacrifice_trigger_template,
-        turn_died_gy_batch_return_trigger_template,
-        counter_bound_death_reward_trigger_template,
-        extra_turn_player_protection_trigger_template,
-        cycling_gy_batch_return_trigger_template,
-        land_search_recipient_trigger_template,
-        colored_hand_reveal_shrink_trigger_template,
-        subtype_sacrifice_reflexive_trigger_template,
-        gy_free_spell_cast_exile_trigger_template,
-    ):
-        res = fn(binding, body)
-        if res is not None:
-            return res, True
-    if (
-        (
-            getattr(getattr(binding, "event", None), "value", None),
-            getattr(binding, "active_zone", None),
-        )
-        == ("permanent.enter.self", "battlefield")
-    ):
-        from ..source_entry_cast_information import (
-            SOURCE_ENTRY_CAST_HAND_MECHANIC,
-            SOURCE_ENTRY_CAST_MECHANIC,
-            source_entry_cast_condition,
-        )
-
-        if getattr(binding, "event_condition", None) == source_entry_cast_condition(origin="hand"):
-            copy_res = copy_single_target_all_others_template(body, source_is_permanent=True)
-            if copy_res is not None:
-                tpl_id, effects, schema, mechs = copy_res
-                return (
-                    tpl_id,
-                    effects,
-                    schema,
-                    (*mechs, SOURCE_ENTRY_CAST_MECHANIC, SOURCE_ENTRY_CAST_HAND_MECHANIC),
-                ), True
-    return None
-
-
-_EXTENDED_SELF_ENTRY_TRIGGER = re.compile(
-    r"When (?P<subject>.+?) enters(?: the battlefield)?, (?P<body>.+)",
-    re.IGNORECASE,
-)
-
-
-def _extended_self_entry_node(
-    *,
-    node_id: str,
-    line: str,
-    material_line: str,
-    span: SourceSpan,
-    card_name: str,
-    trusted_mechanics: frozenset[str],
-    capability_registry: CapabilityRegistry | None,
-    capability_profile: str,
-    residuals: list[OracleResidual],
-) -> OracleNode | None:
-    match = _EXTENDED_SELF_ENTRY_TRIGGER.fullmatch(material_line.strip())
-    if match is None:
-        return None
-    subject = match.group("subject").strip()
-    if subject.casefold() not in {"this creature", "this permanent", "it"} and not (
-        card_name and SourceReferenceSpec(card_name).matches(subject)
-    ):
-        return None
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from ..rules.extra_turn_player_protection import TEMPLATE as EXTRA_TURN_PROT_TEMPLATE
-    from ..source_entry_cast_information import (
-        SOURCE_ENTRY_CAST_CAPABILITY,
-        SOURCE_ENTRY_CAST_HAND_CAPABILITY,
-        source_entry_cast_condition,
-        source_entry_cast_runtime_coverage,
-    )
-    from .gated_node import build_gated_triggered_node
-
-    raw_body = match.group("body").strip()
-    guard = re.fullmatch(r"if you cast it(?P<origin> from your hand)?, (?P<body>.+)", raw_body, re.IGNORECASE)
-    if guard is not None:
-        condition = source_entry_cast_condition(origin="hand" if guard.group("origin") else None)
-        body = guard.group("body").strip()
-    else:
-        condition = None
-        body = raw_body
-
-    class _SelfEntryEvent:
-        value = "permanent.enter.self"
-
-    class _SelfEntryBinding:
-        event = _SelfEntryEvent()
-        active_zone = "battlefield"
-        event_condition = condition
-
-    extended = _extended_binding_effect_template(_SelfEntryBinding(), body)
-    if extended is None:
-        return None
-    compiled, _ = extended
-    template, effects, target_schema, body_mechanics = compiled
-    if template is None:
-        return None
-    mechanics = (
-        "cr-603-handling-triggered-abilities",
-        FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
-        _ZONE_CHANGE_MECHANIC,
-        *body_mechanics,
-    )
-    closure = _extended_trigger_closure(effects, target_schema, mechanics, trusted_mechanics)
-    if closure is None:
-        return None
-    _, extra_trusted = closure
-    cast_caps: tuple[str, ...] = ()
-    if condition is not None:
-        cast_caps = (
-            (SOURCE_ENTRY_CAST_CAPABILITY, SOURCE_ENTRY_CAST_HAND_CAPABILITY)
-            if condition.get("origin") == "hand"
-            else (SOURCE_ENTRY_CAST_CAPABILITY,)
-        )
-    gate = dependency_gate(
-        mechanics=mechanics,
-        effects=effects,
-        target_schema=target_schema,
-        trusted_mechanics=extra_trusted,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        explicit_capabilities=cast_caps,
-    )
-    coverage = (
-        CURRENT_ABILITY_FRAGMENT_COVERAGE,
-        *source_entry_cast_runtime_coverage(condition),
-        *(body_mechanics if template == EXTRA_TURN_PROT_TEMPLATE else ()),
-    )
-    return build_gated_triggered_node(
-        node_id=node_id,
-        line=line,
-        span=span,
-        event="permanent.enter.self",
-        active_zone="battlefield",
-        event_condition=condition,
-        target_schema=target_schema,
-        effects=effects,
-        template_id=template,
-        mechanics=mechanics,
-        runtime_coverage=coverage,
-        gate=gate,
-        residuals=residuals,
-        reason="fixed self-entry trigger lacks a trusted capability closure",
-    )
-
-
 def _binding_effect_template(binding, body, *, card_name, effect_template):
     from .room_bindings import EERIE_VARIANT, OWN_DOOR_VARIANT, door_excess_life_result
     if binding.variant == "source_attacks":
@@ -1347,38 +1181,6 @@ def _early_trigger_node(*, material_line, **kwargs):
         ):
             return node
     return early_typed_event_node(material_line=material_line, **kwargs)
-
-
-def _extended_trigger_closure(effects, target_schema, mechanics, trusted_mechanics):
-    from ..rules.special_node_shapes import _extended_node_capabilities
-    from ..rules.bounty_counter_death_reward import MECHANIC as BOUNTY_MECH
-    from ..rules.colored_hand_reveal_shrink import MECHANIC as COLORED_REVEAL_MECH
-    from ..rules.copy_single_target_all_others import MECHANIC as COPY_SINGLE_MECH
-    from ..rules.cycling_gy_batch_return import MECHANIC as CYCLING_BATCH_MECH
-    from ..rules.dynamic_punisher_sacrifice import MECHANIC as PUNISHER_SAC_MECH
-    from ..rules.each_player_reveal_mv_loss import MECHANIC as REVEAL_MV_LOSS_MECH
-    from ..rules.extra_turn_player_protection import MECHANIC as EXTRA_TURN_PROT_MECH
-    from ..rules.gy_free_spell_cast_exile import MECHANIC as GY_FREE_CAST_MECH
-    from ..rules.land_search_recipient import MECHANIC as LAND_RECIPIENT_MECH
-    from ..rules.life_gained_pay_token import MECHANIC as LIFE_GAIN_TOKEN_MECH
-    from ..rules.opponent_gy_library_reanimate import MECHANIC as OPP_GY_LIB_MECH
-    from ..rules.optional_pay_x_search import MECHANIC as PAY_X_SEARCH_MECH
-    from ..rules.sac_power_loss_or_penalty import MECHANIC as SAC_POWER_MECH
-    from ..rules.subtype_sacrifice_reflexive import MECHANIC as SUBTYPE_SAC_MECH
-    from ..rules.turn_died_gy_batch_return import MECHANIC as TURN_DIED_BATCH_MECH
-
-    owned_mechs = {
-        BOUNTY_MECH, COLORED_REVEAL_MECH, COPY_SINGLE_MECH, CYCLING_BATCH_MECH,
-        PUNISHER_SAC_MECH, REVEAL_MV_LOSS_MECH, EXTRA_TURN_PROT_MECH, GY_FREE_CAST_MECH,
-        LAND_RECIPIENT_MECH, LIFE_GAIN_TOKEN_MECH, OPP_GY_LIB_MECH, PAY_X_SEARCH_MECH,
-        SAC_POWER_MECH, SUBTYPE_SAC_MECH, TURN_DIED_BATCH_MECH,
-    }
-    if not owned_mechs.intersection(mechanics):
-        return None
-    caps = _extended_node_capabilities(effects, target_schema, mechanics, None)
-    if not caps:
-        return None
-    return caps, frozenset(trusted_mechanics) | set(mechanics)
 
 
 def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, trusted_mechanics):

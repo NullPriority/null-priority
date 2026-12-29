@@ -411,8 +411,18 @@ def current_player_protection_characteristics(host, seat):
 def player_protection_verdict_for_damage(host, seat, source):
     """Use the current protected player's typed qualities for one damage source."""
     from ..protection import ProtectionVerdict, protection_verdict_for_damage
+    from ..rules.extra_turn_player_protection import protection_from_player_damage_verdict_for_player
 
     characteristics = current_player_protection_characteristics(host, seat)
-    if not characteristics["ability_fragments"]:
-        return ProtectionVerdict.ALLOWED
-    return protection_verdict_for_damage(characteristics, source)
+    verdict = ProtectionVerdict.ALLOWED
+    if characteristics["ability_fragments"]:
+        verdict = protection_verdict_for_damage(characteristics, source)
+        if verdict is ProtectionVerdict.BLOCKED:
+            return verdict
+
+    extra = protection_from_player_damage_verdict_for_player(host, seat, source)
+    if extra is ProtectionVerdict.BLOCKED or (
+        extra is ProtectionVerdict.UNRESOLVED and verdict is ProtectionVerdict.ALLOWED
+    ):
+        return extra
+    return verdict

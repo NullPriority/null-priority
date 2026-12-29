@@ -7,15 +7,12 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
 import scenario_protocol_fixture as scenario
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import finish_bound_native_database
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.compiler import attack_event_results
-from quorune.compiler.conditional_exile_templates import optional_attack_exile_until_leaves_result
 from quorune.compiler.program_generation import generated_programs
 from quorune.conditional_exile_model import source_conditional_bindings
 from quorune.linked_exile_return_model import (
@@ -24,7 +21,6 @@ from quorune.linked_exile_return_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules import linked_exile_return_shapes
 from quorune.rules.capabilities import load_default_capability_registry
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from scripts.build_test_database import build_fixture_database
@@ -36,22 +32,6 @@ SOURCE_TEXT = (
     "Whenever this creature attacks, you may exile target creature defending player "
     "controls until this creature leaves the battlefield."
 )
-_ORIG_ATTACK_RESULT = attack_event_results.qualified_attack_characteristic_result
-_ORIG_PAIR_CAPS = linked_exile_return_shapes._linked_exile_pair_capabilities
-
-
-def _hooked_attack_result(binding, body, *, effect_template, card_name):
-    found = _ORIG_ATTACK_RESULT(binding, body, effect_template=effect_template, card_name=card_name)
-    if found is not None:
-        return found
-    return optional_attack_exile_until_leaves_result(binding, body, card_name=card_name)
-
-
-def _hooked_pair_caps(effects, target_schema, mechanics):
-    caps = _ORIG_PAIR_CAPS(effects, target_schema, mechanics)
-    if caps and target_schema is not None and target_schema.get("controller_seat") is not None:
-        return tuple(sorted({*caps, "target.revalidate_resolution"}))
-    return caps
 
 
 class _EmptyRulingsDb:
@@ -69,52 +49,44 @@ class OptionalAttackExileCompilerTests(unittest.TestCase):
 
     def test_exact_compile_and_strict_binding_reuse_existing_capabilities(self):
         card = _card_record()
-        with (
-            patch.object(attack_event_results, "qualified_attack_characteristic_result", _hooked_attack_result),
-            patch.object(linked_exile_return_shapes, "_linked_exile_pair_capabilities", _hooked_pair_caps),
-        ):
-            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
-            self.assertEqual("exact", ir.status, ir.material_residuals)
-            (node,) = ir.faces[0].nodes
-            self.assertEqual("creature.attacks", node.event)
-            self.assertEqual("$context.defending_player", node.target_schema["controller_seat"])
-            self.assertNotIn("controller_relation", node.target_schema)
-            self.assertEqual(["creature"], node.target_schema["types_any"])
-            self.assertEqual(1, node.target_schema["count"])
-            (wrapper,) = node.effects
-            self.assertEqual(("offer_optional_effect", "$controller"), (wrapper["op"], wrapper["player"]))
-            exile, returning = wrapper["effects"]
-            self.assertEqual(("exile", "return"), (exile["phase"], returning["phase"]))
-            self.assertEqual(exile["binding_id"], returning["binding_id"])
-            self.assertEqual("source_departure", exile["spec"]["timing"])
-            self.assertEqual("owner", exile["spec"]["controller"])
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        (node,) = ir.faces[0].nodes
+        self.assertEqual("creature.attacks", node.event)
+        self.assertEqual("$context.defending_player", node.target_schema["controller_seat"])
+        self.assertNotIn("controller_relation", node.target_schema)
+        self.assertEqual(["creature"], node.target_schema["types_any"])
+        self.assertEqual(1, node.target_schema["count"])
+        (wrapper,) = node.effects
+        self.assertEqual(("offer_optional_effect", "$controller"), (wrapper["op"], wrapper["player"]))
+        exile, returning = wrapper["effects"]
+        self.assertEqual(("exile", "return"), (exile["phase"], returning["phase"]))
+        self.assertEqual(exile["binding_id"], returning["binding_id"])
+        self.assertEqual("source_departure", exile["spec"]["timing"])
+        self.assertEqual("owner", exile["spec"]["controller"])
 
-            (program,) = generated_programs(
-                _EmptyRulingsDb(), card, capability_registry=self.registry, capability_profile="commander_review"
-            )
-            bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
-            self.assertTrue(bound["strict"], bound["blockers"])
-            declared = set(program.capability_dependencies)
-            self.assertTrue({
-                CONDITIONAL_EXILE_CAPABILITY,
-                LINKED_EXILE_RETURN_CAPABILITY,
-                "effect.choice.optional_fixed",
-                "target.revalidate_resolution",
-            } <= declared)
+        (program,) = generated_programs(
+            _EmptyRulingsDb(), card, capability_registry=self.registry, capability_profile="commander_review"
+        )
+        bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict"], bound["blockers"])
+        declared = set(program.capability_dependencies)
+        self.assertTrue({
+            CONDITIONAL_EXILE_CAPABILITY,
+            LINKED_EXILE_RETURN_CAPABILITY,
+            "effect.choice.optional_fixed",
+            "target.revalidate_resolution",
+        } <= declared)
 
     def test_printed_self_name_reference_is_accepted(self):
         text = (
             f"Whenever this creature attacks, you may exile target creature defending player "
             f"controls until {SOURCE_NAME} leaves the battlefield."
         )
-        with (
-            patch.object(attack_event_results, "qualified_attack_characteristic_result", _hooked_attack_result),
-            patch.object(linked_exile_return_shapes, "_linked_exile_pair_capabilities", _hooked_pair_caps),
-        ):
-            ir = compile_oracle_card(
-                _card_record(text), capability_registry=self.registry, capability_profile="commander_review"
-            )
-            self.assertEqual("exact", ir.status, ir.material_residuals)
+        ir = compile_oracle_card(
+            _card_record(text), capability_registry=self.registry, capability_profile="commander_review"
+        )
+        self.assertEqual("exact", ir.status, ir.material_residuals)
 
     def test_nearby_negative_wordings_and_wrong_bindings_fail_closed(self):
         negatives = (
@@ -127,16 +99,12 @@ class OptionalAttackExileCompilerTests(unittest.TestCase):
             "Whenever this creature blocks, you may exile target creature defending player controls until this creature leaves the battlefield.",
             "When this creature enters, you may exile target creature defending player controls until this creature leaves the battlefield.",
         )
-        with (
-            patch.object(attack_event_results, "qualified_attack_characteristic_result", _hooked_attack_result),
-            patch.object(linked_exile_return_shapes, "_linked_exile_pair_capabilities", _hooked_pair_caps),
-        ):
-            for text in negatives:
-                with self.subTest(text=text):
-                    ir = compile_oracle_card(
-                        _card_record(text), capability_registry=self.registry, capability_profile="commander_review"
-                    )
-                    self.assertNotEqual("exact", ir.status, text)
+        for text in negatives:
+            with self.subTest(text=text):
+                ir = compile_oracle_card(
+                    _card_record(text), capability_registry=self.registry, capability_profile="commander_review"
+                )
+                self.assertNotEqual("exact", ir.status, text)
 
 
 class OptionalAttackExileRuntimeTests(InheritedNativeFixture, unittest.TestCase):
@@ -176,23 +144,7 @@ class OptionalAttackExileRuntimeTests(InheritedNativeFixture, unittest.TestCase)
             ROOT / "tests/fixtures/activation-public-state-cards.json",
             custom_fixture,
         ], db_path)
-        cls._attack_patch = patch.object(
-            attack_event_results, "qualified_attack_characteristic_result", _hooked_attack_result
-        )
-        cls._caps_patch = patch.object(
-            linked_exile_return_shapes, "_linked_exile_pair_capabilities", _hooked_pair_caps
-        )
-        cls._attack_patch.start()
-        cls._caps_patch.start()
         finish_bound_native_database(cls, db_path, deck_name="Optional attack exile")
-
-    @classmethod
-    def tearDownClass(cls):
-        try:
-            super().tearDownClass()
-        finally:
-            cls._caps_patch.stop()
-            cls._attack_patch.stop()
 
     def _setup_attack(self, seed: int, *, borrowed_from_b: bool = False):
         game = self.session(seed)

@@ -38,7 +38,6 @@ from ...counter_placement import (
 from ...activation_x import announced_artifact_tap_choice
 from ...errors import GameRuleError
 from ...crew import CrewAbilityError, pay_crew_cost
-from ...life_state import LifeStateError, pay_life_cost
 from ...mana_activation import complete_mana_activation
 from ..creature_ability_activation import capture_creature_ability_activation, publish_creature_ability_activation
 from ..chosen_color_draw_price import draw_spend_context
@@ -424,29 +423,9 @@ def _commit_resource_costs(
             raise ActivationProposalError(
                 str(exc), reason="loyalty_cost_placement"
             ) from exc
-    from .fractional_life_cost import activation_life_payment_from_proposal
+    from .payment_commit import commit_activation_life_payment
 
-    life_payment = activation_life_payment_from_proposal(ability, proposal.details) + (
-        mana_option.life_payment if mana_option is not None else 0
-    )
-    if life_payment:
-        if not ability.mana_ability:
-            from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
-
-            if cast_activate_life_payment_prohibited(host, proposal.seat):
-                raise ActivationProposalError(
-                    "Players can't pay life to activate abilities that aren't mana abilities",
-                    status="unpayable",
-                    reason="life_payment_prohibited",
-                )
-        try:
-            pay_life_cost(host, proposal.seat, life_payment, source_ref=source.ref)
-        except LifeStateError as exc:
-            raise ActivationProposalError(
-                "Cannot pay more life than the player has",
-                status="unpayable",
-                reason="life_cost_unpayable",
-            ) from exc
+    commit_activation_life_payment(host, proposal, source, ability, mana_option)
     counter_changes = []
     ticket_payment = getattr(ability, "ticket_payment", 0)
     if type(ticket_payment) is not int or ticket_payment != 0:
@@ -1303,7 +1282,7 @@ def _publish_activation_stack_placement(host, proposal, source, ability, item, *
 
 def _log_committed_activation(host, proposal, source, item, ability, *, origin,
                               spent, activations, paid_objects, mana_option):
-    from .fractional_life_cost import activation_life_payment_from_proposal
+    from .payment_commit import activation_life_payment_amount
     from ..activation_counter_cost import committed_counter_cost_log
 
     from copy import deepcopy
@@ -1331,9 +1310,7 @@ def _log_committed_activation(host, proposal, source, item, ability, *, origin,
             ],
             "targets": list(item.targets),
             "modes": list(item.modes),
-            "life_paid": activation_life_payment_from_proposal(ability, proposal.details) + (
-                mana_option.life_payment if mana_option is not None else 0
-            ),
+            "life_paid": activation_life_payment_amount(ability, proposal.details, mana_option),
             **({"tickets_paid": ability.ticket_payment} if getattr(ability, "ticket_payment", 0) else {}),
             "energy_paid": activation_energy_payment(ability, thaw_json(proposal.details).get("announced_x")),
             "source_counter_cost": committed_counter_cost_log(ability, thaw_json(proposal.details).get("announced_x")),

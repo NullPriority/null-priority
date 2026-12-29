@@ -93,8 +93,6 @@ VALID_EFFECT_OPERATIONS = {
     "copy_all_tokens",
     "copy_stack_item",
     "copy_until_end_of_turn",
-    "attack_copy_attacking_modified_creatures",
-    "attack_look_top_power_permanent",
     "choose_modified_token_copy",
     "counter",
     "counter_all_subtype",
