@@ -9,7 +9,7 @@ from ..state_trigger_model import (
     SOURCE_POWER_SACRIFICE_VERSION, source_power_threshold,
     SOURCE_COUNTER_EXILE_VERSION, source_incarnation_threshold,
     SOURCE_CHARGE_WIN_VERSION, source_charge_win_threshold,
-    OPPONENT_CREATURE_POWER_VERSION, opponent_creature_power_at_least,
+    OPPONENT_CREATURE_POWER_VERSION,
     ANY_PLAYER_EMPTY_HAND_VERSION, any_player_empty_hand_condition,
 )
 from ..creature_subtypes import canonical_creature_subtype
@@ -76,16 +76,18 @@ def _latent_enchantment_state_trigger(material_line: str, type_line: str):
     if subtype is None:
         return None
     if match["power"] is not None:
-        condition = opponent_creature_power_at_least(int(match["power"]))
+        condition = None
+        opponent_power = int(match["power"])
         version = OPPONENT_CREATURE_POWER_VERSION
         template = "opponent-creature-power-state-animation-v1"
     else:
         condition = any_player_empty_hand_condition()
+        opponent_power = None
         version = ANY_PLAYER_EMPTY_HAND_VERSION
         template = "empty-hand-state-animation-v1"
     settings = FixedResolutionCharacteristicsSpec(
         card_types=("Creature",),
-        creature_subtypes=(subtype,),
+        creature_subtypes=(subtype.title(),),
         retain_types=False,
         retain_creature_subtypes=False,
         base_power=int(match["p"]),
@@ -97,7 +99,7 @@ def _latent_enchantment_state_trigger(material_line: str, type_line: str):
         "characteristics": IndefiniteSourceAnimationSpec(settings, None).to_dict(),
         "card": "$source.zone_object",
     }
-    return condition, version, template, effect
+    return condition, version, opponent_power, template, effect
 
 
 def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_line,
@@ -110,6 +112,7 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
                                         capability_profile=capability_profile, residuals=residuals)
     material = material_line.casefold()
     state_result = None
+    opponent_power = None
     if material.startswith("when ") and ("charge counters" in material or "incarnation counters" in material):
         from ..native_rules import native
         OutcomeTemplates = native.OutcomeTemplates
@@ -145,7 +148,7 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         effect = SourceMaintenanceSpec().effect()
         mechanics = (STATE_TRIGGER_MECHANIC, "fixed-source-maintenance", "cr-603-handling-triggered-abilities")
     elif (latent := _latent_enchantment_state_trigger(material_line, type_line)) is not None:
-        condition, version, template, effect = latent
+        condition, version, opponent_power, template, effect = latent
         mechanics = (
             STATE_TRIGGER_MECHANIC,
             INDEFINITE_SOURCE_ANIMATION_MECHANIC,
@@ -170,7 +173,7 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         effect = SourceMaintenanceSpec().effect()
         mechanics = (STATE_TRIGGER_MECHANIC, "fixed-source-maintenance", "cr-603-handling-triggered-abilities")
     try:
-        spec = PublicStateTriggerSpec(condition, schema_version=version)
+        spec = PublicStateTriggerSpec(condition, schema_version=version, opponent_power_at_least=opponent_power)
     except ValueError:
         return None
     return build_gated_triggered_node(

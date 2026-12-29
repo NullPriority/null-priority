@@ -81,6 +81,12 @@ class StateTriggerCompilerTests(unittest.TestCase):
                 self.assertIn(INDEFINITE_SOURCE_ANIMATION_CAPABILITY, node.capability_dependencies)
                 spec = PublicStateTriggerSpec.from_condition(node.event_condition)
                 self.assertEqual(expected_version, spec.schema_version)
+                if expected_version == OPPONENT_CREATURE_POWER_VERSION:
+                    self.assertIsNone(spec.condition)
+                    self.assertEqual(4, spec.opponent_power_at_least)
+                else:
+                    self.assertIsNotNone(spec.condition)
+                    self.assertIsNone(spec.opponent_power_at_least)
                 effect, = node.effects
                 self.assertEqual(INDEFINITE_SOURCE_ANIMATION_VERSION, effect["schema_version"])
                 self.assertEqual("$source.zone_object", effect["card"])

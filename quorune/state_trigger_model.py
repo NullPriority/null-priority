@@ -24,43 +24,8 @@ OPPONENT_CREATURE_POWER_VERSION = 8
 ANY_PLAYER_EMPTY_HAND_VERSION = 9
 
 
-def opponent_creature_power_at_least(amount: int) -> FixedPublicStateConditionSpec:
-    if type(amount) is not int or amount < 0:
-        raise ValueError("Opponent creature power state trigger requires a nonnegative integer")
-    return FixedPublicStateConditionSpec(
-        K.QUERY_COUNT_AT_LEAST,
-        amount=1,
-        schema_version=2,
-        quantity=CharacteristicQuantitySpec(
-            scope=CharacteristicQuantityScope.OPPONENT_ZONES,
-            query=ObjectQuerySpec(
-                zones=("battlefield",),
-                types_all=("creature",),
-                numeric_characteristic=TargetNumericCharacteristicSpec(
-                    TargetNumericCharacteristic.POWER,
-                    TargetNumericComparison.AT_LEAST,
-                    amount,
-                ),
-            ),
-        ),
-    )
-
-
 def any_player_empty_hand_condition() -> FixedPublicStateConditionSpec:
     return FixedPublicStateConditionSpec(K.ANY_PLAYER_HAND_COUNT_AT_MOST, amount=0)
-
-
-def _validate_opponent_creature_power_condition(condition) -> None:
-    quantity = getattr(condition, "quantity", None)
-    query = quantity.query if quantity is not None else None
-    numeric = query.numeric_characteristic if query is not None else None
-    if (
-        numeric is None
-        or numeric.characteristic is not TargetNumericCharacteristic.POWER
-        or numeric.comparison is not TargetNumericComparison.AT_LEAST
-        or condition != opponent_creature_power_at_least(numeric.value)
-    ):
-        raise ValueError("Opponent creature power state trigger requires a live battlefield power lower bound")
 
 
 def page_threshold():
@@ -142,8 +107,9 @@ def _validate_global_empty_condition(condition):
 
 @dataclass(frozen=True,slots=True)
 class PublicStateTriggerSpec:
-    condition: FixedPublicStateConditionSpec
+    condition: FixedPublicStateConditionSpec | None = None
     schema_version: int=1
+    opponent_power_at_least: int | None = None
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in (
@@ -152,6 +118,12 @@ class PublicStateTriggerSpec:
             OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION,
         ):
             raise ValueError('State trigger requires a represented condition version')
+        if self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
+            if self.condition is not None or type(self.opponent_power_at_least) is not int or self.opponent_power_at_least < 0:
+                raise ValueError('Opponent creature power state trigger requires a nonnegative integer and no condition')
+            return
+        if self.opponent_power_at_least is not None or self.condition is None:
+            raise ValueError('State trigger condition version cannot carry opponent_power_at_least')
         if self.schema_version == 1:
             _validate_condition(self.condition)
         elif self.schema_version == 2:
@@ -167,19 +139,28 @@ class PublicStateTriggerSpec:
         elif self.schema_version == NO_LEGENDARY_VAMPIRE_EXILE_VERSION:
             if self.condition != no_legendary_vampire_condition():
                 raise ValueError("No-legendary-Vampire exile requires the exact zero-controlled query")
-        elif self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
-            _validate_opponent_creature_power_condition(self.condition)
         elif self.schema_version == ANY_PLAYER_EMPTY_HAND_VERSION:
             if self.condition != any_player_empty_hand_condition():
                 raise ValueError("Empty-hand state trigger requires any player having zero cards in hand")
         elif self.condition != source_incarnation_threshold():
             raise ValueError("Source counter exile requires the live nine-incarnation threshold")
 
-    def to_dict(self):return {'schema_version':self.schema_version,'condition':self.condition.to_dict()}
+    def to_dict(self):
+        if self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
+            return {'schema_version': self.schema_version, 'opponent_power_at_least': self.opponent_power_at_least}
+        assert self.condition is not None
+        return {'schema_version': self.schema_version, 'condition': self.condition.to_dict()}
 
     @classmethod
     def from_dict(cls,value):
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','condition'}:raise ValueError('State trigger fields are closed')
+        if not isinstance(value,Mapping):
+            raise ValueError('State trigger fields are closed')
+        if value.get('schema_version') == OPPONENT_CREATURE_POWER_VERSION:
+            if set(value) != {'schema_version', 'opponent_power_at_least'}:
+                raise ValueError('State trigger fields are closed')
+            return cls(None, OPPONENT_CREATURE_POWER_VERSION, value['opponent_power_at_least'])
+        if set(value)!={'schema_version','condition'}:
+            raise ValueError('State trigger fields are closed')
         return cls(FixedPublicStateConditionSpec.from_dict(value['condition']),value['schema_version'])
 
     def event_condition(self):
@@ -194,6 +175,10 @@ class PublicStateTriggerSpec:
 
     @property
     def capabilities(self):
+        if self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
+            return tuple(sorted({STATE_TRIGGER_CAPABILITY, 'trigger.placement.apnap',
+                                 'condition.creature.fixed_numeric_exists'}))
+        assert self.condition is not None
         from .characteristic_fragments import characteristic_quantity_capabilities
         from .object_predicate import object_query_capabilities
         numeric=any(c.kind is K.CONTROLLER_CREATURE_NUMERIC_EXISTS for c in self.condition.leaf_conditions())

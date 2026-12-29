@@ -72,12 +72,12 @@ class StateTriggerModelTests(unittest.TestCase):
             ANY_PLAYER_EMPTY_HAND_VERSION,
             OPPONENT_CREATURE_POWER_VERSION,
             any_player_empty_hand_condition,
-            opponent_creature_power_at_least,
         )
 
         power_spec = PublicStateTriggerSpec(
-            opponent_creature_power_at_least(4),
+            None,
             schema_version=OPPONENT_CREATURE_POWER_VERSION,
+            opponent_power_at_least=4,
         )
         empty_spec = PublicStateTriggerSpec(
             any_player_empty_hand_condition(),
@@ -86,20 +86,29 @@ class StateTriggerModelTests(unittest.TestCase):
         for s in (power_spec, empty_spec):
             self.assertEqual(s, PublicStateTriggerSpec.from_dict(s.to_dict()))
             self.assertEqual(s, PublicStateTriggerSpec.from_condition(s.event_condition()))
+        self.assertEqual(
+            {"schema_version": OPPONENT_CREATURE_POWER_VERSION, "opponent_power_at_least": 4},
+            power_spec.to_dict(),
+        )
+        self.assertIn("condition.creature.fixed_numeric_exists", power_spec.capabilities)
 
         # Negative: malformed/mismatched condition shapes fail closed.
-        for bad_condition, bad_version in (
-            (opponent_creature_power_at_least(4), ANY_PLAYER_EMPTY_HAND_VERSION),
-            (any_player_empty_hand_condition(), OPPONENT_CREATURE_POWER_VERSION),
-            (fixed_public_state_condition('you control no artifacts', source_name='S'), OPPONENT_CREATURE_POWER_VERSION),
-            (fixed_public_state_condition('you control no artifacts', source_name='S'), ANY_PLAYER_EMPTY_HAND_VERSION),
+        for args in (
+            (any_player_empty_hand_condition(), OPPONENT_CREATURE_POWER_VERSION, 4),
+            (None, OPPONENT_CREATURE_POWER_VERSION, -1),
+            (None, OPPONENT_CREATURE_POWER_VERSION, True),
+            (None, OPPONENT_CREATURE_POWER_VERSION, None),
+            (any_player_empty_hand_condition(), ANY_PLAYER_EMPTY_HAND_VERSION, 4),
+            (fixed_public_state_condition('you control no artifacts', source_name='S'), ANY_PLAYER_EMPTY_HAND_VERSION, None),
         ):
-            with self.subTest(bad_version=bad_version), self.assertRaises(ValueError):
-                PublicStateTriggerSpec(bad_condition, schema_version=bad_version)
-        with self.assertRaises(ValueError):
-            opponent_creature_power_at_least(-1)
-        with self.assertRaises(ValueError):
-            opponent_creature_power_at_least(True)
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                PublicStateTriggerSpec(*args)
+        for bad_dict in (
+            {"schema_version": OPPONENT_CREATURE_POWER_VERSION, "condition": any_player_empty_hand_condition().to_dict()},
+            {"schema_version": OPPONENT_CREATURE_POWER_VERSION, "opponent_power_at_least": 4, "extra": True},
+        ):
+            with self.subTest(bad_dict=bad_dict), self.assertRaises(ValueError):
+                PublicStateTriggerSpec.from_dict(bad_dict)
 
         # Runtime dependency check binds indefinite source animation effect.
         animation_effect = {
@@ -129,33 +138,68 @@ class StateTriggerModelTests(unittest.TestCase):
         )
         deps = state_trigger_runtime_dependencies(prog)
         self.assertIn("trigger.state.fixed_public_condition", deps)
+        self.assertIn("condition.creature.fixed_numeric_exists", deps)
         self.assertIn(INDEFINITE_SOURCE_ANIMATION_CAPABILITY, deps)
-        # Wrong effect shape fails closed.
         with self.assertRaises(ValueError):
             state_trigger_runtime_dependencies(replace(prog, effects=[SourceMaintenanceSpec().effect()]))
-        # Target animation fails closed (must be $source.zone_object).
         with self.assertRaises(ValueError):
             state_trigger_runtime_dependencies(replace(prog, effects=[{**animation_effect, "card": "$target.0"}]))
 
-        # Intervening-if: enchantment triggers when condition holds, non-enchantment does not.
-        source = SimpleNamespace(zone="battlefield", phased_out=False, object_id="hp", logical_object_id="hp@0")
-        state = SimpleNamespace(stack=[], pending_trigger_batches=[])
+        # Opponent-power evaluation + intervening-if enchantment check.
+        source = SimpleNamespace(
+            zone="battlefield", phased_out=False, controller="A",
+            object_id="hp", logical_object_id="hp@0",
+        )
+        big_opp = SimpleNamespace(zone="battlefield", phased_out=False, controller="B", object_id="big-opp")
+        small_opp = SimpleNamespace(zone="battlefield", phased_out=False, controller="B", object_id="small-opp")
+        big_own = SimpleNamespace(zone="battlefield", phased_out=False, controller="A", object_id="big-own")
+
+        def make_host(cards, stats, *, opp_in_game=True, source_types=({"enchantment"}, set())):
+            return SimpleNamespace(
+                state=SimpleNamespace(
+                    stack=[],
+                    pending_trigger_batches=[],
+                    players={
+                        "A": SimpleNamespace(in_game=True),
+                        "B": SimpleNamespace(in_game=opp_in_game),
+                    },
+                    cards={c.object_id: c for c in (source, *cards)},
+                    turn_order=("A", "B"),
+                    teams=None,
+                ),
+                _effective_type_parts=lambda card: source_types if card.object_id == "hp" else ({"creature"}, {"beast"}),
+                _numeric_stat=lambda oid, stat: stats.get(oid) if stat == "power" else None,
+            )
+
+        self.assertTrue(state_trigger_available(make_host((big_opp,), {"big-opp": 4}), source, prog))
+        self.assertFalse(state_trigger_available(make_host((small_opp,), {"small-opp": 3}), source, prog))
+        self.assertFalse(state_trigger_available(make_host((big_own,), {"big-own": 4}), source, prog))
+        self.assertFalse(state_trigger_available(make_host((big_opp,), {"big-opp": 4}, opp_in_game=False), source, prog))
+        self.assertFalse(state_trigger_available(make_host((big_opp,), {"big-opp": None}), source, prog))
+        self.assertFalse(state_trigger_available(
+            make_host((big_opp,), {"big-opp": 4}, source_types=({"creature"}, {"beast"})), source, prog,
+        ))
+        phased = SimpleNamespace(zone="battlefield", phased_out=True, controller="B", object_id="big-opp")
+        self.assertFalse(state_trigger_available(make_host((phased,), {"big-opp": 4}), source, prog))
+
+        # Empty-hand intervening-if check.
+        empty_prog = replace(prog, key="latent-croc", event_condition=empty_spec.event_condition())
+        empty_state = SimpleNamespace(stack=[], pending_trigger_batches=[])
         enchantment_host = SimpleNamespace(
-            state=state,
+            state=empty_state,
             _fixed_public_state_condition_holds=lambda *_: True,
             _effective_type_parts=lambda _src: ({"enchantment"}, set()),
         )
-        self.assertTrue(state_trigger_available(enchantment_host, source, prog))
+        self.assertTrue(state_trigger_available(enchantment_host, source, empty_prog))
         creature_host = SimpleNamespace(
-            state=state,
+            state=empty_state,
             _fixed_public_state_condition_holds=lambda *_: True,
-            _effective_type_parts=lambda _src: ({"creature"}, {"beast"}),
+            _effective_type_parts=lambda _src: ({"creature"}, {"crocodile"}),
         )
-        self.assertFalse(state_trigger_available(creature_host, source, prog))
-        # Condition false suppresses trigger even while still an enchantment.
+        self.assertFalse(state_trigger_available(creature_host, source, empty_prog))
         false_host = SimpleNamespace(
-            state=state,
+            state=empty_state,
             _fixed_public_state_condition_holds=lambda *_: False,
             _effective_type_parts=lambda _src: ({"enchantment"}, set()),
         )
-        self.assertFalse(state_trigger_available(false_host, source, prog))
+        self.assertFalse(state_trigger_available(false_host, source, empty_prog))

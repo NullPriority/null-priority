@@ -89,6 +89,32 @@ def _same_occurrence(value,source,program):
         and value.get('context',{}).get(STATE_TRIGGER_IDENTITY)==source.logical_object_id)
 
 
+def _opponent_controls_creature_with_power_at_least(host, source, threshold: int) -> bool:
+    from ..team import TeamLedger
+
+    state = host.state
+    ledger = TeamLedger.read(state)
+    opponents = {
+        seat for seat, player in state.players.items()
+        if getattr(player, "in_game", True) and ledger.are_opponents(source.controller, seat)
+    }
+    if not opponents:
+        return False
+    for card in state.cards.values():
+        if (
+            card.zone != "battlefield"
+            or card.phased_out
+            or card.controller not in opponents
+        ):
+            continue
+        if "creature" not in host._effective_type_parts(card)[0]:
+            continue
+        power = host._numeric_stat(card.object_id, "power")
+        if type(power) is int and power >= threshold:
+            return True
+    return False
+
+
 def state_trigger_available(host,source,program,trigger_batch=None):
     # This gate runs on selected face programs before creating stack items.
     # A granted trigger already on the stack does not revisit this gate.
@@ -106,7 +132,12 @@ def state_trigger_available(host,source,program,trigger_batch=None):
     if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
         if 'enchantment' not in host._effective_type_parts(source)[0]:
             return False
-    if not host._fixed_public_state_condition_holds(source,spec.condition):return False
+    if spec.schema_version == OPPONENT_CREATURE_POWER_VERSION:
+        assert spec.opponent_power_at_least is not None
+        if not _opponent_controls_creature_with_power_at_least(host, source, spec.opponent_power_at_least):
+            return False
+    elif not host._fixed_public_state_condition_holds(source,spec.condition):
+        return False
     for item in (*host.state.stack,*(trigger_batch or ())):
         if _same_occurrence(item.to_dict(),source,program):return False
     for batch in host.state.pending_trigger_batches:
