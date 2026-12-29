@@ -66,6 +66,25 @@ def load_claimed_tokens(claims_path: Path) -> set[str]:
     return tokens
 
 
+def load_p2_stub_names(repo: Path) -> set[str]:
+    """Load card_name entries declared in quorune/compiler/p2_wire_specs/*.json."""
+    names: set[str] = set()
+    sd = repo / "quorune" / "compiler" / "p2_wire_specs"
+    if not sd.is_dir():
+        return names
+    for p in sd.glob("*.json"):
+        try:
+            data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            for h in data.get("handlers", []):
+                if isinstance(h, dict):
+                    cn = h.get("card_name") or h.get("name")
+                    if cn:
+                        names.add(str(cn))
+        except Exception:
+            continue
+    return names
+
+
 def load_tests_index(repo: Path) -> list[tuple[str, str]]:
     """Read tests/test_*.py once into memory so packet lookups take <1s total."""
     out: list[tuple[str, str]] = []
@@ -92,21 +111,26 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--claims", type=Path, default=DEFAULT_CLAIMS)
     ap.add_argument("--count", type=int, default=5, help="Max packets to emit")
     ap.add_argument("--packet-size", type=int, default=5, help="Max cards per packet")
-    ap.add_argument("--mat", choices=("0", "1", "any"), default="0")
+    ap.add_argument("--mat", choices=("0", "1", "any"), default="any")
     ap.add_argument("--min-size", type=int, default=2)
     ap.add_argument("--pattern", default="", help="Case-insensitive substring filter on cluster pattern")
     ap.add_argument("--max-test-refs", type=int, default=999, help="Skip cards already referenced in >N test files (use 0 for completely unmentioned cards)")
+    stub_grp = ap.add_mutually_exclusive_group()
+    stub_grp.add_argument("--exclude-p2-stubs", action="store_true", help="Exclude Stage-A p2_wire_specs/*.json stub cards")
+    stub_grp.add_argument("--only-p2-stubs", action="store_true", help="Include ONLY Stage-A p2_wire_specs/*.json stub cards")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
     accepted = load_accepted_oids(args.ledger)
     claimed = load_claimed_tokens(args.claims)
+    stub_names = load_p2_stub_names(args.wt)
     tests_index = load_tests_index(args.wt)
     raw = json.loads(args.clusters.read_text(encoding="utf-8", errors="replace"))
     clusters = raw.get("clusters", []) if isinstance(raw, dict) else raw
 
     packets: list[dict] = []
     pat_lc = args.pattern.lower()
+    skipped_stubs = 0
 
     for cl in clusters:
         pat = str(cl.get("pattern", ""))
@@ -120,10 +144,16 @@ def main(argv: list[str]) -> int:
             name = str(card.get("name", ""))
             if not oid or oid in accepted or oid in claimed or name in claimed:
                 continue
+            is_stub = name in stub_names
+            if args.exclude_p2_stubs and is_stub:
+                skipped_stubs += 1
+                continue
+            if args.only_p2_stubs and not is_stub:
+                continue
             refs = test_ref_count(tests_index, name)
             if refs > args.max_test_refs:
                 continue
-            eligible.append({"oracle_id": oid, "name": name, "test_refs": refs})
+            eligible.append({"oracle_id": oid, "name": name, "test_refs": refs, "p2_stub": is_stub})
             if len(eligible) >= args.packet_size:
                 break
         if len(eligible) >= args.min_size:
@@ -132,11 +162,12 @@ def main(argv: list[str]) -> int:
                 break
 
     if args.json:
-        print(json.dumps({"accepted_excluded": len(accepted), "packets": packets}, indent=2))
+        print(json.dumps({"accepted_excluded": len(accepted), "p2_stub_names": len(stub_names), "skipped_stubs": skipped_stubs, "packets": packets}, indent=2))
     else:
-        print(f"NEXT_PACKETS: count={len(packets)} accepted_excluded={len(accepted)} mat={args.mat} min_size={args.min_size} max_test_refs={args.max_test_refs}")
+        mode = "non-stub" if args.exclude_p2_stubs else ("stubs-only" if args.only_p2_stubs else "all")
+        print(f"NEXT_PACKETS: count={len(packets)} mode={mode} accepted_excluded={len(accepted)} stubs_known={len(stub_names)} skipped_stubs={skipped_stubs} mat={args.mat} min_size={args.min_size}")
         for i, pk in enumerate(packets, 1):
-            names = ", ".join(f"{c['name']}(refs={c['test_refs']})" for c in pk["cards"])
+            names = ", ".join(f"{c['name']}(refs={c['test_refs']}{',stub' if c['p2_stub'] else ''})" for c in pk["cards"])
             print(f"  {i}. [{len(pk['cards'])}/{pk['cluster_total']}] {pk['pattern'][:78]}")
             print(f"     cards: {names}")
     return 0

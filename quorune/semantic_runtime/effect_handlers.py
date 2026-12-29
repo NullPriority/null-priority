@@ -635,6 +635,10 @@ def _domain_capabilities(operation):
         from ..rules.etb_look_top_keep_one_mill_rest import DEPENDENCIES
 
         return DEPENDENCIES
+    if operation == "etb_mill_return_type_or_counter":
+        from ..rules.etb_mill_return_type_or_counter import DEPENDENCIES
+
+        return DEPENDENCIES
     if operation == "etb_opponent_sacrifice_unless_pay":
         return (
             "choice.affected_player.fixed_sacrifice",
@@ -800,6 +804,7 @@ DOMAIN_EFFECT_HANDLERS = tuple(
     if operation not in {"bounce", "destroy", "mill", "create_compiled_emblem", "exchange_text_boxes_duration",
                          "reverse_turn_order",
                          "etb_look_top_keep_one_mill_rest",
+                         "etb_mill_return_type_or_counter",
                          "etb_opponent_sacrifice_unless_pay",
                          "etb_hand_exile_until_ltb",
                          "adjust_each_counter_kind_on_target",

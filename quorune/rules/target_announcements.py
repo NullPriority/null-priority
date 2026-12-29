@@ -239,7 +239,7 @@ class TargetAnnouncement:
         }
 
 
-def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch, sources):
+def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch, sources, seen_controllers=None):
     if (snapshot.get('category') == 'player' and snapshot.get('controller') == ref
             and snapshot.get('ref') == ref and ref in host.active_seats):
         controller, logical = ref, None
@@ -249,6 +249,10 @@ def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigg
         controller, logical = card.controller, card.logical_object_id
     else:
         return
+    if seen_controllers is not None:
+        if controller in seen_controllers:
+            return
+        seen_controllers.add(controller)
     occurrence = native_protected_target_occurrence(
         item.ref, item.stack_id, item.controller, item.kind, ref, controller, logical,
     )
@@ -307,6 +311,7 @@ def dispatch_target_announcements(
     previous = set(previous_targets)
     snapshots = item.context.get('target_snapshots', {})
     announced = []
+    seen_protected_controllers = set()
     for ref in dict.fromkeys(item.targets):
         snapshot = snapshots.get(ref) if isinstance(snapshots, Mapping) else None
         if not isinstance(snapshot, Mapping) or not target_identity_matches_snapshot(host, ref, snapshot):
@@ -320,7 +325,7 @@ def dispatch_target_announcements(
         card = next((card for card in host.state.cards.values() if card.ref == ref and
             card.zone == 'battlefield' and not card.phased_out), None)
         if protected:
-            _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch, sources)
+            _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch, sources, seen_protected_controllers)
         if card is None:
             continue
         if copied_ability and not copied_subscribed:

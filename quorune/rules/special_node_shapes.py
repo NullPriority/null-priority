@@ -47,6 +47,16 @@ def special_or_modal_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
         )
 
+    from .etb_mill_return_type_or_counter import (
+        MECHANIC as ETB_MILL_RETURN_MECH,
+        etb_mill_return_type_or_counter_node_capabilities,
+    )
+
+    if ETB_MILL_RETURN_MECH in mechanics:
+        if cost_schema is not None:
+            return ()
+        return etb_mill_return_type_or_counter_node_capabilities(effects, target_schema)
+
     reversal = turn_reversal_dependencies(effects, target_schema, mechanic_values, cost_schema)
     if reversal is not None:
         return reversal

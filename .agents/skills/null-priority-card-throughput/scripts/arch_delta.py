@@ -15,7 +15,12 @@ from pathlib import Path
 
 def load_json_auto(p: Path) -> dict:
     b = p.read_bytes()
-    txt = b.decode("utf-16" if b.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8", errors="replace")
+    if b.startswith((b"\xff\xfe", b"\xfe\xff")):
+        txt = b.decode("utf-16", errors="replace")
+    elif b.startswith(b"\xef\xbb\xbf"):
+        txt = b.decode("utf-8-sig", errors="replace")
+    else:
+        txt = b.decode("utf-8", errors="replace")
     return json.loads(txt)
 
 

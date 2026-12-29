@@ -1575,6 +1575,8 @@ class SearchLibAnyNumberExileChoiceHandler:
         return self.complete_with_host(host, continuation, response, query)
 
 
+from ..rules.etb_mill_return_type_or_counter import EtbMillReturnTypeOrCounterChoiceHandler
+
 EXTENDED_RESOLUTION_CHOICE_HANDLERS = (
     OptionalPayXSearchChoiceHandler(),
     DynamicPunisherSacrificeChoiceHandler(),
@@ -1586,6 +1588,7 @@ EXTENDED_RESOLUTION_CHOICE_HANDLERS = (
     PlaneswalkerEntryLoyaltyChoiceHandler(),
     RevealTopSplitHandGraveyardChoiceHandler(),
     EtbLookTopKeepOneMillRestChoiceHandler(),
+    EtbMillReturnTypeOrCounterChoiceHandler(),
     EtbOpponentSacrificeUnlessPayChoiceHandler(),
     EtbHandExileUntilLtbChoiceHandler(),
     EtbEachKindCounterAdjustChoiceHandler(),

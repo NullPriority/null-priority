@@ -1036,7 +1036,7 @@ def _ability_zones(
         r"\b(?:sacrifice(?! (?:another|a|an)\b| (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:other )?(?:basic )?lands?\b| (?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) foods?\b)"
         r"|exile(?! (?:another [a-z][a-z -]* cards?|(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other "
         r"(?:cards|[a-z][a-z -]* cards?)) from your graveyard\b)"
-        r"|put|return|discard|destroy)\b",
+        r"|put|return|discard(?! (?:a|an|one|two|three|[1-9]) (?:[a-z][a-z -]* )?cards?\b)|destroy)\b",
         lower_cost,
     ):
         origin = re.match(

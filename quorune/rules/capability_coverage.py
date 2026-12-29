@@ -148,10 +148,13 @@ def _lazy_family_covered_mechanics(supplied: set[str]) -> set[str]:
             covered.add(mech)
     from .etb_each_kind_counter_adjust import DEPENDENCIES as ETB_EACH_KIND_DEPS, MECHANIC as ETB_EACH_KIND_MECH
     from .etb_sacrifice_unless_random_discard import DEPENDENCIES as ETB_SAC_RAND_DEPS, MECHANIC as ETB_SAC_RAND_MECH
+    from .etb_mill_return_type_or_counter import DEPENDENCIES as ETB_MILL_RET_DEPS, MECHANIC as ETB_MILL_RET_MECH
     if set(ETB_EACH_KIND_DEPS) <= supplied:
         covered.add(ETB_EACH_KIND_MECH)
     if set(ETB_SAC_RAND_DEPS) <= supplied:
         covered.add(ETB_SAC_RAND_MECH)
+    if set(ETB_MILL_RET_DEPS) <= supplied:
+        covered.add(ETB_MILL_RET_MECH)
     from .reveal_hand_draw_per_match import DEPENDENCIES as RH_DRAW_DEPS, MECHANIC as RH_DRAW_MECH
     from .prevent_all_damage_loses_ability import DEPENDENCIES as PAD_DEPS, MECHANIC as PAD_MECH
     from .mana_activation_limit_eot_sacrifice import DEPENDENCIES as MAL_DEPS, MECHANIC as MAL_MECH

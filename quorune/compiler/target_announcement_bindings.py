@@ -148,6 +148,27 @@ def target_announcement_bound_result(binding, body: str, *, card_name: str):
             ('counter', STACK_CONTROLLER_PAYMENT_MECHANIC),
         )
     if (
+        protected
+        and binding.variant == 'public_target_announcement'
+        and binding.active_zone == 'battlefield'
+        and target_announcement_payment_condition_is_closed(binding.public_condition, protected=True)
+    ):
+        dmg = re.fullmatch(
+            r'(?P<src>.+?) deals (?P<amount>[1-9]\d*) damage to that player\.?',
+            body.strip(), re.I,
+        )
+        if dmg is not None and (
+            dmg['src'].casefold() in {'this enchantment', 'this permanent'}
+            or (card_name and SourceReferenceSpec(card_name).matches(dmg['src']))
+        ):
+            from ..rules.leyline_opening_hand_enter import PROTECTED_TARGET_DAMAGE_TEMPLATE, protected_target_damage_effect
+            return (
+                PROTECTED_TARGET_DAMAGE_TEMPLATE,
+                (protected_target_damage_effect(int(dmg['amount'])),),
+                None,
+                ('cr-120-damage',),
+            )
+    if (
         binding.variant == 'source_target_announcement'
         and binding.active_zone == 'battlefield'
         and source_opponent_target_announcement_condition_is_closed(binding.public_condition)
@@ -217,6 +238,28 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
             'fixed-counter-target-announcement-trigger-v1', 'trigger-event-normalized-target-announcement',
             condition=cond,
             capabilities=(TARGET_ANNOUNCEMENT_CAPABILITY, 'attachment.reference.current_or_lki'),
+        )
+    protected_dmg = re.fullmatch(
+        r"Whenever you and/or at least one permanent you control becomes the target "
+        r"of a spell or ability an opponent controls, (?P<source>.+?) deals (?P<amount>[1-9][0-9]*) damage to that player\.",
+        material_line, re.I,
+    )
+    if protected_dmg is not None and (
+        protected_dmg["source"].casefold() in {"this enchantment", "this permanent"}
+        or (card_name and SourceReferenceSpec(card_name).matches(protected_dmg["source"]))
+    ):
+        return _spec(
+            PROTECTED_TARGET_ANNOUNCEMENT_EVENT, 'public_target_announcement',
+            f"{protected_dmg['source']} deals {protected_dmg['amount']} damage to that player.",
+            'protected-target-damage-trigger-v1', 'trigger-event-normalized-target-announcement',
+            condition=protected_target_announcement_condition(),
+            capabilities=(
+                TARGET_ANNOUNCEMENT_CAPABILITY,
+                PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY,
+                'damage.amount.positive',
+                'damage.result.player_life',
+                'damage.source.stack_current_or_lki',
+            ),
         )
     match = native_target_occurrence_text(material_line, re)
     if match is None:

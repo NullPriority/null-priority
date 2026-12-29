@@ -51,6 +51,7 @@ class StackManaValueResult(str, Enum):
     NEXT_MAIN_COLORLESS = "next_main_colorless"
     NEXT_PRECOMBAT_COLORS = "next_precombat_colors"
     PROLIFERATE_AT_MOST_THREE = "proliferate_at_most_three"
+    SOURCE_PLUS_ONE_COUNTERS = "source_plus_one_counters"
 
 
 def _stack_mana_value_target(result):
@@ -124,6 +125,10 @@ def _stack_mana_value_node_capabilities(effects, target_schema, mechanic_ids):
         if "proliferate" not in mechanics:
             return ()
         output = ("counter.producer.proliferate",)
+    elif result is StackManaValueResult.SOURCE_PLUS_ONE_COUNTERS:
+        if "cr-122-counters" not in mechanics:
+            return ()
+        output = ("counter.producer.fixed_effect",)
     else:
         output = ("mana.production.fixed_resolution_choice", "mana.production.variable_resolution_choice",
                   "trigger.placement.apnap")
@@ -726,6 +731,9 @@ def _stack_mana_value_result(effect, active_seats):
         energy = {"op": "place_player_counters", "subjects": "controller", "counter": "energy",
                   "amount": amount, "source": "$source"}
         return (counter, energy) if amount else (counter,)
+    if result is StackManaValueResult.SOURCE_PLUS_ONE_COUNTERS:
+        counters = {"op": "counter", "card": "$source", "counter": "+1/+1", "delta": amount, "source": "$source"}
+        return (counter, counters) if amount else (counter,)
     if result is StackManaValueResult.OOZE:
         from ..fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD, fixed_ordinary_token_name
 

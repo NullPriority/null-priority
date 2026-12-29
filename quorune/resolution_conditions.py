@@ -135,11 +135,22 @@ def cast_fact_result_is_fixed(effects: Any, mechanic_ids: Any, *, allow_fixed_da
         attributed.add('damage_fixed_set')
     if allow_targeted_damage_source:
         attributed.add('damage')
-    values = tuple(
-        {key: value for key, value in effect.items() if key != 'source'}
-        if effect.get('op') in attributed and effect.get('source') == '$source'
-        else effect for effect in effects
-    )
+    def _strip_source(effect):
+        if effect.get('op') in attributed and effect.get('source') == '$source':
+            return {key: value for key, value in effect.items() if key != 'source'}
+        if (
+            allow_targeted_damage_source
+            and effect.get('op') == 'create_damage_prevention_shield'
+            and effect.get('source') == '$source'
+            and effect.get('mode') == 'all'
+            and effect.get('damage_kind') == 'combat'
+            and effect.get('subject') == '*'
+            and effect.get('duration') == 'until_end_of_turn'
+            and effect.get('chosen_source') == '$target_group.target_1.0'
+        ):
+            return {key: value for key, value in effect.items() if key != 'source'}
+        return effect
+    values = tuple(_strip_source(effect) for effect in effects)
     return resolution_result_is_fixed(values, mechanic_ids)
 
 

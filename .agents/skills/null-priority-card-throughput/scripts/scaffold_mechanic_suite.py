@@ -72,29 +72,30 @@ import os
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
+from mechanic_suite_support import (
+    active_card_db_path,
+    assert_replay_hash_match,
+    assert_rollback_unchanged,
+    assert_sentinel_hidden,
+    find_legal_action,
+    is_compact_profile,
+    make_unique_sentinel,
+    require_catalog_card,
+)
 
 CARDS = (
 {card_entries}
 )
 
 # Unique sentinel that cannot collide with starter commander/basic-land fixtures.
-PRIVACY_SENTINEL = "Sentinel-{camel_case(slug)}-HiddenCard-9f4c"
+PRIVACY_SENTINEL = make_unique_sentinel({slug!r})
 
 
-def _is_compact_profile() -> bool:
-    return (os.environ.get("QUORUNE_TEST_PROFILE") or os.environ.get("NP_TEST_PROFILE") or "").lower() == "compact"
-
-
-class {cls_name}(unittest.TestCase):
+class {cls_name}(InheritedNativeFixture, unittest.TestCase):
     """End-to-end catalog-action & negative rollback tests for `{slug}`."""
 
-    def _require_catalog_card(self, name: str) -> None:
-        # TODO: Skip ONLY when compact CI DB genuinely omits `name`; never skip on pinned.
-        fixture = InheritedNativeFixture()
-        if not hasattr(fixture, "catalog"):
-            return
-        if _is_compact_profile() and not fixture.has_card(name):
-            self.skipTest(f"Compact CI database omits {{name}}")
+    def _require_catalog_card(self, db, name: str):
+        return require_catalog_card(self, db, name)
 
 {methods_block}
     def test_negative_rollback_and_invalid_choice_{slug}(self) -> None:
@@ -118,7 +119,8 @@ if __name__ == "__main__":
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Generate lint-clean e2e_catalog_action test scaffold.")
     ap.add_argument("--slug", required=True, help="Neutral mechanic slug (snake_case, no wave/m28 suffix)")
-    ap.add_argument("--cards", default="", help="Comma-separated card names")
+    ap.add_argument("--card", action="append", default=[], help="Repeatable exact card name (safe for names containing commas)")
+    ap.add_argument("--cards", default="", help="Pipe-delimited ('A|B') or comma-delimited list (prefer --card or | for legendary names)")
     ap.add_argument("--cards-json", type=Path, default=None, help="JSON list of {name, oracle_id}")
     ap.add_argument("--rule-module", default=None, help="Optional production module path")
     ap.add_argument("--out", type=Path, default=None, help="Output file (defaults to stdout)")
@@ -128,10 +130,13 @@ def main(argv: list[str]) -> int:
     if args.cards_json:
         loaded = json.loads(args.cards_json.read_text(encoding="utf-8"))
         cards = loaded["cards"] if isinstance(loaded, dict) and "cards" in loaded else loaded
+    elif args.card:
+        cards = [{"name": n.strip(), "oracle_id": ""} for n in args.card if n.strip()]
     elif args.cards:
-        cards = [{"name": n.strip(), "oracle_id": ""} for n in args.cards.split(",") if n.strip()]
+        sep = "|" if "|" in args.cards else ("\n" if "\n" in args.cards else ",")
+        cards = [{"name": n.strip(), "oracle_id": ""} for n in args.cards.split(sep) if n.strip()]
     if not cards:
-        raise SystemExit("Provide --cards or --cards-json")
+        raise SystemExit("Provide --card, --cards, or --cards-json")
 
     content = build_scaffold(args.slug.strip(), cards, args.rule_module)
     if args.out:

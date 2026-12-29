@@ -968,6 +968,23 @@ def _activation_stack_item(
         announcement.context.update(payment_context)
         announcement.context.update(source_activation_context or {})
         return announcement
+    from ...announced_counter_allocation import announce_target_allocations
+
+    allocation_context: dict[str, Any] = {}
+    if details.get("target_schema_override") is not None:
+        _alloc_schema = details["target_schema_override"]
+    elif getattr(proposal, "semantic_key", None) and hasattr(getattr(host, "semantics", None), "program"):
+        _prog = host.semantics.program(proposal.semantic_key)
+        _alloc_schema = _prog.target_schema if _prog is not None else None
+    else:
+        _alloc_schema = None
+    if isinstance(_alloc_schema, Mapping) and proposal.targets:
+        try:
+            allocation_context = announce_target_allocations(
+                _alloc_schema, proposal.targets, response, trigger_creation=True,
+            )
+        except ValueError as exc:
+            raise ActivationProposalError(str(exc), reason="invalid_allocation") from exc
     ref = host._next_ref("S")
     return StackItem(
         stack_id=host._stable_runtime_id("stack", ref),
@@ -1000,6 +1017,7 @@ def _activation_stack_item(
             ),
             **dict(details.get("builtin_context") or {}),
             **dict(source_activation_context or {}),
+            **allocation_context,
             "target_groups": thaw_json(proposal.target_groups),
             "target_snapshots": thaw_json(proposal.target_snapshots),
             "targets_revalidated": False,

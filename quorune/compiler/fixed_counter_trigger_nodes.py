@@ -1196,6 +1196,9 @@ def _early_trigger_node(*, material_line, **kwargs):
     if "look at the top" in folded and "back on top of your library" in folded and "into your graveyard" in folded:
         if node := _etb_look_top_keep_one_mill_rest_node(material_line=material_line, **kwargs):
             return node
+    if "mill " in folded and "from among the cards milled this way into your hand" in folded:
+        if node := _etb_mill_return_type_or_counter_node(material_line=material_line, **kwargs):
+            return node
     if "each opponent sacrifices" in folded and "unless" in folded and "pay {" in folded:
         if node := _etb_opp_sac_pay_node(material_line=material_line, **kwargs):
             return node
@@ -1308,6 +1311,21 @@ def _etb_look_top_keep_one_mill_rest_node(*, node_id, line, material_line, span,
         compiled=compiled, dependencies=DEPENDENCIES,
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         reason="ETB private look-top keep-one mill-rest requires its trusted runtime",
+    )
+
+
+def _etb_mill_return_type_or_counter_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_mill_return_type_or_counter import DEPENDENCIES
+    from .etb_mill_return_type_or_counter_templates import etb_mill_return_type_or_counter_template
+    compiled = etb_mill_return_type_or_counter_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB mill-return-type-or-counter requires its trusted runtime",
     )
 
 
@@ -1572,6 +1590,17 @@ def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, truste
         return eds_caps, eds_mechs
     if (ext := _extended_trigger_closure(effects, target_schema, mechanics, trusted_mechanics)) is not None:
         return ext
+    if (
+        getattr(binding, "typed_effect_template_id", None) == "protected-target-damage-trigger-v1"
+        and "cr-120-damage" in mechanics
+        and len(effects) == 1
+        and effects[0].get("op") == "damage"
+        and effects[0].get("target") == "$context.stack_controller"
+    ):
+        return (
+            ("damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki"),
+            frozenset(trusted_mechanics) | {"cr-120-damage"},
+        )
     from ..rules.animate_land_source_power import (
         MECHANIC as ANIMATE_LAND_POWER_MECHANIC,
         animate_land_source_power_node_capabilities,

@@ -1135,6 +1135,13 @@ def _is_closed_effect_program(program: SemanticProgram) -> bool:
         return False
     if artifact_dependencies:
         return set(artifact_dependencies).issubset(program.capability_dependencies)
+    from ..rules.modal_command_leaves import power_damage_then_sacrifice_capabilities
+
+    pds_deps = power_damage_then_sacrifice_capabilities(
+        program.effects, program.target_schema, program.coverage
+    )
+    if pds_deps and set(pds_deps).issubset(program.capability_dependencies):
+        return True
     if direct_effect_program_is_closed(program):
         return True
     return effect_program_is_closed(program,recognizers=_closed_effect_recognizers(),

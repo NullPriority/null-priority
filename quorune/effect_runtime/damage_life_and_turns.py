@@ -1415,12 +1415,17 @@ def _dispatch_graveyard_upkeep_die_roll_return(host, effect, *, actor, reason):
 
     stack_item = effect.get('stack_item')
     if stack_item is None:
+        runtime_src = effect.get('_runtime_source')
+        stack_ref = runtime_src.get('stack_ref') if isinstance(runtime_src, Mapping) else None
+        if stack_ref:
+            stack_item = next((entry for entry in host.state.stack if entry.ref == stack_ref), None)
+    if stack_item is None:
         raise GameRuleError('Graveyard upkeep die-roll return requires a resolving stack item')
     move_effect = bind_graveyard_upkeep_die_roll(
         host,
         stack_item,
-        _strip_runtime_keys(effect, ('stack_item', 'instruction_pointer', 'replacement_selections')),
-        instruction_pointer=effect.get('instruction_pointer'),
+        _strip_runtime_keys(effect, ('stack_item', 'instruction_pointer', 'replacement_selections', '_runtime_source')),
+        instruction_pointer=0 if effect.get('instruction_pointer') is None else effect.get('instruction_pointer'),
     )
     if move_effect is None:
         return None
@@ -1540,6 +1545,20 @@ HANDLERS = {
         reason=reason,
         stack_item=effect.get('stack_item'),
         zone_replacement_selections=effect.get('zone_replacement_selections'),
+    ),
+    'etb_mill_return_type_or_counter': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_mill_return_type_or_counter', fromlist=('resolve_etb_mill_return_type_or_counter',),
+    ).resolve_etb_mill_return_type_or_counter(
+        host,
+        _strip_runtime_keys(effect, ('source_ref', 'selected_ref', 'stack_item', 'mill_replacement_selections', 'hand_replacement_selections', 'counter_replacement_selections', '_runtime_source')),
+        actor=actor,
+        source_ref=effect.get('source_ref') or (effect.get('_runtime_source') or {}).get('card_ref'),
+        selected_ref=effect.get('selected_ref'),
+        reason=reason,
+        stack_item=effect.get('stack_item'),
+        mill_replacement_selections=effect.get('mill_replacement_selections') or (),
+        hand_replacement_selections=effect.get('hand_replacement_selections') or (),
+        counter_replacement_selections=effect.get('counter_replacement_selections') or (),
     ),
     'etb_opponent_sacrifice_unless_pay': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_opponent_sacrifice_unless_pay', fromlist=('resolve_etb_opponent_sacrifice_unless_pay',),

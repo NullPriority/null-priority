@@ -148,6 +148,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "schedule_self_death_next_upkeep_return",
                 "resolve_self_death_next_upkeep_return",
                 "etb_look_top_keep_one_mill_rest",
+                "etb_mill_return_type_or_counter",
                 "etb_opponent_sacrifice_unless_pay",
                 "etb_hand_exile_until_ltb",
                 "etb_hand_exile_until_ltb_return",

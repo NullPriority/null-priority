@@ -18,9 +18,16 @@ SOURCE_EQUIPMENT_CONTEXT = "source_equipment_quantity"
 
 
 def source_equipment_token_program_is_closed(program) -> bool:
+    is_upkeep = (
+        (program.event, program.active_zone) == ("step.begin", "battlefield")
+        and FrozenMap(program.event_condition or {}) == FrozenMap(CONTROLLER_UPKEEP)
+    )
+    is_self_attack = (
+        (program.event, program.active_zone) == ("creature.attacks", "battlefield")
+        and FrozenMap(program.event_condition or {}) == FrozenMap({"field": "card", "op": "eq", "value": "$source.ref"})
+    )
     if (
-        (program.event, program.active_zone) != ("step.begin", "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(CONTROLLER_UPKEEP)
+        not (is_upkeep or is_self_attack)
         or program.target_schema is not None or program.cost_schema is not None
         or program.handlers or program.trigger_limit is not None or len(program.effects) != 1
     ):
@@ -42,8 +49,8 @@ def _identity(source) -> ContinuousObjectIdentity:
 def source_equipment_trigger_context(program, source, event):
     if SOURCE_EQUIPMENT_COUNT_CAPABILITY not in program.capability_dependencies:
         return {}
-    if event != "step.begin" or not source_equipment_token_program_is_closed(program):
-        raise ValueError("Source Equipment counts require their original upkeep trigger")
+    if event not in {"step.begin", "creature.attacks"} or not source_equipment_token_program_is_closed(program):
+        raise ValueError("Source Equipment counts require their original upkeep or self-attack trigger")
     return {SOURCE_EQUIPMENT_CONTEXT: {"source": _identity(source).to_dict(), "last_known": None}}
 
 
@@ -72,7 +79,7 @@ def source_equipment_departure_context(host, context, departing):
 
 
 def resolve_source_equipment_count(host, item, controller):
-    if item.kind != "triggered_ability" or item.context.get("event") != "step.begin" or controller != item.controller:
+    if item.kind != "triggered_ability" or item.context.get("event") not in {"step.begin", "creature.attacks"} or controller != item.controller:
         raise ValueError("Source Equipment count requires its locked trigger controller")
     identity, last_known = _binding(item.context)
     if item.source_object_id != identity.object_id:
