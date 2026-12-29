@@ -3,6 +3,7 @@ import { api, ApiError, errorMessage, streamProtocols, streamUrl, type GameLifec
 import type { DecisionPacket } from "../../generated/protocol";
 import { canFollowProjection, ingestPacket, type ProjectedView } from "../../protocol";
 import { DISPLAY_TEXT_PROTOCOL, restoreProjectionText } from "./projectionText";
+import { VisiblePrints } from "../../matchArtwork/opaquePrints";
 
 export function startTableStream({
   gameId, viewRef, ingestChain, streamGeneration, setConnection, setAcceptedStream, setNotice,
@@ -22,6 +23,7 @@ export function startTableStream({
   onAccessLost: () => void;
   onPrincipalChange: () => void;
 }): () => void {
+  const prints = new VisiblePrints();
   let stopped = false;
   let acceptedProjection = false;
   let socket: WebSocket | null = null;
@@ -44,6 +46,7 @@ export function startTableStream({
         packet?: DecisionPacket;
         display_texts_v1?: unknown;
         token_art?: Record<string, string>;
+        sealed_prints?: Record<string, unknown>;
         game?: GameLifecycle;
         message?: string;
         code?: string;
@@ -58,6 +61,7 @@ export function startTableStream({
       }
       if (message.type === "terminal") {
         terminal = true;
+        prints.clear();
         setConnection("STOPPED");
         setNotice(message.message ?? "This game connection is no longer available.");
         if (message.code === "game_access_lost") {
@@ -88,6 +92,11 @@ export function startTableStream({
             throw new Error("The reconnected projection belongs to another player.");
           }
           if (viewRef.current && viewRef.current.principal !== next.principal) onPrincipalChange();
+          if (!streamView || streamView.timeline !== next.timeline || streamView.principal !== next.principal) {
+            prints.clear();
+          }
+          await prints.apply(next, message.sealed_prints);
+          if (stopped || socket !== stream || stream.readyState !== WebSocket.OPEN) return;
           const refreshEvents = !streamView || next.state.event !== streamView.state.event;
           if (!streamView) {
             retry = 250;
@@ -111,6 +120,7 @@ export function startTableStream({
     };
     stream.onclose = event => {
       if (stopped || terminal || socket !== stream) return;
+      prints.clear();
       restarting ||= event.code === 1012;
       setConnection(restarting ? "RESTARTING" : "RECONNECTING");
       setReconnectAttempts((value) => value + 1);
@@ -133,6 +143,7 @@ export function startTableStream({
   function stop() {
     window.removeEventListener("pagehide", departing);
     stopped = true;
+    prints.clear();
     window.clearTimeout(timer);
     socket?.close();
     viewRef.current = null;

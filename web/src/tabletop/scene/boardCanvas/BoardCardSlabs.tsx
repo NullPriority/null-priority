@@ -136,8 +136,8 @@ export function BoardCardSlabs({
       // callback when an ordinary print becomes ready on the same mesh.
       const noReceipt = measure ? skipMeasurement : undefined;
       const paintedFirst = measure && awaitingPrint ? noteEarlyDraw
-        : measure && face && row.card?.artKey?.startsWith("approved:") ? () => notePaint(row.card!) : noReceipt;
-      const paintedSecond = measure && second && row.partner?.artKey?.startsWith("approved:") ? () => notePaint(row.partner!) : noReceipt;
+        : measure && face && row.card ? () => notePaint(row.card!) : noReceipt;
+      const paintedSecond = measure && second && row.partner ? () => notePaint(row.partner!) : noReceipt;
       const sleeve = backsBySeat.get(row.seat) ?? null;
       const split = Boolean(row.partner);
       const partnerWidth = (width - 3) / 2;

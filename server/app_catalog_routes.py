@@ -10,6 +10,9 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.staticfiles import NotModifiedResponse
+from .browser_compression import browser_file
 
 from quorune.card_printing import CardPrinting
 from quorune.runtime import GameActorClosed, GameActorUnavailable
@@ -30,7 +33,7 @@ def install_app_middleware_and_handlers(
         allow_origins=list(allowed_origins),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Content-Type", "X-CSRF-Token", "X-NP-Decision-Timing", TAB_HEADER_NAME],
+        allow_headers=["Content-Type", "X-CSRF-Token", "X-NP-Decision-Timing", "X-Commander-Preload", TAB_HEADER_NAME],
     )
 
     @app.exception_handler(GameActorUnavailable)
@@ -210,6 +213,13 @@ def register_browser_shell(
         return owner.browser_roots if owner and owner.browser_roots else (static_dir,)
 
     class BrowserAssets(StaticFiles):
+        def file_response(self, full_path, stat_result, scope, status_code=200):
+            headers = Headers(scope=scope)
+            response = browser_file(full_path, headers, stat_result=stat_result, status_code=status_code)
+            if self.is_not_modified(response.headers, headers):
+                return NotModifiedResponse(response.headers)
+            return response
+
         def lookup_path(self, path: str):
             # Each lookup sees one immutable tuple. Old lazy imports keep their hashed URLs.
             for root in roots():
@@ -232,7 +242,7 @@ def register_browser_shell(
             index_path = root / "index.html"
             candidate = (root / browser_path).resolve()
             if candidate != root and root in candidate.parents and candidate.is_file() and candidate != index_path.resolve():
-                return FileResponse(candidate)
+                return browser_file(candidate, request.headers)
             # The static shell contains no user data. Keep the signed browser
             # payload intact through proxies, including the /tabletop fallback.
             headers = {"Cache-Control": "public, no-cache, no-transform"}
@@ -240,4 +250,4 @@ def register_browser_shell(
             # shell also handles invite links, user routes and unknown paths.
             if browser_path or request.url.query:
                 headers["X-Robots-Tag"] = "noindex"
-            return FileResponse(index_path, headers=headers)
+            return browser_file(index_path, request.headers, headers=headers)

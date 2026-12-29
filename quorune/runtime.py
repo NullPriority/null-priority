@@ -25,6 +25,7 @@ from .loop_native_forecast import NativeLoopForecast
 from .loop_shortcut import LoopShortcut
 from .match_artwork_subject import (
     MatchArtworkSubject,
+    projected_print_faces,
     projected_token_art_keys,
     public_token_art_keys,
     visible_match_artwork_subject,
@@ -349,6 +350,7 @@ class GameActor(_GameActorLoopMixin):
         cursor_key: str | None = None,
         include_lifecycle: bool = False,
         include_token_art: bool = False,
+        include_print_faces: bool = False,
         include_pilot_priority: bool = False,
     ) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
@@ -361,6 +363,7 @@ class GameActor(_GameActorLoopMixin):
                 cursor_key=cursor_key,
                 include_lifecycle=include_lifecycle,
                 include_token_art=include_token_art,
+                include_print_faces=include_print_faces,
                 include_pilot_priority=include_pilot_priority,
             )
         )
@@ -1174,6 +1177,10 @@ class GameActor(_GameActorLoopMixin):
                     capture["token_art"] = projected_token_art_keys(
                         cursor.snapshot, self._token_art
                     )
+                    if message.include_print_faces and principal.startswith("pilot:"):
+                        capture["print_faces"] = projected_print_faces(
+                            self.service.session, cursor.snapshot, capture["token_art"], principal
+                        )
             return capture
         return packet
 

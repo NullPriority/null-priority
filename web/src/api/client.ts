@@ -109,6 +109,17 @@ export async function requestProfileImage(path: string, signal: AbortSignal): Pr
   return response.blob();
 }
 
+export async function requestSealedPack(path: string, handle: string, signal: AbortSignal) {
+  const response = await requestResponse(path + "?bundle=" + encodeURIComponent(handle), {
+    signal, mode: "same-origin", redirect: "error", cache: "no-store", priority: "low",
+    headers: { "X-Commander-Preload": "sealed-v1" },
+  });
+  if (!response.ok || response.headers.get("Content-Type") !== "application/octet-stream") {
+    throw new ApiError("Preview pack unavailable.", response.status, null);
+  }
+  return response;
+}
+
 export async function requestImage(path: string, signal: AbortSignal): Promise<Blob> {
   const response = await requestResponse(path, { signal, cache: "no-store" });
   if (!response.ok || !response.headers.get("Content-Type")?.startsWith("image/")) {

@@ -231,6 +231,21 @@ an authenticated game stream after changing the route. If verification fails,
 restore the prior `http://127.0.0.1:8000` service and its origin parameters.
 The application stays on the same runtime and data in either case.
 
+## Serve compressed browser assets
+
+The production Vite build creates smaller Brotli and gzip siblings for
+eligible text and WebAssembly output. Ship them alongside the original
+files. The HTTP server negotiates a variant with `Accept-Encoding`, keeps
+the original MIME type and sends `Vary: Accept-Encoding`. Identity probes
+and byte ranges use the original bytes. The public starter catalog also
+accepts gzip. Private API data, encrypted print packs, game streams, images
+and already compressed media bypass this handler. No CDN rewrite is needed.
+
+Verify the same hashed script via the origin and public hostname with
+`identity`, `br, gzip` and `gzip`. Check the decoded content against the
+release file. Check transfer size separately since the edge can choose
+a different encoder. Retain the no-transform policy for the browser shell.
+
 ## Verify the public hostname
 
 The apex HTTP redirect uses status 308 and preserves the path and query.

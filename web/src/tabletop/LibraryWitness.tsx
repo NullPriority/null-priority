@@ -62,6 +62,7 @@ export function LibraryWitness({ row, witness, sleeve, traveling }: {
   const label = visibleTop(row, witness);
   const [done, finish] = useState<number>();
   const [failed, mark] = useState<string[]>([]);
+  const [decoded, ready] = useState<string>();
   const [landed, setLanded] = useState(false);
   const flip = witness.top?.flip;
   useLayoutEffect(() => {
@@ -85,9 +86,11 @@ export function LibraryWitness({ row, witness, sleeve, traveling }: {
     {turning && <span style={projection} className={styles.under} aria-hidden="true" data-library-turn={label} key={flip}
       onAnimationEnd={() => finish(flip)}>
       <img alt="" draggable={false} className={styles.underlay} src={sleeve}/>
-      <span className={styles.turn}>
+      <span className={styles.turn} style={source && source !== decoded ? { animationPlayState: "paused" } : undefined}>
         <img alt="" draggable={false} className={styles.back} src={sleeve}/>
-        {source ? <img alt="" draggable={false} src={source} className={styles.front} onError={() => mark(old => [...old.slice(-1), source])} />
+        {source ? <img key={source} alt="" draggable={false} src={source} className={styles.front} decoding="sync"
+          onLoad={event => { if (event.currentTarget.naturalWidth) ready(source); }}
+          onError={() => mark(old => [...old.slice(-1), source])} />
           : <span className={styles.front}>{row.card?.name}</span>}
       </span>
     </span>}

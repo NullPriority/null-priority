@@ -140,14 +140,18 @@ function Field({ size, waitForTerrain, candidates, payment, volley, sleeves, wor
     gl.domElement.dataset.unreadyPrintDraws = String(Number(gl.domElement.dataset.unreadyPrintDraws ?? 0) + 1);
   }
   function notePaint(card: SceneCard) {
-    if (painted.current.get(card.id) === card.artKey) return;
-    painted.current.set(card.id, card.artKey!);
+    const key = sceneArtworkKey(card);
+    if (!key || painted.current.get(card.id) === key) return;
+    painted.current.set(card.id, key);
     gl.domElement.dataset.paintedPrints = [...painted.current.keys()].join(" ");
   }
   useLayoutEffect(() => {
     if (!import.meta.env.DEV && import.meta.env.VITE_TABLETOP_METRICS !== "1") return;
     const current = new Map(layout.cards.flatMap(row => [row.card, row.partner])
-      .flatMap(card => card?.artKey?.startsWith("approved:") ? [[card.id, card.artKey] as const] : []));
+      .flatMap(card => {
+        const key = sceneArtworkKey(card);
+        return key && card ? [[card.id, key] as const] : [];
+      }));
     for (const [ref, key] of painted.current) {
       if (current.get(ref) !== key || !textures.get(key)?.texture) painted.current.delete(ref);
     }

@@ -457,6 +457,50 @@ class ServerApplicationTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
 
+    def test_browser_encoding_negotiation_keeps_originals_ranges_and_public_304s(self):
+        import gzip
+        from fastapi import FastAPI
+        from server.app_catalog_routes import register_browser_shell
+        from server.browser_compression import preferred_encoding
+
+        root = self.settings.static_dir
+        (root / "assets").mkdir(exist_ok=True)
+        js = root / "assets" / "sample.js"
+        shell = root / "index.html"
+        js.write_bytes(b"let message = 'Hello world';\n" * 90)
+        for path in (js, shell):
+            if path == shell:
+                path.write_bytes(path.read_bytes() + b" " * 2048)
+            path.with_name(path.name + ".gz").write_bytes(gzip.compress(path.read_bytes()))
+        app = FastAPI()
+        register_browser_shell(app, static_dir=root, proxy_showcase_dir=None)
+        with TestClient(app) as client:
+            url = "/assets/sample.js"
+            for endpoint, source in ((url, js), ("/tabletop", shell)):
+                encoded = client.get(endpoint, headers={"Accept-Encoding": "br, gzip"})
+                self.assertEqual(encoded.headers["content-encoding"], "gzip")
+                self.assertEqual(encoded.content, source.read_bytes())
+                self.assertIn("Accept-Encoding", encoded.headers["vary"])
+                raw = client.get(endpoint, headers={"Accept-Encoding": "gzip;q=0, identity"})
+                self.assertNotIn("content-encoding", raw.headers)
+                self.assertEqual(raw.content, source.read_bytes())
+                self.assertNotEqual(raw.headers["etag"], encoded.headers["etag"])
+            compressed = client.get(url, headers={"Accept-Encoding": "gzip"})
+            self.assertIn("javascript", compressed.headers["content-type"])
+            cached = client.get(url, headers={"Accept-Encoding": "gzip", "If-None-Match": compressed.headers["etag"]})
+            self.assertEqual(cached.status_code, 304)
+            self.assertIn("Accept-Encoding", cached.headers["vary"])
+            partial = client.get(url, headers={"Range": "bytes=0-5", "Accept-Encoding": "gzip"})
+            self.assertEqual(partial.status_code, 206)
+            self.assertEqual(partial.content, js.read_bytes()[:6])
+            self.assertNotIn("content-encoding", partial.headers)
+            self.assertEqual(client.get(url, headers={"Accept-Encoding": "identity;q=0, gzip;q=0"}).status_code, 406)
+            js.write_bytes(b"updated")
+            self.assertEqual(client.get(url, headers={"Accept-Encoding": "gzip"}).content, b"updated")
+        for value, expected in (("gzip, br", "br"), ("gzip;q=.9, br;q=.2", "gzip"),
+                                ("br;q=0, *;q=1", "gzip"), ("identity;q=1, gzip;q=0.4", "identity")):
+            self.assertEqual(preferred_encoding({"accept-encoding": value}, ("gzip", "br")), expected)
+
     def test_discovery_files_are_static_and_only_bare_lobby_shell_is_indexable(self):
         self.assertNotIn("x-robots-tag", self.client.get("/").headers)
         for path in ("/tabletop", "/index.html", "/?invite=example", "/unknown"):
@@ -2462,7 +2506,8 @@ class ServerApplicationTests(unittest.TestCase):
     def test_match_artwork_authority_reads_only_the_current_original_public_face(self):
         from types import SimpleNamespace
 
-        from quorune.match_artwork_subject import MatchArtworkSubject, visible_match_artwork_subject
+        from quorune.match_artwork_subject import MatchArtworkSubject, projected_print_faces, visible_match_artwork_subject
+        from quorune.continuous_effect_model import Layer
         from quorune.model import CardInstance, StackItem
         from quorune.projection import StateProjector
         from scripts.build_test_database import build_fixture_database
@@ -2487,6 +2532,18 @@ class ServerApplicationTests(unittest.TestCase):
                 projector=StateProjector(database, state), engine=object(),
             )
             subject = lambda ref, face: visible_match_artwork_subject(session, ref, face)
+
+            def keys(zone, face=0, *, top=False, viewer="pilot:B"):
+                row = {"id": card.ref, "cid": card.oracle_id[:8], "n": card.printed_name, "face": face}
+                public = {"players": {"A": {zone: [row], "public_top": top}}}
+                return projected_print_faces(session, public, {}, viewer)
+
+            self.assertFalse(keys("bf", viewer="spectator"))
+            self.assertFalse(keys("hand"))
+            self.assertEqual(keys("bf"), ((card.ref, "A", (definition.oracle_id, 0, None)),))
+            with patch("quorune.match_artwork_subject.active_resolution_effects",
+                       return_value=[SimpleNamespace(layer=Layer.COPY)]):
+                self.assertFalse(keys("bf"))
             card.zone = "library"
             state.players["A"].zones = {"library": [card.object_id]}
             self.assertIsNone(subject(card.ref, 0))
@@ -2495,8 +2552,11 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertIsNone(subject(card.ref, 0))
             session.projector.library_top_visibility_resolver = lambda seat, viewer: seat == "A"
             self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 0), subject(card.ref, 0))
+            self.assertFalse(keys("known_top"))
+            self.assertTrue(keys("known_top", top=True))
             self.assertIsNone(subject(card.ref, 1))
             state.players["A"].zones["library"].append("new-top")
+            self.assertFalse(keys("known_top", top=True))
             self.assertIsNone(subject(card.ref, 0))
             state.players["A"].zones["library"].pop()
             session.projector.library_top_visibility_resolver = None
@@ -2505,17 +2565,23 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 0), subject(card.ref, 0))
             self.assertIsNone(subject(card.ref, 1))
             card.active_face = "Valakut Stoneforge"
+            self.assertFalse(keys("bf", 0))
+            self.assertTrue(keys("bf", 1))
             self.assertIsNone(subject(card.ref, 0))
             self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1), subject(card.ref, 1))
             card.face_down = True
+            self.assertFalse(keys("bf", 1))
             self.assertIsNone(subject(card.ref, 1))
             card.face_down = False
             card.zone = "hand"
+            self.assertFalse(keys("known_hand", 1))
             self.assertIsNone(subject(card.ref, 1))
             self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "B"))
             self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1, public=False),
                              visible_match_artwork_subject(session, card.ref, 1, "A"))
             card.revealed_to = ["B"]
+            self.assertTrue(keys("known_hand", 1))
+            self.assertFalse(keys("known_hand", 1, viewer="pilot:C"))
             revealed = visible_match_artwork_subject(session, card.ref, 1, "B")
             self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1, public=False, other_visible_hand=True), revealed)
             self.assertTrue(revealed.allows_shared_artwork)
@@ -2539,6 +2605,7 @@ class ServerApplicationTests(unittest.TestCase):
             card.ref = "new-public-card"
             self.assertIsNone(subject("public-card", 1))
             session.initial_checkpoint["state"]["cards"].clear()
+            self.assertFalse(keys("bf", 1))
             self.assertIsNone(subject(card.ref, 1))
 
     def test_match_preview_marks_absent_art_only_for_an_authorized_card(self):

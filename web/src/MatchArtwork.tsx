@@ -8,6 +8,7 @@ import { localCastOrigin, spellPrintDestination, tableauSpells } from "./tableto
 import { planStackCues } from "./tabletop/motion/planStackMotion";
 import { queueArtwork } from "./cardArtworkPreload";
 import { ArtworkContext } from "./matchArtwork/context.ts";
+import { previewHeaders, retainPacks } from "./matchArtwork/opaquePrints";
 import { authorizedPrint, preparePrint, rendererPreload, takeLobbyPrints, warmLobbyPrints } from "./matchArtwork/decode.ts";
 import {
   type Asset,
@@ -92,9 +93,12 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
     const version = status.saved_version ?? "";
     const cache: PackedArtwork = { faces: new Map(), images: new Map(), byAsset: new Map(), pending: new Map() };
     let cancelOriginals: (() => void) | undefined;
-    void request<Preload>(path + "/preload", { signal: controller.signal }).then(async result => {
+    let releasePacks: (() => void) | undefined;
+    const sealed = tabletop && view.principal.startsWith("pilot:");
+    void request<Preload>(path + "/preload", { signal: controller.signal, headers: previewHeaders(sealed) }).then(async result => {
       if (controller.signal.aborted || (result.version ?? "") !== version) return;
       const manifest = rendererPreload(result, tabletop);
+      if (sealed) releasePacks = retainPacks(path + "/preload", result.sealed);
       originalUrls.current = manifest.originals;
       cancelOriginals = queueArtwork(manifest.originals);
       // The game has now claimed shared queued and in-flight URLs.
@@ -167,8 +171,8 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
         setManifestVersion(version);
       }
     });
-    return () => { controller.abort(); cancelOriginals?.(); };
-  }, [path, tabletop, status.saved_version, checkingStatus]);
+    return () => { controller.abort(); cancelOriginals?.(); releasePacks?.(); };
+  }, [path, tabletop, status.saved_version, checkingStatus, view.principal]);
 
   // The owner may already be looking at the results of a private search.
   // Promote only those exact faces in the server-authorized warmup list.

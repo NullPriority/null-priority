@@ -1504,6 +1504,64 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual([row["image_uris"]["png"] for row in rows[:3]], fetched)
         self.assertEqual(3, len(list(cache.root.rglob("*-preview-976-v1.webp"))))
 
+        # This is an ordinary, full-detail bundle including both linked
+        # kinds. Decode using only the exact public source's individual grant.
+        from types import SimpleNamespace
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from server.sealed_prints import SealedPrints, BUCKET, print_identity
+        from server.sealed_print_delivery import attach_visible_prints
+
+        async def warm(room, chosen, *, wait):
+            self.assertTrue(wait)
+            self.assertIs(chosen, deck)
+            return await cache.prefetch(cards, width=976)
+
+        pool = SealedPrints(warm)
+        self.addAsyncCleanup(pool.close)
+        lists = {"B": ("deck1", deck)}
+        handle, = pool.offer("room", lists, {"A"})
+        ticket = pool.find("room", handle)
+        self.assertIsNone(pool.find("different", handle))
+        first, same = await asyncio.gather(pool.build(ticket, deck), pool.build(ticket, deck))
+        self.assertIs(first, same)
+        self.assertEqual(first.size % BUCKET, 0)
+        self.assertEqual(len(first.records), 3)
+        self.assertEqual(len({record.key for record in first.records.values()}), 3)
+        for card, printing in cards:
+            image, = original_images(card, printing)
+            grant = first.records[print_identity(image)]
+            with first.path.open("rb") as stream:
+                stream.seek(grant.offset)
+                block = stream.read(grant.length)
+            decoded = AESGCM(grant.key).decrypt(
+                block[:12], block[12:], f"np1:{handle}:{grant.offset}".encode("ascii"))
+            size = int.from_bytes(decoded[:4], "big")
+            self.assertEqual(decoded[4:4 + size], next(cache.root.rglob("*-preview-976-v1.webp")).read_bytes())
+            self.assertNotIn(image.oracle.encode(), block)
+        self.assertFalse(pool.current("room", "game", ("guest", "A")))
+        ticket.viewers.add(("guest", "A"))
+        spec = SimpleNamespace(roster=(("B", "other", "deck1", True),), decks={"B": deck})
+        pool.freeze("room", "game", spec)
+        self.assertIs(pool.current("room", "game", ("guest", "A"))["B"], first)
+        self.assertFalse(pool.current("room", "other", ("guest", "A")))
+        self.assertFalse(pool.current("room", "game", ("new", "A")))
+        runtime = SimpleNamespace(room_artwork=SimpleNamespace(sealed=pool))
+        access = SimpleNamespace(membership={"room_id": "room", "seat": "A", "spectator": False},
+                                 guest_id="guest", game_id="game", prints={})
+        identity = next(iter(first.records))
+        frame = {"packet": {"principal": "pilot:A"}}
+        capture = {"print_faces": [("mine", "A", identity), ("shown", "B", identity)]}
+        attach_visible_prints(runtime, access, capture, frame)
+        self.assertEqual(set(frame["sealed_prints"]), {"shown"})
+        spectator = {"packet": {"principal": "spectator"}}
+        attach_visible_prints(runtime, access, capture, spectator)
+        self.assertNotIn("sealed_prints", spectator)
+        # Start on a different submission, even without a new lobby poll.
+        spec.roster = (("B", "other", "deck2", True),)
+        pool.freeze("room", "new-game", spec)
+        self.assertFalse(pool.current("room", "new-game", ("guest", "A")))
+        self.assertIsNone(pool.find("room", handle))
+
     def test_transient_full_print_failure_reuses_the_warmed_card_preview(self):
         from PIL import Image
         from server.app_catalog_routes import register_catalog_routes
@@ -1515,7 +1573,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
             "normal": "https://cards.scryfall.io/normal/front/test.jpg",
         })
         database = self.enterContext(CardDatabase(catalog))
-        oracle = database.lookup("Setup Test Card").oracle_id
+        oracle = json.loads((root / "catalog" / "oracle.jsonl").read_text(encoding="utf-8"))["oracle_id"]
         folder = root / "images" / oracle
         folder.mkdir(parents=True)
         Image.new("RGB", (488, 680), "blue").save(folder / "0-normal.jpg")

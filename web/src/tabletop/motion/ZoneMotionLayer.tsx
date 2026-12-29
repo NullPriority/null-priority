@@ -1,4 +1,5 @@
 import { animateDraw, dealSleeve } from "./drawFlight";
+import { waitForPrint } from "./zoneMotion/printReady";
 import { useLayoutEffect, useRef } from "react";
 import type { Sleeves } from "../sleeveArt";
 import { styleLanding, type ArrivalStyle } from "../arrivalAppearance";
@@ -99,8 +100,24 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       if(cancel){flight.animation.pause();flight.animation.currentTime=0;}
       else flatFlight();
     };
-    if (approach) approachFlight(flight, approach, origin, depart);
-    else depart();
+    const start = () => {
+      if (approach) approachFlight(flight, approach, origin, depart);
+      else depart();
+    };
+    const { image, animation } = flight;
+    if (image.complete && image.naturalWidth) start();
+    else {
+      // Start the physical motion only once the visible face is usable.
+      // The live action and priority window never wait on the animation.
+      image.style.visibility = "hidden";
+      animation.pause();
+      animation.currentTime = 0;
+      flight.dispose = waitForPrint(image, ready => {
+        if (!ready) return forget(flight);
+        image.style.removeProperty("visibility");
+        start();
+      });
+    }
   }
 
   function clearSpells() {
@@ -242,7 +259,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
         if (flight.draw.edition !== edition || !flight.hand[0]?.isConnected) { forget(flight); continue; }
         if (matched?.get(ref)?.pending) { forget(flight); continue; }
         const art = matched?.get(ref)?.src ?? original;
-        if (art && front.src !== art) front.src = art;
+        if (art && front.getAttribute("src") !== art) forget(flight);
         continue;
       }
       const target = flight.land ? prints.get(flight.land) : undefined;

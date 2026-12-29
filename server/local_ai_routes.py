@@ -14,6 +14,7 @@ from quorune.deck import MoxfieldFetchError
 from quorune.deck_imports import DeckImportError
 
 from .browser_deck_input import DeckRequest
+from .browser_compression import public_catalog
 from .codex_seat_config import DEFAULT_LOCAL_AI_DIFFICULTY, NAVIGATOR_DIFFICULTY, CodexSeatConfig
 from .deck_readiness import has_integrity_blocker, programs_ready
 from .duel_decks import practice_lists
@@ -40,10 +41,10 @@ def register_local_ai_routes(app: FastAPI) -> None:
         return RedirectResponse("/tabletop#/duel", status_code=307)
 
     @app.get("/api/v1/local-ai/decks")
-    async def duel_decks(runtime=Depends(_runtime)):
+    async def duel_decks(request: Request, runtime=Depends(_runtime)):
         decks = await asyncio.to_thread(practice_lists)
         runtime.spawn(runtime.room_rules.warm_duel_starters(decks), name="prepare-duel-starters")
-        return {"decks": decks}
+        return public_catalog({"decks": decks}, request.headers)
 
     @app.put(
         "/api/v1/rooms/{room_id}/local-ai-seats/{seat}",

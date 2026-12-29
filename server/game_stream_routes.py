@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from quorune.runtime import GameActor, GameActorClosed, GameActorUnavailable
 
 from .game_reconnect_presence import BrowserGameReconnect
+from .sealed_print_delivery import attach_visible_prints, pool as print_pool
 from .projection_text import DISPLAY_TEXT_PROTOCOL, projection_with_display_text
 from .request_auth import COOKIE_NAME, TAB_ID_RE, TAB_PROTOCOL_PREFIX, _tab_cookie_name, _websocket_origin_allowed
 from .store import ServerStore, StoreForbidden, StoreNotFound
@@ -38,6 +39,7 @@ class _StreamAccess:
     token: str = field(repr=False)
     guest_id: str
     membership: Mapping[str, Any]
+    prints: dict = field(default_factory=dict, compare=False, repr=False)
 
     def require_current_credential(self) -> None:
         if self.store.authenticate(self.token)["guest_id"] != self.guest_id:
@@ -127,8 +129,13 @@ async def _send_live_projection(
         )
     else:
         assert actor is not None
+        previews = print_pool(runtime)
+        has_prints = (principal != "spectator" and previews and previews.current(
+            membership["room_id"], game_id, (access.guest_id, membership["seat"])
+        ))
         capture = await actor.observe(
             principal, full=full, cursor_key=cursor_key, include_lifecycle=True, include_token_art=True,
+            **({"include_print_faces": True} if has_prints else {}),
         )
         if runtime._game_actor(game_id) is not actor:
             raise GameActorClosed("The match timeline changed during observation")
@@ -147,6 +154,7 @@ async def _send_live_projection(
             actor.mark_stream_send(principal, decision_id, tab_id, started_at_ns=started_at_ns,
                                    actor_observation_ns=actor_observation_ns)
     frame = {"type": "projection", "packet": packet, "game": game, **({"token_art": art} if art else {})}
+    attach_visible_prints(runtime, access, capture, frame)
     await websocket.send_json(projection_with_display_text(frame, display_text))
     return packet
 

@@ -277,6 +277,28 @@ from a lobby only to its matching guest and game. Visible cards take priority
 over speculative downloads. The cache stores compressed previews and bounds
 the recently decoded originals separately.
 
+For a seated tabletop client, the lobby can also warm other seats' original
+prints as encrypted binary packs. The browser requests these in the
+background. Each submission shares the server's existing 976-pixel preview
+work, including linked tokens and emblems. The server reads the render files
+once, encrypts each independently with AES-GCM and shuffles the records using
+system randomness. It rounds each record to 16 KiB and the whole transfer to
+8 MiB for small lists, 24 MiB for typical lists and further 8 MiB steps for
+larger lists. This obscures exact sizes, though the total still reveals a
+coarse size range. No slot count limits deck admission.
+
+The room keeps a bounded set of temporary packs. The frozen game roster,
+source seat and exact deck contents restrict which pack can open. Only a
+currently visible face in the recipient's live projection can supply an
+opening. A visible copy of a card from another seat grants no access to the
+corresponding private submission. A client can retain information it has
+already seen. Hiding a card again provides no signal about that card's next
+draw. The browser retains compressed bytes as a Blob and decrypts just the
+visible record, with ordinary authorized artwork as fallback. Neither Start
+nor the rules wait for a pack. Live sealed delivery is optional. Delayed
+spectators, saved replays, nonparticipating clients and unsupported runtimes
+continue to use ordinary artwork.
+
 The managed-data service builds a pending Scryfall SQLite snapshot beside the
 active database and activates it only at a safe startup boundary. A game pins
 its card metadata hash; lazy recovery opens the matching retained snapshot.

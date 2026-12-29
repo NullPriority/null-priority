@@ -91,6 +91,90 @@ def projected_token_art_keys(snapshot: dict[str, Any], candidates: dict[str, str
     }
 
 
+def _registered_original(session, card):
+    state = session.state
+    initial = session.initial_checkpoint.get("state", {}).get("cards", {}).get(card.object_id)
+    if (
+        not initial or (initial.get("owner"), initial.get("oracle_id")) != (card.owner, card.oracle_id)
+        or initial.get("zone") not in {"command", "library", "hand", "battlefield"}
+        or any(effect.layer is Layer.COPY for effect in active_resolution_effects(state, card))
+    ):
+        return None
+    return initial
+
+
+def projected_print_faces(session, snapshot, tokens, principal):
+    """Indexes of original faces visible in this exact live projection, never deck order."""
+    if not principal.startswith("pilot:"):
+        return ()
+    rows = {}
+    for seat, player in snapshot.get("players", {}).items():
+        visible = [*player.get("bf", ()), *player.get("cmd", ()), *player.get("ex", ()),
+                   *player.get("gy", ()), *player.get("known_hand", ())]
+        if player.get("public_top") is True:
+            visible.extend(player.get("known_top", ())[:1])
+        for row in visible:
+            if row.get("id") and row.get("cid") and row.get("n") != "?" and not row.get("fd"):
+                rows[row["id"]] = (row.get("owner", seat), row)
+    if not rows and not snapshot.get("stack"):
+        return ()
+    # A spell reference is distinct from its source and its controller can
+    # differ from its owner. Skip copies and non-spell stack portraits.
+    cards = {c.ref: c for c in session.state.cards.values() if c.ref in rows}
+    stack = {item.ref: item for item in session.state.stack}
+    for row in snapshot.get("stack", ()):
+        item = stack.get(row.get("id"))
+        if (item is not None and row.get("kind") == "spell" and row.get("cid")
+                and row.get("n") != "?" and not row.get("fd")):
+            card = session.state.cards.get(item.card_object_id)
+            if card and card.zone == "stack" and card.owner == row.get("ctl"):
+                cards[item.ref] = card
+                rows[item.ref] = (card.owner, row)
+    result = []
+    for ref, (owner, row) in rows.items():
+        card = cards.get(ref)
+        if (not card or card.owner != owner or card.face_down or card.phased_out
+                or card.permanent_composition is not None or card.shared_type_doors is not None
+                or card.annotations.get("copy_overrides") or card.annotations.get("hidden_after_owner_left")):
+            continue
+        if card.zone == "hand" and not session.projector._card_visible(card, principal):
+            continue
+        if card.zone == "library":
+            library = session.state.players[owner].zones["library"]
+            resolver = session.projector.library_top_visibility_resolver
+            if not library or library[-1] != card.object_id or resolver is None or not resolver(owner, None):
+                continue
+        if card.is_token:
+            if ref in tokens:
+                result.append((ref, owner, ("token", row.get("n"), tokens[ref])))
+            continue
+        if card.object_kind == "emblem":
+            # The display owner resolves a real emblem only when the text agrees.
+            if row.get("kind") != "emblem":
+                continue
+            try:
+                emblem = session.card_db.lookup(row["n"], fuzzy=False)
+            except KeyError:
+                continue
+            if emblem.layout == "emblem" and row["cid"] == emblem.oracle_id[:8]:
+                result.append((ref, owner, (emblem.oracle_id, 0, None)))
+            continue
+        if row["cid"] != card.oracle_id[:8] or _registered_original(session, card) is None:
+            continue
+        face = row.get("face", 0)
+        if type(face) is not int or face < 0:
+            continue
+        if card.active_face or face:
+            with characteristic_read_frame(session.engine):
+                if (session.projector._effective(card).get("face") or 0) != face:
+                    continue
+        p = row.get("printing") or {}
+        edition = (p["set_code"], p["collector_number"], p.get("language")) if (
+            p.get("set_code") and p.get("collector_number")) else None
+        result.append((ref, owner, (card.oracle_id, face, edition or p.get("scryfall_id"))))
+    return tuple(result)
+
+
 def visible_match_artwork_subject(
     session: Any, reference: str, face: int, viewer_seat: str | None = None,
 ) -> MatchArtworkSubject | None:
@@ -112,12 +196,8 @@ def visible_match_artwork_subject(
         if key is None:
             return None
         return MatchArtworkSubject(card.owner, card.oracle_id, 0, token_key=key)
-    initial = session.initial_checkpoint.get("state", {}).get("cards", {}).get(card.object_id)
-    if (
-        not initial or (initial.get("owner"), initial.get("oracle_id")) != (card.owner, card.oracle_id)
-        or initial.get("zone") not in {"command", "library", "hand", "battlefield"}
-        or any(effect.layer is Layer.COPY for effect in active_resolution_effects(state, card))
-    ):
+    initial = _registered_original(session, card)
+    if initial is None:
         return None
     projector = session.projector
     projector.state = state

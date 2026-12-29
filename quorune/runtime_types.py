@@ -121,6 +121,7 @@ class _ActorMessage:
     cursor_key: str | None = None
     include_lifecycle: bool = False
     include_token_art: bool = False
+    include_print_faces: bool = False
     include_pilot_priority: bool = False
     envelope: CommandEnvelope | None = None
     reason: str | None = None

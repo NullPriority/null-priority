@@ -668,6 +668,9 @@ class ServerRuntime:
                         save_record=save_record,
                         token=token,
                     )
+                if (not use_reviewed_card_data and lesson is None and self.room_artwork
+                        and self.room_artwork.sealed and os.environ.get("MTG_SEALED_PRINTS", "1") != "0"):
+                    self.room_artwork.sealed.freeze(room_id, game_id, spec)
                 opening.pop_all()
                 return service, lease
 
@@ -1135,6 +1138,8 @@ class ServerRuntime:
             task.cancel()
         if self._background:
             await asyncio.gather(*self._background, return_exceptions=True)
+        if self.room_artwork and self.room_artwork.sealed:
+            await self.room_artwork.sealed.close()
         await self.lesson_pool.close()
         await self.room_rules.close()
         if self._starting_games:

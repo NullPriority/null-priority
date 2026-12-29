@@ -124,6 +124,23 @@ still hosting. Shared sources require current publication. Original URLs
 are sorted and deduplicated without a library order or hand breakdown.
 No client obtains other players' private lists through preload.
 
+An authenticated seated browser can send `X-Commander-Preload: sealed-v1`
+on the same GET to request opaque `sealed` handles. Fetching that endpoint
+with the header and `?bundle=<handle>` returns a private, noncacheable binary
+pack. It contains no plaintext manifest or opening keys. It can reveal a
+coarse aggregate size. Each key is scoped to one independently encrypted
+print in one submission. A changed roster or unavailable pack falls back to
+ordinary visible-face delivery.
+
+A live pilot's projection frame can carry `sealed_prints` alongside the
+hashed packet. Each visible reference maps to a pack handle, byte offset,
+encrypted record length and base64 AES-GCM key. The field replaces the
+previous grants for this connection. Omission retains them, an empty map
+clears them and a new stream starts empty. Apply only after accepting that
+exact projection. A revealed print can be remembered. A grant never names a
+concealed draw or discloses a physical copy's library position. Keep keys,
+frames containing grants and opened bytes out of logs and saved games.
+
 The authenticated host can `PUT /api/v1/rooms/{room_id}/local-ai-seats/{seat}`
 in an open room using a normal deck submission and, when handing over the
 host seat, `replace_own_seat: true`. The ordinary fingerprint, source

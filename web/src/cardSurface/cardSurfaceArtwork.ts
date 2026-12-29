@@ -77,11 +77,14 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
   return `/api/v1/cards/${cid}/image?${query}`;
 }
 
-export function visibleCardImageUrl(value: JsonValue | undefined, size: string, view: Pick<ProjectedView, "tokenArt">,
+export function visibleCardImageUrl(value: JsonValue | undefined, size: string, view: Pick<ProjectedView, "tokenArt" | "localPrints">,
   previewWidth?: ArtworkPreviewWidth) {
   const projected = asRecord(value);
-  return value && !projected.fd && projected.n !== "?"
-    ? cardImageUrl(value, size, undefined, { tokenArt: view.tokenArt, preview: true, previewWidth }) : undefined;
+  if (!value || projected.fd || projected.n === "?") return;
+  const local = previewWidth === 976 && typeof projected.id === "string" && view.localPrints?.get(projected.id);
+  if (local && local.oracle === projected.cid && local.face === Number(projected.face ?? 0)
+      && local.printing === (projected.printing ? JSON.stringify(projected.printing) : undefined)) return local.source;
+  return cardImageUrl(value, size, undefined, { tokenArt: view.tokenArt, preview: true, previewWidth });
 }
 
 export function currentStats(card: Record<string, JsonValue>, definition: Record<string, JsonValue> = {}) {

@@ -1,6 +1,8 @@
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const apiPort = Number(process.env.MTG_E2E_SERVER_PORT ?? "8000");
@@ -43,8 +45,29 @@ const fiberTimer = {
   },
 };
 
+// Precompress the files actually emitted by this build. Keep originals for
+// identity clients, range requests, and exact-byte release verification.
+const browserEncodings: Plugin = {
+  name: "browser-encodings",
+  apply: "build",
+  enforce: "post",
+  writeBundle(options, bundle) {
+    if (!options.dir) return;
+    for (const name of Object.keys(bundle)) {
+      if (!/\.(?:js|mjs|css|html|json|svg|txt|xml|wasm)$/i.test(name)) continue;
+      const path = join(options.dir, name);
+      const bytes = readFileSync(path);
+      if (bytes.length < 1024) continue;
+      const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } });
+      const gz = gzipSync(bytes, { level: 6 });
+      if (br.length < bytes.length) writeFileSync(path + ".br", br);
+      if (gz.length < bytes.length) writeFileSync(path + ".gz", gz);
+    }
+  },
+};
+
 export default defineConfig({
-  plugins: [manaFontAssets, fiberTimer, react()],
+  plugins: [manaFontAssets, fiberTimer, react(), browserEncodings],
   optimizeDeps: { rolldownOptions: { plugins: [fiberTimer] } },
   define: { __QUORUNE_CLIENT_BUILD__: JSON.stringify(sourceBuild()) },
   server: {

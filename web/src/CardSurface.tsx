@@ -74,7 +74,7 @@ function HandPrint({ standard, detail, className }: { standard: string; detail: 
 }
 
 export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false, className, previewWidth, handPrint }: {
-  value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt">; preloadSeat?: string; absolute?: boolean; className?: string; previewWidth?:488|976;
+  value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt" | "localPrints">; preloadSeat?: string; absolute?: boolean; className?: string; previewWidth?:488|976;
   handPrint?: boolean;
 }) {
   const [failed, setFailed] = useState<string[]>([]);
@@ -83,7 +83,9 @@ export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat,
   const preview = useMatchPreview();
   if (pending) return handPrint ? <span hidden data-print-pending="" /> : null;
   const approved = artwork && !failed.includes(artwork.asset) ? artwork : undefined;
-  const src = approved?.src ?? cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview, previewWidth });
+  const local = preview && view?.localPrints && visibleCardImageUrl(value, size, view, previewWidth);
+  const src = approved?.src ?? (local && !failed.includes(local) ? local :
+    cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview, previewWidth }));
   if (!src || failed.includes(src)) return null;
   if (handPrint && !approved && preview && previewWidth === 976) {
     const standard = visibleCardImageUrl(value, "normal", view ?? {});

@@ -16,7 +16,7 @@ export type PrintRead = Asset | null | "unconfirmed";
 export type CachedAsset = { image: Asset; readOrder: number; face: VisibleFace };
 export type VisibleFace = { face: number; seat: string; oracle: string; token?: string; fromPack?: boolean; publicTop?: boolean; ownHand?: boolean; sourceRef?: string; printing?: string; exposure?: number };
 export type PreloadFace = { seat: string; oracle: string; face: number; asset: string; path: string; token_key?: string; preview_width?: ArtworkPreviewWidth };
-export type Preload = { version: string | null; faces: PreloadFace[]; originals: string[] };
+export type Preload = { version: string | null; faces: PreloadFace[]; originals: string[]; sealed?: string[] };
 export type PackedArtwork = {
   faces: Map<string, PreloadFace>;
   images: Map<string, Asset>;

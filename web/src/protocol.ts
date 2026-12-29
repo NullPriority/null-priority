@@ -97,6 +97,7 @@ export interface ProjectedView {
   definitions: Record<string, Record<string, JsonValue>>;
   events: Record<string, JsonValue>[];
   tokenArt?: Readonly<Record<string, string>>;
+  localPrints?: ReadonlyMap<string, { source: string; oracle: string; face: number; printing?: string }>;
   receivedAt?: number;
 }
 

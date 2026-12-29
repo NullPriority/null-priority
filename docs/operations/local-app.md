@@ -76,6 +76,25 @@ same data root.
 See [playing with Local AI](../product/browser.md#play-with-local-ai) and
 [offline trials](../testing/strategy.md#local-ai-evaluation).
 
+### Measure private print loading
+
+With HTTPS or loopback and Web Crypto available, seated tabletop players
+can receive full-detail encrypted previews for opposing submissions in the
+lobby. Leave `MTG_SEALED_PRINTS` unset for this behavior. Set it to `0` on
+the server and restart to compare with on-demand delivery. A local bot list
+submitted by its host already uses that host's authorized preview queue.
+Neither setting changes AI observations or deck legality.
+
+To exercise real opponents, use the isolated headless runner with a pinned
+catalog. Set `MTG_LOCAL_AI_LIVE=1` and run
+`npm --prefix web run e2e -- duel-loading.spec.ts --workers=1`. Set
+`MTG_E2E_SLOW_FACES=1` to delay selected original image requests by 900 ms.
+`MTG_E2E_PACK_CHECK=1` requires actual encrypted delivery and the expected
+per-face openings. The timing cases use `MTG_E2E_PACK_BENCH=1` with the two
+featured lists already cached at the server. Set `MTG_E2E_START_IMMEDIATELY=1`
+for a run without the benchmark's wait for pack completion. Use an isolated
+test data directory and keep the manual server on a separate port.
+
 ## Commander Campaign
 
 Set `MTG_SHOW_CAMPAIGN=1` before starting the server to show the campaign

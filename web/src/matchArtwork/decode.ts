@@ -1,4 +1,5 @@
 import { useLayoutEffect } from "react";
+import { previewHeaders, retainPacks } from "./opaquePrints";
 import { request } from "../api.ts";
 import { readArtworkPreview, type ArtworkPreviewWidth } from "../artworkPreview.ts";
 import { queueArtwork } from "../cardArtworkPreload.ts";
@@ -72,6 +73,7 @@ export function warmLobbyPrints(room: string, guest: string, tabletop = true) {
   const controller = new AbortController();
   const { signal } = controller;
   let cancel: (() => void) | undefined;
+  let releasePacks: (() => void) | undefined;
   warming?.release();
   window.clearTimeout(expiry);
   const scope = JSON.stringify([room, guest]);
@@ -80,15 +82,18 @@ export function warmLobbyPrints(room: string, guest: string, tabletop = true) {
     warming = undefined;
     controller.abort();
     cancel?.();
+    releasePacks?.();
     expiry = window.setTimeout(() => lobbyPrints.clear(), 60_000);
   } };
   warming = job;
   if (lobbyScope !== scope) lobbyPrints.clear();
   lobbyScope = scope;
-  void request<Preload>("/api/v1/rooms/" + encodeURIComponent(room) + "/artwork/preload", { signal })
+  const path = "/api/v1/rooms/" + encodeURIComponent(room) + "/artwork/preload";
+  void request<Preload>(path, { signal, headers: previewHeaders(tabletop) })
     .then(async result => {
       if (signal.aborted) return;
       const manifest = rendererPreload(result, tabletop);
+      if (tabletop) releasePacks = retainPacks(path, result.sealed);
       // Queue the exact renderer URLs. A new seat need not download an
       // already-authorized revision again, even when readiness toggles.
       cancel = queueArtwork(manifest.originals);

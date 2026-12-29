@@ -14,7 +14,10 @@ import urllib.error
 import urllib.parse
 
 from .request_auth import ORACLE_UUID_RE
-from typing import Any, Literal
+from typing import Any, Literal, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .deck_image_preload import OriginalImage
 
 from quorune.bulk import (
     SCRYFALL_BULK_DATA_URL,
@@ -592,9 +595,10 @@ class CardImageCache:
     async def prefetch(
         self, cards: Iterable[tuple[CardRecord, CardPrinting | None]], *, concurrency: int = 4,
         width: Literal[488, 976] = 488,
-    ) -> None:
+    ) -> dict[OriginalImage, Path]:
         from .deck_image_preload import OriginalImage, original_images
 
+        prepared: dict[OriginalImage, Path] = {}
         front = {}
         alternate = {}
         for card, printing in cards:
@@ -609,14 +613,14 @@ class CardImageCache:
             size = "png" if width == 976 else "normal"
             async with self._prefetch_slots:
                 try:
-                    await self.get_preview(
+                    prepared[image], _ = await self.get_preview(
                         oracle, face=image.face, size=size, width=width, printing=image.printing,
                         token_name=image.token_name, token_art=image.token_art,
                     )
                 except (KeyError, ValueError, OSError):
                     if image.printing is not None:
                         try:
-                            await self.get_preview(oracle, face=image.face, size=size, width=width)
+                            prepared[image], _ = await self.get_preview(oracle, face=image.face, size=size, width=width)
                         except (KeyError, ValueError, OSError):
                             return
 
@@ -630,3 +634,4 @@ class CardImageCache:
                     await warm(image)
 
             await asyncio.gather(*(worker() for _ in range(min(len(group), max(1, min(concurrency, 8))))))
+        return prepared

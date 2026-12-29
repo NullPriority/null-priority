@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
+from collections import OrderedDict
+from pathlib import Path
 import logging
 import sqlite3
 
@@ -13,9 +14,10 @@ from quorune.deck import DeckDefinition
 from .data import CardImageCache
 from .deck_artwork_media import artwork_preview_webp, preview_cached
 from .deck_artwork_publication import published_preview_revision
-from .deck_image_preload import deck_images, submitted_lists
+from .deck_image_preload import OriginalImage, deck_images, submitted_lists
 from .match_artwork import MatchArtworkStore, room_artwork_decks
 from .room_rules import _deck_review_hash
+from .sealed_prints import SealedPrints
 from .store import ServerStore
 
 
@@ -26,8 +28,9 @@ class RoomArtworkWarmup:
         self.artwork = artwork
         self.catalog = catalog
         self.images = images
-        self._preparing: set[tuple[str, str]] = set()
-        self._warmed: deque[tuple[str, str]] = deque(maxlen=64)
+        self._preparing: dict[tuple[str, str], asyncio.Event] = {}
+        self.sealed = SealedPrints(self.warm_prints) if catalog and images else None
+        self._warmed: OrderedDict[tuple[str, str], dict[OriginalImage, Path]] = OrderedDict()
         self.active: set[str] = set()
         self.encoders = asyncio.Semaphore(2)
 
@@ -58,15 +61,20 @@ class RoomArtworkWarmup:
     async def warm(self, room: str) -> None:
         await asyncio.gather(self._warm_originals(room), self._warm_revisions(room))
 
-    async def warm_prints(self, room: str, deck: DeckDefinition) -> None:
+    async def warm_prints(self, room: str, deck: DeckDefinition, *, wait: bool = False) -> dict[OriginalImage, Path]:
         if self.images is None or self.catalog is None:
-            return
+            return {}
         # A shipped list can already be loading during review. Seat writes
         # and Start must not queue another copy, even for a mirror match.
         key = room, _deck_review_hash(deck)
-        if key in self._preparing or key in self._warmed:
-            return
-        self._preparing.add(key)
+        if key in self._warmed:
+            self._warmed.move_to_end(key)
+            return self._warmed[key]
+        if ready := self._preparing.get(key):
+            if wait:
+                await ready.wait()
+            return self._warmed.get(key, {})
+        self._preparing[key] = asyncio.Event()
         try:
             lookup = asyncio.create_task(asyncio.to_thread(deck_images, self.catalog, deck))
             try:
@@ -75,12 +83,18 @@ class RoomArtworkWarmup:
                 # Finish using the catalog before the runtime closes it.
                 await asyncio.gather(lookup, return_exceptions=True)
                 raise
-            await self.images.prefetch(cards, width=976)
-            self._warmed.append(key)
+            # Share the completed renderer paths with the encryption worker.
+            # A second deck scan and one lookup per card would delay warm lobbies.
+            paths = await self.images.prefetch(cards, width=976)
+            self._warmed[key] = paths
+            if len(self._warmed) > 64:
+                self._warmed.popitem(last=False)
+            return paths
         except (sqlite3.DatabaseError, OSError, ValueError, KeyError):
             logging.getLogger(__name__).warning("Skipping unavailable original prints")
+            return {}
         finally:
-            self._preparing.discard(key)
+            self._preparing.pop(key).set()
 
     async def _warm_originals(self, room: str) -> None:
         if self.images is None or self.catalog is None:
