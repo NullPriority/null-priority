@@ -79,7 +79,7 @@ def _seat(db, store, owner, active, checked, now, catalog_hash):
 
 
 def _retire(db, saved, now):
-    if saved.result or saved.game_status not in (None, "aborted", "corrupt"):
+    if saved.result or saved.game_status not in (None, "aborted"):
         raise StoreConflict("Resume the current duel or settle its outcome first.")
     db.execute("UPDATE rooms SET status='closed' WHERE room_id=? AND status='open' AND game_id IS NULL",
                (saved.room,))
@@ -107,12 +107,17 @@ def _stage(store, owner, token, current, proposed, checked, catalog_hash):
     return roster
 
 
-async def launch(runtime, owner, token, current, proposed, content, catalog_hash):
+async def prepare(runtime, campaign_id, proposed, content):
     lock = proposed["active"]
     if lock["rules"] != content["rules"] or lock["teams"] != {"A": "A", "B": "B"}:
         raise StoreConflict("The locked chapter uses a different duel preset.")
-    checked = await asyncio.gather(*(check(runtime, content, lock["decks"][seat], current.campaign_id)
-                                     for seat in "AB"))
+    return await asyncio.gather(*(check(runtime, content, lock["decks"][seat], campaign_id) for seat in "AB"))
+
+
+async def launch(runtime, owner, token, current, proposed, content, catalog_hash, *, checked=None):
+    lock = proposed["active"]
+    if checked is None:
+        checked = await prepare(runtime, current.campaign_id, proposed, content)
     room, hero, rival, bot = await asyncio.to_thread(
         _stage, runtime.store, owner, token, current, proposed, checked, catalog_hash,
     )

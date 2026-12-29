@@ -113,6 +113,7 @@ from .guided_practice import GuidedPracticeService
 from .lesson_checkpoints import fork_lesson
 from .practice import lesson_for_room, owned_tutorial_status, practice_game_view
 from .practice_routes import prepare_first_duel, register_practice_routes
+from .store_errors import CardSnapshotUnavailable
 from .practice_seat import attach_practice_runner
 from .account_email import EmailSettings
 from .discord_auth import DiscordOAuthSettings
@@ -918,11 +919,13 @@ class ServerRuntime:
         await asyncio.to_thread(self.store.leave_game_room, game_id, guest_id)
 
     async def abandon_game(
-        self, game_id: str, reason: str, *, admit: Callable[[], object],
+        self, game_id: str, reason: str, *, admit: Callable[[], object], missing_catalog_restart: bool = False,
     ) -> None:
         try:
             actor = await self.actor(game_id)
-        except GameRulesBuildRequired:
+        except (GameRulesBuildRequired, CardSnapshotUnavailable) as exc:
+            if isinstance(exc, CardSnapshotUnavailable) and not missing_catalog_restart:
+                raise
             async with self._game_load_scope(game_id):
                 admit()
                 row = self.store.game_row(game_id)
@@ -964,7 +967,7 @@ class ServerRuntime:
         if not path.is_file():
             path = self.settings.card_snapshot_dir / "reviewed" / path.name
         if not path.is_file():
-            raise ValueError(
+            raise CardSnapshotUnavailable(
                 "The card-database snapshot required by this Game Record is unavailable"
             )
         database = CardDatabase(path)

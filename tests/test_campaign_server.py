@@ -233,6 +233,73 @@ class BrowserCampaignTests(TestCase):
         with self.client.app.state.runtime.store._connection() as db:
             self.assertEqual(1, db.execute("SELECT count(*) FROM campaign_encounters").fetchone()[0])
 
+    def test_recheck_missing_pinned_catalog_before_retiring_exact_encounter(self):
+        first = self.change(self.empty, "new", starter="host")
+        active = self.change(first, "commit", choice_id="practice")
+        with self.client.app.state.runtime.store._connection(write=True) as db:
+            db.execute("UPDATE campaign_saves SET catalog_hash='old-review' WHERE current=1")
+        self.reconnect()
+        runtime = self.client.app.state.runtime
+        game_id = active["game_id"]
+        old = runtime.store.game_row(game_id)
+        # A retained version can still be opened. A user cannot force a new
+        # deal merely by requesting restart against a more recent catalog.
+        self.assertEqual("playing", self.change(active, "resume", restart=True)["status"])
+        self.assertEqual(old["game_id"], self.change(active, "sync")["game_id"])
+        self.reconnect()
+        runtime = self.client.app.state.runtime
+        unavailable = "0" * 64
+        def lost_snapshot(_):
+            return runtime._retained_card_database(unavailable)
+        with patch.object(runtime, "_database_for_game", side_effect=lost_snapshot):
+            stuck = self.change(active, "sync")
+            self.assertEqual("interrupted", stuck["status"])
+            self.assertIn("catalog", stuck["issue"])
+            with patch("server.campaign_match.prepare", side_effect=ValueError("Unavailable card")):
+                self.change(active, "resume", restart=True, expected=409)
+            self.assertEqual("active", runtime.store.game_row(game_id)["status"])
+            # A different storage error is not permission to discard the old record.
+            with patch.object(runtime, "_database_for_game", side_effect=ValueError("Malformed manifest")):
+                self.change(active, "resume", restart=True, expected=409)
+            self.assertEqual("active", runtime.store.game_row(game_id)["status"])
+            recovered = self.change(active, "resume", restart=True)
+        self.assertNotEqual(game_id, recovered["game_id"])
+        self.assertEqual("aborted", runtime.store.game_row(game_id)["status"])
+        self.assertEqual(active["state"], recovered["state"])
+        with runtime.store._connection() as db:
+            specs = db.execute("SELECT specification FROM campaign_encounters ORDER BY rowid").fetchall()
+            self.assertEqual(2, len(specs))
+            self.assertEqual(specs[0][0], specs[1][0])
+
+    def test_resume_cannot_advance_a_newer_encounter_while_waiting(self):
+        from dataclasses import replace
+        from server import campaign_store as saves
+        from server.campaign_service import CampaignService
+        current = saves.Save("chapter", 7, {"active": {"id": "one"}}, "version", "catalog",
+                             "room", "game", "paused", rules=saves.RULES)
+        runtime = self.client.app.state.runtime
+        service = CampaignService(runtime)
+        for different in (replace(current, revision=8), replace(current, campaign_id="other"),
+                          replace(current, room="other"), replace(current, game="other")):
+            with (patch.object(service, "_match_status", return_value="Technical pause"),
+                  patch.object(service, "_retire", new_callable=AsyncMock) as retire,
+                  patch("server.campaign_service.saves.read", return_value=different),
+                  patch("server.campaign_match.prepare", return_value=[])):
+                with self.assertRaises(saves.StoreConflict):
+                    self.client.portal.call(service._reconcile, current, "owner", "token",
+                                            {"op": "resume", "restart": True}, {}, "catalog")
+                retire.assert_not_awaited()
+        with (patch.object(service, "_match_status", return_value="Technical pause"),
+              patch.object(service, "_retire", new_callable=AsyncMock) as retire,
+              patch("server.campaign_match.prepare", return_value=[]),
+              patch("server.campaign_match.launch", new_callable=AsyncMock) as launch,
+              patch("server.campaign_service.saves.read", side_effect=[current, replace(current, revision=8)])):
+            with self.assertRaises(saves.StoreConflict):
+                self.client.portal.call(service._reconcile, current, "owner", "token",
+                                        {"op": "resume", "restart": True}, {}, "catalog")
+            retire.assert_awaited_once()
+            launch.assert_not_awaited()
+
     def test_failed_launch_preserves_frozen_spec_and_resumes_once(self):
         first = self.change(self.empty, "new", starter="host")
         runtime = self.client.app.state.runtime

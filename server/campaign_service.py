@@ -16,7 +16,7 @@ from . import campaign_state as chapter
 from . import campaign_store as saves
 from .game_stream_routes import GameRulesBuildRequired
 from .store import require_session
-from .store_errors import StoreConflict
+from .store_errors import CardSnapshotUnavailable, StoreConflict
 
 
 def _require_action(action, required, optional=()):
@@ -81,9 +81,9 @@ class CampaignService:
 
     @staticmethod
     def _view(current, content, fingerprint, issue=None):
-        if not issue and current.catalog_hash and current.catalog_hash != fingerprint and not current.result:
+        if not issue and current.catalog_hash and current.catalog_hash != fingerprint and not current.game:
             issue = "The catalog changed. Review the same cards under the installed catalog to continue."
-        if not issue and current.game_status in ("aborted", "corrupt"):
+        if not issue and current.game_status == "aborted":
             issue = "The duel was interrupted. Resume from the same encounter without spending the expedition."
         result = _payload(current, issue=issue)
         result["state"] = chapter.view(current.state, content) if current.state else None
@@ -139,6 +139,14 @@ class CampaignService:
         await asyncio.to_thread(_store_progress, self.store, owner, token, current, proposed, fingerprint)
         return None
 
+    async def _refresh(self, original, owner, token):
+        """The game result may change while we wait. It must still be the same game and save."""
+        updated = await asyncio.to_thread(saves.read, self.store, owner, token)
+        updated.check(original.campaign_id, original.revision)
+        if (updated.room, updated.game) != (original.room, original.game):
+            raise StoreConflict("The active encounter changed. Reopen the campaign.")
+        return updated
+
     async def _reconcile(self, current, owner, token, action, content, fingerprint):
         restart = action.get("restart", False)
         changed = current.catalog_hash != fingerprint
@@ -151,20 +159,18 @@ class CampaignService:
             return None
         if current.rules != saves.RULES:
             raise StoreConflict("This encounter needs its original duel rules. Your save is unchanged.")
-        if current.game and not current.result and current.game_status not in ("aborted", "corrupt"):
+        needs_retirement = False
+        if current.game and not current.result and current.game_status != "aborted":
             issue = await self._match_status(current, owner, token)
-            current = await asyncio.to_thread(saves.read, self.store, owner, token)
+            current = await self._refresh(current, owner, token)
             if not current.result and current.game_status == "complete":
                 raise StoreConflict("This finished game needs its result recovered. It cannot be replayed.")
             if not current.result:
-                if not issue and not changed:
-                    return None
-                if not restart:
+                # Keep using the match's pinned catalog whenever it can still
+                # be opened. A new installed catalog is not a reason to abort.
+                if not issue or not restart:
                     return issue
-                # A live player cannot reset the deal at will. This path is
-                # limited to technical failures or a changed install.
-                await self._retire(current, owner, token)
-                current = await asyncio.to_thread(saves.read, self.store, owner, token)
+                needs_retirement = current.game_status != "aborted"
         if current.result:
             await asyncio.to_thread(saves.settle, self.store, owner, token, current, content)
             return None
@@ -172,10 +178,17 @@ class CampaignService:
             return None
         if (changed or current.game) and not restart:
             raise StoreConflict("Confirm the restart from the locked encounter.")
-        if changed:
-            await self._recheck(current, content)
         async with self._admissions:
-            await matches.launch(self.runtime, owner, token, current, deepcopy(current.state), content, fingerprint)
+            if changed:
+                await self._recheck(current, content)
+            checked = await matches.prepare(self.runtime, current.campaign_id, current.state, content)
+            if needs_retirement:
+                await self._retire(current, owner, token)
+                current = await self._refresh(current, owner, token)
+                if current.result or current.game_status != "aborted":
+                    raise StoreConflict("The game changed before the restart. Check its outcome.")
+            await matches.launch(self.runtime, owner, token, current, deepcopy(current.state), content,
+                                 fingerprint, checked=checked)
         return None
 
     async def _recheck(self, current, content):
@@ -191,6 +204,8 @@ class CampaignService:
     async def _match_status(self, current, owner, token):
         try:
             life = await self.runtime.game_summary(current.game, owner, token=token)
+        except CardSnapshotUnavailable:
+            return "The earlier card catalog is unavailable. Review both decks to restart this encounter."
         except GameRulesBuildRequired:
             return "The game rules changed. Restart this encounter with the same decks and seed."
         if life["status"] == "paused":
@@ -209,4 +224,5 @@ class CampaignService:
                     AND g.game_id=? AND g.status IN ('active','paused')
                 """, (owner, current.campaign_id, current.revision, current.game)).fetchone():
                     raise StoreConflict("This encounter has already changed.")
-        await self.runtime.abandon_game(current.game, "Restart interrupted campaign encounter", admit=admit)
+        await self.runtime.abandon_game(current.game, "Restart interrupted campaign encounter",
+                                        admit=admit, missing_catalog_restart=True)
