@@ -568,8 +568,10 @@ def _apply_declared_spell_wrappers(
         if 'X' not in symbols:
             selected = _cast_locked_draw_life_compiler(selected)
     if is_spell:
+        from .dual_opponent_offering_templates import dual_opponent_offering_spell_compiler
         from .legendary_sorcery_damage import legendary_sorcery_reanimate_destroy_compiler
         from .ordered_graveyard_reanimation_templates import compile_ordered_graveyard_reanimation
+        selected = dual_opponent_offering_spell_compiler(selected)
         selected = legendary_sorcery_reanimate_destroy_compiler(selected, record=record)
         selected = partial(compile_ordered_graveyard_reanimation, fallback=selected)
     return selected

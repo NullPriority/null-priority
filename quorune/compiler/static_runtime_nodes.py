@@ -148,6 +148,14 @@ def static_runtime_node(
             capability_registry=capability_registry, capability_profile=capability_profile,
             residuals=residuals,
         )
+    if not source_is_class and card_types.intersection(permanent_card_types):
+        from .hand_zone_cycling_grant_templates import compile_hand_zone_cycling_grant_nodes
+        if cycling_grant := compile_hand_zone_cycling_grant_nodes(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, source_is_permanent=True,
+        ):
+            return cycling_grant[0] if isinstance(cycling_grant, tuple) else cycling_grant
     from .devotion_templates import fixed_devotion_increase_handler
     from .token_templates import static_token_creation_replacement_handler
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE

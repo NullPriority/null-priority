@@ -3,6 +3,74 @@
     {
       "applicability": {
         "exclusions": [
+          "other card types",
+          "target announcements",
+          "exile effects"
+        ],
+        "inputs": [
+          "the resolving controller's chosen represented permanent type"
+        ],
+        "outputs": [
+          "one current battlefield query and simultaneous destruction"
+        ],
+        "summary": "Choose artifact or enchantment during resolution and destroy all matching current permanents through the ordinary simultaneous destruction owner."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.fixed_set"
+      ],
+      "dependency_fail_closed_rationale": "The compiler and stored payload validator require the complete typed choice and result.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.chosen_type_set",
+      "implementation_components": [
+        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_choice",
+        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_result",
+        "quorune.semantic_choices.scalar.ChooseOptionHandler"
+      ],
+      "implementation_mutation_rationale": "Using the artifact filter for the second actual choice leaves the selected enchantment in play.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "multiplayer_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "negative_tests": [
+        "test_original_and_separate_choices_have_exact_owned_shapes",
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "official_rules": [
+        "205.2a",
+        "608.2c",
+        "608.2d",
+        "701.8a"
+      ],
+      "positive_tests": [
+        "test_original_and_separate_choices_have_exact_owned_shapes",
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Noncombat, prevented or permanent damage, other source incarnations, and mismatched current control or mana value"
         ],
         "inputs": [
@@ -8536,6 +8604,100 @@
         "test_actual_targeted_nonland_phase_batch_life_lock_and_next_turn_replay",
         "test_illegal_sole_opponent_stops_resolution_and_exile",
         "test_skipped_untap_preserves_phasing_after_next_turn_protection_ends"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-cast entries",
+          "departed opponent targets",
+          "nearby unsupported wordings"
+        ],
+        "inputs": [
+          "cast-entry trigger with target opponent",
+          "target revalidation at resolution"
+        ],
+        "outputs": [
+          "scheduled extra turn for target opponent plus player/planeswalker protection fragment until controller's next turn"
+        ],
+        "summary": "On cast entry, grant target opponent an extra turn after this one and grant yourself and planeswalkers you control protection from that player until your next turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "turn.extra.fixed_after_current",
+        "trigger.condition.source_entry_cast",
+        "protection.typed.debt",
+        "target.revalidate_resolution",
+        "continuous.resolution.until_controller_next_turn"
+      ],
+      "dependency_fail_closed_rationale": "Requires fixed extra turn, source-entry cast condition, protection debt, target revalidation, and until-next-turn expiry authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "protection.player_and_planeswalkers.opponent_with_extra_turn_until_next_turn",
+      "implementation_components": [
+        "quorune.compiler.extra_turn_player_protection_templates.extra_turn_player_protection_effect_template",
+        "quorune.compiler.extra_turn_player_protection_templates.cast_entry_extra_turn_player_protection_template",
+        "quorune.compiler.extra_turn_player_protection_templates.extra_turn_player_protection_trigger_template",
+        "quorune.rules.extra_turn_player_protection.opponent_target_schema",
+        "quorune.rules.extra_turn_player_protection.extra_turn_player_protection_effects",
+        "quorune.rules.extra_turn_player_protection.extra_turn_player_protection_node_capabilities",
+        "quorune.rules.extra_turn_player_protection.extra_turn_player_protection_runtime_dependencies",
+        "quorune.rules.extra_turn_player_protection.grant_protection_from_player_until_next_turn",
+        "quorune.rules.extra_turn_player_protection.apply_extra_turn_and_player_protection",
+        "quorune.rules.extra_turn_player_protection.protection_from_player_verdict_for_player",
+        "quorune.rules.extra_turn_player_protection.protection_from_player_damage_verdict_for_player"
+      ],
+      "implementation_mutation_rationale": "Validation mutations and departed-turn expiry invariants fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_extra_turn_player_protection.ExtraTurnPlayerProtectionTests.test_validation_mutations_and_departed_turn_expiry"
+      ],
+      "multiplayer_tests": [
+        "tests.test_extra_turn_player_protection.ExtraTurnPlayerProtectionTests.test_multiplayer_overlapping_grants_privacy_and_replay_roundtrip"
+      ],
+      "negative_tests": [
+        "tests.test_extra_turn_player_protection.ExtraTurnPlayerProtectionTests.test_compiler_template_matches_exact_and_rejects_nearby_wordings",
+        "tests.test_extra_turn_player_protection.ExtraTurnPlayerProtectionTests.test_validation_mutations_and_departed_turn_expiry"
+      ],
+      "official_rules": [
+        "400.7",
+        "500.7",
+        "603.4",
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "611.2a",
+        "611.2c",
+        "613.10",
+        "702.16b",
+        "702.16c",
+        "702.16e",
+        "702.16j",
+        "702.16k",
+        "800.4m"
+      ],
+      "positive_tests": [
+        "tests.test_extra_turn_player_protection.ExtraTurnPlayerProtectionTests.test_cast_entry_grants_extra_turn_and_protection_and_skips_noncast_entry"
+      ],
+      "privacy_tests": [
+        "tests.test_extra_turn_player_protection.ExtraTurnPlayerProtectionTests.test_multiplayer_overlapping_grants_privacy_and_replay_roundtrip"
+      ],
+      "replay_tests": [
+        "tests.test_extra_turn_player_protection.ExtraTurnPlayerProtectionTests.test_multiplayer_overlapping_grants_privacy_and_replay_roundtrip"
       ],
       "required_evidence": [
         "positive",
@@ -71682,6 +71844,148 @@
       ],
       "replay_tests": [
         "test_unstable_experiment_connive_land_no_counter_p2_sb_198"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.untap.all_creatures_optional_end_combat and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b38_all_cards_exact_with_caps, test_p2_wire_b38_fail_closed_missing_cap_and_none, test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.untap.all_creatures_optional_end_combat (P2_wire_b38_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.untap.all_creatures",
+        "turn.end_combat"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (permanent.untap.all_creatures, turn.end_combat) are trusted and Hub-verified fail-closed gates passed in P2_wire_b38_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.untap.all_creatures_optional_end_combat",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sb_2",
+        "quorune.rules.p2_b38.resolve_merciful_mandate"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b38_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b38_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "701.26a",
+        "725.2"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b38_all_cards_exact_with_caps",
+        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b38_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b38_all_cards_exact_with_caps",
+        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.up_to_x_targets_counter_flying_draw and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_36_all_cards_exact_with_caps, test_p2_wire_sa_36_fail_closed_without_caps_or_none, test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.up_to_x_targets_counter_flying_draw (P2_wire_sa_36_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.block.flying",
+        "counter.producer.fixed_effect",
+        "target.revalidate_resolution",
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (combat.block.flying, counter.producer.fixed_effect, target.revalidate_resolution, zone.draw.library_to_hand) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_36_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.up_to_x_targets_counter_flying_draw",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sa_29_42",
+        "quorune.rules.p2_sa_36.RunThePlayResult",
+        "quorune.rules.p2_sa_36.resolve_run_the_play_spell"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_36_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_36_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "107.3a",
+        "115.1",
+        "115.1a",
+        "121.1",
+        "122.1a",
+        "608.2c",
+        "702.9"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_36_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
       ],
       "required_evidence": [
         "positive",

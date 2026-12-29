@@ -3,148 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by spell.untap.all_creatures_optional_end_combat and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b38_all_cards_exact_with_caps, test_p2_wire_b38_fail_closed_missing_cap_and_none, test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match."
-        ],
-        "summary": "Hub-verified P2 wiring capability spell.untap.all_creatures_optional_end_combat (P2_wire_b38_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.untap.all_creatures",
-        "turn.end_combat"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (permanent.untap.all_creatures, turn.end_combat) are trusted and Hub-verified fail-closed gates passed in P2_wire_b38_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.untap.all_creatures_optional_end_combat",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_2",
-        "quorune.rules.p2_b38.resolve_merciful_mandate"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b38_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b38_fail_closed_missing_cap_and_none"
-      ],
-      "official_rules": [
-        "701.26a",
-        "725.2"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b38_all_cards_exact_with_caps",
-        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b38_fail_closed_missing_cap_and_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b38_all_cards_exact_with_caps",
-        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by spell.up_to_x_targets_counter_flying_draw and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_36_all_cards_exact_with_caps, test_p2_wire_sa_36_fail_closed_without_caps_or_none, test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw."
-        ],
-        "summary": "Hub-verified P2 wiring capability spell.up_to_x_targets_counter_flying_draw (P2_wire_sa_36_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.block.flying",
-        "counter.producer.fixed_effect",
-        "target.revalidate_resolution",
-        "zone.draw.library_to_hand"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.block.flying, counter.producer.fixed_effect, target.revalidate_resolution, zone.draw.library_to_hand) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_36_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.up_to_x_targets_counter_flying_draw",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_29_42",
-        "quorune.rules.p2_sa_36.RunThePlayResult",
-        "quorune.rules.p2_sa_36.resolve_run_the_play_spell"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_36_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_36_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "107.3a",
-        "115.1",
-        "115.1a",
-        "121.1",
-        "122.1a",
-        "608.2c",
-        "702.9"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_36_all_cards_exact_with_caps",
-        "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_36_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_36_all_cards_exact_with_caps",
-        "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -3840,6 +3698,97 @@
       "replay_tests": [
         "test_original_creature_uses_owner_upkeep_and_any_last_counter_removal",
         "test_countered_second_cast_still_copies_x_and_keeps_the_same_target"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "multi-target or untargeted items",
+          "non-permanent/non-player targets",
+          "non-hand entries when gated",
+          "copy prohibitions"
+        ],
+        "inputs": [
+          "live single-target stack item (optional hand-cast entry condition)",
+          "ordered target list for copies"
+        ],
+        "outputs": [
+          "materialized spell/ability copies replacing every target slot with each other legal receiver"
+        ],
+        "summary": "Copy a live stack spell or ability that targets only a single permanent or player once for each other legal permanent or player target in chosen order, keeping the original last."
+      },
+      "blockers": [],
+      "dependencies": [
+        "target.revalidate_resolution",
+        "trigger.event.normalized_target_announcement",
+        "trigger.condition.source_entry_cast",
+        "trigger.condition.source_entry_cast_hand"
+      ],
+      "dependency_fail_closed_rationale": "Requires target revalidation, normalized target announcement, and source-entry cast/hand conditions.",
+      "dependency_fail_closed_status": "passed",
+      "id": "stack.copy.single_target_all_others",
+      "implementation_components": [
+        "quorune.compiler.copy_single_target_all_others_templates.copy_single_target_all_others_template",
+        "quorune.compiler.copy_single_target_all_others_templates.copy_single_target_all_others_entry_template",
+        "quorune.rules.copy_single_target_all_others.CopySingleTargetAllOthersResult",
+        "quorune.rules.copy_single_target_all_others.target_schema",
+        "quorune.rules.copy_single_target_all_others.effect_spec",
+        "quorune.rules.copy_single_target_all_others.parse_effect",
+        "quorune.rules.copy_single_target_all_others.node_capabilities",
+        "quorune.rules.copy_single_target_all_others.runtime_dependencies",
+        "quorune.rules.copy_single_target_all_others.enumerate_other_legal_targets",
+        "quorune.rules.copy_single_target_all_others.validate_copy_order",
+        "quorune.rules.copy_single_target_all_others.resolve_copy_single_target_all_others",
+        "quorune.rules.copy_single_target_all_others.materialize_copy_single_target_all_others",
+        "quorune.rules.copy_single_target_all_others.prepare_copy_single_target_all_others",
+        "quorune.rules.copy_single_target_all_others.complete_copy_single_target_all_others"
+      ],
+      "implementation_mutation_rationale": "Program/spec invariants, hand-cast receipt checks, and illegal-target rejections fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersEngineTests.test_hexproof_shroud_and_protection_respect_copy_controller"
+      ],
+      "multiplayer_tests": [
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersEngineTests.test_multiplayer_rollback_privacy_replay_and_copy_prohibited"
+      ],
+      "negative_tests": [
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersUnitTests.test_template_compilation_and_negative_wordings_copy_single_target_all_others",
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersUnitTests.test_hand_cast_receipt_validation",
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersEngineTests.test_negative_multi_target_untargeted_non_permanent_and_nonhand_entries"
+      ],
+      "official_rules": [
+        "115.5",
+        "115.9c",
+        "603.4",
+        "608.2",
+        "707.10"
+      ],
+      "positive_tests": [
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersUnitTests.test_semantic_choice_prepare_and_complete",
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersEngineTests.test_positive_spell_copies_all_other_targets_ordered_original_last",
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersEngineTests.test_positive_activated_ability_copies_all_other_targets",
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersEngineTests.test_positive_repeated_same_target_spell_replaces_every_slot"
+      ],
+      "privacy_tests": [
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersEngineTests.test_multiplayer_rollback_privacy_replay_and_copy_prohibited"
+      ],
+      "replay_tests": [
+        "tests.test_copy_single_target_all_others.CopySingleTargetAllOthersEngineTests.test_multiplayer_rollback_privacy_replay_and_copy_prohibited"
       ],
       "required_evidence": [
         "positive",
@@ -15777,6 +15726,95 @@
     {
       "applicability": {
         "exclusions": [
+          "non-cast entries or casts by another player",
+          "non-permanent or non-cycling cards"
+        ],
+        "inputs": [
+          "cast-entry trigger with controller check",
+          "zero or more target graveyard permanent cards with cycling"
+        ],
+        "outputs": [
+          "revalidated batch return to battlefield under destination replacement"
+        ],
+        "summary": "On cast entry, return any number of target permanent cards with cycling from the controller's graveyard to the battlefield."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.condition.source_entry_cast",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires source-entry cast condition, target revalidation, and destination replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "target.graveyard.any_number_cycling_permanents_return_battlefield",
+      "implementation_components": [
+        "quorune.compiler.cycling_gy_batch_return_templates.oracle_text_has_cycling_ability",
+        "quorune.compiler.cycling_gy_batch_return_templates.cycling_gy_batch_return_body_template",
+        "quorune.compiler.cycling_gy_batch_return_templates.cycling_gy_batch_return_template",
+        "quorune.compiler.cycling_gy_batch_return_templates.cycling_gy_batch_return_trigger_template",
+        "quorune.rules.cycling_gy_batch_return.CyclingGyBatchReturnSpec",
+        "quorune.rules.cycling_gy_batch_return.cycling_gy_batch_return_target_schema",
+        "quorune.rules.cycling_gy_batch_return.cycling_gy_batch_return_effect",
+        "quorune.rules.cycling_gy_batch_return.parse_cycling_gy_batch_return_effect",
+        "quorune.rules.cycling_gy_batch_return.cycling_gy_batch_return_node_capabilities",
+        "quorune.rules.cycling_gy_batch_return.cycling_gy_batch_return_runtime_dependencies",
+        "quorune.rules.cycling_gy_batch_return.eligible_cycling_permanent_graveyard_cards",
+        "quorune.rules.cycling_gy_batch_return.resolve_cycling_gy_batch_return",
+        "quorune.rules.cycling_gy_batch_return.prepare_cycling_gy_batch_return",
+        "quorune.rules.cycling_gy_batch_return.complete_cycling_gy_batch_return"
+      ],
+      "implementation_mutation_rationale": "Program, spec, and illegal-target validations fail closed with full rollback.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnEngineTests.test_partial_fizzle_and_full_fizzle_on_revalidation"
+      ],
+      "multiplayer_tests": [
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnEngineTests.test_multiplayer_privacy_and_replay"
+      ],
+      "negative_tests": [
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnUnitTests.test_template_compilation_and_negative_wordings_cycling_gy_batch_return",
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnEngineTests.test_negative_not_cast_and_cast_by_other_player_are_noops",
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnEngineTests.test_negative_illegal_targets_rejected_with_full_rollback"
+      ],
+      "official_rules": [
+        "115.1",
+        "400.3",
+        "400.7",
+        "603.4",
+        "608.2b",
+        "608.2c",
+        "614.1a",
+        "702.29"
+      ],
+      "positive_tests": [
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnUnitTests.test_cycling_ability_text_precision",
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnEngineTests.test_positive_zero_and_multi_targets_including_landcycling"
+      ],
+      "privacy_tests": [
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnEngineTests.test_multiplayer_privacy_and_replay"
+      ],
+      "replay_tests": [
+        "tests.test_cycling_gy_batch_return.CyclingGyBatchReturnEngineTests.test_multiplayer_privacy_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Nonlands, other arrivals, previous turns, stale incarnations, and different entry instructions"
         ],
         "inputs": [
@@ -15833,6 +15871,92 @@
         "negative",
         "interaction",
         "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "cards from battlefield, hand, or previous turns",
+          "own graveyard",
+          "disallowed card types"
+        ],
+        "inputs": [
+          "end-step trigger with target in opponent graveyard",
+          "turn-history library_arrival_this_turn qualification"
+        ],
+        "outputs": [
+          "canonical battlefield reanimation under trigger controller while preserving card ownership"
+        ],
+        "summary": "At the beginning of your end step, target a permanent card of specified types in an opponent's graveyard put there from their library this turn and put it onto the battlefield under your control."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.reanimate.fixed_target",
+        "target.revalidate_resolution",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Requires fixed-target reanimation, resolution target revalidation, and APNAP trigger placement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "target.graveyard.opponent_current_turn_library_arrival",
+      "implementation_components": [
+        "quorune.compiler.opponent_gy_library_reanimate_templates.parse_permanent_card_types_phrase",
+        "quorune.compiler.opponent_gy_library_reanimate_templates.opponent_gy_library_reanimate_body",
+        "quorune.compiler.opponent_gy_library_reanimate_templates.opponent_gy_library_reanimate_template",
+        "quorune.compiler.opponent_gy_library_reanimate_templates.opponent_gy_library_reanimate_trigger_template",
+        "quorune.rules.opponent_gy_library_reanimate.OpponentGyLibraryReanimateResult",
+        "quorune.rules.opponent_gy_library_reanimate.opponent_gy_library_reanimate_target_schema",
+        "quorune.rules.opponent_gy_library_reanimate.opponent_gy_library_reanimate_effect",
+        "quorune.rules.opponent_gy_library_reanimate.eligible_opponent_gy_library_targets",
+        "quorune.rules.opponent_gy_library_reanimate.resolve_opponent_gy_library_reanimate",
+        "quorune.rules.opponent_gy_library_reanimate.node_dependencies",
+        "quorune.rules.opponent_gy_library_reanimate.runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Schema, effect, owner-relation, or type-list mutations fail closed; changed incarnations fizzle cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateEngineTests.test_left_graveyard_and_changed_incarnation_fizzle_cleanly"
+      ],
+      "multiplayer_tests": [
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateEngineTests.test_multiplayer_control_owner_preservation_replay_and_privacy"
+      ],
+      "negative_tests": [
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateUnitTests.test_negative_nearby_wordings_fail_closed_opponent_gy_library_reanimate",
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateEngineTests.test_left_graveyard_and_changed_incarnation_fizzle_cleanly"
+      ],
+      "official_rules": [
+        "110.2",
+        "115.1a",
+        "400.7",
+        "603.3d",
+        "608.2b",
+        "608.2c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateUnitTests.test_template_compilation_and_type_generalization",
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateUnitTests.test_pinned_record_end_step_clause_matches_template",
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateEngineTests.test_mill_and_surveil_are_legal_while_battlefield_hand_previous_turn_own_gy_and_wrong_type_are_not"
+      ],
+      "privacy_tests": [
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateEngineTests.test_multiplayer_control_owner_preservation_replay_and_privacy"
+      ],
+      "replay_tests": [
+        "tests.test_opponent_gy_library_reanimate.OpponentGyLibraryReanimateEngineTests.test_multiplayer_control_owner_preservation_replay_and_privacy"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
         "replay"
       ],
       "status": "trusted",
@@ -48195,6 +48319,98 @@
     {
       "applicability": {
         "exclusions": [
+          "zero matching permanents (clean no-op)",
+          "uninvolved seats"
+        ],
+        "inputs": [
+          "combat-damage-to-player trigger",
+          "affected player choice to sacrifice or decline"
+        ],
+        "outputs": [
+          "sacrifice (respecting destination replacement) avoiding life loss, or dynamic life loss count"
+        ],
+        "summary": "On combat damage to a player, that player may sacrifice a permanent of the specified type; otherwise they lose life equal to the number of matching permanents they control at resolution."
+      },
+      "blockers": [],
+      "dependencies": [
+        "choice.affected_player.fixed_sacrifice",
+        "life.change.effect",
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires affected-player sacrifice choice, life-change, damage event, APNAP placement, and destination replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.combat_damage.player_dynamic_punisher_sacrifice",
+      "implementation_components": [
+        "quorune.compiler.dynamic_punisher_sacrifice_templates.dynamic_punisher_sacrifice_body_template",
+        "quorune.compiler.dynamic_punisher_sacrifice_templates.dynamic_punisher_sacrifice_template",
+        "quorune.compiler.dynamic_punisher_sacrifice_templates.dynamic_punisher_sacrifice_trigger_template",
+        "quorune.rules.dynamic_punisher_sacrifice.DynamicPunisherSacrificeSpec",
+        "quorune.rules.dynamic_punisher_sacrifice.dynamic_punisher_sacrifice_effect",
+        "quorune.rules.dynamic_punisher_sacrifice.parse_dynamic_punisher_sacrifice_effect",
+        "quorune.rules.dynamic_punisher_sacrifice.dynamic_punisher_sacrifice_node_capabilities",
+        "quorune.rules.dynamic_punisher_sacrifice.dynamic_punisher_sacrifice_runtime_dependencies",
+        "quorune.rules.dynamic_punisher_sacrifice.resolve_dynamic_punisher_sacrifice",
+        "quorune.rules.dynamic_punisher_sacrifice.prepare_dynamic_punisher_sacrifice",
+        "quorune.rules.dynamic_punisher_sacrifice.complete_dynamic_punisher_sacrifice"
+      ],
+      "implementation_mutation_rationale": "Spec invariants, wrong actor, and invalid selections fail closed with unchanged state hash.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_cant_sacrifice_still_counts_for_life_loss",
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_destination_replacement_still_counts_as_sacrifice"
+      ],
+      "multiplayer_tests": [
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_multiplayer_stolen_creature_and_uninvolved_seat_isolation"
+      ],
+      "negative_tests": [
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeUnitTests.test_template_compilation_generalization_and_negative_wordings_dynamic_punisher_sacrifice",
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_zero_creatures_path_is_clean_noop",
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_wrong_actor_invalid_selection_rollback_privacy_and_replay_dynamic_punisher_sacrifice"
+      ],
+      "official_rules": [
+        "118.12",
+        "118.12a",
+        "119.3",
+        "400.7",
+        "510.3a",
+        "603.2",
+        "608.2c",
+        "614.6",
+        "701.17a"
+      ],
+      "positive_tests": [
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeUnitTests.test_oracle_db_text_and_trigger_body_match_dynamic_punisher_sacrifice",
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_sacrifice_path_avoids_all_life_loss",
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_decline_path_loses_life_equal_to_creatures_at_resolution",
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_prepare_and_complete_choice_flow"
+      ],
+      "privacy_tests": [
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_wrong_actor_invalid_selection_rollback_privacy_and_replay_dynamic_punisher_sacrifice"
+      ],
+      "replay_tests": [
+        "tests.test_dynamic_punisher_sacrifice.DynamicPunisherSacrificeEngineTests.test_wrong_actor_invalid_selection_rollback_privacy_and_replay_dynamic_punisher_sacrifice"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -64572,6 +64788,105 @@
     {
       "applicability": {
         "exclusions": [
+          "prevented counter placement",
+          "counter removed before death",
+          "changed object incarnation"
+        ],
+        "inputs": [
+          "end-step trigger targeting an opponent's creature",
+          "counter placement success and incarnation identity"
+        ],
+        "outputs": [
+          "counter placement plus counter-bound death reward grant that triggers life gain and draw for opponents of the dying controller"
+        ],
+        "summary": "At the beginning of your end step, place a named counter on a target opponent's creature and bind a death-reward grant so its controller's opponents gain life and draw when it dies with that counter."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "target.revalidate_resolution",
+        "counter.producer.fixed_effect",
+        "zone.draw.library_to_hand",
+        "life.change.effect",
+        "life.gain.fixed_public_scope"
+      ],
+      "dependency_fail_closed_rationale": "Requires fixed trigger effect, APNAP placement, target revalidation, counter producer, draw, and life-gain authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.end_step.counter_bound_death_reward",
+      "implementation_components": [
+        "quorune.compiler.bounty_counter_death_reward_templates.counter_bound_death_reward_template",
+        "quorune.compiler.bounty_counter_death_reward_templates.counter_bound_death_reward_body_template",
+        "quorune.compiler.bounty_counter_death_reward_templates.counter_bound_death_reward_trigger_template",
+        "quorune.rules.bounty_counter_death_reward.CounterBoundDeathRewardSpec",
+        "quorune.rules.bounty_counter_death_reward.GrantedCounterDeathReward",
+        "quorune.rules.bounty_counter_death_reward.counter_bound_death_reward_effect",
+        "quorune.rules.bounty_counter_death_reward.parse_counter_bound_death_reward_effect",
+        "quorune.rules.bounty_counter_death_reward.counter_bound_death_reward_node_capabilities",
+        "quorune.rules.bounty_counter_death_reward.counter_bound_death_reward_runtime_dependencies",
+        "quorune.rules.bounty_counter_death_reward.resolve_place_counter_grant_death_reward",
+        "quorune.rules.bounty_counter_death_reward.resolve_granted_death_rewards"
+      ],
+      "implementation_mutation_rationale": "Program, spec, and grant-record mutations fail closed with unchanged state hash.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_source_left_battlefield_still_triggers_reward",
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_counter_removed_suppresses_and_expiry_prevents_resurrection",
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_two_resolutions_stack_but_doubled_single_resolution_grants_once",
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_incarnation_change_invalidates_old_grant"
+      ],
+      "multiplayer_tests": [
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_four_player_death_reward_privacy_and_replay",
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_control_change_rewards_opponents_of_dying_controller"
+      ],
+      "negative_tests": [
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardUnitTests.test_template_compilation_generalization_and_negative_wordings_bounty_counter_death_reward",
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_prevented_counter_placement_registers_no_grant",
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_invalid_calls_fail_closed_with_unchanged_state_hash"
+      ],
+      "official_rules": [
+        "101.4",
+        "102.2",
+        "113.8",
+        "119.3",
+        "121.2c",
+        "122.1",
+        "400.7",
+        "603.2",
+        "603.3a",
+        "608.2b",
+        "611.2b",
+        "614.1"
+      ],
+      "positive_tests": [
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardUnitTests.test_oracle_db_record_matches_neutral_template_bounty_counter_death_reward",
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_four_player_death_reward_privacy_and_replay"
+      ],
+      "privacy_tests": [
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_four_player_death_reward_privacy_and_replay"
+      ],
+      "replay_tests": [
+        "tests.test_bounty_counter_death_reward.BountyCounterDeathRewardMultiplayerTests.test_four_player_death_reward_privacy_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -66353,6 +66668,93 @@
     {
       "applicability": {
         "exclusions": [
+          "zero life gained this turn",
+          "controller declining or unable to pay X life"
+        ],
+        "inputs": [
+          "end-step trigger with intervening-if life_gained_this_turn > 0",
+          "optional life payment choice"
+        ],
+        "outputs": [
+          "life payment of X and creation of X/X token subject to token quantity replacements"
+        ],
+        "summary": "At the beginning of your end step, if you gained life this turn, you may pay X life equal to that amount to create an X/X creature token with fixed colors, subtypes, and keywords."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.condition.fixed_public_state",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "condition.history.fixed_public_query",
+        "effect.choice.optional_fixed",
+        "token.creation.fixed_definition",
+        "token.creation.quantity_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires intervening-if condition, public history query, optional choice, token creation, and replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.end_step.life_gained_pay_x_life_token",
+      "implementation_components": [
+        "quorune.compiler.life_gained_pay_token_templates.life_gained_pay_token_template",
+        "quorune.compiler.life_gained_pay_token_templates.life_gained_pay_token_body_template",
+        "quorune.compiler.life_gained_pay_token_templates.life_gained_pay_token_trigger_template",
+        "quorune.rules.life_gained_pay_token.LifeGainedPayTokenSpec",
+        "quorune.rules.life_gained_pay_token.life_gained_pay_token_event_condition",
+        "quorune.rules.life_gained_pay_token.life_gained_pay_token_effect",
+        "quorune.rules.life_gained_pay_token.parse_life_gained_pay_token_effect",
+        "quorune.rules.life_gained_pay_token.life_gained_pay_token_node_capabilities",
+        "quorune.rules.life_gained_pay_token.life_gained_pay_token_runtime_dependencies",
+        "quorune.rules.life_gained_pay_token.resolve_life_gained_pay_token",
+        "quorune.rules.life_gained_pay_token.prepare_life_gained_pay_token",
+        "quorune.rules.life_gained_pay_token.complete_life_gained_pay_token"
+      ],
+      "implementation_mutation_rationale": "Program, spec, intervening-if, and actor checks fail closed and preserve state hash.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenEngineTests.test_token_replacement_effect_is_preserved"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenUnitTests.test_template_compilation_generalization_and_negative_wordings_life_gained_pay_token",
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenEngineTests.test_intervening_if_zero_life_gained_does_not_trigger_or_mutate",
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenEngineTests.test_decline_pays_no_life_and_creates_no_token",
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenEngineTests.test_cannot_pay_when_life_less_than_x_and_exact_life_is_payable"
+      ],
+      "official_rules": [
+        "107.1b",
+        "111.3",
+        "119.4",
+        "603.4",
+        "608.2a",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenUnitTests.test_oracle_db_text_and_trigger_body_match_life_gained_pay_token",
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenEngineTests.test_accept_pays_total_life_gained_and_creates_xx_black_demon_with_flying"
+      ],
+      "privacy_tests": [
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenEngineTests.test_wrong_actor_rollback_privacy_and_replay"
+      ],
+      "replay_tests": [
+        "tests.test_life_gained_pay_token.LifeGainedPayTokenEngineTests.test_wrong_actor_rollback_privacy_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "end steps when there is no monarch",
           "non-monarch players' end steps"
         ],
@@ -67266,6 +67668,180 @@
       ],
       "replay_tests": [
         "test_engulfing_slagwurm_destroys_and_gains_life_p2_sb_291"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "cards with MV > subtype count",
+          "declined or no eligible options"
+        ],
+        "inputs": [
+          "self-entry zone-change trigger",
+          "controlled subtype count upper bound on graveyard MV"
+        ],
+        "outputs": [
+          "free graveyard spell cast bounded by subtype count with exile replacement rider"
+        ],
+        "summary": "On self-entry, optionally cast an instant or sorcery card with mana value <= controlled subtype count from a graveyard without paying its mana cost, exiling it when it leaves the stack."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.resolution.gy_free_spell_exile",
+        "casting.resolution.targeted_graveyard",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires shared free-cast exile primitive, targeted graveyard cast, zone-change trigger event, APNAP placement, and destination replacement.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.enter.gy_free_spell_exile_subtype_count",
+      "implementation_components": [
+        "quorune.compiler.gy_free_spell_cast_exile_templates.gy_free_spell_cast_exile_template",
+        "quorune.compiler.gy_free_spell_cast_exile_templates.gy_free_spell_cast_exile_trigger_template",
+        "quorune.rules.gy_free_spell_cast_exile.subtype_count_free_cast_effect",
+        "quorune.rules.gy_free_spell_cast_exile.parse_gy_free_spell_cast_exile_effect",
+        "quorune.rules.gy_free_spell_cast_exile.gy_free_spell_cast_exile_node_capabilities",
+        "quorune.rules.gy_free_spell_cast_exile.gy_free_spell_cast_exile_runtime_dependencies",
+        "quorune.rules.gy_free_spell_cast_exile.count_controlled_subtype",
+        "quorune.rules.gy_free_spell_cast_exile.resolve_gy_free_spell_cast_exile"
+      ],
+      "implementation_mutation_rationale": "Spec mutations and program invariants fail closed with unchanged state hash.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_subtype_count_countered_spell_still_exiled_own_and_opponent"
+      ],
+      "multiplayer_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_subtype_count_own_and_opponent_gy_cast_and_exile_on_resolve"
+      ],
+      "negative_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileUnitTests.test_program_invariants_and_spec_mutations_fail_closed",
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_free_cast_enforces_x_zero_and_decline_no_eligible_are_clean_noops"
+      ],
+      "official_rules": [
+        "107.3b",
+        "115",
+        "400.7",
+        "601.2",
+        "603.12",
+        "608.2g",
+        "614.1a"
+      ],
+      "positive_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileUnitTests.test_subtype_count_and_reflexive_x_template_compilation",
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_subtype_count_own_and_opponent_gy_cast_and_exile_on_resolve"
+      ],
+      "privacy_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_security_rollback_mutation_privacy_and_replay"
+      ],
+      "replay_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_security_rollback_mutation_privacy_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "MV mismatch",
+          "declined payment",
+          "countered spell still exiled"
+        ],
+        "inputs": [
+          "self-entry trigger with optional {X} payment",
+          "target graveyard instant or sorcery with mana value == X"
+        ],
+        "outputs": [
+          "mana payment, reflexive targeted free cast, and exile replacement rider"
+        ],
+        "summary": "On self-entry, optionally pay {X}; when you do, target an instant or sorcery card with exact mana value X in a graveyard and cast it without paying its mana cost, exiling it when it leaves the stack."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.resolution.gy_free_spell_exile",
+        "casting.resolution.targeted_graveyard",
+        "effect.choice.optional_fixed_mana_payment",
+        "trigger.reflexive.fixed_action_result",
+        "target.revalidate_resolution",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires shared free-cast exile primitive, targeted graveyard cast, optional mana payment, reflexive action result, target revalidation, zone-change event, APNAP placement, and destination replacement.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.enter.reflexive_pay_x_gy_free_spell_exile",
+      "implementation_components": [
+        "quorune.compiler.gy_free_spell_cast_exile_templates.gy_free_spell_cast_exile_template",
+        "quorune.compiler.gy_free_spell_cast_exile_templates.gy_free_spell_cast_exile_trigger_template",
+        "quorune.rules.gy_free_spell_cast_exile.paid_x_free_cast_effect",
+        "quorune.rules.gy_free_spell_cast_exile.paid_x_target_schema",
+        "quorune.rules.gy_free_spell_cast_exile.bind_paid_x_target_schema",
+        "quorune.rules.gy_free_spell_cast_exile.reflexive_paid_x_child",
+        "quorune.rules.gy_free_spell_cast_exile.reflexive_paid_x_payment_effect",
+        "quorune.rules.gy_free_spell_cast_exile.parse_reflexive_paid_x_gy_free_cast_effect",
+        "quorune.rules.gy_free_spell_cast_exile.maximum_payable_generic_x",
+        "quorune.rules.gy_free_spell_cast_exile.resolve_optional_x_gy_free_cast_payment",
+        "quorune.rules.gy_free_spell_cast_exile.prepare_optional_x_gy_free_cast_payment",
+        "quorune.rules.gy_free_spell_cast_exile.complete_optional_x_gy_free_cast_payment"
+      ],
+      "implementation_mutation_rationale": "Program invariants and spec mutations fail closed with full rollback.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_subtype_count_countered_spell_still_exiled_own_and_opponent"
+      ],
+      "multiplayer_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_reflexive_x_zero_decline_mv_mismatch_and_opponent_gy_cast_exile"
+      ],
+      "negative_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileUnitTests.test_program_invariants_and_spec_mutations_fail_closed",
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_reflexive_x_zero_decline_mv_mismatch_and_opponent_gy_cast_exile"
+      ],
+      "official_rules": [
+        "107.3b",
+        "115",
+        "400.7",
+        "601.2",
+        "603.12",
+        "608.2g",
+        "614.1a"
+      ],
+      "positive_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileUnitTests.test_subtype_count_and_reflexive_x_template_compilation",
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_reflexive_x_zero_decline_mv_mismatch_and_opponent_gy_cast_exile"
+      ],
+      "privacy_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_security_rollback_mutation_privacy_and_replay"
+      ],
+      "replay_tests": [
+        "tests.test_gy_free_spell_cast_exile.GyFreeSpellCastExileEngineTests.test_security_rollback_mutation_privacy_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -72490,6 +73066,97 @@
     {
       "applicability": {
         "exclusions": [
+          "declined payment leaves mana and library untouched",
+          "search prohibition skips search and shuffle"
+        ],
+        "inputs": [
+          "self-entry zone-change trigger",
+          "optional generic mana payment X and library card selection"
+        ],
+        "outputs": [
+          "mana payment, subtype+MV library search (with fail-to-find), zone move, and shuffle"
+        ],
+        "summary": "On self-entry, controller may pay {X} generic mana to search their library for a card of the specified subtype with mana value X, put it onto the battlefield (or destination replacement), and shuffle."
+      },
+      "blockers": [],
+      "dependencies": [
+        "effect.choice.optional_fixed_mana_payment",
+        "library.search.fixed_counted",
+        "library.order.fixed_controller",
+        "zone.change.destination_replacement",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Requires optional mana payment, counted library search, shuffle/order, destination replacement, zone-change event, and APNAP placement.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.optional_pay_x_subtype_search",
+      "implementation_components": [
+        "quorune.compiler.optional_pay_x_search_templates.optional_pay_x_search_template",
+        "quorune.compiler.optional_pay_x_search_templates.optional_pay_x_search_body_template",
+        "quorune.compiler.optional_pay_x_search_templates.optional_pay_x_search_trigger_template",
+        "quorune.rules.optional_pay_x_search.OptionalPayXSearchSpec",
+        "quorune.rules.optional_pay_x_search.optional_pay_x_search_effect",
+        "quorune.rules.optional_pay_x_search.parse_optional_pay_x_search_effect",
+        "quorune.rules.optional_pay_x_search.optional_pay_x_search_node_capabilities",
+        "quorune.rules.optional_pay_x_search.optional_pay_x_search_runtime_dependencies",
+        "quorune.rules.optional_pay_x_search.resolve_optional_pay_x_search",
+        "quorune.rules.optional_pay_x_search.prepare_optional_pay_x_search",
+        "quorune.rules.optional_pay_x_search.complete_optional_pay_x_search"
+      ],
+      "implementation_mutation_rationale": "Spec invariants, wrong actor, ineligible selections, and mutation kills fail closed with rollback.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_fail_to_find_is_legal_pays_mana_and_shuffles",
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_search_prohibition_pays_mana_without_searching_or_shuffling"
+      ],
+      "multiplayer_tests": [
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_privacy_sentinel_and_multiplayer_isolation"
+      ],
+      "negative_tests": [
+        "tests.test_optional_pay_x_search.OptionalPayXSearchUnitTests.test_template_compilation_generalization_and_negative_wordings_optional_pay_x_search",
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_decline_leaves_mana_untouched_library_unsearched_and_unshuffled",
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_wrong_actor_ineligible_selection_and_rollback_hash"
+      ],
+      "official_rules": [
+        "107.3",
+        "118.5",
+        "603.2",
+        "608.2c",
+        "608.2d",
+        "701.23a",
+        "701.23b",
+        "701.24"
+      ],
+      "positive_tests": [
+        "tests.test_optional_pay_x_search.OptionalPayXSearchUnitTests.test_pinned_oracle_record_compiles",
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_positive_x_zero_finds_mv_zero_and_shuffles",
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_positive_x_two_pays_mana_finds_mv_two_and_shuffles"
+      ],
+      "privacy_tests": [
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_privacy_sentinel_and_multiplayer_isolation"
+      ],
+      "replay_tests": [
+        "tests.test_optional_pay_x_search.OptionalPayXSearchEngineTests.test_replay_load_and_mutation_kill"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -73592,147 +74259,6 @@
       "replay_tests": [
         "test_p2_wire_sa_63_all_cards_exact_with_caps",
         "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.secret_opponent_reveal_exile_attacker and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed, test_p2_wire_b23_combat_util_stalking_leonin_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.secret_opponent_reveal_exile_attacker (P2_wire_b23_combat_util_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "activation.usage.once_per_object",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.usage.once_per_object, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b23_combat_util_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.secret_opponent_reveal_exile_attacker",
-      "implementation_components": [
-        "quorune.rules.p2_b23_combat_util.StalkingLeoninState",
-        "quorune.rules.p2_b23_combat_util.record_stalking_leonin_entry_choice",
-        "quorune.rules.p2_b23_combat_util.stalking_leonin_public_view",
-        "quorune.rules.p2_b23_combat_util.can_activate_stalking_leonin",
-        "quorune.rules.p2_b23_combat_util.activate_and_resolve_stalking_leonin",
-        "quorune.compiler.p2_wire_specs.sb_1"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "602.2",
-        "603.2",
-        "603.6a",
-        "701.1"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "creatures attacking other players or removed from combat before resolution"
-        ],
-        "inputs": [
-          "resolving Sentry Bot ETB triggered ability stack item"
-        ],
-        "outputs": [
-          "canonical player energy counter gain matching current attacker count"
-        ],
-        "summary": "When Sentry Bot enters, controller gets {E} equal to the number of creatures attacking them as the ability resolves (ruling 66166)."
-      },
-      "blockers": [],
-      "dependencies": [
-        "counter.producer.fixed_player_effect",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_combat_energy_auto_continues_when_below_3_p2_sb_60.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sentry_bot_energy_per_attacker",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.p2_b2_53",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyHandler",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyIntent",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.execute_sentry_bot_etb_energy_intent"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_etb_energy_counts_attackers_at_resolution_p2_sb_60.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "multiplayer_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "negative_tests": [
-        "test_combat_energy_auto_continues_when_below_3_p2_sb_60"
-      ],
-      "official_rules": [
-        "107.14",
-        "122.1c",
-        "603.2",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "privacy_tests": [
-        "test_wire_spec_oracle_hashes_and_registry_registration_p2_sb_60"
-      ],
-      "replay_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
       ],
       "required_evidence": [
         "positive",

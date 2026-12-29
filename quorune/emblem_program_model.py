@@ -129,6 +129,9 @@ class EmblemAbilityProgram:
         elif self.event == 'damage':
             if self.kind != 'static' or FIXED_DAMAGE_REMAINDER_CAPABILITY not in self.capabilities:
                 raise ValueError('An emblem damage child requires exact command prevention authority')
+        elif self.event == 'activate':
+            if self.kind != 'activated' or 'object.emblem.sacrifice_power_life_draw' not in self.capabilities:
+                raise ValueError('An emblem activated child requires exact command activation authority')
         elif (self.kind not in {'static', 'triggered'}
               or (self.kind == 'static') != (self.event == 'characteristics.evaluate')):
             raise ValueError('The emblem ability source owner is unsupported')
@@ -371,9 +374,18 @@ def compiled_emblem_runtime_dependencies(program):
                 or not is_command_fixed_damage_remainder(program.handlers[0])):
             raise ValueError('A command damage child requires the fixed controller-and-planeswalker component')
         required.add(FIXED_DAMAGE_REMAINDER_CAPABILITY)
+    from .rules.sacrifice_power_emblem import is_closed as is_closed_sacrifice_power_emblem
+
+    command_activated = (
+        program.active_zone == 'command'
+        and program.event == 'activate'
+        and program.cost_schema is not None
+        and is_closed_sacrifice_power_emblem(program)
+    )
     if EMBLEM_CHILD_COVERAGE in program.coverage or command_static or command_cast or command_prevention:
         if (program.active_zone != 'command' or program.provenance.get('granted_only') is not True
-                or program.cost_schema is not None or EMBLEM_CHILD_COVERAGE not in program.coverage):
+                or (program.cost_schema is not None and not command_activated)
+                or EMBLEM_CHILD_COVERAGE not in program.coverage):
             raise ValueError('An emblem child must be a command-zone-only ability')
         required.add(EMBLEM_PROGRAM_CAPABILITY)
     return tuple(sorted(required))

@@ -275,6 +275,9 @@ def _bound_source_zone_and_combat_result(binding, body, *, card_name, allow_opti
     source_combat = _bound_source_combat_result(binding, body, allow_optional=allow_optional, card_name=card_name)
     if source_combat is not None:
         return source_combat, False
+    from .fixed_counter_trigger_nodes import _extended_binding_effect_template
+    if ext := _extended_binding_effect_template(binding, body):
+        return ext
     source_damage = bound_source_fixed_damage(binding, body)
     if source_damage is not None:
         return source_damage, False

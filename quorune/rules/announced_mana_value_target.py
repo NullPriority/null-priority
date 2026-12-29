@@ -184,6 +184,13 @@ def declare_activation_nonblack_creature_mana_value_equality(fixed_schema: Mappi
 
 
 def has_announced_mana_value_limit(schema: Any) -> bool:
+    if isinstance(schema, Mapping):
+        limit = schema.get(ANNOUNCED_MANA_VALUE_LIMIT)
+        if isinstance(limit, Mapping) and limit.get("scope") == "public_graveyard_creature":
+            from .variable_mv_gy_exile_token import MANA_VALUE_EQUAL_X_PREDICATE
+
+            if thaw_value(limit) == MANA_VALUE_EQUAL_X_PREDICATE:
+                return False
     return AnnouncedManaValueTargets.has(schema)
 
 

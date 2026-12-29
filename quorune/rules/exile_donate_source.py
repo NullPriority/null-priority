@@ -376,15 +376,25 @@ def _locate_live_target(
     actor: str,
     source_object_id: str | None,
     source_logical_object_id: str | None,
-) -> Any | None:
-    """Return the live battlefield target card iff it matches incarnation and legality."""
+    stack_item: Any | None = None,
+) -> tuple[Any | None, str | None]:
+    """Return ``(live_target, effective_ref)`` iff incarnation and legality match."""
     from ..selection.target_query import target_identity_matches_snapshot
 
+    if stack_item is not None:
+        item_targets = getattr(stack_item, "targets", ()) or ()
+        if not item_targets or item_targets[0] is None:
+            return None, None
+        effective_ref = item_targets[0]
+        if snapshot is None:
+            snapshots = (getattr(stack_item, "context", None) or {}).get("target_snapshots", {})
+            if isinstance(snapshots, Mapping):
+                snapshot = snapshots.get(effective_ref)
     if type(effective_ref) is not str or not effective_ref:
-        return None
+        return None, effective_ref
     if snapshot is not None:
         if not target_identity_matches_snapshot(host, effective_ref, snapshot):
-            return None
+            return None, effective_ref
         card = host.state.cards.get(snapshot.get("object_id"))
     else:
         card = next(
@@ -392,7 +402,7 @@ def _locate_live_target(
             None,
         )
     if card is None or card.zone != "battlefield" or card.phased_out or card.ref != effective_ref:
-        return None
+        return None, effective_ref
     if target_schema is not None and not _card_matches_target_schema(
         host,
         card,
@@ -401,8 +411,8 @@ def _locate_live_target(
         source_object_id=source_object_id,
         source_logical_object_id=source_logical_object_id,
     ):
-        return None
-    return card
+        return None, effective_ref
+    return card, effective_ref
 
 
 def _fizzle_result(
@@ -429,20 +439,107 @@ def _fizzle_result(
     )
 
 
+def _validate_exile_donate_source_request(
+    host: Any, effect: Mapping[str, Any], *, actor: str, accept: bool,
+    target_schema: Mapping[str, Any] | None, source_card: Any | None,
+    source_object_id: str | None, source_logical_object_id: str | None, stack_item: Any | None,
+) -> tuple[str, str, str | None]:
+    from ..errors import GameRuleError
+
+    if type(actor) is not str or not actor or actor not in host.active_seats:
+        raise GameRuleError("Exile-donate-source requires an active acting player")
+    if type(accept) is not bool:
+        raise GameRuleError("Exile-donate-source accept flag must be a boolean")
+    try:
+        spec = parse_exile_donate_source_effect(effect)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    resolved_controller = actor if spec.controller == "$controller" else spec.controller
+    if resolved_controller != actor:
+        raise GameRuleError("Only the controlling player may resolve exile-donate-source")
+    if stack_item is not None and getattr(stack_item, "controller", None) != actor:
+        raise GameRuleError("Acting player does not control the resolving ability")
+    if target_schema is not None and not is_closed_target_schema(target_schema):
+        raise GameRuleError("Exile-donate-source target schema is invalid")
+    src_oid, src_lid, src_ref = _resolve_source_identity(
+        source_card=source_card, source_object_id=source_object_id,
+        source_logical_object_id=source_logical_object_id,
+    )
+    if not src_oid or not src_lid:
+        raise GameRuleError("Exile-donate-source requires the source permanent identity")
+    return src_oid, src_lid, src_ref
+
+
+def _capture_target_lki_controller(host: Any, live_target: Any, stack_item: Any | None) -> str:
+    from ..errors import GameRuleError
+    from ..target_controller_information import (
+        resolve_target_controller_information, target_controller_reference,
+    )
+
+    lki_controller: str | None = None
+    if stack_item is not None and (getattr(stack_item, "context", None) or {}).get("target_snapshots"):
+        try:
+            lki_controller = resolve_target_controller_information(
+                host, target_controller_reference(0), stack_item,
+            )
+        except (TypeError, ValueError, KeyError):
+            lki_controller = None
+    if lki_controller is None:
+        try:
+            target_data = host._effective_card_data(live_target)
+            lki_controller = str(target_data.get("controller", live_target.controller))
+        except (AttributeError, TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError("Could not evaluate target permanent's controller") from exc
+    return lki_controller
+
+
+def _donate_source_after_exile(
+    host: Any, *, actor: str, exile_result: Any, lki_controller: str,
+    prev_source_controller: str | None, src_oid: str, src_lid: str, src_ref: str | None,
+    stack_item: Any | None, reason: str,
+) -> ExileDonateSourceResult:
+    from ..continuous_effect_model import ContinuousEffectDuration
+    from ..continuous_effect_state import ResolutionEffectSource
+    from ..control_effects import ControlEffectError, gain_control_of_refs
+    from ..errors import GameRuleError
+
+    # Re-check source incarnation after exile; if source left or blinked, donation is a clean no-op.
+    source_after = _live_source_card(host, source_object_id=src_oid, source_logical_object_id=src_lid)
+    control_granted = False
+    new_source_controller = source_after.controller if source_after is not None else None
+    if exile_result.exiled and source_after is not None and lki_controller is not None:
+        stack_ref = (getattr(stack_item, "ref", None) if stack_item is not None else None) or f"effect:{reason}:{src_ref or src_oid}"
+        resolution_source = ResolutionEffectSource(stack_ref=str(stack_ref), object_id=src_oid, logical_object_id=src_lid)
+        try:
+            committed = gain_control_of_refs(
+                host, actor=actor, object_refs=(source_after.ref,), controller=lki_controller,
+                duration=ContinuousEffectDuration.ZONE_OBJECT, source=resolution_source, reason=reason,
+            )
+        except ControlEffectError as exc:
+            raise GameRuleError(str(exc)) from exc
+        control_granted = bool(committed)
+        new_source_controller = source_after.controller
+    control_changed = (
+        source_after is not None and prev_source_controller is not None
+        and new_source_controller != prev_source_controller
+    )
+    return ExileDonateSourceResult(
+        target_ref=exile_result.object_ref, target_object_id=exile_result.object_id,
+        target_logical_object_id=exile_result.logical_object_id, target_owner=exile_result.owner,
+        target_lki_controller=lki_controller, destination=exile_result.destination,
+        exiled=exile_result.exiled, declined=False, fizzled=False,
+        source_present=source_after is not None, previous_source_controller=prev_source_controller,
+        new_source_controller=new_source_controller, control_granted=control_granted,
+        control_changed=control_changed,
+    )
+
+
 def resolve_exile_donate_source(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    accept: bool,
-    target_ref: str | None = None,
-    target_schema: Mapping[str, Any] | None = None,
-    target_snapshot: Mapping[str, Any] | None = None,
-    source_card: Any | None = None,
-    source_object_id: str | None = None,
-    source_logical_object_id: str | None = None,
-    stack_item: Any | None = None,
-    reason: str = OPERATION,
+    host: Any, effect: Mapping[str, Any], *, actor: str, accept: bool,
+    target_ref: str | None = None, target_schema: Mapping[str, Any] | None = None,
+    target_snapshot: Mapping[str, Any] | None = None, source_card: Any | None = None,
+    source_object_id: str | None = None, source_logical_object_id: str | None = None,
+    stack_item: Any | None = None, reason: str = OPERATION,
     exile_replacement_selections: Sequence[str | Mapping[str, Any]] = (),
 ) -> ExileDonateSourceResult:
     """Resolve one optional target exile + Layer 2 source control donation effect.
@@ -465,183 +562,44 @@ def resolve_exile_donate_source(
       - Uses canonical ``gain_control_of_refs`` with ``ContinuousEffectDuration.ZONE_OBJECT``
         (Layer 2 continuous effect, proper timestamp ordering, CR 800.4a eliminated-seat no-op).
     """
-    from ..continuous_effect_model import ContinuousEffectDuration
-    from ..continuous_effect_state import ResolutionEffectSource
-    from ..control_effects import ControlEffectError, gain_control_of_refs
     from ..errors import GameRuleError
     from ..permanent_exile import PermanentExileError, exile_permanent
-    from ..target_controller_information import (
-        resolve_target_controller_information,
-        target_controller_reference,
+
+    src_oid, src_lid, src_ref = _validate_exile_donate_source_request(
+        host, effect, actor=actor, accept=accept, target_schema=target_schema,
+        source_card=source_card, source_object_id=source_object_id,
+        source_logical_object_id=source_logical_object_id, stack_item=stack_item,
     )
-
-    if type(actor) is not str or not actor or actor not in host.active_seats:
-        raise GameRuleError("Exile-donate-source requires an active acting player")
-    if type(accept) is not bool:
-        raise GameRuleError("Exile-donate-source accept flag must be a boolean")
-
-    try:
-        spec = parse_exile_donate_source_effect(effect)
-    except (TypeError, ValueError, KeyError) as exc:
-        raise GameRuleError(str(exc)) from exc
-
-    resolved_controller = actor if spec.controller == "$controller" else spec.controller
-    if resolved_controller != actor:
-        raise GameRuleError("Only the controlling player may resolve exile-donate-source")
-    if stack_item is not None and getattr(stack_item, "controller", None) != actor:
-        raise GameRuleError("Acting player does not control the resolving ability")
-    if target_schema is not None and not is_closed_target_schema(target_schema):
-        raise GameRuleError("Exile-donate-source target schema is invalid")
-
-    src_oid, src_lid, src_ref = _resolve_source_identity(
-        source_card=source_card,
-        source_object_id=source_object_id,
-        source_logical_object_id=source_logical_object_id,
-    )
-    if not src_oid or not src_lid:
-        raise GameRuleError("Exile-donate-source requires the source permanent identity")
-
-    source_before = _live_source_card(
-        host,
-        source_object_id=src_oid,
-        source_logical_object_id=src_lid,
-    )
+    source_before = _live_source_card(host, source_object_id=src_oid, source_logical_object_id=src_lid)
     prev_source_controller = source_before.controller if source_before is not None else None
-
-    effective_target_ref = target_ref
-    effective_snapshot = target_snapshot
-    if stack_item is not None:
-        item_targets = getattr(stack_item, "targets", ()) or ()
-        if not item_targets or item_targets[0] is None:
-            return _fizzle_result(
-                target_ref=None,
-                source_present=source_before is not None,
-                previous_source_controller=prev_source_controller,
-            )
-        effective_target_ref = item_targets[0]
-        if effective_snapshot is None:
-            snapshots = (getattr(stack_item, "context", None) or {}).get("target_snapshots", {})
-            if isinstance(snapshots, Mapping):
-                effective_snapshot = snapshots.get(effective_target_ref)
-
-    live_target = _locate_live_target(
-        host,
-        effective_ref=effective_target_ref,
-        snapshot=effective_snapshot,
-        target_schema=target_schema,
-        actor=actor,
-        source_object_id=src_oid,
-        source_logical_object_id=src_lid,
+    live_target, effective_target_ref = _locate_live_target(
+        host, effective_ref=target_ref, snapshot=target_snapshot, target_schema=target_schema,
+        actor=actor, source_object_id=src_oid, source_logical_object_id=src_lid, stack_item=stack_item,
     )
     if live_target is None:
-        return _fizzle_result(
-            target_ref=effective_target_ref,
-            source_present=source_before is not None,
-            previous_source_controller=prev_source_controller,
-        )
-
+        return _fizzle_result(target_ref=effective_target_ref, source_present=source_before is not None,
+                              previous_source_controller=prev_source_controller)
     if not accept:
         return ExileDonateSourceResult(
-            target_ref=live_target.ref,
-            target_object_id=live_target.object_id,
-            target_logical_object_id=live_target.logical_object_id,
-            target_owner=live_target.owner,
-            target_lki_controller=None,
-            destination=None,
-            exiled=False,
-            declined=True,
-            fizzled=False,
-            source_present=source_before is not None,
-            previous_source_controller=prev_source_controller,
-            new_source_controller=prev_source_controller,
-            control_granted=False,
-            control_changed=False,
+            target_ref=live_target.ref, target_object_id=live_target.object_id,
+            target_logical_object_id=live_target.logical_object_id, target_owner=live_target.owner,
+            target_lki_controller=None, destination=None, exiled=False, declined=True, fizzled=False,
+            source_present=source_before is not None, previous_source_controller=prev_source_controller,
+            new_source_controller=prev_source_controller, control_granted=False, control_changed=False,
         )
-
     # CR 608.2h / 400.7: capture effective/LKI controller BEFORE the target leaves the battlefield.
-    lki_controller: str | None = None
-    if stack_item is not None and (getattr(stack_item, "context", None) or {}).get("target_snapshots"):
-        try:
-            lki_controller = resolve_target_controller_information(
-                host,
-                target_controller_reference(0),
-                stack_item,
-            )
-        except (TypeError, ValueError, KeyError):
-            lki_controller = None
-    if lki_controller is None:
-        try:
-            target_data = host._effective_card_data(live_target)
-            lki_controller = str(target_data.get("controller", live_target.controller))
-        except (AttributeError, TypeError, ValueError, KeyError) as exc:
-            raise GameRuleError("Could not evaluate target permanent's controller") from exc
-
-    # Canonical battlefield exile (preserves destination replacement effects).
+    lki_controller = _capture_target_lki_controller(host, live_target, stack_item)
     try:
         exile_result = exile_permanent(
-            host,
-            live_target.ref,
-            actor=actor,
-            reason=reason,
+            host, live_target.ref, actor=actor, reason=reason,
             replacement_selections=exile_replacement_selections,
         )
     except PermanentExileError as exc:
         raise GameRuleError(str(exc)) from exc
-
-    # Re-check source incarnation after exile; if source left or blinked, donation is a clean no-op.
-    source_after = _live_source_card(
-        host,
-        source_object_id=src_oid,
-        source_logical_object_id=src_lid,
-    )
-    control_granted = False
-    new_source_controller = source_after.controller if source_after is not None else None
-    if exile_result.exiled and source_after is not None and lki_controller is not None:
-        stack_ref = (
-            getattr(stack_item, "ref", None)
-            if stack_item is not None
-            else None
-        ) or f"effect:{reason}:{src_ref or src_oid}"
-        resolution_source = ResolutionEffectSource(
-            stack_ref=str(stack_ref),
-            object_id=src_oid,
-            logical_object_id=src_lid,
-        )
-        try:
-            committed = gain_control_of_refs(
-                host,
-                actor=actor,
-                object_refs=(source_after.ref,),
-                controller=lki_controller,
-                duration=ContinuousEffectDuration.ZONE_OBJECT,
-                source=resolution_source,
-                reason=reason,
-            )
-        except ControlEffectError as exc:
-            raise GameRuleError(str(exc)) from exc
-        control_granted = bool(committed)
-        new_source_controller = source_after.controller
-
-    control_changed = (
-        source_after is not None
-        and prev_source_controller is not None
-        and new_source_controller != prev_source_controller
-    )
-    return ExileDonateSourceResult(
-        target_ref=exile_result.object_ref,
-        target_object_id=exile_result.object_id,
-        target_logical_object_id=exile_result.logical_object_id,
-        target_owner=exile_result.owner,
-        target_lki_controller=lki_controller,
-        destination=exile_result.destination,
-        exiled=exile_result.exiled,
-        declined=False,
-        fizzled=False,
-        source_present=source_after is not None,
-        previous_source_controller=prev_source_controller,
-        new_source_controller=new_source_controller,
-        control_granted=control_granted,
-        control_changed=control_changed,
+    return _donate_source_after_exile(
+        host, actor=actor, exile_result=exile_result, lki_controller=lki_controller,
+        prev_source_controller=prev_source_controller, src_oid=src_oid, src_lid=src_lid,
+        src_ref=src_ref, stack_item=stack_item, reason=reason,
     )
 
 

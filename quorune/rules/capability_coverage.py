@@ -101,6 +101,35 @@ def _lazy_family_covered_mechanics(supplied: set[str]) -> set[str]:
         covered.add(SHARED_X_COMMAND_MODAL_MECHANIC)
     if set(ACTIVE_OPP_GY_DEPS) <= supplied:
         covered.add(ACTIVE_OPP_GY_MECH)
+    from . import (
+        bounty_counter_death_reward as _m_bounty,
+        colored_hand_reveal_shrink as _m_crev,
+        copy_single_target_all_others as _m_cpys,
+        cycling_gy_batch_return as _m_cycb,
+        dual_opponent_offering as _m_dual,
+        dynamic_punisher_sacrifice as _m_puns,
+        each_player_reveal_mv_loss as _m_epmv,
+        extra_turn_player_protection as _m_etpp,
+        gy_free_spell_cast_exile as _m_gyfr,
+        land_search_recipient as _m_lrec,
+        life_gained_pay_token as _m_lgpt,
+        opponent_gy_library_reanimate as _m_oglr,
+        optional_pay_x_search as _m_opxs,
+        prowl_paid_etb as _m_prwl,
+        sac_power_loss_or_penalty as _m_sacp,
+        subtype_sacrifice_reflexive as _m_ssrf,
+        turn_died_gy_batch_return as _m_tdbr,
+        variable_mv_gy_exile_token as _m_vmge,
+    )
+    for mod in (
+        _m_bounty, _m_crev, _m_cpys, _m_cycb, _m_dual, _m_puns, _m_epmv, _m_etpp,
+        _m_gyfr, _m_lrec, _m_lgpt, _m_oglr, _m_opxs, _m_prwl, _m_sacp, _m_ssrf,
+        _m_tdbr, _m_vmge,
+    ):
+        cap = getattr(mod, "CAPABILITY", getattr(mod, "CAPABILITY_ID", None))
+        mech = getattr(mod, "MECHANIC", None)
+        if cap and mech and cap in supplied:
+            covered.add(mech)
     return covered
 
 

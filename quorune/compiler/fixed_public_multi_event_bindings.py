@@ -791,6 +791,118 @@ def _controller_library_counter_spec(material_line, *, card_name):
     )
 
 
+def _qualified_zone_event_pair_spec(
+    qualified: re.Match[str],
+    *,
+    card_name: str | None,
+) -> FixedPublicEventBindingSpec | None:
+    from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
+
+    verbs = ("enters", "dies" if qualified["pair"].casefold().endswith("dies") else "leaves the battlefield")
+    children = tuple(
+        qualified_public_zone_event_binding_spec(
+            f"Whenever {qualified['subject']} {verb}, {qualified['body']}", card_name=card_name
+        )
+        for verb in verbs
+    )
+    if any(child is None for child in children):
+        return None
+    subscriptions = tuple(FixedEventSubscription(child.event, child.condition) for child in children)
+    return _spec(
+        children[0].event, "qualified_zone_event_pair", qualified["body"],
+        "fixed-qualified-zone-event-pair-v1", "trigger-event-normalized-zone-change",
+        condition=fixed_event_subscription_condition(subscriptions),
+        capabilities=tuple(sorted({"trigger.subscription.fixed_multi_event",
+            *(cap for child in children for cap in child.capabilities)})),
+    )
+
+
+def _source_multi_event_spec(
+    material_line: str,
+    *,
+    card_name: str | None,
+) -> FixedPublicEventBindingSpec | None:
+    if re.fullmatch(r"Whenever this creature deals combat damage to a player or dies, proliferate\.", material_line, re.I):
+        return _source_pair_spec(pair="deals combat damage to a player or dies", body="proliferate.")
+    source = _THIS_SOURCE_MULTI_EVENT.fullmatch(material_line)
+    if source is not None:
+        return _source_pair_spec(pair=source.group("pair").casefold(), body=source.group("body"))
+    named = _NAMED_SOURCE_MULTI_EVENT.fullmatch(material_line)
+    if named is not None and card_name and SourceReferenceSpec(card_name).matches(named.group("subject")):
+        pair = named.group("pair").casefold()
+        if pair == "enter or attack":
+            pair = "enters or attacks"
+        if pair == "enters and whenever it deals combat damage to a player":
+            pair = "enters or deals combat damage to a player"
+        return _source_pair_spec(pair=pair, body=named.group("body"))
+    sacrifice = _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line)
+    if sacrifice is not None:
+        source_condition = _source_condition()
+        subscriptions = (
+            FixedEventSubscription("permanent.enter", source_condition),
+            FixedEventSubscription("permanent.sacrificed", source_condition),
+        )
+        return _spec(
+            subscriptions[0].event, "source_artifact_enters_and_is_sacrificed", sacrifice.group("body"),
+            "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-zone-change",
+            condition=fixed_event_subscription_condition(subscriptions),
+            capabilities=("trigger.subscription.fixed_multi_event",),
+        )
+    return None
+
+
+def _attached_or_qualified_combat_pair_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    enchanted = _ENCHANTED_CREATURE_ATTACK_BLOCK.fullmatch(material_line)
+    if enchanted is not None:
+        if enchanted["pair"].casefold() == "blocks or becomes blocked":
+            from ..rules.attack_event_results import ATTACHED_BLOCK_GROWTH_VARIANT, attached_block_growth_condition
+
+            return _spec(
+                "creature.blocks", ATTACHED_BLOCK_GROWTH_VARIANT, enchanted["body"],
+                "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+                condition=attached_block_growth_condition(),
+                capabilities=("trigger.subscription.fixed_multi_event", "attachment.reference.current_or_lki"),
+            )
+        attached_condition = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
+        subscriptions = (
+            FixedEventSubscription("creature.attacks", attached_condition),
+            FixedEventSubscription("creature.blocks", attached_condition),
+        )
+        return _spec(
+            subscriptions[0].event, "enchanted_creature_attacks_or_blocks", enchanted.group("body"),
+            "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+            condition=fixed_event_subscription_condition(subscriptions),
+            capabilities=("trigger.subscription.fixed_multi_event", "attachment.reference.current_or_lki"),
+        )
+    from .equipped_combat_subtype_deathtouch_templates import equipped_creature_attacks_or_blocks_body
+    if (equipped_body := equipped_creature_attacks_or_blocks_body(material_line)) is not None:
+        from ..rules.equipped_combat_subtype_deathtouch import (
+            ATTACK_BLOCK_EVENT, ATTACK_BLOCK_VARIANT, equipped_attack_block_condition,
+        )
+        return _spec(
+            ATTACK_BLOCK_EVENT, ATTACK_BLOCK_VARIANT, equipped_body,
+            "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+            condition=equipped_attack_block_condition(),
+            capabilities=("trigger.subscription.fixed_multi_event", "attachment.reference.current_or_lki"),
+        )
+    dinosaur = _SOURCE_ATTACK_BLOCK_DINOSAUR.fullmatch(material_line)
+    if dinosaur is None:
+        return None
+    condition = _source_condition({
+        "field": "source_controller_subtype_count", "op": "gte", "value": 1, "subtype": "dinosaur",
+    })
+    subscriptions = (
+        FixedEventSubscription("creature.attacks", condition),
+        FixedEventSubscription("creature.blocks", condition),
+    )
+    return _spec(
+        subscriptions[0].event, "source_attacks_or_blocks_with_controlled_dinosaur", dinosaur.group("body"),
+        "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+        condition=fixed_event_subscription_condition(subscriptions),
+        capabilities=("trigger.subscription.fixed_multi_event",),
+    )
+
+
 def fixed_public_multi_event_binding_spec(
     material_line: str,
     *,
@@ -825,146 +937,29 @@ def fixed_public_multi_event_binding_spec(
               or _source_attack_or_spell_target_spec(material_line, card_name=card_name)
               or _source_enter_or_opponent_target_spec(material_line, card_name=card_name)
               or _source_combat_or_spell_target_spec(material_line, card_name=card_name))
-    if paired is not None:return paired
-
-    cast_or_death = _opponent_cast_or_source_death_spec(material_line, card_name=card_name)
-    if cast_or_death is not None:
+    if paired is not None:
+        return paired
+    if (cast_or_death := _opponent_cast_or_source_death_spec(material_line, card_name=card_name)) is not None:
         return cast_or_death
-
-    scheduled = _scheduled_pair_spec(material_line, card_name=card_name)
-    if scheduled is not None:
+    if (scheduled := _scheduled_pair_spec(material_line, card_name=card_name)) is not None:
         return scheduled
-    qualified = re.fullmatch(r'(?:When|Whenever) (?P<subject>(?:a|an|another) .+?) (?P<pair>enters or dies|enters or leaves the battlefield), (?P<body>.+)', material_line, re.I)
+    qualified = re.fullmatch(
+        r"(?:When|Whenever) (?P<subject>(?:a|an|another) .+?) "
+        r"(?P<pair>enters or dies|enters or leaves the battlefield), (?P<body>.+)",
+        material_line, re.I,
+    )
     if qualified is not None:
-        from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
-        verbs = ('enters', 'dies' if qualified['pair'].casefold().endswith('dies') else 'leaves the battlefield')
-        children = tuple(qualified_public_zone_event_binding_spec(
-            f"Whenever {qualified['subject']} {verb}, {qualified['body']}", card_name=card_name)
-            for verb in verbs)
-        if any(child is None for child in children):
-            return None
-        subscriptions = tuple(FixedEventSubscription(child.event, child.condition) for child in children)
-        return _spec(children[0].event, 'qualified_zone_event_pair', qualified['body'],
-            'fixed-qualified-zone-event-pair-v1', 'trigger-event-normalized-zone-change',
-            condition=fixed_event_subscription_condition(subscriptions),
-            capabilities=tuple(sorted({'trigger.subscription.fixed_multi_event',
-                *(cap for child in children for cap in child.capabilities)})))
-
-    independent = re.fullmatch(r'(?P<first>(?:When|Whenever) .+?) and (?P<second>(?:when|whenever) .+?), (?P<body>.+)', material_line, re.I)
+        return _qualified_zone_event_pair_spec(qualified, card_name=card_name)
+    independent = re.fullmatch(
+        r"(?P<first>(?:When|Whenever) .+?) and (?P<second>(?:when|whenever) .+?), (?P<body>.+)",
+        material_line, re.I,
+    )
     if independent is not None and _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line) is None:
         if combined := _independent_pair_spec(independent, card_name):
             return combined
-
-    if re.fullmatch(r"Whenever this creature deals combat damage to a player or dies, proliferate\.", material_line, re.I):
-        return _source_pair_spec(pair="deals combat damage to a player or dies", body="proliferate.")
-    source = _THIS_SOURCE_MULTI_EVENT.fullmatch(material_line)
-    if source is not None:
-        return _source_pair_spec(
-            pair=source.group("pair").casefold(),
-            body=source.group("body"),
-        )
-    named = _NAMED_SOURCE_MULTI_EVENT.fullmatch(material_line)
-    if (
-        named is not None
-        and card_name
-        and SourceReferenceSpec(card_name).matches(named.group("subject"))
-    ):
-        pair = named.group("pair").casefold()
-        if pair == "enter or attack":
-            pair = "enters or attacks"
-        if pair == "enters and whenever it deals combat damage to a player":
-            pair = "enters or deals combat damage to a player"
-        return _source_pair_spec(pair=pair, body=named.group("body"))
-    sacrifice = _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line)
-    if sacrifice is not None:
-        source_condition = _source_condition()
-        subscriptions = (
-            FixedEventSubscription("permanent.enter", source_condition),
-            FixedEventSubscription("permanent.sacrificed", source_condition),
-        )
-        return _spec(
-            subscriptions[0].event,
-            "source_artifact_enters_and_is_sacrificed",
-            sacrifice.group("body"),
-            "fixed-counter-public-multi-event-trigger-v1",
-            "trigger-event-normalized-zone-change",
-            condition=fixed_event_subscription_condition(subscriptions),
-            capabilities=("trigger.subscription.fixed_multi_event",),
-        )
-    enchanted = _ENCHANTED_CREATURE_ATTACK_BLOCK.fullmatch(material_line)
-    if enchanted is not None:
-        if enchanted["pair"].casefold() == "blocks or becomes blocked":
-            from ..rules.attack_event_results import ATTACHED_BLOCK_GROWTH_VARIANT, attached_block_growth_condition
-
-            return _spec("creature.blocks", ATTACHED_BLOCK_GROWTH_VARIANT, enchanted["body"],
-                "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
-                condition=attached_block_growth_condition(),
-                capabilities=("trigger.subscription.fixed_multi_event", "attachment.reference.current_or_lki"))
-        attached_condition = {
-            "field": "source_attachment_target_ref",
-            "op": "eq",
-            "value": "$context.card",
-        }
-        subscriptions = (
-            FixedEventSubscription("creature.attacks", attached_condition),
-            FixedEventSubscription("creature.blocks", attached_condition),
-        )
-        return _spec(
-            subscriptions[0].event,
-            "enchanted_creature_attacks_or_blocks",
-            enchanted.group("body"),
-            "fixed-counter-public-multi-event-trigger-v1",
-            "trigger-event-normalized-public-action",
-            condition=fixed_event_subscription_condition(subscriptions),
-            capabilities=(
-                "trigger.subscription.fixed_multi_event",
-                "attachment.reference.current_or_lki",
-            ),
-        )
-    from .equipped_combat_subtype_deathtouch_templates import (
-        equipped_creature_attacks_or_blocks_body,
-    )
-    if (equipped_body := equipped_creature_attacks_or_blocks_body(material_line)) is not None:
-        from ..rules.equipped_combat_subtype_deathtouch import (
-            ATTACK_BLOCK_EVENT,
-            ATTACK_BLOCK_VARIANT,
-            equipped_attack_block_condition,
-        )
-        return _spec(
-            ATTACK_BLOCK_EVENT,
-            ATTACK_BLOCK_VARIANT,
-            equipped_body,
-            "fixed-counter-public-multi-event-trigger-v1",
-            "trigger-event-normalized-public-action",
-            condition=equipped_attack_block_condition(),
-            capabilities=(
-                "trigger.subscription.fixed_multi_event",
-                "attachment.reference.current_or_lki",
-            ),
-        )
-    dinosaur = _SOURCE_ATTACK_BLOCK_DINOSAUR.fullmatch(material_line)
-    if dinosaur is None:
-        return None
-    condition = _source_condition(
-        {
-            "field": "source_controller_subtype_count",
-            "op": "gte",
-            "value": 1,
-            "subtype": "dinosaur",
-        }
-    )
-    subscriptions = (
-        FixedEventSubscription("creature.attacks", condition),
-        FixedEventSubscription("creature.blocks", condition),
-    )
-    return _spec(
-        subscriptions[0].event,
-        "source_attacks_or_blocks_with_controlled_dinosaur",
-        dinosaur.group("body"),
-        "fixed-counter-public-multi-event-trigger-v1",
-        "trigger-event-normalized-public-action",
-        condition=fixed_event_subscription_condition(subscriptions),
-        capabilities=("trigger.subscription.fixed_multi_event",),
+    return (
+        _source_multi_event_spec(material_line, card_name=card_name)
+        or _attached_or_qualified_combat_pair_spec(material_line)
     )
 
 

@@ -356,7 +356,27 @@ def _zone_move_counter_and_return_resolvers():
         attack_reanimate_nonland_runtime_dependencies,
     )
     from ..rules.active_opponent_graveyard_entry import active_opponent_graveyard_entry_runtime_dependencies
+    from ..rules.bounty_counter_death_reward import counter_bound_death_reward_runtime_dependencies
+    from ..rules.colored_hand_reveal_shrink import colored_hand_reveal_shrink_runtime_dependencies
+    from ..rules.copy_single_target_all_others import runtime_dependencies as copy_single_target_runtime_dependencies
+    from ..rules.cycling_gy_batch_return import cycling_gy_batch_return_runtime_dependencies
+    from ..rules.dual_opponent_offering import dual_opponent_program_dependencies
+    from ..rules.dynamic_punisher_sacrifice import dynamic_punisher_sacrifice_runtime_dependencies
+    from ..rules.each_player_reveal_mv_loss import each_player_reveal_mv_loss_runtime_dependencies
+    from ..rules.extra_turn_player_protection import extra_turn_player_protection_runtime_dependencies
+    from ..rules.gy_free_spell_cast_exile import gy_free_spell_cast_exile_runtime_dependencies
+    from ..rules.hand_zone_cycling_grant import hand_zone_cycling_grant_runtime_dependencies
     from ..rules.keyword_filtered_gy_return import keyword_filtered_gy_return_runtime_dependencies
+    from ..rules.land_search_recipient import land_search_recipient_runtime_dependencies
+    from ..rules.life_gained_pay_token import life_gained_pay_token_runtime_dependencies
+    from ..rules.opponent_gy_library_reanimate import runtime_dependencies as opponent_gy_library_reanimate_runtime_dependencies
+    from ..rules.optional_pay_x_search import optional_pay_x_search_runtime_dependencies
+    from ..rules.prowl_paid_etb import alt_cost_paid_etb_program_dependencies
+    from ..rules.sac_power_loss_or_penalty import sac_power_loss_or_penalty_runtime_dependencies
+    from ..rules.sacrifice_power_emblem import runtime_dependencies as sacrifice_power_emblem_runtime_dependencies
+    from ..rules.subtype_sacrifice_reflexive import subtype_sacrifice_reflexive_runtime_dependencies
+    from ..rules.turn_died_gy_batch_return import turn_died_gy_batch_return_runtime_dependencies
+    from ..rules.variable_mv_gy_exile_token import variable_mv_gy_exile_token_runtime_dependencies
     from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
     from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
     from ..rules.commander_return_choice import commander_return_runtime_dependencies
@@ -421,6 +441,26 @@ def _zone_move_counter_and_return_resolvers():
         (attack_look_top_power_runtime_dependencies, 'attack_look_top_power'),
         (active_opponent_graveyard_entry_runtime_dependencies, 'active_opponent_graveyard_entry'),
         (keyword_filtered_gy_return_runtime_dependencies, 'keyword_filtered_gy_return'),
+        (each_player_reveal_mv_loss_runtime_dependencies, 'each_player_reveal_mv_loss'),
+        (opponent_gy_library_reanimate_runtime_dependencies, 'opponent_gy_library_reanimate'),
+        (life_gained_pay_token_runtime_dependencies, 'life_gained_pay_token'),
+        (sac_power_loss_or_penalty_runtime_dependencies, 'sac_power_loss_or_penalty'),
+        (sacrifice_power_emblem_runtime_dependencies, 'sacrifice_power_emblem'),
+        (alt_cost_paid_etb_program_dependencies, 'prowl_paid_etb'),
+        (variable_mv_gy_exile_token_runtime_dependencies, 'variable_mv_gy_exile_token'),
+        (optional_pay_x_search_runtime_dependencies, 'optional_pay_x_search'),
+        (hand_zone_cycling_grant_runtime_dependencies, 'hand_zone_cycling_grant'),
+        (dynamic_punisher_sacrifice_runtime_dependencies, 'dynamic_punisher_sacrifice'),
+        (turn_died_gy_batch_return_runtime_dependencies, 'turn_died_gy_batch_return'),
+        (counter_bound_death_reward_runtime_dependencies, 'bounty_counter_death_reward'),
+        (extra_turn_player_protection_runtime_dependencies, 'extra_turn_player_protection'),
+        (cycling_gy_batch_return_runtime_dependencies, 'cycling_gy_batch_return'),
+        (land_search_recipient_runtime_dependencies, 'land_search_recipient'),
+        (colored_hand_reveal_shrink_runtime_dependencies, 'colored_hand_reveal_shrink'),
+        (subtype_sacrifice_reflexive_runtime_dependencies, 'subtype_sacrifice_reflexive'),
+        (gy_free_spell_cast_exile_runtime_dependencies, 'gy_free_spell_cast_exile'),
+        (copy_single_target_runtime_dependencies, 'copy_single_target_all_others'),
+        (dual_opponent_program_dependencies, 'dual_opponent_offering'),
         (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
         (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
         (commander_return_runtime_dependencies, 'commander_return'),

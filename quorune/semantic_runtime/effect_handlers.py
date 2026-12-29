@@ -571,6 +571,152 @@ def _domain_capabilities(operation):
             "zone.reanimate.fixed_haste_and_departure",
             "zone.reanimate.fixed_target",
         )
+    if operation == "each_player_reveal_mv_loss":
+        return (
+            "trigger.upkeep.each_player_reveal_top_mv_life_loss_to_hand",
+            "life.change.effect",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap",
+        )
+    if operation == "opponent_gy_library_reanimate":
+        return (
+            "target.graveyard.opponent_current_turn_library_arrival",
+            "zone.reanimate.fixed_target",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap",
+        )
+    if operation == "life_gained_pay_token":
+        return (
+            "trigger.end_step.life_gained_pay_x_life_token",
+            "trigger.condition.fixed_public_state",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "condition.history.fixed_public_query",
+            "effect.choice.optional_fixed",
+            "token.creation.fixed_definition",
+            "token.creation.quantity_replacement",
+        )
+    if operation == "sac_power_loss_or_penalty":
+        return (
+            "choice.controller.sacrifice_other_power_loss_or_penalty",
+            "choice.affected_player.fixed_sacrifice",
+            "zone.change.destination_replacement",
+            "life.change.effect",
+            "permanent.tap.effect",
+        )
+    if operation == "exile_mv_x_gy_creature_create_token_with_x_counters":
+        return (
+            "activated.sorcery.exile_mv_x_gy_creature_create_token_with_x_counters",
+            "activation.mana_cost.announced_x",
+            "card.exile.public_graveyard",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "variant.commander.zone_return",
+            "token.creation.fixed_definition",
+            "token.creation.quantity_replacement",
+            "token.creation.post_creation_counter",
+            "counter.producer.fixed_effect",
+            "counter.placement.quantity_replacement",
+        )
+    if operation == "optional_pay_x_search":
+        return (
+            "trigger.etb.optional_pay_x_subtype_search",
+            "effect.choice.optional_fixed_mana_payment",
+            "library.search.fixed_counted",
+            "library.order.fixed_controller",
+            "zone.change.destination_replacement",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+        )
+    if operation == "dynamic_punisher_sacrifice":
+        return (
+            "trigger.combat_damage.player_dynamic_punisher_sacrifice",
+            "choice.affected_player.fixed_sacrifice",
+            "life.change.effect",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "turn_died_gy_batch_return":
+        return (
+            "zone.return.own_graveyard_batch_died_this_turn",
+            "card.return.own_graveyard_to_owner_hand",
+            "zone.change.destination_replacement",
+            "effect.choice.optional_fixed",
+            "condition.history.fixed_public_query",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+        )
+    if operation in {"place_counter_grant_death_reward", "counter_bound_death_reward_resolve"}:
+        return (
+            "trigger.end_step.counter_bound_death_reward",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution",
+            "counter.producer.fixed_effect",
+            "zone.draw.library_to_hand",
+            "life.change.effect",
+            "life.gain.fixed_public_scope",
+        )
+    if operation == "protection_from_player_until_next_turn":
+        return (
+            "protection.player_and_planeswalkers.opponent_with_extra_turn_until_next_turn",
+            "turn.extra.fixed_after_current",
+            "trigger.condition.source_entry_cast",
+            "protection.typed.debt",
+            "target.revalidate_resolution",
+            "continuous.resolution.until_controller_next_turn",
+        )
+    if operation == "return_cycling_permanent_cards_from_graveyard":
+        return (
+            "target.graveyard.any_number_cycling_permanents_return_battlefield",
+            "trigger.condition.source_entry_cast",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+        )
+    if operation == "land_search_recipient":
+        return (
+            "library.search.land_subtype_to_target_player_tapped",
+            "library.shuffle.fixed_controller",
+            "continuous.control.fixed_resolution",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "effect.choice.optional_fixed",
+        )
+    if operation == "colored_hand_reveal_shrink":
+        return (
+            "hand.reveal.colored_count_trigger_shrink",
+            "hand.reveal.colored_count_result",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "target.revalidate_resolution",
+        )
+    if operation in {"subtype_sacrifice_reflexive", "subtype_sacrifice_reflexive_opponents"}:
+        return (
+            "trigger.reflexive.optional_subtype_sacrifice_opponent_sacrifice",
+            "trigger.reflexive.fixed_action_result",
+            "choice.affected_player.fixed_sacrifice",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "cast_gy_free_spell_exile":
+        return (
+            "casting.resolution.gy_free_spell_exile",
+            "trigger.enter.gy_free_spell_exile_subtype_count",
+            "casting.resolution.targeted_graveyard",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "copy_single_target_all_others":
+        return (
+            "stack.copy.single_target_all_others",
+            "target.revalidate_resolution",
+            "trigger.event.normalized_target_announcement",
+        )
+    if operation == "resolve_dual_opponent_step":
+        return (
+            "choice.controller.dual_opponent_paired_effect",
+        )
     if operation == "return_uncast_random_hand_exile":
         from ..rules.random_hand_exile_cast import DEPENDENCIES
 

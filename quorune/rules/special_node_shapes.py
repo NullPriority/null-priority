@@ -997,6 +997,109 @@ def _special_node_bindings():
     return _LAZY_IMPORTS_SPECIAL_NODE_CAPABILITIES
 
 
+def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .bounty_counter_death_reward import (
+        MECHANIC as BOUNTY_MECH,
+        counter_bound_death_reward_node_capabilities,
+    )
+    from .colored_hand_reveal_shrink import (
+        MECHANIC as COLORED_REVEAL_MECH,
+        colored_hand_reveal_shrink_node_capabilities,
+    )
+    from .copy_single_target_all_others import (
+        MECHANIC as COPY_SINGLE_MECH,
+        node_capabilities as copy_single_node_capabilities,
+    )
+    from .corrupted_opponent_check import (
+        MECHANIC as CORRUPTED_REANIMATE_MECH,
+        node_dependencies as corrupted_reanimate_node_capabilities,
+    )
+    from .cycling_gy_batch_return import (
+        MECHANIC as CYCLING_BATCH_MECH,
+        cycling_gy_batch_return_node_capabilities,
+    )
+    from .dual_opponent_offering import (
+        MECHANIC as DUAL_OFFERING_MECH,
+        dual_opponent_node_capabilities,
+    )
+    from .dynamic_punisher_sacrifice import (
+        MECHANIC as PUNISHER_SAC_MECH,
+        dynamic_punisher_sacrifice_node_capabilities,
+    )
+    from .each_player_reveal_mv_loss import (
+        MECHANIC as REVEAL_MV_LOSS_MECH,
+        each_player_reveal_mv_loss_node_capabilities,
+    )
+    from .extra_turn_player_protection import (
+        MECHANIC as EXTRA_TURN_PROT_MECH,
+        extra_turn_player_protection_node_capabilities,
+    )
+    from .gy_free_spell_cast_exile import (
+        MECHANIC as GY_FREE_CAST_MECH,
+        gy_free_spell_cast_exile_node_capabilities,
+    )
+    from .land_search_recipient import (
+        MECHANIC as LAND_RECIPIENT_MECH,
+        land_search_recipient_node_capabilities,
+    )
+    from .life_gained_pay_token import (
+        MECHANIC as LIFE_GAIN_TOKEN_MECH,
+        life_gained_pay_token_node_capabilities,
+    )
+    from .opponent_gy_library_reanimate import (
+        MECHANIC as OPP_GY_LIB_MECH,
+        node_dependencies as opp_gy_lib_node_capabilities,
+    )
+    from .optional_pay_x_search import (
+        MECHANIC as PAY_X_SEARCH_MECH,
+        optional_pay_x_search_node_capabilities,
+    )
+    from .sac_power_loss_or_penalty import (
+        MECHANIC as SAC_POWER_MECH,
+        sac_power_loss_or_penalty_node_capabilities,
+    )
+    from .subtype_sacrifice_reflexive import (
+        MECHANIC as SUBTYPE_SAC_MECH,
+        subtype_sacrifice_reflexive_node_capabilities,
+    )
+    from .turn_died_gy_batch_return import (
+        MECHANIC as TURN_DIED_BATCH_MECH,
+        turn_died_gy_batch_return_node_capabilities,
+    )
+    from .variable_mv_gy_exile_token import (
+        MECHANIC as VAR_MV_EXILE_MECH,
+        variable_mv_gy_exile_token_node_capabilities,
+    )
+
+    if DUAL_OFFERING_MECH in mechanics:
+        return dual_opponent_node_capabilities(effects, target_schema, cost_schema)
+    if VAR_MV_EXILE_MECH in mechanics:
+        return variable_mv_gy_exile_token_node_capabilities(effects=effects, target_schema=target_schema)
+    if EXTRA_TURN_PROT_MECH in mechanics:
+        return extra_turn_player_protection_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if GY_FREE_CAST_MECH in mechanics:
+        return gy_free_spell_cast_exile_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    for mech, fn in (
+        (REVEAL_MV_LOSS_MECH, each_player_reveal_mv_loss_node_capabilities),
+        (OPP_GY_LIB_MECH, opp_gy_lib_node_capabilities),
+        (LIFE_GAIN_TOKEN_MECH, life_gained_pay_token_node_capabilities),
+        (SAC_POWER_MECH, sac_power_loss_or_penalty_node_capabilities),
+        (PAY_X_SEARCH_MECH, optional_pay_x_search_node_capabilities),
+        (PUNISHER_SAC_MECH, dynamic_punisher_sacrifice_node_capabilities),
+        (TURN_DIED_BATCH_MECH, turn_died_gy_batch_return_node_capabilities),
+        (BOUNTY_MECH, counter_bound_death_reward_node_capabilities),
+        (CYCLING_BATCH_MECH, cycling_gy_batch_return_node_capabilities),
+        (LAND_RECIPIENT_MECH, land_search_recipient_node_capabilities),
+        (COLORED_REVEAL_MECH, colored_hand_reveal_shrink_node_capabilities),
+        (SUBTYPE_SAC_MECH, subtype_sacrifice_reflexive_node_capabilities),
+        (COPY_SINGLE_MECH, copy_single_node_capabilities),
+        (CORRUPTED_REANIMATE_MECH, corrupted_reanimate_node_capabilities),
+    ):
+        if mech in mechanics:
+            return fn(effects, target_schema) if cost_schema is None else ()
+    return None
+
+
 def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None):
     (VARIABLE_DRAW_FIELD, VERSION, dependencies, GRANTED_UNTAP_MECHANIC, granted_untap_node, ATTACHED_ACTIVATION_COPY_MECHANIC, attached_activation_copy_node_dependencies, uses_attached_activation_copy, OPERATION, qualified_library_cast_node_capabilities, combat_damage_poison_node_capabilities, sacrificed_noncreature_token_poison_capabilities, uses_sacrificed_noncreature_token_poison, COMMIT, TRUCE_FIELD, TRUCE_GOAD_MODE, MECHANIC, counter_attack_truce_node_capabilities, FIGHT_EXCESS_CAPABILITY, FIGHT_EXCESS_MANA_FIELD, RETAIN_ALL_RED_FIELD, fight_excess_red_capabilities, is_retained_red, UNTAPPED_ENTRY_TAP_FIELD, untapped_entry_tap_node_capabilities, FrozenMap, EXPERIENCE_DRAW_DAMAGE_MECHANIC, EXPERIENCE_MECHANIC, experience_draw_damage_dependencies, experience_pump_dependencies, experience_pump_effect, COUNTER_MECHANIC, TOKEN_MECHANIC, experience_scheduled_node_dependencies, random_result_node_capabilities, DEATH_COUNTER_SET_MECHANIC, source_death_legendary_counter_node_dependencies, fixed_source_sacrifice_node_capabilities, uses_fixed_source_sacrifice_sequence, EVENT_COUNTER_THRESHOLD_MECHANIC, event_counter_threshold_node_capabilities, TOKEN_RELEASE_MECHANIC, source_counter_token_release_node_dependencies, uses_source_counter_token_release, CONTROLLED_RETURN_FIELD, controlled_return_node_capabilities, DISTINCT_SACRIFICE_FIELD, distinct_sacrifice_node_capabilities, CAPTURED_DRAW_CAST_FIELD, captured_draw_cast_node_capabilities, BOUNDED_HAND_CAST_FIELD, bounded_hand_cast_node_capabilities, ALTERNATIVE_DISCARD_MECHANIC) = _special_node_bindings()
     from .event_player_result_shapes import uses_combat_damage_poison
@@ -1017,6 +1120,8 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     )
     if any(is_active_opponent_graveyard_entry_effect(e) for e in effects):
         return active_opponent_graveyard_entry_node_capabilities(effects, target_schema)
+    if (ext := _extended_node_capabilities(effects, target_schema, mechanics, cost_schema)) is not None:
+        return ext
     independent = _independent_cohort_result_capabilities(effects, target_schema, mechanics, cost_schema)
     if independent is not None:
         return independent

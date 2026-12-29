@@ -682,6 +682,8 @@ def _source_admission_context(nodes, ir):
     cast_locked = any(node.template_id == CAST_LOCKED_TEMPLATE and cast_locked_node_dependencies(
         effects=node.effects, target_schema=node.target_schema, mechanic_ids=node.mechanics,
     ) for node in nodes)
+    from ..rules.prowl_paid_etb import MECHANIC as PROWL_PAID_ETB_MECHANIC
+    prowl_paid_etb_requires_complete_source = any(PROWL_PAID_ETB_MECHANIC in node.mechanics for node in nodes)
     commander_return = any("return-to-command-zone" in n.mechanics for n in nodes)
     requires_declared_source = (commander_return or face_up_requires_complete_source or copy_requires_complete_source or cast_locked
                                 or discard_exile_requires_complete_source
@@ -691,7 +693,8 @@ def _source_admission_context(nodes, ir):
                                 or stack_change_requires_complete_source
                                 or text_variant_requires_complete_source or preparation_requires_complete_source
                                 or graveyard_entry_requires_complete_source or paid_alternative_requires_complete_source
-                                or paid_white_requires_complete_source)
+                                or paid_white_requires_complete_source
+                                or prowl_paid_etb_requires_complete_source)
     return fuse_source, requires_declared_source
 
 

@@ -432,6 +432,7 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     "explore",
     "connive",
     "active_opponent_graveyard_entry",
+    "exile_mv_x_gy_creature_create_token_with_x_counters",
     "goad",
     "detain_permanents",
     "restrict_permanent_actions_until_next_turn",
@@ -841,6 +842,9 @@ def _compiled_activated_effect(
         text, source_is_permanent=True,
     ):
         return active_gy_entry
+    from .variable_mv_gy_exile_token_templates import variable_mv_gy_exile_token_effect_template
+    if mv_gy_exile := variable_mv_gy_exile_token_effect_template(text, require_sorcery_clause=False):
+        return mv_gy_exile
     return _activated_search_and_sequence_effect(
         text, card_name=card_name, effect_template=effect_template,
         source_is_creature=source_is_creature,

@@ -1397,6 +1397,63 @@ HANDLERS = {
     ).resolve_active_opponent_graveyard_entry(
         host, effect, actor=actor, reason=reason,
     ),
+    'each_player_reveal_mv_loss': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.each_player_reveal_mv_loss', fromlist=('resolve_each_player_reveal_mv_loss',),
+    ).resolve_each_player_reveal_mv_loss(host, effect, actor=actor, reason=reason),
+    'opponent_gy_library_reanimate': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.opponent_gy_library_reanimate', fromlist=('resolve_opponent_gy_library_reanimate',),
+    ).resolve_opponent_gy_library_reanimate(host, actor=actor, target_ref=effect.get('card'), reason=reason),
+    'life_gained_pay_token': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.life_gained_pay_token', fromlist=('resolve_life_gained_pay_token',),
+    ).resolve_life_gained_pay_token(host, effect, actor=actor, pay=bool(effect.get('pay', False)), reason=reason),
+    'sac_power_loss_or_penalty': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.sac_power_loss_or_penalty', fromlist=('resolve_sac_power_loss_or_penalty',),
+    ).resolve_sac_power_loss_or_penalty(host, effect, actor=actor, reason=reason),
+    'exile_mv_x_gy_creature_create_token_with_x_counters': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.variable_mv_gy_exile_token', fromlist=('resolve_variable_mv_gy_exile_token',),
+    ).resolve_variable_mv_gy_exile_token(host, effect, actor=actor, reason=reason),
+    'optional_pay_x_search': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.optional_pay_x_search', fromlist=('resolve_optional_pay_x_search',),
+    ).resolve_optional_pay_x_search(host, effect, actor=actor, reason=reason),
+    'dynamic_punisher_sacrifice': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.dynamic_punisher_sacrifice', fromlist=('resolve_dynamic_punisher_sacrifice',),
+    ).resolve_dynamic_punisher_sacrifice(host, effect, actor=actor, reason=reason),
+    'turn_died_gy_batch_return': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.turn_died_gy_batch_return', fromlist=('resolve_turn_died_gy_batch_return',),
+    ).resolve_turn_died_gy_batch_return(host, effect, actor=actor, reason=reason),
+    'place_counter_grant_death_reward': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.bounty_counter_death_reward', fromlist=('resolve_place_counter_grant_death_reward',),
+    ).resolve_place_counter_grant_death_reward(host, effect, actor=actor, reason=reason),
+    'counter_bound_death_reward_resolve': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.bounty_counter_death_reward', fromlist=('resolve_granted_death_rewards',),
+    ).resolve_granted_death_rewards(host, effect, actor=actor, reason=reason),
+    'protection_from_player_until_next_turn': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.extra_turn_player_protection', fromlist=('apply_protection_from_player_until_next_turn',),
+    ).apply_protection_from_player_until_next_turn(host, effect, actor=actor, operation=operation, reason=reason),
+    'return_cycling_permanent_cards_from_graveyard': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.cycling_gy_batch_return', fromlist=('resolve_cycling_gy_batch_return',),
+    ).resolve_cycling_gy_batch_return(host, effect, actor=actor, reason=reason),
+    'land_search_recipient': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.land_search_recipient', fromlist=('resolve_land_search_recipient',),
+    ).resolve_land_search_recipient(host, effect, actor=actor, reason=reason),
+    'colored_hand_reveal_shrink': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.colored_hand_reveal_shrink', fromlist=('resolve_colored_hand_reveal_shrink',),
+    ).resolve_colored_hand_reveal_shrink(host, effect, actor=actor, reason=reason),
+    'subtype_sacrifice_reflexive': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.subtype_sacrifice_reflexive', fromlist=('resolve_subtype_sacrifice_reflexive',),
+    ).resolve_subtype_sacrifice_reflexive(host, effect, actor=actor, reason=reason),
+    'subtype_sacrifice_reflexive_opponents': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.subtype_sacrifice_reflexive', fromlist=('resolve_opponent_creature_sacrifices',),
+    ).resolve_opponent_creature_sacrifices(host, actor=actor, reason=reason),
+    'cast_gy_free_spell_exile': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.gy_free_spell_cast_exile', fromlist=('resolve_gy_free_spell_cast_exile',),
+    ).resolve_gy_free_spell_cast_exile(host, effect, actor=actor, reason=reason),
+    'copy_single_target_all_others': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.copy_single_target_all_others', fromlist=('resolve_copy_single_target_all_others',),
+    ).resolve_copy_single_target_all_others(host, effect, actor=actor, reason=reason),
+    'resolve_dual_opponent_step': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.dual_opponent_offering', fromlist=('resolve_dual_opponent_step',),
+    ).resolve_dual_opponent_step(host, effect, actor=actor, reason=reason),
     'control_next_turn': _apply_control_next_turn,
     'counter_opponent_abilities': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_ability_sweep', fromlist=('apply_counter_opponent_abilities',),
