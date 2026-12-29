@@ -383,10 +383,12 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
         ground=e.state.cards[ground.object_id];flyer=e.state.cards[flyer.object_id]
         ground.attacking='A';flyer.attacking='A'
         e.state.combat=CombatState(attackers_declared=True,attackers={ground.object_id:'A',flyer.object_id:'A'},defending_players=['A'])
-        e._begin_blocker_decisions();self.checkpoint(s)
+        e._begin_blocker_decisions();e.pump();self.checkpoint(s)
         for _ in range(16):
-            if e.state.combat.damage_step_initialized:break
-            result=s.act(s.pending_principals()[0],{'action_id':'pass'});self.assertTrue(result.ok,result.summary)
+            if e.state.players['A'].life==37:break
+            principals=s.pending_principals()
+            if not principals:break
+            result=s.act(principals[0],{'action_id':'pass'});self.assertTrue(result.ok,result.summary)
         self.assertEqual(37,e.state.players['A'].life)
         self.replay(s,load=True)
 
