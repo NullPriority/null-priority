@@ -22,10 +22,24 @@ NO_LEGENDARY_VAMPIRE_EXILE_VERSION = 6
 PAGE_EXILE_VERSION = 7
 OPPONENT_CREATURE_POWER_VERSION = 8
 ANY_PLAYER_EMPTY_HAND_VERSION = 9
+OPPONENT_LIFE_AT_MOST_VERSION = 10
+CONTROLLER_LIFE_AT_MOST_VERSION = 11
 
 
 def any_player_empty_hand_condition() -> FixedPublicStateConditionSpec:
     return FixedPublicStateConditionSpec(K.ANY_PLAYER_HAND_COUNT_AT_MOST, amount=0)
+
+
+def opponent_life_at_most_condition(amount: int) -> FixedPublicStateConditionSpec:
+    if type(amount) is not int or amount < 0:
+        raise ValueError("Opponent life state trigger requires a nonnegative integer")
+    return FixedPublicStateConditionSpec(K.OPPONENT_LIFE_AT_MOST, amount=amount)
+
+
+def controller_life_at_most_condition(amount: int) -> FixedPublicStateConditionSpec:
+    if type(amount) is not int or amount < 0:
+        raise ValueError("Controller life state trigger requires a nonnegative integer")
+    return FixedPublicStateConditionSpec(K.CONTROLLER_LIFE_AT_MOST, amount=amount)
 
 
 def latent_enchantment_intervening_condition() -> dict:
@@ -130,6 +144,7 @@ class PublicStateTriggerSpec:
             1, 2, SOURCE_COUNTER_EXILE_VERSION, SOURCE_POWER_SACRIFICE_VERSION,
             SOURCE_CHARGE_WIN_VERSION, NO_LEGENDARY_VAMPIRE_EXILE_VERSION, PAGE_EXILE_VERSION,
             OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_LIFE_AT_MOST_VERSION, CONTROLLER_LIFE_AT_MOST_VERSION,
         ):
             raise ValueError('State trigger requires a represented condition version')
         if self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
@@ -156,6 +171,16 @@ class PublicStateTriggerSpec:
         elif self.schema_version == ANY_PLAYER_EMPTY_HAND_VERSION:
             if self.condition != any_player_empty_hand_condition():
                 raise ValueError("Empty-hand state trigger requires any player having zero cards in hand")
+        elif self.schema_version == OPPONENT_LIFE_AT_MOST_VERSION:
+            if (self.condition.kind is not K.OPPONENT_LIFE_AT_MOST
+                    or type(self.condition.amount) is not int or self.condition.amount < 0
+                    or self.condition != opponent_life_at_most_condition(self.condition.amount)):
+                raise ValueError("Opponent life state trigger requires a nonnegative life threshold")
+        elif self.schema_version == CONTROLLER_LIFE_AT_MOST_VERSION:
+            if (self.condition.kind is not K.CONTROLLER_LIFE_AT_MOST
+                    or type(self.condition.amount) is not int or self.condition.amount < 0
+                    or self.condition != controller_life_at_most_condition(self.condition.amount)):
+                raise ValueError("Controller life state trigger requires a nonnegative life threshold")
         elif self.condition != source_incarnation_threshold():
             raise ValueError("Source counter exile requires the live nine-incarnation threshold")
 
@@ -179,7 +204,12 @@ class PublicStateTriggerSpec:
 
     def event_condition(self):
         base = {'field':STATE_TRIGGER_FIELD,'op':'truthy','value':True,'state_trigger':self.to_dict()}
-        if self.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+        if self.schema_version in (
+            OPPONENT_CREATURE_POWER_VERSION,
+            ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_LIFE_AT_MOST_VERSION,
+            CONTROLLER_LIFE_AT_MOST_VERSION,
+        ):
             return {'all': [base, latent_enchantment_intervening_condition()]}
         return base
 
@@ -190,7 +220,12 @@ class PublicStateTriggerSpec:
             if (isinstance(clauses, (list, tuple)) and len(clauses) == 2
                     and clauses[1] == latent_enchantment_intervening_condition()):
                 spec = cls.from_condition(clauses[0])
-                if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+                if spec.schema_version in (
+                    OPPONENT_CREATURE_POWER_VERSION,
+                    ANY_PLAYER_EMPTY_HAND_VERSION,
+                    OPPONENT_LIFE_AT_MOST_VERSION,
+                    CONTROLLER_LIFE_AT_MOST_VERSION,
+                ):
                     return spec
             raise ValueError('State trigger requires its exact public subscription')
         if (not isinstance(value,Mapping) or set(value)!={'field','op','value','state_trigger'}

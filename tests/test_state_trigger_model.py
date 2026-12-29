@@ -212,3 +212,89 @@ class StateTriggerModelTests(unittest.TestCase):
             _effective_type_parts=lambda _src: ({"enchantment"}, set()),
         )
         self.assertFalse(state_trigger_available(false_host, source, empty_prog))
+
+    def test_life_latent_enchantment_state_trigger_specs_and_intervening_if(self):
+        from quorune.resolution_characteristic_model import (
+            CHARACTERISTIC_OPERATION,
+            INDEFINITE_SOURCE_ANIMATION_CAPABILITY,
+            INDEFINITE_SOURCE_ANIMATION_VERSION,
+            FixedResolutionCharacteristicsSpec,
+            IndefiniteSourceAnimationSpec,
+        )
+        from quorune.state_trigger_model import (
+            CONTROLLER_LIFE_AT_MOST_VERSION,
+            OPPONENT_LIFE_AT_MOST_VERSION,
+            controller_life_at_most_condition,
+            latent_enchantment_intervening_condition,
+            opponent_life_at_most_condition,
+        )
+
+        opp_spec = PublicStateTriggerSpec(
+            opponent_life_at_most_condition(10),
+            schema_version=OPPONENT_LIFE_AT_MOST_VERSION,
+        )
+        own_spec = PublicStateTriggerSpec(
+            controller_life_at_most_condition(10),
+            schema_version=CONTROLLER_LIFE_AT_MOST_VERSION,
+        )
+        for s in (opp_spec, own_spec):
+            self.assertEqual(s, PublicStateTriggerSpec.from_dict(s.to_dict()))
+            cond = s.event_condition()
+            self.assertEqual({"all"}, set(cond))
+            self.assertEqual(latent_enchantment_intervening_condition(), cond["all"][1])
+            self.assertEqual(s, PublicStateTriggerSpec.from_condition(cond))
+            with self.assertRaises(ValueError):
+                PublicStateTriggerSpec.from_condition({"all": [cond["all"][0], {"field": "wrong", "op": "truthy", "value": True}]})
+
+        for fn in (opponent_life_at_most_condition, controller_life_at_most_condition):
+            with self.assertRaises(ValueError):
+                fn(-1)
+            with self.assertRaises(ValueError):
+                fn(True)
+
+        # Mismatched condition kind must fail closed.
+        with self.assertRaises(ValueError):
+            PublicStateTriggerSpec(controller_life_at_most_condition(10), schema_version=OPPONENT_LIFE_AT_MOST_VERSION)
+        with self.assertRaises(ValueError):
+            PublicStateTriggerSpec(opponent_life_at_most_condition(10), schema_version=CONTROLLER_LIFE_AT_MOST_VERSION)
+
+        effect = {
+            "op": CHARACTERISTIC_OPERATION,
+            "schema_version": INDEFINITE_SOURCE_ANIMATION_VERSION,
+            "characteristics": IndefiniteSourceAnimationSpec(
+                FixedResolutionCharacteristicsSpec(
+                    card_types=("Creature",),
+                    creature_subtypes=("Jackal",),
+                    retain_types=False,
+                    retain_creature_subtypes=False,
+                    base_power=3,
+                    base_toughness=2,
+                ),
+                None,
+            ).to_dict(),
+            "card": "$source.zone_object",
+        }
+        prog = SemanticProgram(
+            key="latent-jackals",
+            label="Lurking Jackals",
+            ability_id="trigger:front:n1",
+            active_zone="battlefield",
+            event=STATE_TRIGGER_EVENT,
+            event_condition=opp_spec.event_condition(),
+            effects=[effect],
+        )
+        deps = state_trigger_runtime_dependencies(prog)
+        self.assertIn("trigger.state.fixed_public_condition", deps)
+        self.assertIn(INDEFINITE_SOURCE_ANIMATION_CAPABILITY, deps)
+        source = SimpleNamespace(zone="battlefield", phased_out=False, object_id="lj", logical_object_id="lj@0")
+        state = SimpleNamespace(stack=[], pending_trigger_batches=[])
+        self.assertTrue(state_trigger_available(
+            SimpleNamespace(state=state, _fixed_public_state_condition_holds=lambda *_: True,
+                            _effective_type_parts=lambda _s: ({"enchantment"}, set())),
+            source, prog,
+        ))
+        self.assertFalse(state_trigger_available(
+            SimpleNamespace(state=state, _fixed_public_state_condition_holds=lambda *_: True,
+                            _effective_type_parts=lambda _s: ({"creature"}, {"jackal"})),
+            source, prog,
+        ))

@@ -15,6 +15,8 @@ from ..state_trigger_model import (
     NO_LEGENDARY_VAMPIRE_EXILE_VERSION,
     OPPONENT_CREATURE_POWER_VERSION,
     ANY_PLAYER_EMPTY_HAND_VERSION,
+    OPPONENT_LIFE_AT_MOST_VERSION,
+    CONTROLLER_LIFE_AT_MOST_VERSION,
 )
 from ..resolution_characteristic_model import (
     INDEFINITE_SOURCE_ANIMATION_CAPABILITY,
@@ -34,8 +36,16 @@ def source_charge_state_win_effect():
     return {"op": "win_game", "player": "$controller"}
 
 
+_LATENT_ENCHANTMENT_VERSIONS = (
+    OPPONENT_CREATURE_POWER_VERSION,
+    ANY_PLAYER_EMPTY_HAND_VERSION,
+    OPPONENT_LIFE_AT_MOST_VERSION,
+    CONTROLLER_LIFE_AT_MOST_VERSION,
+)
+
+
 def state_trigger_capabilities(spec):
-    if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+    if spec.schema_version in _LATENT_ENCHANTMENT_VERSIONS:
         return tuple(sorted({*spec.capabilities, INDEFINITE_SOURCE_ANIMATION_CAPABILITY}))
     if spec.schema_version == PAGE_EXILE_VERSION:
         return tuple(sorted({*spec.capabilities, PAGE_CAPABILITY, "life.gain.fixed_public_scope",
@@ -64,7 +74,7 @@ def state_trigger_runtime_dependencies(program):
         if marked:raise ValueError('State subscription requires its state event')
         return ()
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
-    if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+    if spec.schema_version in _LATENT_ENCHANTMENT_VERSIONS:
         if (program.active_zone != 'battlefield' or program.target_schema is not None
                 or program.handlers or program.cost_schema is not None
                 or program.trigger_limit is not None or len(program.effects) != 1):
@@ -136,7 +146,7 @@ def state_trigger_available(host,source,program,trigger_batch=None):
     if program.event!=STATE_TRIGGER_EVENT:return True
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
     if source.zone!='battlefield' or source.phased_out:return False
-    if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+    if spec.schema_version in _LATENT_ENCHANTMENT_VERSIONS:
         if 'enchantment' not in host._effective_type_parts(source)[0]:
             return False
     if spec.schema_version == OPPONENT_CREATURE_POWER_VERSION:

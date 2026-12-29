@@ -11,6 +11,8 @@ from ..state_trigger_model import (
     SOURCE_CHARGE_WIN_VERSION, source_charge_win_threshold,
     OPPONENT_CREATURE_POWER_VERSION,
     ANY_PLAYER_EMPTY_HAND_VERSION, any_player_empty_hand_condition,
+    OPPONENT_LIFE_AT_MOST_VERSION, opponent_life_at_most_condition,
+    CONTROLLER_LIFE_AT_MOST_VERSION, controller_life_at_most_condition,
 )
 from ..creature_subtypes import canonical_creature_subtype
 from ..resolution_characteristic_model import (
@@ -65,7 +67,9 @@ def _latent_enchantment_state_trigger(material_line: str, type_line: str):
         return None
     match = re.fullmatch(
         r"When (?P<condition>an opponent controls a creature with power (?P<power>[0-9]+) or greater"
-        r"|a player has no cards in hand), if this permanent is an enchantment, "
+        r"|a player has no cards in hand"
+        r"|an opponent has (?P<opp_life>[0-9]+) or less life"
+        r"|you have (?P<own_life>[0-9]+) or less life), if this permanent is an enchantment, "
         r"it becomes a (?P<p>[0-9]{1,2})/(?P<t>[0-9]{1,2}) (?P<subtype>[A-Za-z]+) creature\.",
         material_line,
         re.I,
@@ -80,6 +84,16 @@ def _latent_enchantment_state_trigger(material_line: str, type_line: str):
         opponent_power = int(match["power"])
         version = OPPONENT_CREATURE_POWER_VERSION
         template = "opponent-creature-power-state-animation-v1"
+    elif match["opp_life"] is not None:
+        condition = opponent_life_at_most_condition(int(match["opp_life"]))
+        opponent_power = None
+        version = OPPONENT_LIFE_AT_MOST_VERSION
+        template = "opponent-life-state-animation-v1"
+    elif match["own_life"] is not None:
+        condition = controller_life_at_most_condition(int(match["own_life"]))
+        opponent_power = None
+        version = CONTROLLER_LIFE_AT_MOST_VERSION
+        template = "controller-life-state-animation-v1"
     else:
         condition = any_player_empty_hand_condition()
         opponent_power = None
@@ -178,7 +192,12 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         return None
     runtime_coverage = (
         ("intervening_condition",)
-        if version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION)
+        if version in (
+            OPPONENT_CREATURE_POWER_VERSION,
+            ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_LIFE_AT_MOST_VERSION,
+            CONTROLLER_LIFE_AT_MOST_VERSION,
+        )
         else ()
     )
     return build_gated_triggered_node(
