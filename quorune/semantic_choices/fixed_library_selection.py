@@ -572,6 +572,9 @@ class FixedLibrarySelectionChoiceHandler:
         if isinstance(raw_cards, Mapping):
             if effect.get("schema_version") in TOP_RANDOM_BOTTOM_VERSIONS:
                 raise SemanticChoiceError("The private top selection accepts only the card to keep on top")
+            if effect["remainder_destination"] == "library_bottom" and effect["remainder_order"] == "random":
+                # The server derives the shuffle input from the original, top-first snapshot.
+                raise SemanticChoiceError("Submit only the selected cards. The remaining order is random.")
             destination = 'exile' if effect['remainder_destination']=='exile' else (
                 "graveyard"
                 if effect["remainder_destination"] == "graveyard"

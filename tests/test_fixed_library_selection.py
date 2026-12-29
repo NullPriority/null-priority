@@ -724,6 +724,10 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             random_bottom,
             "Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in a random order.",
         )
+        assert_rejected_action_preserves_state_hash(
+            self, random_bottom, "pilot:A",
+            {"action_id": "choose", "cards": {"hand": [looked[0]], "bottom": list(reversed(looked[1:]))}},
+        )
         accepted = scenario.accepted_action(self, random_bottom.act,
             "pilot:A",
             {"action_id": "choose", "cards": [looked[0]]},
@@ -2197,6 +2201,8 @@ class ConditionalLibraryHandLimitTests(InheritedNativeFixture, unittest.TestCase
                 self.assertEqual(45, game.state.players[recipient].life)
                 schema = self.inspect(game, outside, cards, public=False)
                 limit = 2 if recipient == "A" else 1
+                self.assertEqual("cards", schema["field"])
+                self.assertNotIn("partitions", schema)
                 self.assertEqual(limit, schema.get("maximum", 1))
                 self.assertCountEqual([c.ref for c in cards[:3]], schema["legal_refs"])
                 selected = [cards[i] for i in picks]
@@ -2216,3 +2222,29 @@ class ConditionalLibraryHandLimitTests(InheritedNativeFixture, unittest.TestCase
                     self.assertFalse(live.revealed_to)
                 event = next(e for e in reversed(game.state.events) if e.code == "library.selection")
                 self.assertCountEqual(command["cards"], event.details["objects"])
+
+    def test_random_remainder_hides_the_new_top_when_the_inspection_covers_the_whole_library(self):
+        top = ("Grizzly Bears", "Forest", "Suntail Hawk", "Unsummon")
+        game, spell, _, cards = self.arrange(640830, "Follow the Lumarets", top)
+        for oid in tuple(game.state.players["A"].zones["library"][:-len(cards)]):
+            game.engine.move_card(oid, "outside", log=False)
+        scenario.prepare_checkpoint(self, game, spell)
+        self.cast_for(game, "A", spell)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        selected, *remainder = cards
+        partition = {"hand": [selected.ref], "bottom": [c.ref for c in reversed(remainder)]}
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": "choose", "cards": partition},
+        )
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [selected.ref]})
+        self.assertIsNone(self.resolve(game))
+        for current in (game, self.replay(game, load=True)):
+            self.assertEqual("hand", current.state.cards[selected.object_id].zone)
+            self.assertCountEqual([c.object_id for c in remainder], current.state.players["A"].zones["library"])
+            for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                packet = current.packet(principal, full=True)
+                self.assertFalse(packet["state"]["players"]["A"].get("known_top"))
+                if principal != "pilot:A":
+                    for card in remainder:
+                        self.assertNotIn(card.ref, json.dumps(packet))
