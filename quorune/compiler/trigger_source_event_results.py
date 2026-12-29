@@ -139,6 +139,22 @@ def _bound_source_return_result(binding, body, *, card_name):
             return selected
 
 
+def _enchanted_damage_life_result(binding, body):
+    if body.casefold() != "its controller loses that much life.":
+        return None
+    from ..rules.event_player_result_shapes import enchanted_damage_controller_loss, enchanted_damage_loss_condition
+    from .event_player_results import EVENT_PLAYER_RESULT_MECHANIC
+
+    event = binding.event.value
+    variant = {"damage.dealt": "enchanted_creature_damage",
+               "damage.received": "received_enchanted_creature"}.get(event)
+    if (variant is None or not _is_binding(binding, body, event, variant)
+            or binding.event_condition != enchanted_damage_loss_condition(event)):
+        return None
+    return (("enchanted-damage-controller-loss-v1", (enchanted_damage_controller_loss(event),), None,
+             (EVENT_PLAYER_RESULT_MECHANIC, "cr-119-life")), True)
+
+
 def _bound_public_occurrence_result(binding, body, *, card_name, effect_template, allow_optional):
     from ..rules.event_player_result_shapes import (
         SACRIFICED_NONCREATURE_TOKEN_POISON_CONDITION, sacrificed_noncreature_token_poison_effect,
@@ -152,6 +168,8 @@ def _bound_public_occurrence_result(binding, body, *, card_name, effect_template
         if EventPlayerChoiceCompiler.sacrifice_poison(body):
             return ("opponent-noncreature-token-sacrifice-poison-v1",
                     (sacrificed_noncreature_token_poison_effect(),), None, ("cr-122-counters",)), True
+    if loss := _enchanted_damage_life_result(binding, body):
+        return loss
     outcome = _combat_receiving_life_result(binding, body) or _closed_event_outcome(
         binding, body, card_name=card_name, effect_template=effect_template,
     )

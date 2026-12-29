@@ -91,6 +91,10 @@ def subtype_damage_program_dependencies(program):
             return ()
         if required := counted_damage_source_sacrifice_runtime_dependencies(program):
             return required
+        from .event_player_result_shapes import enchanted_damage_loss_runtime_dependencies
+
+        if required := enchanted_damage_loss_runtime_dependencies(program):
+            return required
         raise ValueError("This damage dealer reference requires a closed qualified result")
     if (len(observed) != 1 or observed != tuple(program.effects) or program.handlers
             or program.target_schema is not None or program.cost_schema is not None or program.trigger_limit is not None
