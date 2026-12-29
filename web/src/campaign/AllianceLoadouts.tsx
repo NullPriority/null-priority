@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Icon } from "./CampaignIcons";
 import { CardLink } from "./Collection";
 import type { Bridge, Catalog, Controls } from "./types";
@@ -19,21 +19,20 @@ function Retained({ plan }: { plan: Bridge }) {
     Change {plan.lands} {plan.lands === 1 ? "land" : "lands"} and {plan.spells} {plan.spells === 1 ? "spell" : "spells"}.</>;
 }
 
-export function AllianceLoadouts({ catalog, plan, children }: {
-  catalog: Catalog; plan?: Bridge; children: ReactNode;
+export function AllianceLoadouts({ catalog, plan, gradual, setGradual, children }: {
+  catalog: Catalog; plan?: Bridge; gradual: boolean; setGradual: (on: boolean) => void; children: ReactNode;
 }) {
-  const [gradual, setGradual] = useState(false);
   if (!plan) return children;
   if (!plan.available) return <>
     <p>Field uses the full kit. {plan.reason || "A gradual rebuild is unavailable for this deck."}</p>
     {children}
   </>;
   return <section className="em-loadout-options em-stack">
-    <h3>Two decks for your new commander</h3>
-    <p>Field starts active. Switch to Siege for free at the refuge to keep more of your original build.</p>
-    <div className="em-inline" role="group" aria-label="Compare ally loadouts">
-      <button type="button" className="em-quiet" aria-pressed={!gradual} onClick={() => setGradual(false)}>Field · Full kit</button>
+    <h3>Which deck will you take into battle?</h3>
+    <p>Carry your build forward or try the ally’s full deck. You keep both and can switch for free.</p>
+    <div className="em-inline" role="group" aria-label="Choose your ally’s starting deck">
       <button type="button" className="em-quiet" aria-pressed={gradual} onClick={() => setGradual(true)}>Siege · Gradual change</button>
+      <button type="button" className="em-quiet" aria-pressed={!gradual} onClick={() => setGradual(false)}>Field · Full kit</button>
     </div>
     {gradual ? <section className="em-library-change" aria-label="Siege changes">
       <p><Retained plan={plan} /></p>

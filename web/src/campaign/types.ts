@@ -62,7 +62,8 @@ export type CampaignSave = {
 };
 export type Action =
   | { op: "new"; starter: string; confirm?: boolean }
-  | { op: "recruit" | "lead"; starter: string }
+  | { op: "recruit"; starter: string; loadout?: "Field" | "Siege" }
+  | { op: "lead"; starter: string }
   | { op: "sync" } | { op: "resume"; restart?: boolean }
   | { op: "commit"; choice_id: string; assisted?: boolean }
   | { op: "focus"; focus: Focus } | { op: "buy"; id: string }

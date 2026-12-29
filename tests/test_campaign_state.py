@@ -166,6 +166,23 @@ class SiegeTests(unittest.TestCase):
         self.action("select_loadout", name="Siege")
         self.assertEqual(siege, commit_encounter(self.state, self.content, "practice")["decks"]["A"])
 
+    def test_recruit_can_start_with_the_previewed_adaptation_in_one_action(self):
+        original = reload_save(self.state)
+        for invalid in ("Boss", None, True, ["Siege"]):
+            with self.assertRaises(CampaignError):
+                self.action("recruit", starter="tides", loadout=invalid)
+            self.assertEqual(original, self.state)
+        self.action("recruit", starter="tides", loadout="Siege")
+        self.state = reload_save(self.state)
+        self.assertEqual("Siege", self.state["selected"])
+        self.assertEqual(recruited_siege(self.state), player_deck(self.state))
+        self.assertEqual(original["choices"], self.state["choices"])
+        self.assertEqual(original["gold"], self.state["gold"])
+        self.assertEqual(original["loadouts"], self.state["other_leaders"]["host"]["loadouts"])
+        with self.assertRaises(CampaignError):
+            self.action("lead", starter="host", loadout="Field")
+        self.assertEqual(recruited_siege(self.state), commit_encounter(self.state, self.content, "practice")["decks"]["A"])
+
     def test_few_basics_or_no_safe_cuts_keep_the_ally_kit_available(self):
         before = reload_save(self.state)
         for reason in ("land_mix", "all_flexible", "commander_conflict"):
@@ -184,7 +201,11 @@ class SiegeTests(unittest.TestCase):
             preview = view(self.state, self.content)["bridges"]["tides"]
             self.assertFalse(preview["available"])
             self.assertTrue(preview["reason"])
-            self.action("recruit", starter="tides")
+            original = reload_save(self.state)
+            with self.assertRaises(CampaignError):
+                self.action("recruit", starter="tides", loadout="Siege")
+            self.assertEqual(original, self.state)
+            self.action("recruit", starter="tides", loadout="Field")
             self.assertIsNone(recruited_siege(self.state))
             self.assertEqual(player_deck(self.state), self.state["loadouts"]["Siege"]["deck"])
 

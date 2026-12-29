@@ -90,13 +90,12 @@ class Visitor:
         before = self.state
         if target not in before["alliance_choices"]:
             raise ValueError("Choose an offered ally for this starter")
-        self.change("recruit", starter=target)
+        selected = "Siege" if use_siege else "Field"
+        self.change("recruit", starter=target, loadout=selected)
         if self.state["starter"] != target or self.state["gold"] != before["gold"]:
             raise AssertionError("Recruitment changed gold or selected the wrong commander")
-        if use_siege:
-            if not self.state["bridges"].get(target, {}).get("available"):
-                raise ValueError("This active deck does not have a verified adaptation")
-            self.change("select_loadout", name="Siege")
+        if self.state["selected"] != selected:
+            raise AssertionError("Recruitment did not activate the requested deck")
         # Exercise both identities while the map is unresolved.
         self.change("lead", starter=before["starter"])
         if before["loadouts"] != self.state["loadouts"] or before["choices"] != self.state["choices"]:

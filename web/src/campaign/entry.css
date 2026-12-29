@@ -34,6 +34,12 @@
   padding: .26rem .51rem; border-radius: .3rem;
 }
 .em-entry .em-chosen .em-ally-hint { color: #a7e4d5; font-size: .82rem; line-height: 1.36; }
+.em-entry .em-ally-hint .em-link { font-size: inherit; gap: .28rem; vertical-align: middle; }
+.em-ally-preview article { grid-template-rows: auto auto auto 1fr auto; min-width: 0; }
+.em-ally-preview .em-card-art { height: clamp(5.8rem, 17svh, 11rem); border-radius: .42rem; }
+.em-ally-preview .em-card-art img { object-position: center 4%; }
+.em-ally-preview article > .em-card-link { font: 500 1.32rem/1.16 var(--em-serif); justify-self: start; }
+.em-ally-preview + .em-hint { margin-top: 1rem; }
 .em-starter-seal {
   position: absolute; top: .7rem; right: .7rem; display: grid; place-items: center; width: 2.05rem; height: 2.05rem;
   border-radius: 50%; background: var(--accent); color: #25180b; border: 1px solid #ffebc8; box-shadow: 0 .2rem .8rem #06101a99;

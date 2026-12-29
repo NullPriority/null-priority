@@ -127,17 +127,25 @@ class CampaignService:
             chapter.apply_action(proposed, content, action)
         if proposed == current.state:
             return None
-        if op in ("new", "save_loadout", "restore_starter", "select_loadout", "recruit", "lead"):
+        if op == "recruit":
+            await self._admit_ally(proposed, content)
+        elif op in ("new", "save_loadout", "restore_starter", "select_loadout", "lead"):
             await matches.check(self.runtime, content, chapter.player_deck(proposed), proposed["campaign_id"])
-        if op == "recruit" and (siege := chapter.recruited_siege(proposed)) is not None:
-            # The established Field kit was already admitted. Do not let a
-            # speculative adaptation of the old deck make that kit unusable.
-            try:
-                await matches.check(self.runtime, content, siege, proposed["campaign_id"])
-            except (ValueError, CardProgramSourceMismatch, KeyError):
-                chapter.drop_bridge(proposed, content)
         await asyncio.to_thread(_store_progress, self.store, owner, token, current, proposed, fingerprint)
         return None
+
+    async def _admit_ally(self, proposed, content):
+        """Validate both builds before spending the chapter's only recruitment."""
+        campaign_id = proposed["campaign_id"]
+        await matches.check(self.runtime, content, proposed["loadouts"]["Field"]["deck"], campaign_id)
+        if (siege := chapter.recruited_siege(proposed)) is None:
+            return
+        try:
+            await matches.check(self.runtime, content, siege, campaign_id)
+        except (ValueError, CardProgramSourceMismatch, KeyError) as exc:
+            if proposed["selected"] == "Siege":
+                raise StoreConflict("Siege failed review. No ally was recruited. Try the full Field kit.") from exc
+            chapter.drop_bridge(proposed, content)
 
     async def _refresh(self, original, owner, token):
         """The game result may change while we wait. It must still be the same game and save."""

@@ -453,10 +453,12 @@ refuge once pending choices are settled. A switch never awards a second
 kit or refills the shop. Future rewards follow your active commander.
 Starting as Tatyova already gives you two colors.
 
-After recruiting, your ally starts with **Field**, a complete deck built
-around the new plan. **Siege** is a gradual rebuild when one is available.
-It starts with the deck you were using, changes some basic lands and adds
-a few spells of similar cost and role. Review the listed swaps first.
+Select a mono-color starter and open **Meet your allies** to see both
+routes before starting a save. At recruitment, choose which deck to use
+first. **Siege** is preselected when a gradual rebuild is available. It
+keeps most of your current deck, changes some basic lands and adds a few
+spells of similar cost and role. **Field** gives you the ally’s complete
+deck. Review the swaps and the starting loadout before you confirm.
 The suggested spells leave your own edits and flex marks intact. If that
 mana base or card combination cannot be adapted safely, use Field and
 make the changes yourself. Your original deck stays available either way.

@@ -719,7 +719,8 @@ against a different revision.
 | `focus`, `buy` | `focus` or stock `id` | Set the preference for future packs or spend gold on a current offer. |
 | `save_loadout` | `name`, `deck`, `flex` | Validate ownership, quantities, commander identity and engine support, then select this configuration. |
 | `select_loadout`, `restore_starter` | `name` for selection only | Select a saved deck or restore the active slot. |
-| `recruit`, `lead` | `starter` | Recruit one eligible ally or switch between unlocked commanders and their saved decks. |
+| `recruit` | `starter`, optional `loadout` | Recruit one eligible ally with Field (default) or Siege. If the requested adaptation fails review, the choice remains unspent. |
+| `lead` | `starter` | Switch between unlocked commanders and their saved decks. |
 | `commit` | `choice_id`, optional `assisted` | Lock one announced encounter. Only the final siege accepts assistance. |
 | `sync` | None | Reconcile the existing match. No client result is accepted. |
 | `resume` | Optional `restart` | Recover the committed encounter or explicitly recheck the installed catalog. |

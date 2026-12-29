@@ -300,6 +300,28 @@ class BrowserCampaignTests(TestCase):
             retire.assert_awaited_once()
             launch.assert_not_awaited()
 
+    def test_rejected_siege_does_not_commit_an_unrequested_ally_or_deck(self):
+        from server import campaign_store as saves
+        from server.campaign_service import CampaignService
+
+        runtime = self.client.app.state.runtime
+        service = CampaignService(runtime)
+        offered = {"starter": "ally", "campaign_id": "campaign", "selected": "Siege",
+                   "loadouts": {"Field": {"deck": {"name": "Full"}}}}
+        def propose(state, *_):
+            state.update(deepcopy(offered))
+        current = saves.Save("campaign", 5, {"starter": "original"}, "version", "catalog")
+        request = {"op": "recruit", "starter": "ally", "loadout": "Siege"}
+        with (patch("server.campaign_state.apply_action", side_effect=propose),
+              patch("server.campaign_state.recruited_siege", return_value={"name": "Adapted"}),
+              patch("server.campaign_match.check", side_effect=[None, ValueError("No program")]) as check,
+              patch("server.campaign_service._store_progress") as store):
+            with self.assertRaisesRegex(saves.StoreConflict, "No ally was recruited"):
+                self.client.portal.call(service._change, current, "owner", "token", request, {}, "catalog")
+            self.assertEqual(["Full", "Adapted"], [c.args[2]["name"] for c in check.await_args_list])
+            store.assert_not_called()
+        self.assertEqual({"starter": "original"}, current.state)
+
     def test_failed_launch_preserves_frozen_spec_and_resumes_once(self):
         first = self.change(self.empty, "new", starter="host")
         runtime = self.client.app.state.runtime

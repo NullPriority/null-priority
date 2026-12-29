@@ -189,7 +189,12 @@ def _change_leader(state: dict, content: dict, action: dict) -> None:
         if target not in alliance_choices(state, content):
             raise CampaignError("That alliance is not available for this chapter.")
         collection, slots, info = _recruitment(state, content, target)
-        next_leader = {"selected": LOADOUTS[0], "loadouts": slots}
+        selected = action.get("loadout", "Field")
+        if selected not in ("Field", "Siege"):
+            raise CampaignError("Choose the full Field kit or the adapted Siege deck.")
+        if selected == "Siege" and not info["available"]:
+            raise CampaignError("This deck cannot be adapted. Review the full Field kit before recruiting.")
+        next_leader = {"selected": selected, "loadouts": slots}
         recruits = [target]
     else:
         if target == current:
@@ -211,7 +216,8 @@ def apply_action(state: dict, content: dict, action: dict) -> None:
     """Handle non-match actions. All price and eligibility decisions are server-owned."""
     _check_version(state, content)
     op = action.get("op") if type(action) is dict else None
-    if type(op) is not str or op not in _ACTIONS or set(action) - {"op"} != _ACTIONS[op]:
+    header = {"op", "loadout"} if op == "recruit" else {"op"}
+    if type(op) is not str or op not in _ACTIONS or set(action) - header != _ACTIONS[op]:
         raise CampaignError("Invalid campaign action.")
     if op == "present":
         pack = next((p for p in state["packs"] if p["id"] == action["id"]), None)

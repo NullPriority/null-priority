@@ -3,7 +3,7 @@ import type { Guest } from "../api";
 import { ServiceNotices } from "../ServiceNotices";
 import { CardLink, Dialog } from "./Collection";
 import { Icon } from "./CampaignIcons";
-import { Identity, initialLeaders, StarterCards, StarterGallery } from "./StarterGallery";
+import { AllyPreview, Identity, initialLeaders, StarterCards, StarterGallery } from "./StarterGallery";
 import { PreviewPack } from "./PreviewPack";
 import type { Apply, Catalog } from "./types";
 import "./entry.css";
@@ -42,9 +42,7 @@ export function CampaignEntry({ catalog, guest, apply, busy, replacing, onBack }
           <div className="em-row"><span className="em-kicker">{chosen.name}</span><Identity card={commander} /></div>
           <h2>{commander.name}</h2>
           <p>{chosen.plan}</p>
-          {catalog.initial_starters && <p className="em-ally-hint">{commander.colors.length === 1
-            ? "After two expeditions, you can recruit an ally to add a second color."
-            : "Start with both colors. This advanced route skips recruitment."}</p>}
+          {catalog.initial_starters && <AllyPreview key={chosen.id} catalog={catalog} starter={chosen} />}
           <small>100 cards · {chosen.reserves.length} reserves · {catalog.rules.life} life</small>
           <div className="em-inline">
             <CardLink card={commander}>Inspect commander</CardLink>

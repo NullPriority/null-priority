@@ -67,11 +67,27 @@ test("Campaign live · compare starters and preview both packs without a guest o
   await gallery.getByRole("button", { name: "Goreclaw, Terror of Qal Sisma" }).click();
   await fit(page, 1280, "gallery");
   await expect(page.getByRole("button", { name: "Begin campaign" })).toBeInViewport({ ratio: 1 });
+  const allies = page.getByRole("button", { name: "Meet your allies" });
+  await allies.click();
+  const previewRoutes = page.getByRole("dialog", { name: "Allies for Goreclaw" });
+  await expect(previewRoutes.getByRole("article")).toHaveCount(2);
+  await expect(previewRoutes).toContainText("Add Blue");
+  await expect(previewRoutes).toContainText("Add White");
+  await capture(page, "routes");
+  await fit(page, 320, "routes-phone");
+  await previewRoutes.getByRole("button", { name: /^Explore / }).first().click();
+  await expect(page.getByText("Review the 99 cards in your library")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(previewRoutes).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(allies).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 850 });
   await page.getByRole("button", { name: "Compare decks" }).click();
   const compare = page.getByRole("dialog", { name: "Compare starter decks" });
   await expect(compare.getByRole("button", { name: /^Choose / })).toHaveCount(total);
   await capture(page, "compare");
   await compare.getByRole("button", { name: "Choose Tatyova" }).click();
+  await expect(allies).toHaveCount(0);
   await fit(page, 320, "gallery-phone");
   await expect(page.getByRole("button", { name: "Begin campaign" })).toBeInViewport({ ratio: 1 });
   const button = await page.getByRole("button", { name: "Begin campaign" }).boundingBox();
@@ -225,8 +241,14 @@ async function checkAlliance(page: Page) {
   const options = page.getByRole("group", { name: "Available allies" });
   await expect(options.getByRole("button")).toHaveCount(2);
   await expect(page.getByText(/New commander · Adds/)).toBeVisible();
+  const gradual = page.getByRole("button", { name: "Siege · Gradual change" });
+  await expect(gradual).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Field · Full kit" }).click();
   await expect(page.getByText(/Mana base ·/)).toBeVisible();
   await capture(page, "alliance");
+  await page.getByRole("button", { name: /^Recruit .* · Field$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Start with Field");
+  await page.getByRole("button", { name: "Go back" }).click();
   await page.getByRole("button", { name: "Siege · Gradual change" }).click();
   const changes = page.getByRole("region", { name: "Siege changes" });
   await expect(changes).toContainText(/Keep \d+ of the 99 library cards/);
@@ -238,7 +260,8 @@ async function checkAlliance(page: Page) {
   await page.reload();
   await review.click();
   await options.getByRole("button").last().click();
-  await page.getByRole("button", { name: /^Recruit / }).click();
+  await page.getByRole("button", { name: /^Recruit .* · Siege$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Start with Siege");
   const result = page.waitForResponse(response => response.url().endsWith("/api/v1/campaign") &&
     response.request().method() === "POST" && response.request().postDataJSON().action.op === "recruit",
     { timeout: 90000 });
@@ -247,6 +270,7 @@ async function checkAlliance(page: Page) {
   expect(received.ok()).toBeTruthy();
   const save: CampaignSave = await received.json();
   expect(save.state?.recruits).toEqual([save.state?.starter]);
+  expect(save.state?.selected).toBe("Siege");
   expect(save.state?.origin).toBe("isamaru");
   expect(save.state?.starter).not.toBe("isamaru");
   expect(save.state?.step).toBe(3);
@@ -261,6 +285,9 @@ async function checkAlliance(page: Page) {
   expect(plan.lands).toBeGreaterThan(0);
   const retained = 99 - plan.lands - plan.spells;
   await expect(page.getByText("Keep " + retained + " of the 99 library cards", { exact: false })).toBeVisible();
+  await expect(page.getByText(/· Siege loadout/)).toBeVisible({ timeout: 90000 });
+  await page.getByRole("button", { name: "Use Field loadout" }).click();
+  await expect(page.getByText(/· Field loadout/)).toBeVisible({ timeout: 90000 });
   await page.getByRole("button", { name: "Use Siege loadout" }).click();
   await expect(page.getByText(/· Siege loadout/)).toBeVisible({ timeout: 90000 });
   await expect(page.getByRole("button", { name: "Use Field loadout" })).toBeEnabled();

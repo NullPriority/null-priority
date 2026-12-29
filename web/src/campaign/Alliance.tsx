@@ -54,6 +54,7 @@ function LibraryChange({ catalog, current, next }: { catalog: Catalog; current: 
 
 function Recruit({ catalog, state, apply, busy, close }: Controls & { close: () => void }) {
   const [choice, choose] = useState("");
+  const [gradual, setGradual] = useState(true);
   const [confirm, ask] = useState("");
   const [inspect, setInspect] = useState(false);
   const options = state.alliance_choices.map(id => catalog.allies[id]);
@@ -64,6 +65,7 @@ function Recruit({ catalog, state, apply, busy, close }: Controls & { close: () 
   const colors = colorNames(leader.colors.filter(color => !commander.colors.includes(color)));
   const final = confirm === ally.id;
   const plan = state.bridges?.[ally.id];
+  const loadout = plan?.available && gradual ? "Siege" : "Field";
   const current = state.loadouts[state.selected].deck;
   if (final) return <Dialog key="confirm" title={"Recruit " + leader.name + "?"} busy={busy} onClose={() => ask("")}>
     <div className="em-stack">
@@ -71,12 +73,14 @@ function Recruit({ catalog, state, apply, busy, close }: Controls & { close: () 
         {" "}{leader.name} between duels, with separate saved loadouts.</p>
       <p>{ally.name} will become active. You gain {additions(state, catalog, ally)} missing nonbasic cards.
         Shared copies stay in your collection without earning duplicate gold. The expedition clock stays put.</p>
-      {plan?.available && <p>The Field loadout starts active. Siege preserves {99 - plan.spells - plan.lands} library cards
-        from your current build and is free to select after recruitment.</p>}
+      {plan?.available && <p>{loadout === "Siege"
+        ? <>Start with <strong>Siege</strong> and keep {99 - plan.spells - plan.lands} of your 99 library cards. Field holds the full ally deck.</>
+        : <>Start with <strong>Field</strong>, the full ally deck. Siege keeps {99 - plan.spells - plan.lands} of your current library cards.</>}
+        {" "}Switch for free between duels.</p>}
       <div className="em-actions">
         <button type="button" className="em-quiet" disabled={busy} onClick={() => ask("")}>Go back</button>
         <button type="button" className="em-primary" disabled={busy} onClick={async () => {
-          await apply({ op: "recruit", starter: ally.id });
+          await apply({ op: "recruit", starter: ally.id, loadout });
           close();
         }}>Recruit &amp; lead</button>
       </div>
@@ -89,7 +93,7 @@ function Recruit({ catalog, state, apply, busy, close }: Controls & { close: () 
         {options.map(option => {
           const card = catalog.cards[option.deck.commander];
           return <button className="em-ally-choice" key={option.id} type="button" aria-pressed={option.id === ally.id}
-            aria-label={card.name} onClick={() => choose(option.id)}>
+            aria-label={card.name} onClick={() => { if (option.id !== ally.id) setGradual(true); choose(option.id); }}>
             <CardArt card={card} />
             <span><strong>{card.name}</strong><Identity card={card} />
               <small>{option.archetype ?? option.name}</small></span>
@@ -107,7 +111,7 @@ function Recruit({ catalog, state, apply, busy, close }: Controls & { close: () 
           <button className="em-link" type="button" onClick={() => setInspect(true)}>Review deck &amp; reserves</button>
         </div>
       </div>
-      <AllianceLoadouts key={ally.id} catalog={catalog} plan={plan}>
+      <AllianceLoadouts catalog={catalog} plan={plan} gradual={gradual} setGradual={setGradual}>
         <LibraryChange catalog={catalog} current={current} next={ally.deck} />
       </AllianceLoadouts>
     </div>
@@ -115,7 +119,7 @@ function Recruit({ catalog, state, apply, busy, close }: Controls & { close: () 
       <span className="em-hint">One ally per chapter · No gold or expedition cost</span>
       <div className="em-actions">
         <button type="button" className="em-quiet" onClick={close}>Not now</button>
-        <button type="button" className="em-primary" onClick={() => ask(ally.id)}>Recruit {leader.name.split(",")[0]}</button>
+        <button type="button" className="em-primary" onClick={() => ask(ally.id)}>Recruit {leader.name.split(",")[0]} · {loadout}</button>
       </div>
     </div>
     {inspect && <StarterCards catalog={catalog} starter={ally} onClose={() => setInspect(false)} />}

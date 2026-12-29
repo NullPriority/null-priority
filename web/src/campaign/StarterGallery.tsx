@@ -25,6 +25,44 @@ export function Identity({ card, short = false }: { card: Card; short?: boolean 
   </span>;
 }
 
+export function AllyPreview({ catalog, starter }: { catalog: Catalog; starter: Starter }) {
+  const [open, setOpen] = useState(false);
+  const [inspect, setInspect] = useState<Starter | null>(null);
+  const leader = catalog.cards[starter.deck.commander];
+  if (leader.colors.length !== 1) return <p className="em-ally-hint">Start with both colors. This advanced route skips recruitment.</p>;
+  const routes = Object.values(catalog.allies ?? {}).filter(ally => ally.origins.includes(starter.id)).map(ally => {
+    const card = catalog.cards[ally.deck.commander];
+    const added = colorNames(card.colors.filter(color => !leader.colors.includes(color)));
+    return { ally, card, added };
+  });
+  if (!routes.length) return null;
+  const name = leader.name.split(",")[0];
+  return <>
+    <p className="em-ally-hint">
+      After two expeditions, add {routes.map(route => route.added.toLowerCase()).join(" or ")}.{" "}
+      <button type="button" className="em-link" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        Meet your allies <Icon name="arrow" size={14} />
+      </button>
+    </p>
+    {open && <Dialog title={"Allies for " + name} onClose={() => setOpen(false)} wide>
+      <p>After the second expedition, you can recruit one commander at {catalog.refuge} for free.
+        Your original deck stays with {name}. You can switch leaders between duels.</p>
+      <div className="em-deck-comparison em-ally-preview">
+        {routes.map(({ ally, card, added }) => <article key={ally.id}>
+          <CardArt card={card} eager />
+          <div className="em-row"><span className="em-kicker">Add {added}</span><Identity card={card} /></div>
+          <CardLink card={card} /><p>{ally.plan}</p>
+          <button type="button" className="em-quiet" aria-haspopup="dialog" onClick={() => setInspect(ally)}>
+            Explore {card.name.split(",")[0]}’s deck
+          </button>
+        </article>)}
+      </div>
+      <p className="em-hint">When you recruit, compare a gradual rebuild with the ally’s complete deck. You keep both when the rebuild is available.</p>
+      {inspect && <StarterCards catalog={catalog} starter={inspect} onClose={() => setInspect(null)} />}
+    </Dialog>}
+  </>;
+}
+
 export function StarterCards({ catalog, starter, onClose }: { catalog: Catalog; starter: Starter; onClose: () => void }) {
   const commander = catalog.cards[starter.deck.commander];
   const deck = Object.entries(starter.deck.cards).sort(([a], [b]) => catalog.cards[a].name.localeCompare(catalog.cards[b].name));
@@ -32,7 +70,7 @@ export function StarterCards({ catalog, starter, onClose }: { catalog: Catalog; 
     <div className="em-stack">
       <p>{starter.plan}</p>
       <div className="em-row"><h3>Commander</h3><CardLink card={commander} /></div>
-      <p>Swap in any of these {starter.reserves.length} reserve cards before your first duel.</p>
+      <p>Choose from {starter.reserves.length} reserve cards to customize this deck between duels.</p>
       <ul className="em-list-grid">{starter.reserves.map(id =>
         <li key={id}><CardLink card={catalog.cards[id]} /></li>)}</ul>
       <details><summary>Review the 99 cards in your library</summary>
