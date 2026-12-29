@@ -131,6 +131,45 @@ class StackControllerPaymentCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compiled_stack_controller_payment_cost(mutant)
 
+    def test_twice_announced_x_requires_the_plain_generic_controller_tax(self):
+        from types import SimpleNamespace
+        from quorune.compiler.counter_templates import targeted_controller_payment_template
+        from quorune.rules.stack_controller_payment_cost import (
+            compiled_stack_controller_payment_cost, resolved_stack_controller_payment_cost,
+        )
+        from quorune.semantic_runtime.values import resolve_semantic_value
+
+        template = targeted_controller_payment_template(
+            "Counter target spell unless its controller pays {X}.", cast_x_available=True,
+        )
+        original, = template.compiled()[1]
+        doubled = {"kind": "cast_x_effect_amount", "schema_version": 2, "coefficient": 2}
+        cost = {**original["cost"], "GENERIC": doubled}
+        effect = {**original, "cost": cost}
+        self.assertEqual(cost, compiled_stack_controller_payment_cost(effect).to_dict())
+        with self.assertRaises(ValueError):
+            resolved_stack_controller_payment_cost({**effect, "stack": "victim", "player": "B"})
+        for x in (0, 1, 7):
+            bound = resolve_semantic_value(None, cost, SimpleNamespace(x_value=x))
+            paid = resolved_stack_controller_payment_cost({**effect, "cost": bound, "stack": "victim", "player": "B"})
+            self.assertEqual(2 * x, paid["GENERIC"])
+        for invalid in (
+            {**cost, "U": 1}, {**cost, "C": 1}, {**cost, "R": doubled},
+            {**cost, "GENERIC": {**doubled, "coefficient": -2}},
+            {**cost, "GENERIC": {**doubled, "coefficient": 3}},
+            {**cost, "GENERIC": {**doubled, "schema_version": 1}},
+            {**cost, "GENERIC": {**doubled, "bonus": 1}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                compiled_stack_controller_payment_cost({**effect, "cost": invalid})
+        followup = {"when": "paid", "effect": {"op": "surveil", "player": "$controller", "count": 1},
+                    "mechanic_ids": ["surveil"]}
+        for extension in ({"schema_version": 4, "counter_destination": "exile"},
+                          {"schema_version": 5, "counter_payment_followup": followup}):
+            self.assertTrue(compiled_stack_controller_payment_cost({**original, **extension}).uses_cast_x)
+            with self.assertRaises(ValueError):
+                compiled_stack_controller_payment_cost({**effect, **extension})
+
     def test_resolved_controller_payment_rejects_unknown_private_fields(self):
         from quorune.compiler.counter_templates import targeted_controller_payment_template
         from quorune.rules.stack_controller_payment_cost import resolved_stack_controller_payment_cost

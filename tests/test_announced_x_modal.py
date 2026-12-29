@@ -460,3 +460,293 @@ class ModalXResultTests(InheritedNativeFixture, unittest.TestCase):
                         public = json.dumps(game.packet("spectator", full=True))
                         for oid in milled:
                             self.assertIn(json.dumps(game.state.cards[oid].ref), public)
+
+
+_SCALED_MODES = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "f7c89d03-606e-4284-90dd-64b1fbebfb4d",
+            "name": "Thassa's Intervention", "mana_cost": "{X}{U}{U}", "cmc": 2.0,
+            "type_line": "Instant",
+            "oracle_text": (
+                "Choose one —\n• Look at the top X cards of your library. Put up to two of them into your "
+                "hand and the rest on the bottom of your library in a random order.\n• Counter target spell "
+                "unless its controller pays twice {X}."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2020-01-24", "colors": ["U"], "color_identity": ["U"], "keywords": [], "faces": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal",
+                "standardbrawl": "not_legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "e190f086-ebee-447f-907f-7b37ec8824ac",
+            "name": "Purphoros's Intervention", "mana_cost": "{X}{R}", "cmc": 1.0,
+            "type_line": "Sorcery",
+            "oracle_text": (
+                "Choose one —\n• Create an X/1 red Elemental creature token with trample and haste. "
+                "Sacrifice it at the beginning of the next end step.\n• Purphoros's Intervention deals "
+                "twice X damage to target creature or planeswalker."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2020-01-24", "colors": ["R"], "color_identity": ["R"], "keywords": [], "faces": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal",
+                "standardbrawl": "not_legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "e190f086-ebee-447f-907f-7b37ec8824ac",
+            "published_at": "2020-01-24", "source": "wotc",
+            "comment": (
+                "The second mode of Purphoros’s Intervention has it deal damage to the target equal to "
+                "twice X. It doesn’t deal X damage then deal X damage again."
+            ),
+        },
+    ],
+}
+
+
+class ScaledModalXResultTests(InheritedNativeFixture, unittest.TestCase):
+    """A mode uses the single announced X for its result, including on a spell copy."""
+
+    _announce = ModalXResultTests._announce
+    _finish = ModalXResultTests._finish
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        shared = json.loads((ROOT / "tests/fixtures/shared-card-records.json").read_bytes())["cards"]
+        support = ("Isamaru, Hound of Konda", "Island", "Mountain", "Plains", "Merfolk of the Pearl Trident",
+                   "Grizzly Bears", "Twincast", "Jace Beleren", "Serra Angel")
+        payload = {**_SCALED_MODES, "cards": [*_SCALED_MODES["cards"], *(shared[name] for name in support)]}
+        source = directory / "scaled-modes.json"
+        source.write_text(json.dumps(payload), encoding="utf-8")
+        database = directory / "scaled-modes.sqlite3"
+        build_fixture_database([source], database)
+        native_fixture.finish_native_database(
+            cls, database, deck_name="Scaled X modes", commander="Isamaru, Hound of Konda", land="Plains",
+        )
+
+    def test_only_the_paired_modes_close_with_their_amount_and_effect_owners(self):
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ordinary = {"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1}
+        doubled = {**ordinary, "schema_version": 2, "coefficient": 2}
+        for name, changes in (
+            ("Thassa's Intervention", (("up to two", "up to three"), ("target spell", "target activated ability"),
+                                       ("twice {X}", "twice {X}{U}"))),
+            ("Purphoros's Intervention", (("target creature or planeswalker", "any target"),
+                                          ("twice X", "three times X"), ("next end step", "next upkeep"))),
+        ):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
+                self.assertEqual(1, node.target_schema["mode_count"])
+                first, second = node.target_schema["modes"].values()
+                self.assertEqual([], first["groups"])
+                base, = first["effects"]
+                scaled, = second["effects"]
+                required = {"choice.modal.fixed_one", DECLARED_AMOUNT_CAPABILITY, "target.revalidate_resolution"}
+                if name == "Thassa's Intervention":
+                    self.assertEqual(
+                        ("variable_library_selection", ordinary, 0, 2, "random"),
+                        tuple(base[k] for k in ("op", "look_count", "minimum", "maximum", "remainder_order")),
+                    )
+                    self.assertEqual((["stack"], ["spell"], True),
+                                     (second["zones"], second["categories"], second["source_exclusion"]))
+                    self.assertEqual(("counter_unless_pay", 2, "$target.0", "$target.current_controller.0"),
+                                     tuple(scaled[k] for k in ("op", "schema_version", "stack", "player")))
+                    self.assertEqual({"GENERIC": doubled}, {k: v for k, v in scaled["cost"].items() if v})
+                    required.update(("library.select.variable_controller", "stack.counter.controller_payment"))
+                else:
+                    self.assertEqual(("create_token", 1, ordinary),
+                                     (base["op"], base["quantity"], base["characteristics"]["power"]))
+                    self.assertEqual(("sacrifice", "next_end_step"),
+                                     (base["token_cleanup"]["action"], base["token_cleanup"]["timing"]))
+                    self.assertEqual(["creature", "planeswalker"], second["types_any"])
+                    self.assertEqual(("damage", "$source", "$target.0", doubled),
+                                     tuple(scaled[k] for k in ("op", "source", "target", "amount")))
+                    required.update(("damage.amount.positive", "token.creation.fixed_definition_cleanup"))
+                self.assertTrue(required.issubset(node.capability_dependencies), node.capability_dependencies)
+                binding, _ = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                for old, new in changes:
+                    changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                    self.assertTrue(compile_oracle_card(changed, **options).material_residuals, changed.oracle_text)
+                for cost in (card.mana_cost.replace("{X}", "{2}"), "{X}" + card.mana_cost):
+                    self.assertTrue(compile_oracle_card(replace(card, mana_cost=cost), **options).material_residuals)
+
+    def test_announced_look_count_is_private_and_the_random_remainder_is_server_ordered(self):
+        for x, picks in ((0, 0), (1, 1), (4, 2), (4, 0)):
+            with self.subTest(x=x, picks=picks):
+                game = self.session(707203000 + x + picks)
+                spell = self.add(game.engine, "Thassa's Intervention", zone="hand")
+                for i in range(x + 2):
+                    self.add(game.engine, "Island", ref=f"caster-{i}")
+                top = [self.add(game.engine, name, zone="library", ref=f"secret-{i}")
+                       for i, name in enumerate(("Island", "Serra Angel", "Plains", "Mountain", "Grizzly Bears"))]
+                before = tuple(game.state.players["A"].zones["library"])
+                scenario.prepare_checkpoint(self, game, spell)
+                offer = self.action(game, "A", spell)
+                command = {"action_id": offer["id"], "modes": ["mode_1"], "targets": [], "x": x, "pay": "auto"}
+                for bad in ({"modes": ["mode_2"]}, {"targets": ["B"]}, {"x": x + 1}):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, **bad})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(x + 2, game.state.stack[-1].context["mana_spent_total"])
+                if x == 0:
+                    game = self._finish(game, spell.object_id)
+                    self.assertEqual(before, tuple(game.state.players["A"].zones["library"]))
+                    continue
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                looked = list(reversed(top[-x:]))
+                refs = [card.ref for card in looked]
+                self.assertEqual(refs, [row["id"] for row in ctx["objects"]])
+                for seat in "BCD":
+                    packet = game.packet("pilot:" + seat, full=True)
+                    self.assertIsNone(packet["decision"])
+                    self.assertTrue(all(ref not in json.dumps(packet) for ref in refs))
+                choose = {"action_id": "choose", "cards": refs[:picks]}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", choose)
+                invalid = [[top[0].ref], [refs[0], refs[0]], {"hand": [], "bottom": refs}]
+                if x > 2:
+                    invalid.append(refs[:3])
+                for cards in invalid:
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**choose, "cards": cards})
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:A", choose)
+                game = self._finish(game, spell.object_id)
+                self.assertTrue(all(game.state.cards[c.object_id].zone == "hand" for c in looked[:picks]))
+                remainder = [c.object_id for c in looked[picks:]]
+                library = game.state.players["A"].zones["library"]
+                self.assertCountEqual(remainder, library[:len(remainder)])
+                self.assertEqual(before[:-x], tuple(library[len(remainder):]))
+                if len(remainder) > 1:
+                    self.assertTrue(all(not game.state.cards[oid].known_to for oid in remainder))
+
+    def test_counter_mode_charges_the_target_controller_twice_x_once_or_counters_on_decline(self):
+        for index, (x, available, pay) in enumerate(((0, 0, True), (0, 0, False), (2, 4, True),
+                                                     (2, 4, False), (2, 3, False))):
+            with self.subTest(x=x, available=available, pay=pay):
+                game = self.session(707203010 + index)
+                spell = self.add(game.engine, "Thassa's Intervention", zone="hand")
+                victim = self.add(game.engine, "Merfolk of the Pearl Trident", seat="B", zone="hand")
+                for i in range(x + 2):
+                    self.add(game.engine, "Island", ref=f"caster-{i}")
+                lands = [self.add(game.engine, "Island", seat="B", ref=f"payer-{i}") for i in range(1 + available)]
+                scenario.prepare_checkpoint(self, game, spell, actor="B", active="B")
+                self.cast_for(game, "B", victim)
+                target = game.state.stack[-1].ref
+                self.priority(game, "A")
+                offer = self.action(game, "A", spell)
+                command = {"action_id": offer["id"], "modes": ["mode_2"], "targets": [target], "x": x, "pay": "auto"}
+                for bad in ({"targets": []}, {"targets": ["B"]}, {"modes": ["mode_1", "mode_2"]}, {"x": x + 1}):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, **bad})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                item = game.state.stack[-1]
+                self.assertEqual((x, x + 2), (item.x_value, item.context["mana_spent_total"]))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertEqual(["pilot:B"], list(game.pending_principals()))
+                decision = game.packet("pilot:B", full=True)["decision"]
+                self.assertEqual(2 * x, decision["ctx"]["cost"]["GENERIC"])
+                self.assertEqual([True, False] if available >= 2 * x else [False],
+                                 decision["legal_actions"][0]["choice_schema"]["legal_values"])
+                for seat in "ACD":
+                    self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+                choice = {"action_id": "choose", "pay": pay}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", choice)
+                if available < 2 * x:
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {**choice, "pay": True})
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:B", choice)
+                self.assertEqual(1 + (2 * x if pay else 0), sum(game.state.cards[c.object_id].tapped for c in lands))
+                game = self._finish(game, spell.object_id)
+                self.assertEqual("battlefield" if pay else "graveyard", game.state.cards[victim.object_id].zone)
+
+    def test_elemental_has_x_power_even_at_zero_and_is_sacrificed_at_the_next_end_step(self):
+        for x in (0, 3):
+            with self.subTest(x=x):
+                game = self.session(707203020 + x)
+                other = self.add(game.engine, "Grizzly Bears", seat="B")
+                game, spell, _ = self._announce(
+                    game, "Purphoros's Intervention", ("Mountain",), "mode_1", x, [], invalid=[other.ref],
+                )
+                game = self._finish(game, spell)
+                token, = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual("A", token.controller)
+                data = game.engine._effective_card_data(token)
+                self.assertIn("Elemental", data["type_line"])
+                self.assertEqual(["R"], list(data["colors"]))
+                self.assertEqual((x, 1), tuple(game.engine._numeric_stat(token.object_id, s)
+                                                for s in ("power", "toughness")))
+                self.assertTrue({"haste", "trample"}.issubset(game.engine._combat_keywords(token)))
+                identity = token.logical_object_id
+                delayed, = [d for d in game.state.delayed_triggers if d.active]
+                self.assertEqual(("A", spell), (delayed.controller, delayed.source_object_id))
+                self.until(game, lambda g: g.state.phase == "ending" and g.state.step == "end_step")
+                self.assertEqual("battlefield", game.state.cards[token.object_id].zone)
+                self.assertEqual(1, len(game.state.stack))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("outside", game.state.cards[token.object_id].zone)
+                self.assertEqual([identity], [e.object_incarnation for e in game.state.turn_history.events
+                                              if e.kind == "permanent_sacrificed"])
+                self.assertFalse(any(d.active for d in game.state.delayed_triggers))
+                self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_twice_x_damage_is_one_event_per_spell_and_the_copy_can_retarget_a_planeswalker(self):
+        for x in (0, 1, 2):
+            with self.subTest(x=x):
+                game = self.session(707203030 + x)
+                creature = self.add(game.engine, "Serra Angel", seat="B")
+                creature.counters["+1/+1"] = 1
+                walker = self.add(game.engine, "Jace Beleren", seat="C", ref="walker")
+                walker.counters["loyalty"] = 3
+                copier = self.add(game.engine, "Twincast", seat="D", zone="hand")
+                for i in range(2):
+                    self.add(game.engine, "Island", seat="D", ref=f"copy-{i}")
+                game, spell, modes = self._announce(
+                    game, "Purphoros's Intervention", ("Mountain",), "mode_2", x, [creature.ref],
+                    invalid=["B"], support=(copier,),
+                )
+                self.assertEqual({creature.ref, walker.ref}, set(modes["mode_2"]["groups"][0]["legal_refs"]))
+                if x == 1:
+                    self.cast_for(game, "D", copier, [game.state.stack[-1].ref])
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    scenario.accepted_action(
+                        self, game.act, "pilot:D", {"action_id": "choose", "targets": [walker.ref]},
+                    )
+                    copy = game.state.stack[-1]
+                    self.assertEqual(("spell_copy", ["mode_2"], x, [walker.ref]),
+                                     (copy.kind, copy.modes, copy.x_value, copy.targets))
+                    self.resolve_top(game)
+                    self.assertEqual([2], [e.amount for e in game.state.turn_history.events
+                                           if e.kind == "permanent_damaged"])
+                    self.assertEqual(0, game.state.cards[creature.object_id].marked_damage)
+                game = self._finish(game, spell)
+                self.assertEqual(2 * x, game.state.cards[creature.object_id].marked_damage)
+                self.assertEqual(1 if x == 1 else 3, game.state.cards[walker.object_id].counters["loyalty"])
+                amounts = [e.amount for e in game.state.turn_history.events if e.kind == "permanent_damaged"]
+                self.assertEqual({0: [], 1: [2, 2], 2: [4]}[x], amounts)

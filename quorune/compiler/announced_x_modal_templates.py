@@ -25,6 +25,11 @@ _X_AMOUNT_RESULTS = {
     "target player gains x life.": ("life", "delta"),
 }
 _X_DAMAGE = re.compile(r"(?P<source>.+?) deals X damage to (?:any target|target player or planeswalker)\.", re.I)
+_TWICE_X_DAMAGE = re.compile(r"(?P<source>.+?) deals twice X damage to target creature or planeswalker\.", re.I)
+_TEMPORARY_X_TOKEN = (
+    "create an x/1 red elemental creature token with trample and haste. "
+    "sacrifice it at the beginning of the next end step."
+)
 
 
 def _compile_fixed_life(text):
@@ -75,6 +80,42 @@ def _ordinary_x_result(line, *, source_name):
     return branch if amount == CastXAmountSpec() else None
 
 
+def _scaled_x_mode_pair(first, second, *, source_name):
+    """Pair one ordinary X result with its independently closed doubled result."""
+    if not first.startswith("• ") or not second.startswith("• "):
+        return None
+    ordinary, doubled = first[2:], second[2:]
+    if doubled.casefold() == "counter target spell unless its controller pays twice {x}.":
+        from .variable_library_selection_templates import variable_up_to_two_hand_selection_template
+        from .counter_templates import CounterTarget, TargetedControllerPaymentTemplate, TargetedCounterEffectTemplate
+        from ..rules.stack_controller_payment_cost import StackControllerPaymentCost, TWICE_CAST_X_PAYMENT
+
+        selection = variable_up_to_two_hand_selection_template(
+            ordinary, source_name=source_name, cast_x_available=True, forbid_public_x=True,
+        )
+        if selection is None:
+            return None
+        payment = TargetedControllerPaymentTemplate(
+            TargetedCounterEffectTemplate(CounterTarget.SPELL), StackControllerPaymentCost(TWICE_CAST_X_PAYMENT),
+        )
+        return selection, payment.compiled()
+
+    damage = _TWICE_X_DAMAGE.fullmatch(doubled)
+    if (ordinary.casefold() != _TEMPORARY_X_TOKEN or damage is None
+            or not SourceReferenceSpec(source_name).matches(damage["source"])):
+        return None
+    from .damage_templates import fixed_damage_effect_template
+    from .token_templates import fixed_token_creation_effect_template
+
+    def compile_fixed(text):
+        leaf = fixed_token_creation_effect_template(text) or fixed_damage_effect_template(text, card_name=source_name)
+        return leaf.compiled() if leaf is not None else (None, (), None, ())
+
+    return tuple(declared_effect_amount_template(
+        body, source_name=source_name, compile_fixed=compile_fixed, cast_x_available=True, forbid_public_x=True,
+    ) for body in (ordinary, doubled))
+
+
 def _ordinary_x_amount_modes(record, first, second):
     """Each mode reads the same stack X. Neither mode varies its target count."""
     if not re.fullmatch(ORDINARY_VARIABLE_MANA_PATTERN, record.mana_cost):
@@ -82,8 +123,10 @@ def _ordinary_x_amount_modes(record, first, second):
     modes = {}
     components = []
     mechanics = [FIXED_CHOOSE_ONE_MODAL_MECHANIC]
-    for index, line in enumerate((first, second), 1):
-        branch = _ordinary_x_result(line, source_name=record.name)
+    branches = _scaled_x_mode_pair(first, second, source_name=record.name) or (
+        _ordinary_x_result(first, source_name=record.name), _ordinary_x_result(second, source_name=record.name),
+    )
+    for index, branch in enumerate(branches, 1):
         if branch is None:
             return None
         template, effects, target, child_mechanics = branch

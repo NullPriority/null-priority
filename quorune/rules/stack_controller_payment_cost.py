@@ -39,6 +39,10 @@ COUNTER_PAYMENT_FOLLOWUP_FIELD = "counter_payment_followup"
 TARGET_SPELL_TAX_MANA_VALUE = FrozenMap({"kind": "counter_payment_target_mana_value", "schema_version": 1})
 COUNTER_PAYMENT_ONE_PLUS_PARTY = FrozenMap({"kind": "counter_payment_one_plus_party", "schema_version": 1})
 MANA_PAYMENT_KEYS = frozenset({"GENERIC", "W", "U", "B", "R", "G", "C"})
+TWICE_CAST_X_PAYMENT = FrozenMap({
+    **dict.fromkeys(sorted(MANA_PAYMENT_KEYS), 0),
+    "GENERIC": CastXAmountSpec(coefficient=2, schema_version=2).to_dict(),
+})
 _PAYMENT_FIELDS = frozenset({"op", "schema_version", "stack", "player", "cost"})
 _CONTINUATION_METADATA = frozenset({"_choice_actor", "_requirements", "_source_ref",
     "_source_logical_object_id", "_stack_label", "_countering_controller"})
@@ -96,8 +100,8 @@ class StackControllerPaymentCost:
         for color, amount in self.requirements.items():
             if isinstance(amount, Mapping):
                 spec = CastXAmountSpec.from_dict(amount)
-                if color != "GENERIC" or spec.coefficient != 1:
-                    raise ValueError("Only positive announced X may supply generic payment")
+                if color != "GENERIC" or (spec.coefficient != 1 and self.requirements != TWICE_CAST_X_PAYMENT):
+                    raise ValueError("Only announced X or a standalone twice-X price may supply generic payment")
             elif type(amount) is not int or amount < 0:
                 raise ValueError("Controller payment amounts must be nonnegative integers")
 
@@ -241,7 +245,10 @@ def compiled_stack_controller_payment_cost(effect: Mapping[str, Any]) -> StackCo
     elif version == STACK_CONTROLLER_FOLLOWUP_PAYMENT_VERSION:
         counter_payment_followup(effect)
         version = 2
-    return StackControllerPaymentCost(effect["cost"], version)
+    payment = StackControllerPaymentCost(effect["cost"], version)
+    if effect["schema_version"] != 2 and payment.requirements == TWICE_CAST_X_PAYMENT:
+        raise ValueError("Twice X requires a plain controller payment without a destination or follow-up")
+    return payment
 
 
 def resolved_stack_controller_payment_cost(
