@@ -192,3 +192,236 @@ class PathTests(InheritedNativeFixture, unittest.TestCase):
         self.choose(game, "D", choice="chaos")
         self.assertEqual(["planeswalk"], [e.details["choice"] for e in game.state.events if e.code == "planar_vote.result"])
         self.replay(game, load=True)
+
+
+class CouncilsDilemmaVoteTests(unittest.TestCase):
+    DILEMMAS = (
+        (
+            "Orchard Elemental",
+            "Council's dilemma \u2014 When this creature enters, starting with you, each player votes for sprout or harvest. "
+            "Put two +1/+1 counters on this creature for each sprout vote. You gain 3 life for each harvest vote.",
+            "permanent.enter.self",
+            ("sprout", "harvest"),
+        ),
+        (
+            "Lieutenants of the Guard",
+            "Council's dilemma \u2014 When this creature enters, starting with you, each player votes for strength or numbers. "
+            "Put a +1/+1 counter on this creature for each strength vote and create a 1/1 white Soldier creature token for each numbers vote.",
+            "permanent.enter.self",
+            ("strength", "numbers"),
+        ),
+        (
+            "Expropriate",
+            "Council's dilemma \u2014 Starting with you, each player votes for time or money. "
+            "For each time vote, take an extra turn after this one. For each money vote, choose a permanent owned by the voter and gain control of it. Exile Expropriate.",
+            "spell.resolve",
+            ("time", "money"),
+        ),
+        (
+            "Capital Punishment",
+            "Council's dilemma \u2014 Starting with you, each player votes for death or taxes. "
+            "Each opponent sacrifices a creature of their choice for each death vote and discards a card for each taxes vote.",
+            "spell.resolve",
+            ("death", "taxes"),
+        ),
+        (
+            "Messenger Jays",
+            "Council's dilemma \u2014 When this creature enters, starting with you, each player votes for feather or quill. "
+            "Put a +1/+1 counter on this creature for each feather vote and draw a card for each quill vote. For each card drawn this way, discard a card.",
+            "permanent.enter.self",
+            ("feather", "quill"),
+        ),
+    )
+
+    @staticmethod
+    def _query():
+        return NS(
+            apnap_order=tuple("ABCD"),
+            active_seats=tuple("ABCD"),
+            stack_object=lambda _ref: None,
+            stack_rows=(),
+            resolution_source=None,
+        )
+
+    def test_parse_all_councils_dilemma_headers_and_reject_malformed(self):
+        from quorune.compiler.vote import parse_councils_dilemma
+
+        for name, text, expected_event, expected_options in self.DILEMMAS:
+            with self.subTest(card=name):
+                spec = parse_councils_dilemma(text)
+                self.assertIsNotNone(spec)
+                assert spec is not None
+                self.assertEqual(expected_event, spec.event)
+                self.assertEqual("you", spec.instruction.starter)
+                self.assertEqual("word", spec.instruction.kind)
+                self.assertEqual(expected_options, spec.options)
+                self.assertTrue(spec.outcome_text)
+
+        for bad in (
+            "Starting with you, each player votes for sprout or harvest.",
+            "Council's dilemma \u2014 Starting with you, each player votes for sprout or sprout.",
+            "Council's dilemma \u2014 Starting with you, each player chooses sprout or harvest.",
+            "Will of the council \u2014 Starting with you, each player votes for grace or condemnation.",
+        ):
+            with self.subTest(bad=bad):
+                self.assertIsNone(parse_councils_dilemma(bad))
+
+    def test_four_seat_dilemma_order_visibility_ties_and_tamper_rejection(self):
+        from quorune.compiler.vote import parse_councils_dilemma
+        from quorune.semantic_choices.vote import (
+            VoteChoiceHandler,
+            councils_dilemma_vote_totals,
+            prepare_vote,
+        )
+
+        spec = parse_councils_dilemma(self.DILEMMAS[0][1])
+        assert spec is not None
+        handler = VoteChoiceHandler()
+        query = self._query()
+
+        for first_votes, expected_totals in ((0, (0, 4)), (2, (2, 2)), (3, (3, 1)), (4, (4, 0))):
+            with self.subTest(first_votes=first_votes):
+                context = NS(
+                    stack_controller="C",
+                    stack_ref="orchard-spell",
+                    query=query,
+                    actor="C",
+                    semantic_program_id="prog:orchard",
+                    semantic_program_version=1,
+                )
+                prepared = prepare_vote(spec.vote_text, context)
+                assert prepared is not None
+                effect = prepared.continuation_effect
+                for i, voter in enumerate("CDAB"):
+                    step_ctx = NS(
+                        stack_controller="C",
+                        stack_ref="orchard-spell",
+                        query=query,
+                        actor=voter,
+                        semantic_program_id="prog:orchard",
+                        semantic_program_version=1,
+                    )
+                    # Out-of-turn voter must be rejected.
+                    wrong_actor = NS(
+                        stack_controller="C",
+                        stack_ref="orchard-spell",
+                        query=query,
+                        actor="B" if voter != "B" else "A",
+                        semantic_program_id="prog:orchard",
+                        semantic_program_version=1,
+                    )
+                    with self.assertRaises(SemanticChoiceError):
+                        handler.prepare(effect, wrong_actor)
+
+                    step = handler.prepare(effect, step_ctx)
+                    # Each voter sees all previously cast ballots in turn order (WotC ruling).
+                    self.assertEqual(i, len(step.public_context["ballots"]))
+                    cont = NS(
+                        handler_id=handler.handler_id,
+                        handler_version=handler.schema_version,
+                        stack_ref="orchard-spell",
+                        effect=step.continuation_effect,
+                        semantic_frame=NS(
+                            controller="C",
+                            stack_object="orchard-spell",
+                            semantic_program_id="prog:orchard",
+                            semantic_program_version=1,
+                        ),
+                    )
+                    # Abstaining / invalid option must be rejected.
+                    with self.assertRaises(SemanticChoiceError):
+                        handler.complete(cont, {"votes": {"vote:0": "abstain"}}, query)
+                    # Tampered checkpoint digest must fail closed (rollback protection).
+                    tampered = NS(
+                        handler_id=handler.handler_id,
+                        handler_version=handler.schema_version,
+                        stack_ref="orchard-spell",
+                        effect={**step.continuation_effect, "_digest": "0" * 64},
+                        semantic_frame=cont.semantic_frame,
+                    )
+                    with self.assertRaises(SemanticChoiceError):
+                        handler.complete(tampered, {"votes": {"vote:0": "sprout"}}, query)
+
+                    pick = "sprout" if i < first_votes else "harvest"
+                    result = handler.complete(cont, {"votes": {"vote:0": pick}}, query)
+                    self.assertEqual(voter, result.intents[0].actor)
+                    if i < 3:
+                        effect, = result.prepend_effects
+                    else:
+                        self.assertFalse(result.prepend_effects)
+                        self.assertEqual(
+                            expected_totals,
+                            councils_dilemma_vote_totals(result.intents[0].details, ("sprout", "harvest")),
+                        )
+
+    def test_multi_vote_ballot_and_totals_validation(self):
+        from quorune.semantic_choices.vote import (
+            VoteChoiceHandler,
+            councils_dilemma_vote_totals,
+            prepare_vote,
+        )
+
+        handler = VoteChoiceHandler()
+        query = self._query()
+        context = NS(
+            stack_controller="A",
+            stack_ref="expropriate-spell",
+            query=query,
+            actor="A",
+            semantic_program_id="prog:expropriate",
+            semantic_program_version=1,
+        )
+        prepared = prepare_vote(
+            "Starting with you, each player votes for time or money.",
+            context,
+            vote_counts={"A": 2},
+        )
+        assert prepared is not None
+        effect = prepared.continuation_effect
+        for i, voter in enumerate("ABCD"):
+            step_ctx = NS(
+                stack_controller="A",
+                stack_ref="expropriate-spell",
+                query=query,
+                actor=voter,
+                semantic_program_id="prog:expropriate",
+                semantic_program_version=1,
+            )
+            step = handler.prepare(effect, step_ctx)
+            cont = NS(
+                handler_id=handler.handler_id,
+                handler_version=handler.schema_version,
+                stack_ref="expropriate-spell",
+                effect=step.continuation_effect,
+                semantic_frame=NS(
+                    controller="A",
+                    stack_object="expropriate-spell",
+                    semantic_program_id="prog:expropriate",
+                    semantic_program_version=1,
+                ),
+            )
+            if voter == "A":
+                # Must submit both granted votes together.
+                with self.assertRaises(SemanticChoiceError):
+                    handler.complete(cont, {"votes": {"vote:0": "time"}}, query)
+                answer = {"votes": {"vote:0": "time", "vote:1": "money"}}
+            else:
+                answer = {"votes": {"vote:0": "money"}}
+            result = handler.complete(cont, answer, query)
+            if i < 3:
+                effect, = result.prepend_effects
+            else:
+                self.assertEqual(
+                    (1, 4),
+                    councils_dilemma_vote_totals(result.intents[0].details, ("time", "money")),
+                )
+
+        for bad_details in (
+            {},
+            {"totals": {"time": 1}},
+            {"totals": {"time": True, "money": 1}},
+            {"totals": {"time": -1, "money": 1}},
+            {"totals": {"time": 1, "money": 1, "extra": 0}},
+        ):
+            with self.subTest(bad_details=bad_details), self.assertRaises(SemanticChoiceError):
+                councils_dilemma_vote_totals(bad_details, ("time", "money"))
