@@ -102,6 +102,20 @@ other players' IDs return 404. Room admission checks still apply.
 clears its matching browser cookies. Cookie-authenticated callers submit the
 normal CSRF header. Logout preserves the player's identity and owned records.
 
+### Local AI seats
+
+The authenticated host can `PUT /api/v1/rooms/{room_id}/local-ai-seats/{seat}`
+in an open room using a normal deck submission and, when handing over the
+host seat, `replace_own_seat: true`. The ordinary fingerprint, source
+ownership, legality confirmation and card review checks apply. System
+participants retain the existing roster flag `codex` for compatibility.
+`local_ai: true` distinguishes this controller. The optional submission
+field `difficulty` is an integer from 1 to 5. The default remains Strategist (4).
+Choose Navigator (5) for bounded forecasts with locally fitted coefficients. The seat
+projects the stored value as `local_ai_difficulty`, including after a
+reload. The local controller has no model controls
+or pairing requirement. The owner can watch through the spectator view.
+
 ### Personal model access
 
 The authenticated browser uses `/api/v1/me/personal-models`. Cookie writes
@@ -974,6 +988,69 @@ form. The same adapter that projects a form defines the accepted choice-field
 names. Forms cover scalar, object, ordering, mode, target, grouped, assignment,
 payment, private search, and delegated rules choices. Unknown fields and
 unknown form versions fail closed.
+
+### Local AI decisions
+
+Visible face-up battlefield tokens carry their current `colors` on the
+projected object. An empty array indicates colorless. The shared token
+identifier alone cannot determine a token’s color. A visible face-up
+permanent with a publicly announced color also carries `chosen_color`
+as one of `W`, `U`, `B`, `R` or `G`. This describes the current choice,
+independent of the permanent's own colors. The field is absent on
+face-down and non-battlefield objects.
+
+For a fixed library selection the chooser's detached form puts the
+constrained destination first. Eligibility and the selection budget
+apply to that destination. The rest of the references go to the other
+group. Navigator recovers these roles by destination even when a JSON
+transport sorts the keys.
+
+The pilot uses the same v1 action forms and issued identifiers as the table.
+Local deck summaries, estimated continuations, scores and retries do not add
+wire fields or delegate new choices. For Navigator only, the trusted runner
+may use the authenticated seat’s own unordered starting list to prepare
+numeric role counts. This is separate from the projected state and does not
+expose deck contents to another player or spectator.
+These are the families from the engine's completion dispatch and direct
+completion owners. The last column describes recovery within a decision.
+
+| Decision kinds | Legal input and selection | Conservative completion |
+| --- | --- | --- |
+| `mulligan.declare`, `mulligan.bottom`, `opening.hand` | Opening signals, offered actions, hand references and counts | Keep if offered and return exactly the requested cards |
+| `priority`, `cast.assist` | Lands, spells, activations, variants, mana, additional costs, X, modes and target groups | Engine auto-payment, another complete quote or an offered pass. Finish assistance without volunteering opposing mana |
+| `combat.attackers`, `combat.blockers`, `combat.block_entry`, `combat.block_payment`, `combat.damage` | Defender and blocker domains, restrictions, maximum requirements, payment and damage rows | Repair declarations or use a permitted empty set. Use projected damage defaults |
+| `cleanup.discard`, `choice.apnap`, `untap.optional_source` | Eligible lists, cardinalities, cost selectors and object maps | Least valued legal payment or optional decline |
+| `state.legend`, `state.commander_zone`, `state.sector`, `state.battle_protector`, `battle.enter_protector`, `battle.siege_defeated` | Scalar choice, offered player or distinct action ID | An offered reference, command zone or permitted decline |
+| `trigger.order`, `trigger.nominate`, `permanent.timestamp_order`, `permanent.composition_order`, `permanent.transform_opponent`, `graveyard.order`, `scheme.bottom` | Ordered references or nominations | Full stable legal order or offered action |
+| `replacement.order`, `aura.entry`, `exile.pile_choice` | Event-specific effects, conditional fields, shields, attachment or pile reference | Eligible branch and exact required allocation |
+| `search.fetch`, `search.exile_replacement`, `semantic.search` | Actor-only search candidates, color demand, exact count and selectable price | Eligible source or an allowed fail-to-find |
+| `semantic.target`, `semantic.storm` | Modal groups, distinctness, target-specific prices, X constraints, allocations and copies | Another feasible assignment or retain issued copy slots |
+| `semantic.choice` | Scalar, numeric, vote, name, optional effect, payment, object list, partition, quantity and dependent selectors | Advertised defaults and complete minimums, or an explicit decline |
+| `selection.exile_cast`, `selection.cascade_action`, `selection.splice_cast` | Issued cast and alternative actions with the same form controls | Complete offered alternative |
+| `draw.replacement`, `draw.reveal`, `draw.miracle_reveal`, `draw.discard`, `draw.library_kind`, `draw.library_bottom`, `draw.team_order` | Issued actions, choices or full order | Stable available option or order |
+
+The table describes dispatch coverage. It does not certify every operation
+inside a family. Unrepresented joint constraints can still cause a rejection.
+The executor retries only a current grant, then pauses visibly. It never
+concedes, fabricates an arbiter resolution, or submits a pass when none was
+offered. Eliminated seats stop receiving ordinary decisions. The engine
+alone declares a winner or draw.
+
+For `fixed_library_selection`, the chooser's detached form can include
+`eligible_refs` or `eligible_slots`, with references restricted to the
+offered options. Bounds apply to the selected destination. Every remaining
+card still belongs in the ordered remainder. These annotations do not change
+the stored request or expose any additional library positions.
+
+For an ordinary hand cast, a form can include `payment_refs` on its
+reference selectors. This is one joint allocation from the current
+engine price, restricted to the selector's issued references. For an X cost, use the companion
+`payment_x` on the X field with that allocation. A minimum
+of zero on a selector does not guarantee an affordable spell with no
+objects selected. The game owner validates the current cast again on
+submission. The recommendation is never an extra writable field.
+
+### Reference and target constraints
 
 An issued `refs` field may include `mana_value_budget`. Its `maximum` is the
 combined ceiling and `values` maps eligible references to mana values.

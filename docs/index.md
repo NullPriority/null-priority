@@ -34,6 +34,7 @@ belongs in the changelog or `docs/history/`.
 ## Product, operations, and protocol
 
 - [Browser product guide](product/browser.md)
+- [How Local AI plays Commander](product/local-ai.md)
 - [Pinned cards and queued responses proposal](product/pinned-cards.md)
 - [Tabletop UI v2 proposal](design/tabletop-ui-v2.md) · [Implementation stories](design/tabletop-ui-v2-stories.md)
 - [Studio template preview assets](../web/src/assets/artwork-recipe-previews/README.md)
@@ -84,6 +85,8 @@ belongs in the changelog or `docs/history/`.
 - [Declarative P2 wire spec schema](../quorune/compiler/p2_wire_specs/SCHEMA.md)
 
 ## Optional clients
+
+- [Local Commander demo](operations/local-app.md#local-commander-demo) · [Pilot decision](adr/0182-local-commander-pilot.md)
 
 - [Provider adapters](optional-clients/providers.md)
 - [Null Priority Pilot Harness adapter](optional-clients/codex-arena.md)

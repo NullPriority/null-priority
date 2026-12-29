@@ -11,7 +11,7 @@ import uuid
 
 from quorune import DeckDefinition
 
-from .codex_seat_config import CodexCallReservation, CodexSeatConfig
+from .codex_seat_config import LOCAL_AI_MODEL, CodexCallReservation, CodexSeatConfig
 from .deck_follows import SharedDeckSource
 from .deck_readiness import has_integrity_blocker
 from .lobby_lifecycle import is_room_banned, lobby_is_active, lobby_time
@@ -37,6 +37,7 @@ def _validate_codex_seat_target(
     token: str | None,
     backfill: bool,
     device: Device | None,
+    local_ai: bool,
 ) -> None:
     from . import store as _store
 
@@ -51,7 +52,8 @@ def _validate_codex_seat_target(
     if token is not None:
         _store.require_session(connection, owner_guest_id, token)
         if device is None:
-            store._require_codex_permission(connection, owner_guest_id)
+            if not local_ai:
+                store._require_codex_permission(connection, owner_guest_id)
         elif device.owner != owner_guest_id or device.session != _store.token_hash(token):
             raise StoreForbidden("Pair your own model before assigning this seat.")
         elif is_room_banned(connection, room_id, owner_guest_id) or not connection.execute(
@@ -61,7 +63,7 @@ def _validate_codex_seat_target(
         elif personal_seats(connection, room=room_id, owner=owner_guest_id):
             raise StoreConflict("Reconnect or remove your existing personal pilot first.")
     if room["status"] != "open" or not lobby_is_active(connection, room_id, lobby_time()):
-        raise StoreConflict("Codex seats can only be assigned before the game starts")
+        raise StoreConflict("AI seats can only be assigned before the game starts")
     target = connection.execute(
         "SELECT guest_id FROM room_seats WHERE room_id = ? AND seat = ?",
         (room_id, seat),
@@ -117,7 +119,7 @@ def _insert_codex_assignment(
 
     # The roster reuses the normal participant foreign key. Codex never
     # has a browser membership or a usable login credential.
-    label = "Personal pilot" if config.model == PERSONAL_MODEL else "Codex"
+    label = {PERSONAL_MODEL: "Personal pilot", LOCAL_AI_MODEL: "Local AI"}.get(config.model, "Codex")
     connection.execute(
         """
         INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at, revoked_at,
@@ -175,6 +177,9 @@ def assign_codex_seat(
 ) -> str:
     from . import store as _store
 
+    local_ai = config.model == LOCAL_AI_MODEL
+    if local_ai and (not token or backfill):
+        raise StoreForbidden("A Local AI seat requires the current host session and a fixed seat.")
     if (device is not None) != (config.model == PERSONAL_MODEL) or (
         device is not None and (not token or backfill or shared_source or not source_deck_id)
     ):
@@ -196,6 +201,7 @@ def assign_codex_seat(
             token=token,
             backfill=backfill,
             device=device,
+            local_ai=local_ai,
         )
         if shared_source is not None:
             preflight = shared_source.bind_submission(connection, owner_guest_id, preflight)
@@ -293,8 +299,9 @@ def rotate_paused_codex_threads(store: ServerStore, game_id: str) -> None:
             """
             UPDATE room_codex_seats SET thread_id = NULL, thread_generation = thread_generation + 1
             WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'paused')
+              AND model NOT IN (?, ?)
             """,
-            (game_id,),
+            (game_id, PERSONAL_MODEL, LOCAL_AI_MODEL),
         )
         if not updated.rowcount:
             raise StoreConflict("Codex seats can only start fresh chats while their game is paused")
@@ -332,8 +339,8 @@ def set_codex_speed(
         if game_id is not None and (room["game_id"] != game_id or room["game_status"] not in {"active", "paused"}):
             raise StoreConflict("Codex speed can only change during an unfinished match")
         seat_row = connection.execute(
-            "SELECT ultrafast_available FROM room_codex_seats WHERE room_id = ? AND seat = ? AND model <> ?",
-            (room_id, seat, PERSONAL_MODEL),
+            "SELECT ultrafast_available FROM room_codex_seats WHERE room_id = ? AND seat = ? AND model NOT IN (?, ?)",
+            (room_id, seat, PERSONAL_MODEL, LOCAL_AI_MODEL),
         ).fetchone()
         if seat_row is None:
             raise StoreNotFound("Codex seat not found")

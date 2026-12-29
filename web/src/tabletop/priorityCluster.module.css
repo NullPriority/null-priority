@@ -110,3 +110,132 @@
   color: #f6ead0;
   font: 600 .85rem/1.3 system-ui, sans-serif;
 }
+
+/* Leave room for the notice above the existing controls in the right rail. */
+:global(.game-shell[data-tabletop]):has(.cluster .notice) {
+  --meridian-actions: calc(102 * var(--meridian-unit, 1px));
+}
+:global(.game-shell[data-tabletop]):has(.cluster .notice):has([data-meridian-secondary-actions]) {
+  --meridian-actions: calc(140 * var(--meridian-unit, 1px));
+}
+:global(.game-shell[data-tabletop] > .table-bottom-dock:not(.spectator)):has(.cluster .notice) {
+  max-height: none;
+}
+/* Attack arrows are drawn above both boards on short landscape layouts. */
+:global(.game-shell[data-tabletop]:has([data-player-pair]) > .table-bottom-dock:not(.spectator)):has(.cluster .notice) {
+  z-index: 20;
+}
+.notice {
+  container-type: inline-size;
+  color: #f7efdc;
+  background: #102833;
+  border-bottom: 1px solid #8d7752;
+  font: 550 calc(12 * var(--meridian-unit, 1px))/1.25 system-ui, sans-serif;
+  text-align: left;
+}
+.notice > summary {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  min-height: 44px;
+  padding: .5em .8em;
+  cursor: pointer;
+  list-style: none;
+}
+.notice summary::-webkit-details-marker { display: none; }
+.notice summary:hover { background: #193948; }
+.notice summary:focus-visible { outline: 2px solid #ffdfab; outline-offset: -3px; }
+.notice > summary::after {
+  content: "";
+  width: .45em;
+  height: .45em;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: rotate(45deg);
+  flex: none;
+}
+.notice[open] > summary::after { transform: rotate(225deg); }
+.summary {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: .15em;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  font-weight: 750;
+  color: #ffdc9e;
+}
+.heading::before {
+  content: "";
+  flex: none;
+  width: .55em;
+  height: .55em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px #ffd69288;
+}
+.offer { display: flex; gap: .4em; min-width: 0; align-items: center; }
+.offer > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offer > :global(.mana-text) { flex: 0 0 auto; max-width: 40%; }
+@container (max-width: 215px) {
+  .notice > summary { padding-inline: .55em; gap: .35em; }
+  .heading { font-size: .94em; }
+  .offer { font-size: .94em; gap: .25em; }
+  .verb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+.responses {
+  max-height: min(39dvh, 24em);
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #bba578 #12212d;
+  padding: .4em .85em 1em;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 480px) {
+  .responses { max-height: clamp(56px, 100dvh - 226px, 15em); }
+  .cluster:has(.secondary) .responses { max-height: clamp(44px, 100dvh - 260px, 15em); }
+}
+.scrollHint {
+  display: block;
+  padding: .25em;
+  color: #ffdfab;
+  text-align: center;
+  font-weight: 650;
+  font-size: .92em;
+  border-block-start: 1px solid #46606b;
+  background: #193744;
+}
+.responses:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.responses p, .responses ul { margin: 0; padding: 0; }
+.responses ul { list-style: none; }
+.responses li { margin-top: .5em; border-top: 1px solid #46606b; }
+.source summary {
+  display: flex;
+  min-height: 3em;
+  align-items: center;
+  gap: .4em;
+  padding: .3em;
+  cursor: pointer;
+}
+.source summary::before { content: "▸"; color: #ffdc9e; }
+.source[open] summary::before { transform: rotate(90deg); }
+.source summary span { flex: none; margin-left: auto; color: #c2d7db; }
+.source summary b { min-width: 0; }
+.action { padding-top: .55em; }
+.source .action { padding: .35em 0 .35em .9em; border-left: 2px solid #578290; }
+.effect { display: block; margin-top: .25em; color: #c2d7db; }
+.help { display: block; margin-top: .8em; font-size: .95em; line-height: 1.4; color: #bbd4da; }
+.help b { color: #f8deaa; }
+@media (forced-colors: none) {
+  .cluster:has(.notice) { box-shadow: 0 0 0 1px #ffd58ca6, 0 0 14px #ffbb5238; }
+  .primary button[data-priority-needed] { background: #ffda97; }
+}
+@media (forced-colors: active) {
+  .notice summary:focus-visible { outline-color: Highlight; }
+  .notice { border-color: ButtonText; }
+}

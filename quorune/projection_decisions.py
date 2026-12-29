@@ -192,6 +192,42 @@ def present_authorized_library_choices(projector: Any, context: dict[str, Any], 
         context["preview_cards"] = list(previews.values())
 
 
+def _present_library_bounds(decision, actor, form):
+    """Annotate the chooser's detached form, never the saved request or hidden zones."""
+    effect = decision.continuation.get("effect") or {}
+    if (effect.get("op") != "fixed_library_selection" or effect.get("_choice_actor") != actor
+            or not {"selection_policy", "_effective_minimum", "_effective_maximum"} <= effect.keys()):
+        return
+    for field in form["fields"]:
+        if field.get("name") != "cards":
+            continue
+        refs = [option["value"] for option in field.get("options", ())]
+        policy = effect.get("selection_policy")
+        if policy not in {"fixed_any", "up_to_any"}:
+            groups = [[r for r in refs if r in group] for group in effect.get("_eligible_groups", ())]
+            field["eligible_slots" if policy == "optional_slots" else "eligible_refs"] = (
+                groups if policy == "optional_slots" else (groups[0] if groups else [])
+            )
+        if effect.get("_looked_mana_values") is not None:
+            field["mana_value_budget"] = {
+                "maximum": effect["total_mana_value_max"],
+                "values": {r: effect["_looked_mana_values"][r] for r in refs},
+            }
+        if field["control"] == "refs":
+            field.setdefault("minimum", effect["_effective_minimum"])
+            field.setdefault("maximum", effect["_effective_maximum"])
+        partitions = field.get("partitions", {})
+        for name in ("hand", "battlefield", "top"):
+            if name in partitions:
+                partitions[name].setdefault("minimum", effect["_effective_minimum"])
+                partitions[name].setdefault("maximum", effect["_effective_maximum"])
+                # Frozen maps may present bottom or graveyard before the
+                # constrained destination. Present selection before ordering
+                # the remainder, without changing the recorded schema.
+                field["partitions"] = {name: partitions[name], **partitions}
+                break
+
+
 def project_decision(projector: Any, principal: str) -> dict[str, Any] | None:
     decision = projector.state.pending_decision
     if decision is None:
@@ -273,6 +309,9 @@ def project_decision(projector: Any, principal: str) -> dict[str, Any] | None:
             context=context,
         )
         if form is not None:
+            if (decision.kind == "semantic.choice" and context.get("operation") == "fixed_library_selection"
+                    and capability.actor and principal == f"pilot:{capability.actor}"):
+                _present_library_bounds(decision, capability.actor, form)
             action["form"] = form
         legal_actions.append(action)
     if (decision.kind == "combat.damage" and capability.actor and principal == f"pilot:{capability.actor}"

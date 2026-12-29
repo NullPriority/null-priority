@@ -14,6 +14,7 @@ import { liveBattlefieldGroup, selectBattlefieldGroup } from "./battlefieldGroup
 import { combatHitCuesEnabled } from "./renderingOptions";
 import { choiceOpponent, type ChoiceNavigation, type LaneBrowse } from "./scene/choiceNavigation";
 import { MeridianBattlefieldGroup, type GroupManaAction } from "./MeridianBattlefieldGroup";
+import MeridianFinale from "./MeridianFinale";
 import { applyVolleySeatPreview, SceneBoundary, YourTurn, type CapturedBoard, type OpenGallery } from "./meridianFrameParts";
 import { boardWellsKey, MeridianSeatSection } from "./meridianFrameSeat";
 import { useHitReadout } from "./motion/useHitReadout";
@@ -56,6 +57,7 @@ const BoardCanvas = lazy(() => import("./scene/BoardCanvas"));
 
 type Props = Readonly<{
   finished?: boolean;
+  finalScenery?: boolean;
   seats: readonly SceneSeat[];
   playback?: ReturnType<typeof useLoopPlayback>;
   ownSeat: string;
@@ -104,7 +106,7 @@ type Props = Readonly<{
 }>;
 
 export default function MeridianFrame({ finished, seats: currentSeats, playback, ownSeat, out, openingSeats, reconnectingSeats, watching = false, watchFocus, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, compactStack, stackFocus, inspectSpell, choiceFocus, selectingOnBoard, choiceStep, choiceSource, fieldAbility, combatSelection, combatGuide, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
-  directMana, sceneEnabled = true, motionEnabled: allowMotion = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, openEmotes, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
+  finalScenery, directMana, sceneEnabled = true, motionEnabled: allowMotion = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, openEmotes, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
   // Keep the previously visible battlefield while an approved prefix is
   // being shown. Never bridge a reconnect, principal or timeline change.
   const before = useRef<{ scope: string; rows: readonly SceneSeat[] } | null>(null);
@@ -570,8 +572,9 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
     const row = layout.cards.find(card => !card.zone && card.card?.id === ref);
     if (row) choose(row);
   });
-  const battlefield = (
+  const battlefield = finalScenery ? <MeridianFinale world={world} motion={motionEnabled} /> : (
     <div ref={field} id="meridian-battlefield" tabIndex={-1} role="region" aria-label="Null Priority battlefield"
+      inert={finished} data-meridian-final={finished ? world ?? "felt" : undefined}
       className={styles.field} data-testid="meridian-field" data-static-scene={!motionEnabled || undefined} data-field-renderer={flat ? "dom" : "webgl"} data-field-camera={perspective ? "perspective" : "orthographic"}
       data-board-captured={Boolean(captured) || undefined}
       onFocusCapture={keyboard.onFocus} onKeyDown={keyboard.onKeyDown}
@@ -708,12 +711,16 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
         } : undefined}
         onToggle={event => { if (event.newState === "closed") close(); }}>
         <header><strong>{galleryTitle}</strong>
+          {commandGallery && <small>Seat {opened.seat}</small>}
           <button type="button" onClick={() => gallery.current?.hidePopover()}>Close</button></header>
         {group ? <MeridianBattlefieldGroup key={open.key} row={opened} mana={groupMana?.(opened) ?? []}
-          inspect={inspect} activate={activate} close={() => gallery.current?.hidePopover()} /> : <div>
-          {members.map((card, index) => <button type="button" aria-label={card.name} key={card.id}
+          inspect={inspect} activate={activate} close={() => gallery.current?.hidePopover()} /> : <div data-command-members={commandGallery ? members.length : undefined}>
+          {members.map((card, index) => {
+            const tax = commandGallery ? opened.taxes?.[index] : undefined;
+            const description = [tax !== undefined && `Commander tax +${tax}`, card.playable && "Action available"].filter(Boolean).join(". ");
+            return <button type="button" aria-label={card.name} key={card.id}
             data-eligible-target={opened.relation && navigation?.eligible.has(card.id) || undefined}
-            data-playable={card.playable || undefined} aria-description={card.playable ? "Action available" : undefined}
+            data-playable={card.playable || undefined} aria-description={description || undefined}
             onFocus={event => inspect?.(card.id, event.currentTarget, true)}
             onBlur={event => inspect?.(card.id, event.currentTarget, false)}
             onMouseEnter={event => inspect?.(card.id, event.currentTarget, true)}
@@ -723,16 +730,21 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
               activate?.(opened, card);
               if (compact && !opened.zone && !selectingOnBoard && rail) display.showPanel("viewer");
             }}>
-            {commandGallery && opened.taxes?.[index] !== undefined && <small className={styles.commandTax}>Commander tax +{opened.taxes[index]}</small>}
-            {card.art && <img src={card.art} alt="" draggable={false} />}
-            {card.name}
-          </button>)}
+            {card.art && <img key={card.art} src={card.art} alt="" draggable={false}
+              onError={commandGallery ? event => { event.currentTarget.hidden = true; } : undefined} />}
+            {commandGallery ? <span>
+              <strong>{card.name}</strong>
+              {tax !== undefined && <small className={styles.commandTax}>Commander tax +{tax}</small>}
+              {card.playable && <span>Action available</span>}
+            </span> : card.name}
+          </button>;
+          })}
         </div>}
       </div>}
     </div>
   );
 
-  return <div className={styles.frame} inert={finished} data-meridian-final={finished ? world ?? "felt" : undefined} data-meridian-frame={preview ? "preview" : "live"}
+  return <div className={styles.frame} data-meridian-frame={preview ? "preview" : "live"}
     data-player-pair={pair || undefined} data-watch-grid={grid || undefined} data-compact-table={compact || undefined} data-compact-hand={handClearance > 48 || undefined}
     style={compact ? {"--compact-reserve":handClearance+"px"} as CSSProperties : undefined}
     data-wide-table={ultrawide || undefined}
@@ -744,7 +756,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
       }
     }}
     onLostPointerCapture={event => { if (event.pointerId === captured?.pointerId) setCapture(undefined); }}>
-    {compact && <CompactTableControls showingHand={showingHand} navigation={navigation} tools={pair ? <>{stackRibbon}{boardControls}</> : undefined} seats={overview} out={out} local={present.local}
+    {compact && !finished && <CompactTableControls showingHand={showingHand} navigation={navigation} tools={pair ? <>{stackRibbon}{boardControls}</> : undefined} seats={overview} out={out} local={present.local}
       opponent={watching ? followed : opponent?.id} panel={display.panel} onPanel={rail ? display.togglePanel : undefined}
       onHand={hasHandEntries ? () => {
         if (showingHand) { returnToBoard(); return; }
@@ -767,7 +779,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
       if (compact && (event.target as Element).closest('.inline-activation[aria-disabled="false"]')) display.closePanel();
     }} ref={display.panelRef} id="meridian-table-panel" tabIndex={-1} className={styles.rail}
       data-meridian-rail data-meridian-sheet={compact ? display.panel : undefined}
-      hidden={compact && !display.panel}
+      hidden={compact && (finished || !display.panel)}
       aria-label={compact && display.panel === "viewer" ? "Card viewer panel"
         : display.panel === "zones" ? "Zones panel"
           : compact ? "Activity and stack panel" : "Card viewer, stack and activity"} data-fan-occluder>

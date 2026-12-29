@@ -33,6 +33,7 @@ const DeckLibraryWorkspace = lazy(loadDeckLibrary);
 const ArtworkPublicGallery = lazy(() => import("./ArtworkPublicGallery"));
 const TutorialHub = lazy(() => import("./tutorials/TutorialHub"));
 const TutorialCourse = lazy(() => import("./tutorials/TutorialCourse"));
+const LocalAiDemo = lazy(() => import("./LocalAiDemo"));
 const warmDeckLibrary = () => { void loadDeckLibrary().catch(() => {}); };
 
 const meridianPageNames: Partial<Record<LobbyRoute["kind"], string>> = {
@@ -244,6 +245,14 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
     }
   }
 
+  if (route.kind === "local-ai") {
+    return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
+      <LocalAiDemo key={route.difficulty} initialDifficulty={route.difficulty}
+        guest={guest} onRoom={(next, code) => onRoom(next, code)}
+        onExit={() => navigate.current("", true)} />
+    </Suspense>;
+  }
+
   if (meridian && route.kind === "tutorials" && route.course) {
     return <Suspense fallback={<main className="loading-screen" role="status">Opening tutorial…</main>}>
       <TutorialCourse key={guest.guest_id + route.course} guestId={guest.guest_id} course={route.course} onGame={onGame}
@@ -309,6 +318,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
         <div className="lobby-entry-actions">
           <button data-testid="create-room" type="button" disabled={opening}
             onClick={() => void openRoom(() => api.createRoom(playerCount, visibility))}>{tableDirectory ? visibility === "public" ? "Create public table" : "Create invite-only table" : "Create room"}</button>
+          <a href="#/local-ai">Play Local AI</a>
         </div>
         {error && <div className="error-banner" role="alert">{error}</div>}
       </div>;

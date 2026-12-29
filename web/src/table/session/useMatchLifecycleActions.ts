@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errorMessage, type GameLifecycle, type Room } from "../../api";
 import { clearLobbyRoute } from "../../lobbyRoutes";
 import { boardTopic, startPosition, type Topic } from "../../tutorials/board/positions";
@@ -12,7 +12,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
   gameId: string;
   lifecycle: GameLifecycle | null;
   setLifecycle: (lifecycle: GameLifecycle) => void;
-  setNotice: (notice: string) => void;
+  setNotice: Dispatch<SetStateAction<string>>;
   onExit: () => void;
   onGame?: (gameId: string, roomId?: string) => void;
   roomSwitch?: { current: ((room: Room) => void) | null };
@@ -23,13 +23,25 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
   const [preparingRematch, setPreparingRematch] = useState(false);
   const [leavingRoom, setLeavingRoom] = useState(false);
   const roomTransition = useRef(false);
+  const confirmation = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(confirmation.current), [gameId]);
+
+  // A spectator may watch the entire match without another input to clear
+  // this confirmation. A later error or action notice must remain intact.
+  function confirmControl(message: string) {
+    window.clearTimeout(confirmation.current);
+    setNotice(message);
+    confirmation.current = window.setTimeout(() => {
+      setNotice(current => current === message ? "" : current);
+    }, 5000);
+  }
 
   async function stopMatch() {
     setControlling(true);
     try {
       const result = await api.stop(gameId, stopReason.trim());
       setLifecycle(result.game);
-      setNotice("Match stopped. The authoritative record is saved and resumable.");
+      confirmControl("Match stopped. The authoritative record is saved and resumable.");
     } catch (caught) {
       setNotice(errorMessage(caught, String(caught)));
     } finally {
@@ -43,7 +55,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
     try {
       const result = await api.resume(gameId);
       setLifecycle(result.game);
-      setNotice(codexPause
+      confirmControl(codexPause
         ? "Match resumed from the saved decision. Codex seats will use fresh chats."
         : "Match resumed from the preserved decision boundary.");
     } catch (caught) {

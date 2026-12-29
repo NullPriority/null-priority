@@ -5,7 +5,7 @@ import type { ChoiceValues } from "./choices";
 import type { LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import {
-  activationStopSignature, findSafeAutoPass, interruptsPriorityAutomation, isIgnoredActivation, observePriorityStop, ownSpellResponseHold, immediateCastPass,
+  activationStopSignature, findSafeAutoPass, hasPriorityResponse, interruptsPriorityAutomation, isIgnoredActivation, observePriorityStop, ownSpellResponseHold, immediateCastPass,
   priorityActivityHold, priorityHoldForScope, priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack,
   sourcePriorityYieldStatus,
   selectedPriorityStop, skipsOptionalActivation, stackItemSignature, turnYieldProgress,
@@ -283,6 +283,16 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     && !held && (!preferences.autoPass || !pass) && Boolean(explicitPass);
   const canStartTurnPass = Boolean(offerTurnPass && active && online && !blocked && sync.synced);
 
+  // Describe the current pilot's actual decision, never a pending automatic pass.
+  const waitsForPlayer = meridian && priority && explicitPass && decision.cap && view?.principal === "pilot:" + decision.actor
+    && active && online && !blocked && !externalHold && (held || !pass
+      || (!preferences.autoPass && !activelyPassing && !resolvingStack && !sourcePassing));
+  const responses = waitsForPlayer ? offers.filter(action => !(ownFetch && action.mana_ability === true)
+    && hasPriorityResponse([action], autoMana) && !skipsOptionalActivation(action, window)) : [];
+  // Ordinary main-phase plays are already marked on the player's cards.
+  const showPrompt = waitsForPlayer && (configuredHold || ownSeat !== activeSeat || stack.length > 0 ||
+    (responses.length > 0 && responses.every(action => action.action === "activate")));
+
   useEffect(() => {
     if (stopRun && (!seeking || held || pendingChoice || acceptedAction || !online || !active || externalHold || sync.error || sync.conflict)) {
       setStopRun(undefined);
@@ -531,6 +541,11 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   }
 
   return {
+    priorityPrompt: showPrompt && decision ? {
+      key: policyScope + "/" + decision.id,
+      responses,
+      reason: configuredHold ?? (held !== manualMainHold ? held : undefined),
+    } : undefined,
     seekStop(label?: string) {
       if (!meridian || scheduledConcession) return;
       if (!label) {

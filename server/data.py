@@ -72,6 +72,20 @@ def _transient_artwork_error(error: OSError) -> bool:
     return isinstance(error, (ConnectionError, TimeoutError))
 
 
+def _complete_preview(path: Path) -> bool:
+    """Generated WebP previews must contain the complete declared RIFF payload."""
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(16)
+            return (
+                header[:4] == b"RIFF" and header[8:12] == b"WEBP"
+                and header[12:] in (b"VP8 ", b"VP8L", b"VP8X")
+                and int.from_bytes(header[4:8], "little") + 8 == stream.seek(0, 2)
+            )
+    except OSError:
+        return False
+
+
 class ManagedScryfallData(_ManagedScryfallData):
     """Facade subclass that resolves Scryfall bulk hooks via server.data globals."""
 
@@ -428,6 +442,9 @@ class CardImageCache:
                         if total > limit:
                             raise ValueError("Scryfall image exceeded the 20 MiB safety limit")
                         output.write(chunk)
+                    expected = response.headers.get("Content-Length")
+                    if not total or (expected is not None and total != int(expected)):
+                        raise ConnectionError("The card image download was interrupted")
             budget.remaining()
             temporary.replace(destination)
             return content_type
@@ -439,7 +456,7 @@ class CardImageCache:
     async def get(
         self, oracle_prefix: str, *, face: int = 0, size: str = "normal",
         printing: CardPrinting | None = None, token_name: str | None = None, token_art: str | None = None,
-        legacy_preview: bool = False,
+        legacy_preview: bool = False, cached_only: bool = False,
     ) -> tuple[Path, str]:
         if printing is None:
             oracle_id, face, source = self._source(oracle_prefix, face, size, token_name=token_name, token_art=token_art)
@@ -456,6 +473,8 @@ class CardImageCache:
         destination = self.root / oracle_id / f"{face}-{size}{suffix}"
         if cached_mime := _cached_raster_mime(destination):
             return destination, cached_mime
+        if cached_only:
+            raise KeyError("This print has not been cached")
         key = str(destination)
         download = self._downloads.get(key)
         if download is None:
@@ -502,20 +521,30 @@ class CardImageCache:
         variants = ("art_crop",) if size == "art_crop" else ("normal",)
         if width == 976 and size != "art_crop":
             variants = ("png", "large", "normal") if size == "png" else ("large", "normal")
-        for variant in variants[:-1]:
+        unavailable: OSError | None = None
+        for variant in variants:
             try:
                 source, media_type = await self.get(oracle_prefix, face=face, size=variant, **identity)
-            except KeyError:
-                continue
-            except urllib.error.HTTPError as error:
-                if error.code not in (404, 410):
+                if media_type == "image/webp":
+                    return source, media_type
+                # A normal-size fallback can share the deck warmup's exact bytes.
+                return await self._preview(source, 488 if unavailable and variant == "normal" else width)
+            except (KeyError, OSError) as error:
+                if variant == variants[-1]:
+                    if unavailable is not None:
+                        raise unavailable from error
                     raise
-            else:
-                break
-        else:
-            source, media_type = await self.get(oracle_prefix, face=face, size=variants[-1], **identity)
-        if media_type == "image/webp":
-            return source, media_type
+                if isinstance(error, OSError) and not (
+                    isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)
+                ):
+                    # A failed CDN or unreadable file must not displace a warm
+                    # lower resolution of this exact face. Never cascade network
+                    # retries or substitute another printing after such a failure.
+                    unavailable = error
+                    identity["cached_only"] = True
+        raise KeyError("No display image is available")
+
+    async def _preview(self, source: Path, width: Literal[488, 976]) -> tuple[Path, str]:
         key = (source, width)
         preview = self._previews.get(key)
         if preview is None:
@@ -536,7 +565,7 @@ class CardImageCache:
 
         suffix = "-preview-v1.webp" if width == 488 else "-preview-976-v1.webp"
         destination = source.with_name(source.stem + suffix)
-        if _cached_raster_mime(destination) == "image/webp":
+        if _complete_preview(destination):
             return destination
         pixels = artwork_preview_webp(source.read_bytes(), width=width)
         with TemporaryDirectory(dir=source.parent) as folder:
@@ -547,13 +576,13 @@ class CardImageCache:
                 # process may already be serving from the shared cache.
                 destination.hardlink_to(temporary)
             except OSError:
-                if _cached_raster_mime(destination) == "image/webp":
+                if _complete_preview(destination):
                     return destination
                 # Repair an invalid entry, and support filesystems without hard links.
                 try:
                     temporary.replace(destination)
                 except PermissionError:
-                    if _cached_raster_mime(destination) != "image/webp":
+                    if not _complete_preview(destination):
                         raise
         return destination
 

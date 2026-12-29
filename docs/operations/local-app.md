@@ -34,6 +34,39 @@ use `--open` as an explicit opt-in. Stop with `Ctrl+C`. Do not run two servers
 against the same data root; on Windows an older process can keep the active
 SQLite snapshot locked.
 
+## Local Commander demo
+
+From a checkout with the [local environment](../development/agent-workflow.md#local-environment)
+and an installed card database, run in PowerShell from the repository root.
+Set `MTG_CARD_DB` to the database path if it is outside
+`data/scryfall-current.sqlite3`. Build the browser once and after UI changes.
+
+```powershell
+npm --prefix web ci
+npm --prefix web run build
+.\.venv\Scripts\python.exe -m scripts.start_local_ai --port 8131
+```
+
+Open [Commander with Local AI](http://127.0.0.1:8131/#/local-ai) for the default
+Strategist or [start with Navigator selected](http://127.0.0.1:8131/#/local-ai/navigator).
+The local pilots use the same deck admission checks and run without
+a learned-model download, provider account or training step.
+The launcher binds to loopback, uses the existing card database offline and
+keeps games in `local/commander-ai-8131`. It deliberately uses a dedicated
+provider home without global instructions or a pin, checks that condition
+before launch and disables paired pilots and generated artwork in its process.
+It leaves normal installation settings alone. The launcher checks the
+shipped public decks in the background. A first click may still wait
+for review. Reuse requires a matching ordered list, card database and rule
+inputs. Private submissions retain the normal review path. To serve a
+separately built client directory, pass `--client` followed by its path. Images and public deck imports
+can still use their ordinary network services. Use **Paste list** for local
+deck input. Stop this server with Ctrl+C. Do not run two instances on the
+same data root.
+
+See [playing with Local AI](../product/browser.md#play-with-local-ai) and
+[offline trials](../testing/strategy.md#local-ai-evaluation).
+
 ## Useful modes
 
 ```powershell

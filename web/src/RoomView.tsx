@@ -22,6 +22,7 @@ import { readableLabel } from "./formatLabel.ts";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import { RoomCoverage, RoomGameSetup } from "./RoomGameSetup";
 import { CodexSeatForm } from "./CodexSeatForm";
+import { LocalAiSeatForm } from "./LocalAiSeatForm";
 import { PersonalSeat } from "./PersonalModels";
 import { CodexSpeedControls } from "./CodexSpeedControls";
 import { RoomPlayerInvites } from "./RoomSocialViews";
@@ -105,11 +106,12 @@ export function RoomView({
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
   const [roomBusy, setBusy] = useState(false);
   const [codexSetupBusy, setCodexSetupBusy] = useState(false);
+  const [localAiBusy, setLocalAiBusy] = useState(false);
   const [pilotBusy, setPilotBusy] = useState(false);
   const [checkingDeck, setCheckingDeck] = useState(false);
   const deckSubmission = useRef(false);
-  const busy = roomBusy;
-  const deckBusy = roomBusy || checkingDeck;
+  const busy = roomBusy || localAiBusy;
+  const deckBusy = busy || checkingDeck;
   const [reconnecting, setReconnecting] = useState(false);
   const startHold = room.restarting ? "Server update in progress. Your lobby is saved. Start will return automatically."
     : reconnecting ? "Reconnecting to the server. Start will return when the lobby reconnects." : "";
@@ -128,7 +130,7 @@ export function RoomView({
   const allowsSpectators = room.visibility === "public";
   const canCloseLobby = owner && room.status === "open" && !room.game_id
     && occupiedSeats.every((seat) => seat.mine || (seat.codex && (!seat.personal_delegated || seat.personal_mine)));
-  const hasCodex = occupiedSeats.some((seat) => seat.codex && !seat.personal_pilot);
+  const hasCodex = occupiedSeats.some((seat) => seat.codex && !seat.personal_pilot && !seat.local_ai);
   const codexSpeeds = owner ? occupiedSeats.flatMap(({ seat, codex_speed }) => codex_speed ? [{ seat, ...codex_speed }] : []) : [];
   const openCodexSeats = room.seats.filter((seat) => !seat.mine && !seat.codex && seat.guest_id === null)
     .map((seat) => seat.seat);
@@ -682,6 +684,14 @@ export function RoomView({
       />
       <div className={meridian ? "meridian-room-seating" : "classic-room-seating"}>
         {seating}
+        {owner && room.status === "open" && !room.game_id && (openCodexSeats.length > 0 || ownCodexSeat) &&
+          <LocalAiSeatForm roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
+            library={library} meridian={meridian} disabled={startBusy} onPending={setLocalAiBusy}
+            onAdded={(updated, seat) => {
+              setRoom(updated);
+              setMessageKind("success");
+              setMessage(`Local AI was added to seat ${seat}.`);
+            }} />}
         {room.status === "open" && !room.game_id &&
           <PersonalSeat room={room} host={owner} decks={savedDecks} disabled={busy || codexSetupBusy || deckBusy}
             onChange={setRoom} onPending={setPilotBusy} />}

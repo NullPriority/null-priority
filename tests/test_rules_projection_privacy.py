@@ -52,6 +52,45 @@ class ProjectionPrivacyTests(unittest.TestCase):
     def _defs_cids(packet: dict) -> set[str]:
         return {entry["cid"] for entry in packet.get("defs", ())}
 
+    def test_face_up_token_colors_are_public_without_disclosing_face_down_values(self):
+        session, engine = self._make_session(792004)
+        refs = []
+        for color in ("R", "U"):
+            ref = engine.create_token("A", name="Scout", characteristics={
+                "type_line": "Token Creature — Scout", "power": "1", "toughness": "1",
+                "colors": [color], "keywords": [], "oracle_text": "",
+            })[0]
+            refs.append(ref)
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            packet = session.packet(viewer, full=True, cursor_key="token-" + viewer)
+            self.assertEqual([["R"], ["U"]], [
+                self._row_by_ref(packet, "A", "bf", ref).get("colors") for ref in refs])
+        token = engine._resolve_object("A", refs[0], zones={"battlefield"})
+        token.face_down = True
+        for viewer in ("pilot:B", "spectator"):
+            packet = session.packet(viewer, full=True, cursor_key="hidden-token-" + viewer)
+            row = self._row_by_ref(packet, "A", "bf", refs[0])
+            self.assertNotIn("colors", row)
+            self.assertNotEqual("Scout", row.get("n"))
+
+    def test_entry_color_persists_in_public_views_only_on_visible_face_up_permanents(self):
+        session, engine = self._make_session(792005)
+        ref = engine.create_token("A", name="Relic", characteristics={
+            "type_line": "Token Artifact", "colors": [], "keywords": [], "oracle_text": "",
+        })[0]
+        card = engine._resolve_object("A", ref, zones={"battlefield"})
+        card.annotations["private_marker"] = "never-show"
+        for n, (color, down, expected) in enumerate((
+                ("R", False, "R"), ("U", False, "U"), ("W", True, None), ("anything", False, None))):
+            card.annotations["chosen_color"] = color
+            card.face_down = down
+            for viewer in ("pilot:A", "pilot:B", "spectator"):
+                packet = session.packet(viewer, full=True, cursor_key=f"chosen-{viewer}-{n}")
+                row = self._row_by_ref(packet, "A", "bf", ref)
+                self.assertEqual(expected, row.get("chosen_color"))
+                self.assertNotIn("private_marker", row)
+                self.assertNotIn("never-show", str(row))
+
     def test_face_down_exile_with_stale_public_reveal_hides_identity_and_defs(self) -> None:
         session, engine = self._make_session(6032603)
         card = find_fixture_card(engine, "A", "Sensei's Divining Top")

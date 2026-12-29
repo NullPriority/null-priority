@@ -748,7 +748,15 @@ def lookup_spec_capabilities(
     """Return declared capability dependencies for a card or face name from loaded JSON specs."""
     if not isinstance(name, str) or not name:
         return frozenset()
-    _, _, spec_caps = _discover_with_index(search_dir=search_dir)
+    if search_dir is None:
+        from ..characteristic_read_frames import read_default_spec_capability_index
+
+        cached = _DISCOVERED_CACHE.get(_COMPILER_DIR)
+        spec_caps = read_default_spec_capability_index(
+            cached[3] if cached is not None else None, lambda: _discover_with_index()[2],
+        )
+    else:
+        _, _, spec_caps = _discover_with_index(search_dir=search_dir)
     direct = spec_caps.get(name)
     if direct is not None:
         return direct

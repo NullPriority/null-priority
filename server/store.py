@@ -19,7 +19,7 @@ from .personal_models import PERSONAL_MODEL, PersonalModels
 from .account_identities import (
     AccountIdentityStore, cancel_tab_attempts, create_linked_guest, initialize_account_identities, issue_linked_session,
 )
-from .codex_seat_config import CodexCallReservation, CodexSeatConfig
+from .codex_seat_config import LOCAL_AI_MODEL, CodexCallReservation, CodexSeatConfig
 from .community_games import pending_profile_outcomes, profile_game_history, public_game_rows, read_profile_outcome, recent_game_rows, save_profile_outcomes
 from .decision_bookmarks import initialize_decision_bookmarks
 from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore
@@ -105,8 +105,8 @@ def _read_codex_seats(
     connection: sqlite3.Connection, room_id: str,
 ) -> dict[str, CodexSeatConfig]:
     rows = connection.execute(
-        "SELECT * FROM room_codex_seats WHERE room_id = ? AND model <> ? ORDER BY seat",
-        (room_id, PERSONAL_MODEL),
+        "SELECT * FROM room_codex_seats WHERE room_id = ? AND model NOT IN (?, ?) ORDER BY seat",
+        (room_id, PERSONAL_MODEL, LOCAL_AI_MODEL),
     )
     return {row["seat"]: CodexSeatConfig.from_row(row) for row in rows}
 

@@ -14,22 +14,6 @@
   margin: 0;
 }
 
-[data-zone-gallery][data-command-gallery] {
-  inset: auto;
-  width: max-content;
-  max-width: calc(100vw - 16px);
-  margin: 0;
-  padding: 8px;
-}
-
-[data-zone-gallery][data-command-gallery] > div button {
-  min-width: 0;
-  width: clamp(78px, 7.2vw, 132px);
-  align-self: stretch;
-  row-gap: 4px;
-  text-align: center;
-}
-
 [data-zone-gallery] button:is(:hover, :focus-visible):not(:disabled) {
   background: #1a3a46;
   color: #fff5df;
@@ -63,3 +47,72 @@
   aspect-ratio: 5 / 7;
   object-fit: contain;
 }
+
+/* Size the well and its type together, independently of the table's zoom.
+   Single commanders use the full row. Partners keep aligned, distinct taxes. */
+[data-zone-gallery][data-command-gallery] {
+  inset: auto;
+  font: 500 clamp(14px, .8rem, 20px)/1.35 system-ui, sans-serif;
+  width: 24em;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  padding: .7em;
+  border-radius: .85em;
+  border-color: #587177;
+  background: linear-gradient(155deg, #1c343b, #0c1d24);
+  box-shadow: 0 .6em 2em #020b14a6;
+}
+
+[data-command-gallery] > header { align-items: center; gap: .65em; margin-bottom: .65em; }
+[data-command-gallery] > header strong { font-size: 1.05em; }
+[data-command-gallery] > header small { color: #b7d0cf; }
+[data-command-gallery] > header > button {
+  margin-left: auto;
+  font-size: .9em;
+  padding: .35em .75em;
+  letter-spacing: normal;
+  border-radius: .45em;
+}
+[data-command-gallery] > [data-command-members] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6em;
+}
+[data-command-gallery] > [data-command-members] > button {
+  width: 100%;
+  min-width: 0;
+  padding: .65em;
+  background: #0b1b22;
+  border-radius: .6em;
+  letter-spacing: normal;
+  row-gap: .45em;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+[data-command-members] > button > img {
+  grid-row: 2;
+  width: min(100%, 7em, 26dvh);
+  border-radius: .35em;
+  box-shadow: 0 .2em .45em #020b1480;
+}
+[data-command-members] > button > span { display: contents; }
+[data-command-members] > button > span > strong {
+  grid-row: 3;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+[data-command-members] > button > span > small { grid-row: 1; font-size: .85em; }
+[data-command-members] > button > span > span { grid-row: 4; font-size: .82em; color: #9fe5c8; }
+[data-command-gallery]:has(> [data-command-members="1"]) { width: 22em; }
+[data-command-gallery] > [data-command-members="1"] > button {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: .8em;
+  text-align: left;
+}
+[data-command-members="1"] > button > img { width: min(5.4em, 20dvh); flex: none; }
+[data-command-members="1"] > button > span { display: flex; flex-direction: column; gap: .3em; }
+[data-command-members="1"] > button > span > strong { font-size: 1.08em; }

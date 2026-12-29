@@ -1457,6 +1457,63 @@ class CardImageDatabaseTests(unittest.TestCase):
 
 
 class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
+    def test_transient_full_print_failure_reuses_the_warmed_card_preview(self):
+        from PIL import Image
+        from server.app_catalog_routes import register_catalog_routes
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        catalog = _build_database(root / "catalog", image_uris={
+            "png": "https://cards.scryfall.io/png/front/test.png",
+            "large": "https://cards.scryfall.io/large/front/test.jpg",
+            "normal": "https://cards.scryfall.io/normal/front/test.jpg",
+        })
+        database = self.enterContext(CardDatabase(catalog))
+        oracle = database.lookup("Setup Test Card").oracle_id
+        folder = root / "images" / oracle
+        folder.mkdir(parents=True)
+        Image.new("RGB", (488, 680), "blue").save(folder / "0-normal.jpg")
+        app = FastAPI()
+        cache = app.state.images = CardImageCache(root / "images", lambda: (database,))
+        register_catalog_routes(app, build_id="fixture", static_dir=root, system_refresh_token=None)
+        query = "/api/v1/cards/12345678/image?size=png&face=0&preview=true&preview_width=976"
+        with TestClient(app) as client, patch.object(cache, "_download", side_effect=TimeoutError()) as fetch:
+            warm = client.get("/api/v1/cards/12345678/image?size=normal&face=0&preview=true")
+            self.assertEqual(200, warm.status_code)
+            self.assertFalse(fetch.called)
+            response = client.get(query)
+            self.assertEqual(200, response.status_code)
+            self.assertEqual(warm.content, response.content)
+            self.assertNotIn("immutable", response.headers["cache-control"])
+            self.assertEqual(["https://cards.scryfall.io/png/front/test.png"] * 2,
+                             [call.args[0] for call in fetch.call_args_list])
+            # A transient downgrade may never poison the requested full print.
+            Image.new("RGB", (744, 1040), "green").save(folder / "0-png.png")
+            recovered = client.get(query)
+            self.assertIn("immutable", recovered.headers["cache-control"])
+            with Image.open(BytesIO(recovered.content)) as image:
+                self.assertEqual((744, 1040), image.size)
+
+    def test_truncated_webp_preview_with_a_valid_signature_is_rebuilt(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "0-normal.jpg"
+            Image.new("RGB", (32, 44), "blue").save(source)
+            preview = CardImageCache._preview_file(source)
+            complete = preview.read_bytes()
+            preview.write_bytes(complete[:20])
+            self.assertEqual(complete, CardImageCache._preview_file(source).read_bytes())
+
+    def test_interrupted_download_never_publishes_a_partial_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "0-normal.jpg"
+            partial = _ImageResponse(b"\xff\xd8\xffinterrupted")
+            partial.headers["Content-Length"] = "1000"
+            with patch("server.data.open_public_https_get", return_value=partial):
+                with self.assertRaises(ConnectionError):
+                    CardImageCache._download("https://cards.scryfall.io/normal/front/test.jpg", target)
+            self.assertEqual([], list(target.parent.iterdir()))
+
     async def test_legacy_list_image_requires_unique_oracle_language_and_number(self):
         oracle = "13575cf9-0000-0000-0000-000000000000"
         other = "d9517c5d-0000-0000-0000-000000000000"

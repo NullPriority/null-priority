@@ -1,4 +1,5 @@
 import type { Seat } from "./api";
+import { difficultyName } from "./LocalAiDifficulty";
 import { defaultFigure, roster } from "./tabletop/motion/figureCatalog";
 
 function seatStatus({ ready, deck, guest_id, codex, mine }: Seat) {
@@ -30,8 +31,11 @@ export function RoomSeats({ seats, count, meridian, localFigure, busy, onAdd, on
           </div>
             : <div className="seat-letter">{seat.seat}</div>}
           <div className="seat-identity">
-            <strong title={seat.display_name ?? undefined}>{seat.display_name ?? (seat.codex ? "Codex" : "Open seat")}</strong>
-            {seat.codex && <span className="codex-seat-badge">{seat.personal_pilot ? seat.personal_mine ? "Your AI" : "Personal AI"
+            <strong title={seat.display_name ?? undefined}>{seat.display_name ?? (seat.local_ai ? "Local AI" : seat.codex ? "Codex" : "Open seat")}</strong>
+            {seat.local_ai && seat.local_ai_difficulty && <span className="codex-seat-badge">
+              Level {seat.local_ai_difficulty} · {difficultyName(seat.local_ai_difficulty)}
+            </span>}
+            {seat.codex && !seat.local_ai && <span className="codex-seat-badge">{seat.personal_pilot ? seat.personal_mine ? "Your AI" : "Personal AI"
               : seat.codex_replaceable ? "Codex · open to players" : "Codex player"}</span>}
             {(!meridian || seat.deck) && <small title={seat.deck?.name}>{seat.deck?.name ?? "No deck submitted"}</small>}
           </div>

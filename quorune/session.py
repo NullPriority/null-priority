@@ -157,6 +157,7 @@ def _state_projector(
     from .stack_trace_projection import offered_counterable_stack
     from .haste import summoning_sickness_prohibits_attack
     from .adventure import present_exile_cast_areas
+    from .cast_payment_projection import present_cast_payments
     from .rules.activation.mana_group import annotate_mana_offers
     from .rules.action_explanations import projected_activation_rows
 
@@ -177,6 +178,7 @@ def _state_projector(
     def present_priority_offers(seat, offers):
         annotate_mana_offers(engine, seat, offers)
         present_exile_cast_areas(engine, seat, offers)
+        present_cast_payments(engine, seat, offers)
 
     return StateProjector(
         card_db,

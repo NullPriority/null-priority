@@ -157,6 +157,11 @@ def _populate_visible_object(
         if effective.get("face") is not None:
             obj["face"] = effective["face"]
     if card.zone == "battlefield" and not card.face_down:
+        # Announced entry colors remain public on this permanent. Never copy
+        # an annotation map or consult a face-down or departed incarnation.
+        color = card.annotations.get("chosen_color")
+        if isinstance(color, str) and color in ("W", "U", "B", "R", "G"):
+            obj["chosen_color"] = color
         projector._add_battlefield_details(obj, card, effective)
     return effective
 
@@ -306,7 +311,12 @@ def project_object(
     if card.zone == "battlefield" and effective is not None and not card.face_down and effective["k"]:
         # Use evaluated abilities so grants, counters and lost abilities are reflected.
         obj["k"] = list(effective["k"])
-    if public_characteristics and any(is_fixed_target_color_effect(effect) for effect in resolution_effects):
+    # Custom tokens do not have a reusable printed definition. Publish their
+    # evaluated color here for every authorized view, just like other public
+    # battlefield characteristics. Never use the hidden face as a substitute.
+    if card.zone == "battlefield" and card.is_token and visible and not card.face_down and effective is not None:
+        obj["colors"] = list(effective.get("colors") or ())
+    elif public_characteristics and any(is_fixed_target_color_effect(effect) for effect in resolution_effects):
         obj["colors"] = (effective if effective is not None else projector._effective(card))["colors"]
     if card.zone == "battlefield":
         # CR 110.5 and 710.3. Status stays public independently of the

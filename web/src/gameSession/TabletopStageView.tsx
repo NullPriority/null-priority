@@ -194,7 +194,7 @@ export function TabletopStageView({
 }) {
   return (
     <Suspense fallback={<div role="status">Preparing the battlefield…</div>}>
-      <MatchStage key={gameId} finished={Boolean(lifecycle?.status === "complete" && lifecycle.winner && !lifecycle.draw)}
+      <MatchStage key={gameId} finished={lifecycle?.status === "complete"}
         inspectSpell={id => {
           if (publicSelection) {
             if (publicSelection.refs.includes(id)) publicSelection.select(id);

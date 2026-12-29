@@ -16,6 +16,7 @@ from quorune.runtime import GameActorClosed, GameActorUnavailable
 from quorune.session import CommanderSession
 
 from .admin_dashboard import ONLINE_SECONDS
+from .codex_seat_config import LOCAL_AI_MODEL
 from .guided_practice import COURSES
 from .lesson_positions import RECIPES, TOPICS
 from .permissions import effective_permissions
@@ -73,6 +74,8 @@ def _participants(db, games: dict[str, dict], *, account_details: bool) -> None:
             name = "Deleted player"
         elif kind == "codex" and row["pilot_model"] == PERSONAL_MODEL:
             kind, name = "personal_pilot", f"Personal pilot {row['seat']}"
+        elif kind == "codex" and row["pilot_model"] == LOCAL_AI_MODEL:
+            kind, name = "local_ai", f"Local AI {row['seat']}"
         elif kind == "codex":
             name = f"Codex {row['seat']}"
         elif kind == "system":

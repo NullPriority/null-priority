@@ -5,12 +5,14 @@ from collections import OrderedDict, deque
 from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 import logging
+from pathlib import Path
 from threading import Lock
 from typing import Any, Callable, Iterable, Mapping
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition
+from quorune.deck import DeckDefinition, DeckLoader, parse_deck_text
 from quorune.record import database_fingerprint
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.semantics import SemanticRegistry
@@ -27,6 +29,7 @@ BROWSER_REVIEW_PROFILE = "commander_review"
 MAX_WARM_ROOMS = 8
 MAX_PREPARED_DECKS = MAX_WARM_ROOMS * 4
 MAX_PARALLEL_REVIEWS = 4
+_PRESET_SOURCE = "local-ai-preset"
 LOG = logging.getLogger(__name__)
 Roster = tuple[tuple[str, str, str, int], ...]
 SavedRevision = tuple[str, str]
@@ -46,6 +49,23 @@ class _CheckedSavedDeck:
 
 def _deck_review_hash(deck: DeckDefinition) -> str:
     return sha256(stable_json(deck.to_dict()).encode("utf-8")).hexdigest()
+
+
+def _public_presets(path: Path) -> dict[str, DeckDefinition]:
+    # The public manifest uses canonical names. Register complete, ordered
+    # definitions before doing hundreds of catalogue lookups, so an immediate
+    # click can start (or join) the very same check as background preparation.
+    decks: dict[str, DeckDefinition] = {}
+    for row in json.loads(path.read_text(encoding="utf-8"))[:MAX_PREPARED_DECKS]:
+        try:
+            if not all(isinstance(row[key], str) for key in ("list", "name", "commander")):
+                raise ValueError("A preset needs a name, a commander and a list")
+            deck = parse_deck_text(row["list"], name=row["name"], commander=row["commander"], source="browser-upload")
+        except (KeyError, ValueError, TypeError) as exc:
+            LOG.warning("Demo deck unavailable for warmup (%s)", type(exc).__name__)
+            continue
+        decks[_deck_review_hash(deck)] = deck
+    return decks
 
 
 def _catalog_file_pin(card_db: CardDatabase) -> CatalogFilePin | None:
@@ -81,6 +101,52 @@ class RoomRulesWarmup:
         self._submitted_decks: OrderedDict[str, PreparedDeckRules] = OrderedDict()
         self._checked_revisions: OrderedDict[SavedRevision, _CheckedSavedDeck] = OrderedDict()
         self._checked_lock = Lock()
+        self._presets: frozenset[str] = frozenset()
+        self._preset_index: asyncio.Event | None = None
+
+    async def warm_local_presets(self, path: Path) -> None:
+        """Check only shipped public lists in the dedicated local demo process."""
+        index = self._preset_index = asyncio.Event()
+        try:
+            decks = await asyncio.to_thread(_public_presets, path)
+            self._presets = frozenset(decks)
+        except (OSError, KeyError, ValueError, TypeError) as exc:
+            LOG.warning("Demo list warmup unavailable (%s)", type(exc).__name__)
+            return
+        finally:
+            index.set()
+            self._preset_index = None
+        # Leave worker slots for actual players. A submit can join the exact
+        # review already in flight or check a later preset immediately.
+        loader = DeckLoader(self._card_db)
+        for deck in decks.values():
+            try:
+                await asyncio.to_thread(loader.resolve_names, deck)
+                self._presets |= {_deck_review_hash(deck)}
+                await self.review_submission(deck, retained_snapshots=tuple)
+            except Exception as exc:
+                LOG.warning("Demo list review unavailable (%s)", type(exc).__name__)
+
+    def current_preset_report(
+        self, card_db: CardDatabase, deck: DeckDefinition, prepared: PreparedSessionRules | None,
+        roster: Mapping[str, DeckDefinition],
+    ) -> dict[str, Any] | None:
+        """Recheck the complete catalog, roster and rule inputs before reuse."""
+        if not self._presets or card_db is not self._card_db or prepared is None:
+            return None
+        digest = _deck_review_hash(deck)
+        if digest not in self._presets or card_db.connection.in_transaction:
+            return None
+        try:
+            if not prepared.matches_runtime_inputs(
+                card_db, roster, BROWSER_REVIEW_PROFILE, current_runtime_capability_fingerprints(),
+            ):
+                return None
+            checked = self._reuse_checked_revision((_PRESET_SOURCE, digest), deck)
+        except (OSError, ValueError, RuntimeError) as exc:
+            LOG.debug("Demo deck review needs a fresh check (%s)", type(exc).__name__)
+            return None
+        return checked[0] if checked else None
 
     def check_saved_deck(
         self, revision: SavedRevision, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
@@ -100,7 +166,8 @@ class RoomRulesWarmup:
             deck, retained_snapshots=retained_snapshots, checked_revision=revision,
         )
         if prepared is not None and prepared.capability_fingerprints[1] is not None and (
-            catalog_pin is not None and catalog_pin == self._active_catalog_pin == _catalog_file_pin(self._card_db)
+            not self._card_db.connection.in_transaction and catalog_pin is not None
+            and catalog_pin == self._active_catalog_pin == _catalog_file_pin(self._card_db)
         ):
             checked = _CheckedSavedDeck(_deck_review_hash(deck), catalog_pin, deepcopy(report), prepared)
             with self._checked_lock:
@@ -123,7 +190,7 @@ class RoomRulesWarmup:
     def _copy_current_review(
         self, report: dict[str, Any], prepared: PreparedDeckRules, pin: CatalogFilePin,
     ) -> ReviewResult | None:
-        if not prepared.matches_runtime_inputs(
+        if self._card_db.connection.in_transaction or not prepared.matches_runtime_inputs(
             self._card_db, database_fingerprint(self._card_db)["metadata_hash"], BROWSER_REVIEW_PROFILE,
             current_runtime_capability_fingerprints(), SemanticRegistry.builtin_pack_fingerprints(),
         ) or pin != _catalog_file_pin(self._card_db):
@@ -154,20 +221,35 @@ class RoomRulesWarmup:
         self, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
         checked_revision: SavedRevision | None = None,
     ) -> ReviewResult:
-        """Bound heavy work before taking a worker. Only identical owned revisions may join."""
-        key = (checked_revision, _deck_review_hash(deck)) if checked_revision else None
+        """Only identical owned revisions or exact public demo lists may join a review."""
+        if checked_revision is None and self._preset_index is not None:
+            # This event covers manifest parsing only, never a deck's rules work.
+            await self._preset_index.wait()
+        digest = _deck_review_hash(deck) if self._presets or checked_revision else None
+        preset = checked_revision is None and digest in self._presets
+        if preset:
+            checked_revision = (_PRESET_SOURCE, digest)
+        key = (checked_revision, digest) if checked_revision else None
         other = self._pending.get(key) if key else None
         if other is not None:
-            (report, prepared), pin = await asyncio.shield(other)
-            if prepared and prepared.capability_fingerprints[1] is not None and pin is not None:
-                copy = await asyncio.to_thread(self._copy_current_review, report, prepared, pin)
-                if copy is not None:
-                    return copy
+            try:
+                (report, prepared), pin = await asyncio.shield(other)
+                if prepared and prepared.capability_fingerprints[1] is not None and pin is not None:
+                    copy = await asyncio.to_thread(self._copy_current_review, report, prepared, pin)
+                    if copy is not None:
+                        return copy
+            except Exception as exc:
+                if not preset:
+                    raise
+                LOG.debug("A preset submission needs its own review (%s)", type(exc).__name__)
             # A failed pin, data blocker or absent evidence needs a fresh independent check.
 
         def review() -> tuple[ReviewResult, CatalogFilePin | None]:
             pin = _catalog_file_pin(self._card_db) if key else None
-            result = self.review_deck(deck, retained_snapshots=retained_snapshots, checked_revision=checked_revision)
+            if preset:
+                result = self._remember_review(checked_revision, deck, retained_snapshots)
+            else:
+                result = self.review_deck(deck, retained_snapshots=retained_snapshots, checked_revision=checked_revision)
             if pin is None or pin != self._active_catalog_pin or pin != _catalog_file_pin(self._card_db):
                 return result, None
             return result, pin

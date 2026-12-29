@@ -310,6 +310,7 @@ export function SessionDecisionTray({
         ) : meridianContextual && showContextual ? null
         : tabletop && !choiceMinimized && (!view.decision || view.decision.kind === "priority") ? (
           <MeridianPriorityActions actions={legalActions} window={actionWindow} disabled={actionDisabled}
+            prompt={priorityAutomation.priorityPrompt} labelFor={labelFor}
             turnPass={priorityAutomation.turnPassControl} stopMenu={foldTools ? undefined : priorityAutomation}
             guidedAction={guidedTurn ? lesson.passLabel ?? "" : undefined}
             canAdvance={!guidedTurn && priorityAutomation.canAdvancePhase} advance={priorityAutomation.advanceToPhase} choose={chooseAction} />

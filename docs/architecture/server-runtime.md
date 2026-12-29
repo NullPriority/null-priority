@@ -309,6 +309,107 @@ replay follow their own retention boundary.
 See [local configuration](../operations/local-app.md#configure-administration-and-codex)
 and [browser administration](../product/browser.md#account-and-match-administration).
 
+## Local AI seats
+
+The [controller decision](../adr/0182-local-commander-pilot.md) keeps the
+policy outside the game actor. A local seat uses the existing system
+participant and room roster. `_read_codex_seats` excludes local and personal
+seats. Creation and reload attach one `server.local_ai` coroutine to the
+game. Each principal has a separate projection cursor, cancellation signal,
+pilot and private memory. A worker thread gets a detached projected packet
+with the capability removed. It returns one offered action and choice map.
+The actor rechecks the authenticated principal, current grant, revision,
+room generation and request identity before consuming the command.
+
+`SeatHistory` joins incremental definitions, public activity and current
+objects in a versioned `Position`. Replace the history independently of
+`Scorer.score(position, candidate)`. Replace the bounded form solvers
+independently of execution by preserving the offered field names, completion
+checks and budget contract. The server owns validation and cancellation.
+The default utility scorer needs no model files, subprocess, external
+endpoint or deck preparation plan.
+
+The local difficulty is stored with the local seat and restored on reload.
+`LocalPilot(difficulty=1)` starts with basic development. Standard (2)
+adds card and resource values. Tactical (3) considers relationships such as
+target allegiance, damage thresholds, protection and two-spell finishes.
+Strategist (4) estimates consequences down the visible stack, compares
+small combat declarations and uses `TurnPlanner` to compare up to three
+independent casts from the best
+twelve completed cast candidates. The width is configurable. The estimate
+checks shared sources, costs, duplicate removal targets and projected mana.
+It treats a mana source as a single unit, so flexible, restricted and
+multi-mana sources can mislead it. Only the first choice is submitted.
+The next decision always starts from the new projection. Defender estimates
+assume a single block per creature and do not predict concealed tricks.
+
+Navigator (5) uses `NextPilot`. The trusted runner reads only the
+authenticated pilot’s own submitted list through the existing starting-list
+reader, once per game and seat. `profiled_enricher` summarizes mana curve,
+role counts and relationships between typed effects and triggers. Only
+detached numeric aggregates reach the policy. The profile is ignored when
+the decision actor differs from the principal. There is no read from a
+live library or an opponent’s roster. Publicly visible cards and the
+pilot’s own disclosed cards have extra certified effect parameters such as
+X scaling, costs, keywords and trigger conditions.
+
+The pilot reserves an offered pass and constructs an initial completion
+for each offer it examines. Navigator can then narrow the offered domain
+and run the original form solver again for other modes, targets, divisions
+of damage and additional payments. It compares only complete answers.
+`TurnGoals` weighs the deck and the available partners. A selected
+nonland destined for hand can earn a temporary bonus for up to two table
+rotations. A missing card, expired plan, control change or competing
+emergency can make the intention irrelevant. A public color designation
+can reconstruct a source after reconnect. The controller remembers it only
+for the current incarnation. An issued pass before blockers is a single
+pass if the activation menu could matter after blocks.
+
+`SequenceSearch` considers compatible casts and equipment activations.
+During an empty-stack main phase it can compare up to eight paid lines.
+`Resources` matches colored costs and excludes consumed and tapped sources.
+`Horizon` estimates attack exposure, a payable reply and a future partner
+using at most one known land drop. The score can reward a trigger only
+after its source enters. A short-lived intention records an enabler and
+a partner through the next rotation. In duels a bounded damage estimate checks
+visible blockers, cast triggers, haste and the mana sources that must
+tap to pay. It can also hold a response to a visible commander with haste.
+The next grant replaces the prior action. The estimate can be wrong about automatic payments, especially
+multi-mana, conditional and restricted sources.
+
+When generic payment would put a later colored payment at risk, a
+candidate can use one granted reversible mana ability on a basic land
+with a fixed output and no side effect. The server still handles actual
+payment. A separate event estimate matches controlled creatures, sacrifice
+costs, fixed-price graveyard returns and visible triggers. The estimate
+looks at up to four returns and never submits an automatic sequence.
+
+Combat estimates track dead blockers, poison and commander damage.
+They weigh an independent return attack more heavily than the risk of
+two opponents attacking in succession. The latter uses the relative order
+of the projected players and assumes a normal rotation. Extra turns,
+control changes and unexpected responses can invalidate the estimate.
+
+With two live seats, fixed coefficients fitted to public self-play
+snapshots adjust estimated board values. Larger tables use hand-written
+weights for pressure and threat assignment. Both estimates rank offers.
+Neither authorizes a move or establishes calibrated odds against humans.
+Unknown interactions use the generic choice handlers.
+
+Cost, modal, targeting and declaration constraints are explored lazily. Defaults are 150 ms and 4,096 expansion checks per
+decision. The limits are cooperative. Sorting a large menu, projection,
+rules execution, storage and network transport are separate costs. A rejected elective play is remembered only for that turn and its
+particular price, payment, source and mana availability. The
+server uses a five-second worker watchdog shared across scoring and at
+most one fresh retry. Worker scheduling and enrichment have a separate
+30-second deadline per attempt. Time waiting for the actor to project
+the current grant or commit an action does not consume the decision
+budget. A timeout still pauses the seat and discards its old controller.
+Stop, handoff or a changed decision invalidates the outstanding response. Local AI declines its own optional loop shortcuts
+and passes the intervention ballot for another certified shortcut.
+The normal public action stream reports play. Diagnostic reason strings
+contain no private card names.
+
 ## Optional Codex seats
 
 The Windows operator can enable Codex seats with the absolute

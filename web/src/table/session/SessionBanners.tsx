@@ -1,16 +1,18 @@
 import type { GameLifecycle } from "../../api";
 import { ManaText } from "../../ManaText";
 import { TurnClockReadout } from "../../TurnClock";
+import { MatchResult, type MatchResultDetails } from "../../tabletop/MatchResult";
 import type { useLoopPlayback } from "../../useLoopPlayback";
 
 export function SessionBanners({
   connection, notice, reconnectAttempts, lifecycle, passes = [], showInspection, statusLabel, codexPause,
   rewindPaused, rewindSeat, onReviewRewind, loopPlayback, returnToPractice, preparingRematch,
-  leavingRoom, playAgain, leaveGameRoom, sleeveNotice,
+  leavingRoom, playAgain, leaveGameRoom, sleeveNotice, resultDetails,
 }: {
   connection: string;
   notice: string;
   sleeveNotice?: string;
+  resultDetails?: MatchResultDetails;
   reconnectAttempts: number;
   lifecycle: GameLifecycle | null;
   passes?: string[];
@@ -95,15 +97,7 @@ export function SessionBanners({
     </div>
   )}
   {!loopPlayback && lifecycle?.status === "complete" && (
-    <div className="game-over-banner" role="status" data-testid="game-over-banner">
-      <strong>Game complete</strong>
-      <span>
-        {lifecycle.draw
-          ? "The game ended in a draw."
-          : lifecycle.winner
-            ? lifecycle.winner === lifecycle.seat ? <>You win!<small className="stat-accessible"> Seat {lifecycle.winner} wins.</small></> : `Seat ${lifecycle.winner} wins.`
-            : "This match has ended."}
-      </span>
+    <MatchResult lifecycle={lifecycle} details={resultDetails}>
       {sleeveNotice && <small>{sleeveNotice}</small>}
       <div className="game-over-actions">
         {lifecycle.practice
@@ -116,7 +110,7 @@ export function SessionBanners({
               onClick={() => void leaveGameRoom()}>{leavingRoom ? "Leaving room…" : "Leave room"}</button>
           </>}
       </div>
-    </div>
+    </MatchResult>
   )}
   </>;
 }

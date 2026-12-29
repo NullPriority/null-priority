@@ -21,6 +21,7 @@ import { asList, asRecord, cardName, GameCardImageWarmup } from "./CardSurface";
 import type { ProjectedView } from "./protocol";
 import { useSessionSettings } from "./table/session/useSessionSettings";
 import { actionTitle, canMinimizeChoice, decisionDetail, decisionHeading, groupTableActions, isCardDropAction, isRoutineCast, needsActivationConfirmation, personalTurnNumber, publicEventSummary } from "./tablePresentation";
+import { exactStepLabel } from "./tablePresentation/turns";
 import { CardSizeSlider } from "./TableSettings";
 import { ManaHelp, ManaPoolStatus } from "./TableStatus";
 import { ZonePiles } from "./TableZones";
@@ -149,6 +150,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const [acceptedStream, setAcceptedStream] = useState(0);
   const [figures, setFigures] = useState<Record<string, Figure>>({});
   const roomRoster = useCosmeticRoster(guest.guest_id, gameId);
+  const localAiSeats = useCosmeticRoster(guest.guest_id, gameId, "local-ai");
   const showEmotes = useRef<((anchor: HTMLElement) => void) | null>(null);
   const [seatEmotes, setSeatEmotes] = useState<readonly SeatEmote[]>([]);
   const compareRequested = import.meta.env.DEV && new URLSearchParams(window.location.search).get("compare") === "1";
@@ -262,7 +264,8 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const { figures: tableFigures, sleeves: botSleeves } = useMemo(() => codexCosmetics(gameId,
     [...cosmeticSeats], [...codexSeats], figures, sleeve?.style, personalFigure),
     [gameId, cosmeticSeats, codexSeats, figures, sleeve, personalFigure]);
-  const selectSceneSeats = useMemo(createSceneSeatSelector, [view, tabletop, isSpectator, departedPilot]);
+  const selectSceneSeats = useMemo(() => createSceneSeatSelector(localAiSeats),
+    [view, tabletop, isSpectator, departedPilot, localAiSeats]);
   const previousOffers = useRef<{ scope: string; ids: string[] }>({scope: "", ids: []});
   const zoneOffers = useMemo(() => view && liveTable ? handZoneOffers(view) : new Map<string, HandZoneOffer>(),
     [view, liveTable]);
@@ -540,6 +543,12 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   };
   const describeEvent = (event: PublicGameEvent) => publicEventSummary(event, (ref) => labels.get(ref));
   const latestPublicEvent = logHistory.events[0] ?? projectedPublicEvents(currentView).at(-1);
+  // Use only public events in this projection. Never infer a win condition
+  // from the board or present a private choice as a match highlight.
+  const closingPlay = tabletop && lifecycle?.status === "complete"
+    ? projectedPublicEvents(currentView).reverse().find(event => event.summary.trim()
+      && ["combat.damage", "effect.damage", "player.concede", "stack.resolve"].includes(event.code))
+    : undefined;
   const logStartLabel = lifecycle?.spectator_delay_seconds ? "Oldest released event" : "Beginning of game";
   const { legalActions, cardActions, manaActions, manaUndoActions, displayActions, concedeAction, optionalActivations } =
     groupTableActions(isSpectator ? [] : view.decision?.legal_actions ?? [], labels, zoneOffers,
@@ -869,8 +878,8 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
         {isSpectator && !inlineWatch && <div className="watch-mode-banner" data-testid="watch-mode"><strong>WATCH MODE</strong><span>Public table and game log · no player controls</span></div>}
         {tabletop ? [
           ...(!isSpectator && !isTerminal ? [["decision-tray", "Skip to current actions"]] : []),
-          ...(!isSpectator && !handCollapsed ? [["meridian-hand", "Skip to hand"]] : []),
-          ["meridian-battlefield", "Skip to battlefield"],
+          ...(!isSpectator && !handCollapsed && !isTerminal ? [["meridian-hand", "Skip to hand"]] : []),
+          ...(lifecycle?.status === "complete" && !loopPlayback ? [["match-result", "Skip to result"]] : [["meridian-battlefield", "Skip to battlefield"]]),
           ...(!loopPlayback && (showRail || tablePreferences.activityVisible)
             ? [["meridian-stack-activity", showRail && !activityFullscreen ? "Skip to stack" : "Skip to activity"]] : []),
           ["meridian-game-menu", "Skip to game menu"],
@@ -886,11 +895,12 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
           }
         }}>{label}</a>) : !isSpectator && !isTerminal && <a className="skip-link" href="#decision-tray">Skip to current actions</a>}
         <header className="game-topbar" ref={topbar}>
-          {isTerminal ? toolbar : tabletop ? <MeridianTurnBar value={turnPresentation} toolbar={toolbar}
+          {tabletop ? <MeridianTurnBar value={turnPresentation} toolbar={toolbar}
             preferences={priorityPreferences} seats={orderedPlayers.map(([seat]) => seat)}
-            onAdvance={!guidedTurn && priorityAutomation.canAdvancePhase && !actionDisabled && !hasStack && !holdForAbility ? priorityAutomation.advanceToPhase : undefined}
-            onUpdate={guidedTurn || isSpectator || priorityAutomation.sync.discovering ? undefined : updatePriorityStops} holding={priorityAutomation.held} />
-            : <TurnStatus value={turnPresentation} compact={tablePreferences.compactPhaseRail}
+            onAdvance={!isTerminal && !guidedTurn && priorityAutomation.canAdvancePhase && !actionDisabled && !hasStack && !holdForAbility ? priorityAutomation.advanceToPhase : undefined}
+            onUpdate={isTerminal || guidedTurn || isSpectator || priorityAutomation.sync.discovering ? undefined : updatePriorityStops}
+            holding={isTerminal ? undefined : priorityAutomation.held} />
+            : isTerminal ? toolbar : <TurnStatus value={turnPresentation} compact={tablePreferences.compactPhaseRail}
             priorityStops={tablePreferences.priorityStops} onPriorityStop={isSpectator ? undefined : togglePriorityStop} holding={priorityAutomation.held}
             onAdvanceToFirstMain={!isSpectator && lifecycle?.status === "active" && priorityAutomation.canAdvanceToFirstMain
               ? priorityAutomation.advanceToFirstMain : undefined} toolbar={toolbar} />}
@@ -908,6 +918,10 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
           guestId={guest.guest_id} onExit={exitLesson} />}
         {comparison && <Suspense fallback={null}><TableComparison snapshot={comparison} /></Suspense>}
         <SessionBanners connection={connection} notice={notice} sleeveNotice={sleeveNotice} reconnectAttempts={reconnectAttempts}
+          resultDetails={tabletop && lifecycle?.status === "complete" ? {
+            motion: deviceOptions.motion, turn: turnPresentation.personalTurn, step: exactStepLabel(turnPresentation),
+            play: closingPlay && describeEvent(closingPlay),
+          } : undefined}
           passes={asList(turn.passes).filter((seat): seat is string => !!tableSeat(seat))}
           lifecycle={lifecycle} showInspection={showInspection} statusLabel={statusLabel}
           codexPause={codexPause} rewindPaused={rewindPaused} rewindSeat={rewindSeat}

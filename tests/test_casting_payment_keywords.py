@@ -2,10 +2,12 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
+from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -309,6 +311,117 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
             default_cast_cost_component_registry().validate(malformed)
 
 
+class CastPaymentProjectionTests(unittest.TestCase):
+    def setUp(self):
+        from quorune.choice_forms import build_action_form
+
+        card = SimpleNamespace(ref="B01", zone="hand", owner="B", face_down=False)
+        state = SimpleNamespace(revision=2, cards={"object": card},
+                                players={"B": SimpleNamespace(zones={"hand": ["object"]})})
+        self.host = SimpleNamespace(
+            state=state, semantics={}, card_record=lambda source: SimpleNamespace(faces=(), oracle_id="fixture"),
+            _cast_cost_options=mock.Mock(),
+        )
+        self.offer = {
+            "id": "cast:B01", "action": "cast", "from": "hand", "card": "B01", "seat": "B",
+            "expiry_revision": 2, "cost_options": [],
+        }
+        self.prices = []
+        for name in ("improvise_cards", "convoke_cards", "delve_cards", "waterbend_cards"):
+            row = {
+                "id": name, "kind": "mana", "requirements": {"GENERIC": 1},
+                "choice_schema": {name: {
+                    "type": "object_ref_array", "legal_refs": ["one", "two"], "minimum": 0, "maximum": 1,
+                }},
+            }
+            self.offer["cost_options"].append(row)
+            self.prices.append({**deepcopy(row), "recommended_payment_refs": {name: ["two"]}})
+        self.host._cast_cost_options.return_value = self.prices
+        self.offer["form"] = build_action_form(self.offer, decision_kind="priority", context={})
+
+    def test_recommend_only_the_matching_complete_price_and_keep_an_empty_plan(self):
+        from quorune.cast_payment_projection import present_cast_payments
+
+        self.prices[0]["recommended_payment_refs"]["improvise_cards"] = []
+        self.prices.reverse()
+        present_cast_payments(self.host, "B", [self.offer])
+        self.host._cast_cost_options.assert_called_once_with("B", self.host.state.cards["object"], None, hint=True)
+        fields = [option["fields"][0] for option in self.offer["form"]["variants"]["options"]]
+        self.assertEqual([[], ["two"], ["two"], ["two"]], [f["payment_refs"] for f in fields])
+        self.assertNotIn("recommended_payment_refs", json.dumps(self.offer))
+        fields[1]["payment_refs"].clear()
+        self.assertEqual(["two"], self.prices[2]["recommended_payment_refs"]["convoke_cards"])
+
+    def test_decline_stale_ambiguous_out_of_range_and_unoffered_recommendations(self):
+        from quorune.cast_payment_projection import present_cast_payments
+
+        prices = self.prices
+        prices[0]["requirements"]["GENERIC"] = 0
+        prices[1]["recommended_payment_refs"]["convoke_cards"] = ["one", "two"]
+        prices[2]["recommended_payment_refs"]["delve_cards"] = ["unavailable"]
+        prices.append(deepcopy(prices[3]))
+        before = deepcopy(self.offer)
+        present_cast_payments(self.host, "B", [self.offer])
+        self.assertEqual(before, self.offer)
+
+    def test_only_current_private_ordinary_hand_offers_query_costs(self):
+        from quorune.cast_payment_projection import present_cast_payments
+
+        for change in (
+            {"seat": "A"}, {"expiry_revision": 1}, {"from": "library"}, {"face": "other"},
+            {"card": "unknown"}, {"cast_method": "prototype"}, {"id": "different"}, {"form": {}},
+        ):
+            present_cast_payments(self.host, "B", [{**self.offer, **change}])
+        self.host._cast_cost_options.assert_not_called()
+
+    def test_variable_price_binds_x_and_convoke_without_widening_issued_choices(self):
+        from quorune.cast_payment_projection import present_cast_payments
+        from quorune.choice_forms import build_action_form
+
+        base = deepcopy(self.offer["cost_options"][1])
+        base["choice_schema"]["x"] = {"type": "integer", "minimum": 0, "maximum": 5}
+        self.offer["cost_options"] = [base]
+        self.offer["form"] = build_action_form(self.offer, decision_kind="priority", context={})
+        original = deepcopy(base)
+
+        def quote(*args, response=None, hint=False):
+            self.assertTrue(hint)
+            price = deepcopy(base)
+            x = (response or {}).get("x", 0)
+            if x:
+                price["requirements"]["GENERIC"] += x
+                price["choice_schema"]["convoke_cards"]["maximum"] = 2
+            price["recommended_payment_refs"] = {"convoke_cards": ["one", "two"][:max(0, x-3)]}
+            return [price]
+
+        self.host._cast_cost_options.side_effect = quote
+        present_cast_payments(self.host, "B", [self.offer])
+        fields = {f["name"]: f for f in self.offer["form"]["variants"]["options"][0]["fields"]}
+        self.assertEqual(fields["x"]["payment_x"], 4)
+        self.assertEqual(fields["convoke_cards"]["payment_refs"], ["one"])
+        self.assertEqual(fields["convoke_cards"]["maximum"], 1)
+        self.assertEqual(base, original)
+        self.assertEqual(self.host._cast_cost_options.call_count, 3)
+
+    def test_combined_improvise_and_convoke_recommendations_are_atomic(self):
+        from quorune.cast_payment_projection import present_cast_payments
+        from quorune.choice_forms import build_action_form
+
+        first, second = self.offer["cost_options"][:2]
+        first["choice_schema"].update(second["choice_schema"])
+        self.offer["cost_options"] = [first]
+        self.offer["form"] = build_action_form(self.offer, decision_kind="priority", context={})
+        refs = {"improvise_cards": ["one"], "convoke_cards": ["one"]}
+        self.host._cast_cost_options.return_value = [{**deepcopy(first), "recommended_payment_refs": refs}]
+        original = deepcopy(self.offer)
+        present_cast_payments(self.host, "B", [self.offer])
+        self.assertEqual(original, self.offer)
+        refs["convoke_cards"] = ["two"]
+        present_cast_payments(self.host, "B", [self.offer])
+        fields = self.offer["form"]["variants"]["options"][0]["fields"]
+        self.assertEqual(refs, {f["name"]: f["payment_refs"] for f in fields})
+
+
 class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -522,6 +635,55 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
         opponent = session.packet("pilot:A", full=True)["state"]
         self.assertEqual("payable", owner.status)
         self.assertNotIn(spell.printed_name, json.dumps(opponent, sort_keys=True))
+
+    def test_private_improvise_hint_reserves_mana_source_and_passes_command_validation(self):
+        from engine_advance_support import grant_priority_and_reset_checkpoint
+        from quorune.service import CommandEnvelope, GameService
+
+        session = self.session(70212604, players=2)
+        engine = session.engine
+        spell, _ = self.add_real_card(session, "Arc Reactor")
+        source, _ = self.add_real_card(session, "Sol Ring")
+        engine.move_card(source.object_id, "battlefield", log=False)
+        artifact, = self.artifacts(engine, 1)
+        engine.state.players["B"].mana_pool["C"] = 2
+        grant_priority_and_reset_checkpoint(session, "B", checkpoint_fn=checkpoint_envelope)
+        service = GameService(session)
+        before = authoritative_state_hash(session.state)
+
+        def quote():
+            packet = service.observe("pilot:B", full=True)
+            action = next(a for a in packet["decision"]["legal_actions"] if a.get("card") == spell.ref)
+            variant = next(v for v in action["form"]["variants"]["options"] if v["value"] == "normal")
+            return packet, action, next(f for f in variant["fields"] if f["name"] == "improvise_cards")
+
+        packet, action, field = quote()
+        self.assertEqual([artifact], field["payment_refs"])
+        self.assertNotIn("recommended_payment_refs", json.dumps(action))
+        self.assertNotIn("payment_refs", json.dumps(packet["decision"]["ctx"]))
+        self.assertNotIn("payment_refs", json.dumps(service.observe("pilot:A", full=True)))
+        field["payment_refs"].append(source.ref)
+        packet, action, fresh = quote()
+        self.assertEqual([artifact], fresh["payment_refs"])
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+        def submit(label, refs):
+            decision = packet["decision"]
+            return service.command(CommandEnvelope(
+                protocol_version=packet["v"], game_id=session.state.game_id, command_id=label,
+                decision_id=decision["id"], capability=decision["cap"], action_id=action["id"],
+                expected_view_revision=packet["state"]["rev"],
+                choices={"cost_option": "normal", "improvise_cards": refs},
+            ), principal="pilot:B")
+
+        # A five-mana spell needs both mana from the ring and one artifact tap.
+        self.assertFalse(submit("empty", []).ok)
+        self.assertFalse(submit("overlap", [source.ref, artifact]).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        receipt = submit("recommended", fresh["payment_refs"])
+        self.assertTrue(receipt.ok, receipt.summary)
+        self.assertTrue(session.state.cards[source.object_id].tapped)
+        self.assertEqual("stack", session.state.cards[spell.object_id].zone)
 
     def test_granted_and_printed_improvise_share_one_payment_owner(self):
         session = self.session(70212603)

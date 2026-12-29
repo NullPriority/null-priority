@@ -67,6 +67,8 @@ from .bug_reports import publish_pending_bug_reports, register_bug_report_routes
 from .ai_match_history import register_ai_match_history_routes
 from .codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
 from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_routes
+from .local_ai import attach_local_ai_runner
+from .local_ai_routes import register_local_ai_routes
 from .personal_model_routes import register_personal_model_routes
 from .community_games import describe_game_open_status, warm_game_list_availability
 from .community_routes import register_community_routes
@@ -201,6 +203,7 @@ class ServerSettings:
     google_oidc: OIDCSettings | None = field(default=None, repr=False)
     apple_oidc: OIDCSettings | None = field(default=None, repr=False)
     email_auth: EmailSettings | None = field(default=None, repr=False)
+    local_ai_presets: Path | None = None
 
     def __post_init__(self) -> None:
         for expected, oauth in (("google", self.google_oidc), ("apple", self.apple_oidc)):
@@ -229,6 +232,7 @@ class ServerSettings:
         proxy_showcases = os.environ.get("MTG_PROXY_SHOWCASE_DIR")
         return cls(
             card_db=Path(os.environ.get("MTG_CARD_DB", managed_data_root / "scryfall-current.sqlite3")),
+            local_ai_presets=Path(os.environ["MTG_LOCAL_AI_PRESETS"]) if os.getenv("MTG_LOCAL_AI_PRESETS") else None,
             database=data_root / "server.sqlite3",
             game_root=data_root / "games",
             bulk_dir=Path(os.environ.get("MTG_BULK_DIR", managed_data_root / "bulk")),
@@ -586,6 +590,7 @@ class ServerRuntime:
                 opening.pop_all()
                 try:
                     await attach_practice_runner(self, actor)
+                    await attach_local_ai_runner(self, actor)
                     self.codex_lobby.start(game_id, actor, spec.codex_seats)
                     self.spectator_delay.activate(actor)
                 except BaseException:
@@ -623,7 +628,8 @@ class ServerRuntime:
             # Open rooms can outlive a catalog or code change. Recheck the actual
             # match snapshot before creating or persisting any game state.
             for deck in spec.decks.values():
-                if not programs_ready(assess_deck(card_db, deck)):
+                checked = self.room_rules.current_preset_report(card_db, deck, prepared, spec.decks)
+                if not programs_ready(checked if checked is not None else assess_deck(card_db, deck)):
                     raise StoreConflict("A deck needs trusted card programs. Have each player check their deck again.")
             lesson = lesson_for_room(self.store, room_id=room_id)
             session = lesson_session
@@ -786,6 +792,7 @@ class ServerRuntime:
             try:
                 await self.codex_lobby.restore(game_id, actor, codex_seats)
                 await attach_practice_runner(self, actor)
+                await attach_local_ai_runner(self, actor)
             except BaseException:
                 await self.manager.remove(game_id)
                 raise
@@ -1291,7 +1298,10 @@ def _build_lifespan(
                         runtime.profile_metrics.start()
                         # A fresh, anonymous session is consumed once. Never delay health
                         # checks or store a practice game until the player clicks.
-                        if (resolved.static_dir / "index.html").is_file():
+                        if resolved.local_ai_presets is not None:
+                            runtime.spawn(runtime.room_rules.warm_local_presets(resolved.local_ai_presets),
+                                          name="prepare-local-ai-presets")
+                        elif (resolved.static_dir / "index.html").is_file():
                             runtime.spawn(prepare_first_duel(runtime), name="prepare-first-duel")
                         runtime.spawn(send_discord_invites(runtime.store), name="discord-invites")
                         runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
@@ -1375,6 +1385,7 @@ def _register_app_routes(
     register_profile_social_routes(app, metric_keys=PROFILE_METRIC_KEYS)
     register_room_presence_routes(app)
     register_codex_lobby_routes(app)
+    register_local_ai_routes(app)
     register_personal_model_routes(app)
     register_rewind_routes(app)
     register_room_routes(app)

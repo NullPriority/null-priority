@@ -1929,6 +1929,53 @@ test("@browser-rules @T13 @T19 retries an accepted command once after context lo
   }
 });
 
+test("@browser-lifecycle @T07 a single commander remains readable and playable from the command well", async ({ browser }, info) => {
+  test.setTimeout(180_000);
+  const commander = "Isamaru, Hound of Konda";
+  const { contexts, pages } = await startRulesPod(browser, [
+    { commander, cards: "99 Plains" },
+    { commander: "Yargle and Multani", cards: "99 Swamp" },
+  ], 6710, { width: 1366, height: 768 }, undefined, undefined, undefined, ["/tabletop", "/"]);
+  const [host] = pages;
+  try {
+    await requireManualPriority(pages);
+    const land = fanOffer(host, "Plains");
+    await driveTo(pages, land, info, "Reach the first main phase");
+    await clickMove(host, land);
+    const well = host.getByTestId("zone-A-command");
+    await expect(well).toHaveAttribute("data-playable", "true");
+    const gallery = host.getByRole("dialog", { name: "Command zone" });
+    const card = gallery.getByRole("button", { name: commander, exact: true });
+    await host.mouse.move(10, 10);
+    for (const [width, height] of [[1366, 768], [3160, 1975], [390, 844]]) {
+      await host.setViewportSize({ width, height });
+      await well.press("Enter");
+      await expect(card).toBeVisible();
+      await expect(card).toHaveAttribute("data-playable", "true");
+      await expect(card).toContainText("Commander tax +0");
+      await expect(gallery).toBeInViewport({ ratio: 1 });
+      const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
+      if (evidence) await gallery.screenshot({ path: `${evidence}/command-zone-${width}.png`, animations: "disabled" });
+      await expect(card).toHaveAccessibleDescription(/Commander tax \+0.*Action available/);
+      const panel = (await gallery.boundingBox())!;
+      expect((await card.boundingBox())!.width).toBeGreaterThan(panel.width * .85);
+      expect(panel.height).toBeLessThan(panel.width);
+      expect(await gallery.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await card.locator("small").evaluate(tax => tax.clientHeight / parseFloat(getComputedStyle(tax).lineHeight))).toBeLessThan(1.1);
+      await host.keyboard.press("Escape");
+      await expect(gallery).toBeHidden();
+      await expect(well).toBeFocused();
+    }
+    await host.setViewportSize({ width: 1366, height: 768 });
+    await well.press("Enter");
+    await pressMove(host, card);
+    await expect(gallery).toBeHidden();
+    expect((await projectedState(host)).players.A.cmd).toHaveLength(0);
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
 test("@browser-lifecycle @T07 inspects each partner on the physical command well", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const rograkh = "Rograkh, Son of Rohgahh";

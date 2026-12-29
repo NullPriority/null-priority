@@ -39,6 +39,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   let tokenArt: Record<string, string> | undefined;
   let revision = 0;
   let winner: string | null = null;
+  let result: { draw?: boolean; observer?: boolean; multiplayer?: boolean } = {};
   let turnSequence = 1;
   let prioritySeat = "A";
   let lastView: string | undefined;
@@ -69,13 +70,14 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   const room: Room = { room_id: roomId, owner_guest_id: guestId, game_id: gameId, status: "active", spectator: false,
     format_profile: "commander_duel", seat_count: 2, seats: [] };
   const lifecycle = (): GameLifecycle => ({
-    game_id: gameId, room_id: roomId, format_profile: "commander_duel", status, state_revision: revision,
+    game_id: gameId, room_id: roomId, format_profile: result.multiplayer ? "commander_multiplayer" : "commander_duel", status, state_revision: revision,
     loop_version: loopVersion, loop_holds: loopHolds, loop_result: loopResult,
     loop_pending: currentLoop !== null && currentLoop.stage !== "finished",
-    seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false, rewind,
+    seat: result.observer ? null : "A", spectator: !!result.observer, role: result.observer ? "spectator" : "player",
+    owner: true, can_stop: true, can_resume: false, rewind,
     created_at: "2026-11-28T12:00:00Z", updated_at: "2026-11-28T12:00:00Z", turn_sequence: turnSequence,
     active_player: activeSeat, phase, step, pending_principals: ["pilot:A"],
-    winner, game_over: status === "complete", draw: false,
+    winner, game_over: status === "complete", draw: !!result.draw,
     pause_reason: rewindPause ? { kind: "administrative_stop", label: "A rewind vote is open" } : null,
     commands: commands.length, decisions: 0, events: 0,
     persistence: { pending: false, pending_seconds: null, last_total_seconds: null,
@@ -160,7 +162,11 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     showMotionEvents(events: Record<string, JsonValue>[], delta = true) {
       motionEvents = { events, delta };
     },
-    setWinner(seat:string){ winner=seat; },
+    setWinner(seat: string | null, outcome: typeof result = {}) {
+      winner = seat;
+      result = outcome;
+      if (outcome.observer) watching = true;
+    },
     watchAsConceded(value: boolean) {
       watching = value;
     },
@@ -3736,6 +3742,179 @@ function feederPriority(id: string, label = "Sacrifice a creature"): Decision {
   offer.legal_actions.push({ id: "activate:A17", action: "activate", source: "A17", label });
   return offer;
 }
+
+test("@browser-rules @T26 explains an available ability by Pass priority and updates the prompt with the current decision", async ({ page }) => {
+  await quietTable(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: true, autoMana: true }, "B", "/tabletop");
+  const source = { id: "A17", n: "Shadowspear", t: "Legendary Artifact — Equipment" };
+  const land = { id: "A18", n: "Plains", t: "Basic Land — Plains" };
+  const price = { m: { GENERIC: 1 } };
+  const ability = { id: "activate:A17:ab2", action: "activate", source: source.id, cost_summary: price,
+    label: "Shadowspear — Permanents your opponents control lose hexproof and indestructible until end of turn." };
+  const mana = { id: "activate:A18:ab1", action: "activate", source: land.id, mana_ability: true, cost_summary: { tap: true } };
+  const window = (id: string, offers: LegalAction[]): Decision => ({
+    ...policyPriority, id, cap: "cap:" + id, allow: ["pass", "cast", "activate", "concede"],
+    legal_actions: [...policyPriority.legal_actions, mana, ...offers, { id: "concede", action: "concede" }],
+  });
+  await fixture.publish(window("one-response", [ability]), "active", [], [source, land]);
+  await expect(page.getByTestId("meridian-field")).toBeVisible({ timeout: 30_000 });
+  const prompt = page.getByTestId("priority-prompt");
+  const pass = page.getByRole("button", { name: "Pass priority", exact: true });
+  const summary = prompt.locator("summary");
+  await expect(summary).toContainText("Activate Shadowspear");
+  await expect(summary.getByRole("img", { name: "1 generic mana" })).toBeVisible();
+  await expect(pass).toHaveAccessibleDescription(/Waiting for you.*Activate Shadowspear/i);
+  await expect(pass).toBeInViewport({ ratio: .99 });
+  await captureChoiceDock(page, "priority-ability-desktop");
+  await summary.press("Enter");
+  await expect(prompt.getByRole("listitem")).toHaveCount(1);
+  await expect(prompt).toContainText("lose hexproof");
+  await expect(prompt).not.toContainText(/Plains|concede|activate:A17/i);
+  await summary.press("Escape");
+  await expect(summary).toBeFocused();
+  await expect(prompt).not.toHaveAttribute("open");
+  expect(fixture.commands).toEqual([]);
+  const instant = { id: "A11", n: "Quick Study", t: "Instant" };
+  const cast = { id: "cast:A11", action: "cast", card: instant.id, cost_options: [{ id: "normal", requirements: { GENERIC: 2, U: 1 } }] };
+  await fixture.publish(window("two-responses", [ability, cast]), "active", [], [source, land], [], [instant]);
+  await expect(summary).toContainText("2 actions · 2 cards");
+  await expect(summary).not.toContainText("Shadowspear");
+  await summary.click();
+  await expect(prompt.getByRole("listitem")).toHaveCount(2);
+  await expect(prompt.getByRole("list")).toContainText("Cast Quick Study");
+  await expect(prompt.getByRole("img", { name: "blue mana" })).toBeVisible();
+  await captureChoiceDock(page, "priority-responses-desktop");
+  await fixture.publish(window("spell-only", [cast]), "active",
+    [{ id: "S1", kind: "spell", ctl: "B", n: "Opponent's spell" }], [], [], [instant]);
+  await expect(summary).toContainText("Cast Quick Study");
+  await expect(prompt).not.toHaveAttribute("open");
+  await expect(prompt).not.toContainText("Shadowspear");
+  expect(fixture.commands).toEqual([]);
+  await page.getByRole("button", { name: "Resolve", exact: true }).click();
+  await expect.poll(() => fixture.commands.map(c => [c.decision_id, c.action_id])).toEqual([["spell-only", "pass"]]);
+  await fixture.publish(null);
+  await expect(prompt).toHaveCount(0);
+});
+
+test("@browser-rules @T26 keeps the available response and pass control reachable on compact tables", async ({ page }) => {
+  await quietTable(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await table(page, { autoPass: true }, "B", "/tabletop");
+  const source = { id: "A17", n: "Stoneforge Mystic", t: "Creature — Kor Artificer", p: 1, q: 2 };
+  const ability = { id: "activate:A17:ab2", action: "activate", source: source.id, cost_summary: { tap: true, m: { GENERIC: 1, W: 1 } },
+    label: "Stoneforge Mystic — You may put an Equipment card from your hand onto the battlefield." };
+  await fixture.publish({ ...policyPriority, id: "phone-response", allow: ["pass", "activate"],
+    legal_actions: [...policyPriority.legal_actions, ability] }, "active", [], [source]);
+  await expect(page.getByTestId("meridian-field")).toBeVisible({ timeout: 30_000 });
+  const prompt = page.getByTestId("priority-prompt");
+  const summary = prompt.locator("summary");
+  const pass = page.getByTestId("action-pass");
+  for (const [width, height] of [[390, 844], [568, 320], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await expect(summary).toBeInViewport({ ratio: .99 });
+    await expect(pass).toBeInViewport({ ratio: .99 });
+    await expect(summary.getByRole("img", { name: "tap", exact: true })).toBeVisible();
+    await captureChoiceDock(page, "priority-ability-" + width);
+    await summary.click();
+    await expect(prompt).toContainText("Tap this card");
+    await expect(pass).toBeInViewport({ ratio: .99 });
+    await expect(summary).toBeInViewport({ ratio: .99 });
+    await captureChoiceDock(page, "priority-open-" + width);
+    await summary.click();
+    expect(fixture.commands).toEqual([]);
+  }
+  await pass.press("Enter");
+  await expect.poll(() => fixture.commands.map(c => c.action_id)).toEqual(["pass"]);
+});
+
+test("@browser-rules @T26 groups 24 responses behind the actual priority stop without moving Pass priority", async ({ page }) => {
+  await quietTable(page);
+  await existingGameStops(page, { seatPriorityStops: { B: ["declare_attackers"] } });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: true, autoMana: true }, "B", "/tabletop");
+  const sources = Array.from({ length: 8 }, (_, index) => ({
+    id: "A" + index, n: "Signal Tower " + (index + 1), t: "Artifact",
+  }));
+  const offers = sources.flatMap(source => [1, 2, 3].map(amount => ({
+    id: "activate:" + source.id + ":" + amount, action: "activate", source: source.id,
+    label: source.n + " — Scry " + amount, cost_summary: { m: { GENERIC: amount } },
+  })));
+  const mana = sources.map(source => ({
+    id: "activate:" + source.id + ":mana", action: "activate", source: source.id, mana_ability: true,
+    cost_summary: { tap: true }, label: "Tap for mana",
+  }));
+  const offer = (id: string): Decision => ({
+    ...activityPriority(id), allow: ["pass", "activate", "concede"],
+    legal_actions: [...policyPriority.legal_actions, ...mana, ...offers, { id: "concede", action: "concede" }],
+  });
+  const attacker = { id: "B1", n: "Opponent attacker", p: 3, q: 2, t: "Creature", atk: "A" };
+  fixture.showTurn("B", "combat", "declare_attackers");
+  fixture.showCombat({ atk: { B1: "A" } });
+  await fixture.publish(offer("attack-stop"), "active", [], sources, [attacker]);
+  await expect(page.getByTestId("meridian-field")).toBeVisible({ timeout: 30_000 });
+  const prompt = page.getByTestId("priority-prompt");
+  const summary = prompt.locator(":scope > summary");
+  const pass = page.getByRole("button", { name: "Pass priority", exact: true });
+  for (const [width, height] of [[1366, 768], [390, 844], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    await expect(summary).toContainText("After attackers are declared");
+    await expect(summary).toContainText("24 actions · 8 cards");
+    await expect(prompt).not.toContainText(/Signal Tower|Tap for mana|concede/i);
+    await expect(pass).toHaveCount(1);
+    await expect(pass).toBeInViewport({ ratio: .99 });
+    await captureChoiceDock(page, "priority-24-" + width);
+    await summary.press("Enter");
+    const region = prompt.getByRole("region", { name: "Priority details" });
+    await expect(region.getByRole("listitem")).toHaveCount(8);
+    const first = region.getByRole("listitem").first();
+    await expect(first.locator("summary")).toContainText("3 actions");
+    await expect(first.getByText("Scry 2")).toBeHidden();
+    await first.locator("summary").press("Enter");
+    await expect(first.getByText("Scry 2")).toBeVisible();
+    await expect(region).not.toContainText(/Tap for mana|concede/i);
+    await expect.poll(() => region.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+    await expect(prompt.getByText("↓ Scroll for more", { exact: true })).toBeVisible();
+    await expect(pass).toBeInViewport({ ratio: .99 });
+    await captureChoiceDock(page, "priority-24-open-" + width);
+    await region.focus();
+    await region.press("End");
+    await expect(region.getByText("Priority stops", { exact: true })).toBeInViewport();
+    await expect(prompt.getByText("↑ More above", { exact: true })).toBeVisible();
+    await expect(pass).toBeInViewport({ ratio: .99 });
+    await region.press("Escape");
+    await expect(summary).toBeFocused();
+    await expect(region).toHaveCount(0);
+    expect(fixture.commands).toHaveLength(0);
+  }
+  await pass.click();
+  await expect.poll(() => fixture.commands.map(c => [c.decision_id, c.action_id])).toEqual([["attack-stop", "pass"]]);
+  await fixture.publish(offer("same-step-new-priority"), "active", [], sources, [attacker]);
+  await expect(summary).not.toContainText("After attackers");
+  await expect(summary).toContainText("24 actions · 8 cards");
+  expect(fixture.commands).toHaveLength(1);
+});
+
+test("@browser-rules @T26 shows the selected stop without counting skipped abilities as responses", async ({ page }) => {
+  await quietTable(page);
+  await existingGameStops(page, { priorityStops: ["upkeep"] });
+  const fixture = await table(page, { autoPass: true, passWithOptionalActivations: true }, "B", "/tabletop");
+  fixture.showTurn("B", "beginning", "upkeep");
+  const feeder = [{ id: "A17", n: "Carrion Feeder", t: "Creature" }];
+  await fixture.publish(feederPriority("stopped-upkeep"), "active", [], feeder);
+  const prompt = page.getByTestId("priority-prompt");
+  await expect(prompt.locator("summary")).toContainText("Upkeep");
+  await prompt.locator("summary").press("Enter");
+  await expect(prompt.getByRole("region")).toBeVisible();
+  await expect(prompt.getByRole("list")).toHaveCount(0);
+  await expect(prompt).not.toContainText("Carrion Feeder");
+  expect(fixture.commands).toHaveLength(0);
+  await page.getByTestId("action-pass").click();
+  await expect.poll(() => fixture.commands.map(c => c.decision_id)).toEqual(["stopped-upkeep"]);
+  await fixture.publish(feederPriority("resumed-upkeep"), "active", [], feeder);
+  await expect.poll(() => fixture.commands.map(c => c.decision_id)).toEqual(["stopped-upkeep", "resumed-upkeep"]);
+  await expect(prompt).toHaveCount(0);
+});
 
 test("@browser-rules @T26 passes unchanged activations until my turn and respects seat stops", async ({ page }) => {
   await existingGameStops(page, {seatPriorityStops:{C:["upkeep"]}});
@@ -8511,20 +8690,45 @@ test("@browser-lifecycle @T34 uses the resting mesh for mana-scaled contact and 
 });
 
 test("@browser-lifecycle @T14 victory preserves the final opponent board without a playable hand", async ({ page }) => {
+  await page.setViewportSize({width: 1440, height: 840});
   const fixture = await table(page, {}, "A", "/tabletop");
+  fixture.setLocalZones({turns_begun: 13, life: 29});
+  fixture.showTurn("A", "combat", "combat_damage", 25);
   const bear = { id: "B91", n: "Grizzly Bears", p: 2, q: 2, t: "Creature" };
   const angel = { id: "A75", n: "Serra Angel", p: 4, q: 4, t: "Creature" };
   await fixture.publish(null, "active", [], [angel], [bear], [{ id: "A90", n: "Plains" }]);
   await expect(page.locator('[data-scene-key][data-card-ref="B91"]')).toHaveCount(1);
-  fixture.setWinner("A");
+  await captureChoiceDock(page, "victory-active");
+  const field = page.getByTestId("meridian-field");
+  const rail = page.locator("[data-meridian-rail]");
+  const before = await field.boundingBox();
+  const railBefore = await rail.boundingBox();
+  fixture.setWinner("A", {multiplayer: true});
   fixture.setOpponentEliminated(true);
-  await fixture.publish(null, "complete", [], [angel], []);
+  fixture.showMotionEvents([{id: 12, c: "combat.damage", pub: true, a: "A", s: "Serra Angel dealt 4 combat damage to Seat B."}]);
+  await fixture.publish(null, "complete", [], [angel], [], [], {life: 0, lib_n: 72, gy: []});
   await expect(page.getByTestId("game-over-banner")).toContainText("You win!");
   const end = page.locator("[data-meridian-final][inert]");
   await expect(end.locator('[data-card-ref="B91"]')).toHaveCount(1);
   await expect(end.locator('[data-card-ref="A75"]')).toHaveCount(1);
   await expect(page.getByTestId("tabletop-hand")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Leave room" })).toBeEnabled();
+  await captureChoiceDock(page, "victory-result");
+  await expect(rail).toBeVisible();
+  await expect(rail.getByTestId("activity-panel")).toBeVisible();
+  expect((await field.boundingBox())!.width).toBeCloseTo(before!.width, 0);
+  expect((await field.boundingBox())!.height).toBeCloseTo(before!.height, 0);
+  expect((await rail.boundingBox())!.x).toBeCloseTo(railBefore!.x, 0);
+  const result = page.getByTestId("game-over-banner");
+  await expect(result).toContainText("Multiplayer Commander");
+  await expect(result).toContainText("Turn 13");
+  await expect(result).toContainText("Combat Damage");
+  await expect(result).toContainText("Serra Angel dealt 4 combat damage");
+  await result.getByRole("button", {name: "View final table"}).click();
+  await expect(result.getByRole("button", {name: "Leave room"})).toHaveCount(0);
+  await captureChoiceDock(page, "victory-board");
+  await result.getByRole("button", {name: "Show result"}).click();
+  await expect(result.getByRole("button", {name: "Leave room"})).toBeVisible();
   expect(fixture.commands).toHaveLength(0);
 });
 
@@ -8533,7 +8737,7 @@ test("@browser-lifecycle @T14 an empty victory board keeps the terminal actions"
   const fixture=await table(page,{},"A","/tabletop");
   await fixture.publish(null,"active",[],[],[]);
   await expect(page.locator("[data-meridian-avatar]")).toHaveCount(4);
-  fixture.setWinner("C");
+  fixture.setWinner("C", {multiplayer: true});
   await fixture.publish(null,"complete",[],[],[]);
   await expect(page.getByTestId("game-over-banner")).toContainText("Seat C wins");
   await expect(page.locator('[data-meridian-final="grove"]')).toBeVisible();
@@ -8541,12 +8745,40 @@ test("@browser-lifecycle @T14 an empty victory board keeps the terminal actions"
   await expect(page.locator("[data-meridian-final] canvas")).toHaveAttribute("data-painted","true");
   for(const size of [{width:1366,height:768},{width:390,height:844}]) {
     await page.setViewportSize(size);
+    await captureChoiceDock(page, "loss-" + size.width);
     for(const name of ["Start a new game","Leave room"]){
       await expect(page.getByRole("button",{name,exact:true})).toBeInViewport({ratio:1});
     }
   }
   expect(fixture.commands).toHaveLength(0);
 });
+
+for (const ending of ["win", "draw", "observer"] as const) {
+  test("@browser-lifecycle @T14 final duel with reduced motion · " + ending, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const fixture = await table(page, {}, "A", "/tabletop");
+    fixture.setLocalZones({ turns_begun: 7, life: 11 });
+    fixture.showTurn("A", "combat", "combat_damage", 13);
+    const board = [{ id: "A21", n: "Serra Angel", p: 4, q: 4, t: "Creature" }];
+    await fixture.publish(null, "active", [], board);
+    await expect(page.getByTestId("meridian-field")).toBeVisible();
+    fixture.setWinner(ending === "draw" ? null : ending === "observer" ? "B" : "A", { draw: ending === "draw", observer: ending === "observer" });
+    fixture.showMotionEvents([{ id: 71, c: "combat.damage", pub: false, a: "A", s: "Private event" }], false);
+    await fixture.publish(null, "complete", [], board);
+    const result = page.getByTestId("game-over-banner");
+    await expect(result).toContainText(ending === "win" ? "You win!" : ending === "draw" ? "ended in a draw" : "Seat B wins.");
+    await expect(result).toContainText("Commander duel");
+    await expect(result).not.toContainText("Private event");
+    await expect(result.getByRole("button", {name: "Start a new game"})).toHaveCount(ending === "observer" ? 0 : 1);
+    await expect(result.getByRole("button", {name: "Leave room"})).toBeEnabled();
+    expect(await result.evaluate(element => element.getAnimations({subtree: true}).length)).toBe(0);
+    await expect(page.locator("[data-meridian-final]")).toBeVisible();
+    await expect(page.locator("[data-meridian-rail]")).toBeVisible();
+    await captureChoiceDock(page, "duel-" + ending);
+    expect(fixture.commands).toHaveLength(0);
+  });
+}
 
 test("@browser-lifecycle @T19 returns the same GPU buffer count after table and portrait resizes", async ({ page }) => {
   // Exclude periodic character gestures while measuring settled resource counts.
@@ -8684,6 +8916,88 @@ test("@browser-lifecycle @T19 keeps full card prints available when WebGL reache
   await retry.click();
   await expect(field).toHaveAttribute("data-field-renderer", "webgl");
   await expect(field.locator("canvas")).toHaveAttribute("data-texture-ready", "1");
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-lifecycle @T15 displays a drawn hand card while the full print is slow or unavailable", async ({ page }) => {
+  await quietTable(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const spare = { id: "A11", n: "Plains", t: "Basic Land" };
+  const drawn = { id: "A12", cid: "4b6377da", n: "Danitha Capashen, Paragon", t: "Legendary Creature", m: "{2}{W}" };
+  const standard = '<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680"><rect width="488" height="680" fill="teal"/></svg>';
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let full = 0;
+  await page.route("**/api/v1/cards/4b6377da/image?**", async route => {
+    if (new URL(route.request().url()).searchParams.get("preview_width") === "976") {
+      full++;
+      await held;
+      return route.fulfill({ status: 502 });
+    }
+    return route.fulfill({ contentType: "image/svg+xml", body: standard });
+  });
+  fixture.setLocalZones({ hand_n: 1, lib_n: 28 });
+  await fixture.publish(null, "active", [], [], [], [spare]);
+  await expect(page.getByTestId("tabletop-hand")).toBeVisible();
+  fixture.setLocalZones({ hand_n: 2, lib_n: 27 });
+  fixture.showMotionEvents([{ id: 1, c: "card.draw", a: "A", pub: true,
+    motion: { v: 1, kind: "draw", count: 1, ref: drawn.id } }]);
+  await fixture.publish(null, "active", [], [], [], [spare, drawn]);
+  const card = page.locator('[data-fan-entry="A12"]');
+  const image = card.locator("[data-fan-face] img:visible");
+  try {
+    await expect(card).toHaveAccessibleName(/Danitha Capashen/);
+    await expect.poll(() => full).toBeGreaterThan(0);
+    await expect(card.locator("[data-fan-face]")).not.toHaveAttribute("data-dealing");
+    await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth), { timeout: 4500 }).toBe(488);
+    await expect(image).toHaveAttribute("src", /size=normal&face=0&preview=true$/);
+  } finally {
+    release();
+  }
+  await fixture.publish(null, "active", [], [], [], [spare, drawn]);
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(488);
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-lifecycle @T15 upgrades a hand preview only while its projected face remains visible", async ({ page }) => {
+  await quietTable(page);
+  const fixture = await table(page, {}, "A", "/tabletop");
+  const cards = [
+    { id: "A12", cid: "4b6377da", n: "Danitha Capashen, Paragon", t: "Legendary Creature" },
+    { id: "A13", cid: "00000013", n: "Temporary card", t: "Artifact" },
+    { id: "A14", cid: "00000014", n: "Unavailable art", t: "Land" },
+  ];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const requested = new Set<string>();
+  await page.route("**/api/v1/cards/*/image?**", async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.includes("00000014")) return route.fulfill({ status: 502 });
+    const detail = url.searchParams.get("preview_width") === "976";
+    if (detail) {
+      requested.add(url.pathname);
+      await held;
+    }
+    return route.fulfill({ contentType: "image/svg+xml",
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${detail ? 744 : 488}" height="680"><rect width="100%" height="100%" fill="teal"/></svg>` });
+  });
+  const first = page.locator('[data-fan-entry="A12"] img:visible');
+  const second = page.locator('[data-fan-entry="A13"]');
+  try {
+    await fixture.publish(null, "active", [], [], [], cards);
+    await expect.poll(() => requested.size).toBe(2);
+    await expect.poll(() => first.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(488);
+    await fixture.publish(null, "active", [], [], [], [cards[0], { id: "A13", n: "?", fd: true }, cards[2]]);
+    await expect(second).toContainText("Face-down card");
+  } finally {
+    release();
+  }
+  await expect.poll(() => first.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(744);
+  await expect(second.locator("img")).toHaveCount(0);
+  await expect(second).not.toContainText("Temporary card");
+  await expect(page.locator('[data-fan-entry="A14"] strong')).toHaveText("Unavailable art");
   expect(fixture.commands).toHaveLength(0);
 });
 

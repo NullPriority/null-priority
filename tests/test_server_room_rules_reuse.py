@@ -1,5 +1,6 @@
 """Exact-source rematch reuse with fresh room membership and normal per-game copies."""
 import asyncio
+import json
 import unittest
 from threading import Event, Lock
 from pathlib import Path
@@ -7,10 +8,10 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from quorune.deck import DeckDefinition
+from quorune.deck import DeckDefinition, parse_deck_text
 from quorune.record import database_fingerprint
 from quorune.semantics import SemanticRegistry
-from quorune.session import CommanderSession, PreparedSessionRules
+from quorune.session import CommanderSession, PreparedDeckRules, PreparedSessionRules
 from server.room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 
 
@@ -44,6 +45,112 @@ class ColdRoomSeedTests(unittest.IsolatedAsyncioTestCase):
 
     def warm(self):
         return self.warmer._prepare("room-one", "guest-one", self.spec.roster, self.spec, None)
+
+    def preset(self, *, broken_first=False):
+        # Exercise the real review cache against synthetic provenance. Loading
+        # all shipped program packs adds nothing to this controlled fixture.
+        class FixtureRegistry(SemanticRegistry):
+            def __init__(self):
+                super().__init__(include_builtin_packs=False)
+
+        self.enterContext(patch("server.room_rules.SemanticRegistry", FixtureRegistry))
+        row = {"list": "1 Synthetic card", "name": "Public deck", "commander": "Synthetic commander"}
+        self.db.lookup = lambda name, **kwargs: SimpleNamespace(name=name, oracle_id=name)
+        manifest = self.db.path.with_name("presets.json")
+        manifest.write_text(json.dumps([{}, row] if broken_first else [row]), encoding="utf-8")
+        self.deck = parse_deck_text(row["list"], name=row["name"], commander=row["commander"],
+                                    source="browser-upload", card_db=self.db)
+        self.spec.decks = {"A": self.deck}
+        prepared = PreparedDeckRules(
+            self.db, database_fingerprint(self.db)["metadata_hash"], tuple(e.name for e in self.deck.entries),
+            BROWSER_REVIEW_PROFILE, self.capabilities, self.packs, {},
+        )
+        self.enterContext(patch.object(PreparedDeckRules, "from_preflight", return_value=prepared))
+        return manifest
+
+    async def test_only_exact_public_list_reuses_the_review_and_stale_rules_still_require_assessment(self):
+        manifest = self.preset(broken_first=True)
+        with patch("server.room_rules.assess_deck", return_value={"ok": True, "cards": ["visible"]}) as assess:
+            with self.assertLogs("server.room_rules", level="WARNING"):
+                await self.warmer.warm_local_presets(manifest)
+            rules = self.warm()
+
+            def read(deck=None, roster=None):
+                return self.warmer.current_preset_report(self.db, deck or self.deck, rules, roster or self.spec.decks)
+
+            report, _ = await self.warmer.review_submission(self.deck, retained_snapshots=tuple)
+            report["cards"].clear()
+            self.assertEqual(["visible"], read()["cards"])
+            self.assertEqual(1, assess.call_count)
+            # An edited copy with the same name and program names must be reviewed.
+            changed = DeckDefinition.from_dict(self.deck.to_dict())
+            changed.entries[0].quantity += 1
+            self.assertIsNone(read(changed))
+            await self.warmer.review_submission(changed, retained_snapshots=tuple)
+            await self.warmer.review_submission(self.deck, retained_snapshots=tuple, checked_revision=("someone", "own"))
+            self.assertEqual(3, assess.call_count)
+            self.assertIsNone(read(roster={"A": self.deck, "B": self.deck}))
+            with patch.object(self.db.connection, "in_transaction", True):
+                self.assertIsNone(read())
+            with patch.object(self, "capabilities", ("registry-one", "new evidence")):
+                self.assertIsNone(read())
+            with patch.object(self, "packs", (("pack", "changed"),)):
+                self.assertIsNone(read())
+            with patch.object(self, "metadata", {"source": "changed"}):
+                self.assertIsNone(read())
+            self.db.path.with_name("catalog-wal").write_bytes(b"new transaction")
+            self.assertIsNone(read())
+
+    async def test_submit_joins_an_inflight_public_preset_check_and_recovers_a_failed_warmup(self):
+        manifest = self.preset()
+        started, release = Event(), Event()
+
+        def initial(*args, **kwargs):
+            if not started.is_set():
+                started.set()
+                if not release.wait(8):
+                    raise AssertionError("Warmup did not resume")
+                raise ValueError("Injected failure of optional warmup")
+            return {"ok": True}
+
+        with patch("server.room_rules.assess_deck", side_effect=initial) as assess:
+            with self.assertLogs("server.room_rules", level="WARNING"):
+                warming = asyncio.create_task(self.warmer.warm_local_presets(manifest))
+                try:
+                    self.assertTrue(await asyncio.to_thread(started.wait, 4))
+                    submission = asyncio.create_task(self.warmer.review_submission(self.deck, retained_snapshots=tuple))
+                    await asyncio.sleep(0)
+                    self.assertFalse(submission.done())
+                    self.assertEqual(1, assess.call_count)
+                finally:
+                    release.set()
+                await warming
+            report, _ = await submission
+            self.assertTrue(report["ok"])
+            self.assertEqual(2, assess.call_count)
+
+    async def test_immediate_submit_shares_work_before_preset_catalog_resolution_finishes(self):
+        manifest = self.preset()
+        started, release = Event(), Event()
+
+        def resolve(_deck):
+            started.set()
+            if not release.wait(30):
+                raise AssertionError("Warmup blocked an independent room submission")
+
+        with (patch("server.room_rules.DeckLoader.resolve_names", side_effect=resolve),
+              patch("server.room_rules.assess_deck", return_value={"ok": True}) as assess,
+              self.assertNoLogs("server.room_rules", level="WARNING")):
+            warming = asyncio.create_task(self.warmer.warm_local_presets(manifest))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 4))
+                report, _ = await self.warmer.review_submission(self.deck, retained_snapshots=tuple)
+                self.assertTrue(report["ok"])
+                self.assertFalse(warming.done())
+            finally:
+                release.set()
+            await warming
+            self.assertEqual(1, assess.call_count)
 
     async def test_new_room_reuses_rules_and_gets_independent_mutable_registries(self):
         seed = self.warm()

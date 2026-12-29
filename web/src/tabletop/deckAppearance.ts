@@ -85,17 +85,19 @@ export function dressRoom(guest: string, room: Room, game = room.game_id) {
     write(guest, "table-map", game, room.table_map);
     write(guest, "map-seed", game, room.room_id);
     write(guest, "codex", game, room.seats.filter(row => row.codex).map(row => row.seat));
+    const localSeats = room.seats.filter(row => row.local_ai).map(row => row.seat);
+    write(guest, "local-ai", game, localSeats.length ? localSeats : undefined);
   }
   const mine = room.seats.find(seat => seat.mine && !seat.codex);
   if (game && mine && !room.spectator) dressGame(guest, game,
     mine.deck && !mine.deck.followed ? sourceDeck(guest,"submitted",mine.deck.deck_id) : undefined, mine.seat);
 }
 
-export function useCosmeticRoster(guest: string, game: string) {
+export function useCosmeticRoster(guest: string, game: string, kind: "codex" | "local-ai" = "codex") {
   return useMemo(() => {
-    const stored = read(guest, "codex", game);
+    const stored = read(guest, kind, game);
     return Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : [];
-  }, [guest, game]);
+  }, [guest, game, kind]);
 }
 
 export const milestones = [0, 1, 4, 10] as const;

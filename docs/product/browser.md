@@ -384,6 +384,50 @@ the client separately. Your provider may keep shared content and charge
 for its use. Server-funded generation requires a separate grant, including
 on servers configured to use OpenAI for artwork.
 
+### Play with Local AI
+
+Open the [local demo](../operations/local-app.md#local-commander-demo)
+as a guest. Pick a commander, inspect the list below the portraits and
+select an opponent. **1v1 duel** starts at 20 life by default and also
+offers 40. This uses the app's Commander duel profile and deck checks.
+The separate tournament Duel Commander ban list is outside this preset.
+
+- **Start duel** gives you seat A. Try Isamaru against Goreclaw to compare
+  equipment pressure with large creatures, or Talrand against Torbran to
+  practice timing a response.
+- **You + 3 AI** gives you seat A and three independent opponents at 40 life.
+- **Watch 4 AI** hands the host's seat to the last pilot. Watch public actions
+  and combat as a spectator. The host keeps the stop and resume controls.
+
+Set **AI difficulty** before starting. The slider applies to all AI seats
+in a preset match. For mixed levels, assign seats separately at a custom
+table. The levels describe how the pilot evaluates choices, without a
+promised win rate.
+
+| Level | What changes |
+| --- | --- |
+| 1 · Learner | Develops mana and takes straightforward plays in offer order. |
+| 2 · Standard | Compares board value, color needs, costs and potential targets. |
+| 3 · Tactical | Weighs removal, protection, evasion, trades and finishing attacks. |
+| 4 · Strategist | Also compares short sequences, evaluates board-wide effects and keeps defenders against counterattacks. This is the default. |
+| 5 · Navigator | Looks for connections in its own deck, checks alternate targets and payments, and estimates combat on the return turn. |
+
+All levels use the same rules and deck checks. None can inspect opponents’
+hidden hands or see future draws. Navigator can use its own submitted list,
+without the draw order. Read [how the pilots make decisions](local-ai.md)
+for examples and limits. Levels describe behavior and do not guarantee a win rate.
+
+For another deck, choose **Open custom table**, then **Add Local AI** in
+the lobby. Select an open seat or explicitly hand over your seat. Use a demo
+list, saved deck, pasted list or public deck link. Wait for the same deck
+review as for a human player. Replace seats before starting. During play use
+**Priority stops** for your own responses and **Game menu** to stop or
+resume. Allow time for setup and for the engine to resolve each stack item.
+
+When the pilot cannot answer a required choice, the table pauses with the
+seat and revision. Save the game identifier and revision for reproduction.
+Resume retries the current decision. It cannot supply missing card rules.
+
 ### Configure local Codex seats
 
 If your account has permission to configure Codex seats, open **Add Codex
@@ -1019,6 +1063,12 @@ and competitive results.
 
 ## Use the table
 
+Open **Cmd** to see each commander with its current tax and available
+actions. At game end the summary appears over the board while recent
+activity stays available on the right. Use **View final table** to inspect
+the board without the summary covering it.
+
+
 In Meridian, open **Chat** and select **Preview** beside **Your figure**.
 Use **All figures** to compare the roster. Previewing a gesture sends
 nothing to other players. Choose **Use figure** to apply your selection.
@@ -1311,6 +1361,12 @@ the spell’s payment options before commitment.
 Only an unchanged pure tap-for-mana activation can be undone before spending or
 passing. Costs with sacrifice, life payment, restrictions, or other side
 effects are not locally reversible.
+
+When the table is waiting for you, the cue above the pass button shows
+the priority stop or an available response. A single activated ability shows
+its source and cost. With several responses, expand the count to inspect
+them by card. Ordinary mana taps and concession do not inflate the count.
+Changing the display does not change which priority windows you receive.
 
 **Pass priority** or **Resolve** passes once from your seat. On someone
 else’s turn, **Pass until my turn** skips routine responses until your

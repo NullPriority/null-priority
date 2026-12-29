@@ -30,6 +30,7 @@ function AccountTableScope({ guestId, roomScope, roomEntryGeneration, children }
 }
 
 const ArtworkPublicGallery = lazy(() => import("./ArtworkPublicGallery"));
+const LocalAiDemo = lazy(() => import("./LocalAiDemo"));
 const publicGallery = window.location.pathname.replace(/\/+$/, "") === PUBLIC_GALLERY_PATH.slice(0, -1);
 
 export default function App({ rendererMode = "meridian" }: { rendererMode?: TableRendererMode }) {
@@ -77,10 +78,10 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           const result = await api.me(restore);
           if (stopped) return;
           // Restore the validated OAuth return before clearing the previous profile's tab data.
-          // Only a public invitation locator can survive a profile change. It cannot grant access.
+          // Only public locators without account-specific state can survive a profile change.
           if (!publicGallery) applyDiscordReturn(linkedMethods(result.guest).length > 0, tabletopEnabled);
           const switched = setProfile(result.guest.guest_id);
-          if (switched && !["invitation", "friend-request"].includes(parseLobbyRoute(window.location.hash).kind)) {
+          if (switched && !["invitation", "friend-request", "local-ai"].includes(parseLobbyRoute(window.location.hash).kind)) {
             clearLobbyRoute();
           }
           setReturnOwner(guestReturnEnabled && restore && result.restored_guest === true &&
@@ -142,8 +143,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     return () => { stopped = true; };
   }, [bootNonce, rendererMode, tabletopEnabled]);
 
-  function enterRoom(next: Room, code = "", selection?: SavedDeckSelection) {
-    if (guest && next.game_id) dressRoom(guest.guest_id, next);
+  function enterRoom(next: Room, code = "", selection?: SavedDeckSelection, owner = guest) {
+    if (owner && next.game_id) dressRoom(owner.guest_id, next);
     clearLobbyRoute();
     setRoomEntryGeneration((value) => value + 1);
     setRoom(next);
@@ -198,6 +199,19 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     </section> : <div role="status"><div className="spinner" /><p>Opening Null Priority…</p></div>}
   </main>;
   if (screen === "setup" && system) return <SetupScreen meridian={meridian} initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
+  const welcomeRoute = screen === "welcome" ? parseLobbyRoute(window.location.hash) : undefined;
+  if (welcomeRoute?.kind === "local-ai") {
+    return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
+      <LocalAiDemo guest={guest} initialDifficulty={welcomeRoute.difficulty}
+        onGuest={player => { setProfile(player.guest_id); setGuest(player); }}
+        onRoom={(next, code, player) => enterRoom(next, code, undefined, player)}
+        onExit={() => {
+          clearLobbyRoute();
+          if (guest) setScreen("lobby");
+          else setBootNonce(value => value + 1);
+        }} />
+    </Suspense>;
+  }
   if (screen === "welcome") return <Welcome meridian={meridian} onReady={(value) => { setProfile(value.guest_id); setGuest(value); setScreen("lobby"); }} />;
   if (!guest) return null;
   const tableSettingsScope = room?.room_id ?? (screen === "game" ? gameId : "");

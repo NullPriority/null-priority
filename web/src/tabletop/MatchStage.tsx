@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, type ComponentProps } from "react";
 import MeridianFrame from "./MeridianFrame";
-import MeridianFinale from "./MeridianFinale";
 import type { SceneSeat } from "./scene/boardLayout";
 
 type Props = ComponentProps<typeof MeridianFrame> & { finished: boolean };
@@ -27,10 +26,9 @@ export default function MatchStage({finished, ...props}: Props) {
     return {...live, lanes: props.playback ? row.lanes : live.lanes};
   }) : props.seats;
   if (props.playback) return <MeridianFrame {...props} seats={rows}/>;
-  if (!rows.some(row => Object.values(row.lanes).some(lane => lane.length))) {
-    return <MeridianFinale world={props.world} motion={!!props.motionEnabled}/>;
-  }
-  return <MeridianFrame {...props} finished seats={rows} hand={null} hasHandEntries={false}
-    handControls={null} controls={null} rail={null} compactStack={undefined} seatObservation={undefined}
+  const empty = !rows.some(row => Object.values(row.lanes).some(lane => lane.length));
+  return <MeridianFrame {...props} finished seats={rows.map(row => ({...row, priority: false}))} hand={null} hasHandEntries={false}
+    finalScenery={empty}
+    handControls={null} controls={null} compactStack={undefined} seatObservation={undefined}
     boardMotion={undefined} out={[]} />;
 }

@@ -45,18 +45,51 @@ export function useCardArtworkWarmup(view: ProjectedView) {
     ? visibleCardImageUrl(card, size, view) : undefined;
 }
 
-export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false, className, previewWidth }: {
+// The deck upload warms the ordinary 488px preview. Keep that useful print
+// visible while the full-size face downloads and if the larger variant fails.
+// Mount this only for an authorized original, keyed by the complete print URL.
+function HandPrint({ standard, detail, className }: { standard: string; detail: string; className?: string }) {
+  const [sharp, setSharp] = useState(false);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [standardFailed, setStandardFailed] = useState(false);
+  const [retried, setRetried] = useState(false);
+  useEffect(() => {
+    if (!standardFailed || !detailFailed || retried) return;
+    const timer = window.setTimeout(() => {
+      setRetried(true);
+      setStandardFailed(false);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [standardFailed, detailFailed, retried]);
+  return <>
+    {!sharp && !standardFailed && <img src={standard} alt="" className={className} loading="eager"
+      draggable={false} onError={() => setStandardFailed(true)} />}
+    {!detailFailed && <img src={detail} alt="" className={className} loading="eager" decoding="async"
+      fetchPriority="low" style={sharp ? undefined : { visibility: "hidden" }} draggable={false}
+      onLoad={event => setSharp(event.currentTarget.naturalWidth > 0)} onError={() => setDetailFailed(true)} />}
+  </>;
+}
+
+export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false, className, previewWidth, handPrint }: {
   value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt">; preloadSeat?: string; absolute?: boolean; className?: string; previewWidth?:488|976;
+  handPrint?: boolean;
 }) {
-  const [failed, setFailed] = useState<string>();
+  const [failed, setFailed] = useState<string[]>([]);
   const face = Number(asRecord(value).face ?? 0);
   const { artwork, pending } = useMatchArtwork(value, face, preloadSeat,previewWidth);
   const preview = useMatchPreview();
-  const original = () => cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview, previewWidth });
-  const src = pending ? undefined : artwork && artwork.src !== failed ? artwork.src : original();
-  return src && src !== failed ? <img key={artwork?.asset ?? src} src={absolute && src.startsWith("/") ? new URL(src, window.location.origin).href : src}
-    alt="" className={className} loading={artwork && previewWidth === 976 ? "eager" : "lazy"} decoding={artwork ? "sync" : undefined}
-    draggable={false} onError={() => setFailed(src)} /> : null;
+  if (pending) return null;
+  const approved = artwork && !failed.includes(artwork.asset) ? artwork : undefined;
+  const src = approved?.src ?? cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview, previewWidth });
+  if (!src || failed.includes(src)) return null;
+  if (handPrint && !approved && preview && previewWidth === 976) {
+    const standard = visibleCardImageUrl(value, "normal", view ?? {});
+    if (standard && standard !== src) return <HandPrint key={src} standard={standard} detail={src} className={className} />;
+  }
+  const key = approved?.asset ?? src;
+  return <img key={key} src={absolute && src.startsWith("/") ? new URL(src, window.location.origin).href : src}
+    alt="" className={className} loading={approved && previewWidth === 976 ? "eager" : "lazy"} decoding={approved ? "sync" : undefined}
+    draggable={false} onError={() => setFailed(previous => [...previous, key])} />;
 }
 
 export function GameCardImageWarmup({ view, includeBoard = true }: { view: ProjectedView; includeBoard?: boolean }) {

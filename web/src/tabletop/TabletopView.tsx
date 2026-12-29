@@ -76,7 +76,7 @@ export default function TabletopHand({ entries, count, seat, selectedRef, select
           <span>{String(asRecord(entry.card).t ?? "")}</span>
           {entry.costs.length === 1 && <ManaText text={entry.costs[0]} />}
         </span>
-        <CardArtworkThumbnail value={entry.card} view={view} size="png" previewWidth={976} className={styles.image} />
+        <CardArtworkThumbnail handPrint value={entry.card} view={view} size="png" previewWidth={976} className={styles.image} />
       </span>} />
     </div>
     <MeridianOfferRail key={JSON.stringify(["command", epoch.game, epoch.principal, epoch.timeline])} groups={command} command {...rail} />

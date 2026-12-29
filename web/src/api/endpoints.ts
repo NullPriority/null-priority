@@ -3,6 +3,7 @@ import type { EmptyPriorityHolds } from "../tableAutomation";
 import type { PriorityPolicyEdit } from "../table/session/priorityHoldPolicy";
 import { deckEditorHeaders, request, requestDeckAdvice, requestJson, waitForDeckAdvice } from "./client.ts";
 import type { PlayerTableSettings, TablePreferenceChanges } from "./client.ts";
+import type { LocalAiSeatInput } from "./types/rooms.ts";
 import type {
   ArtworkCarryOutcome,
   CatalogDeckCard,
@@ -337,6 +338,8 @@ export const api = {
     request<CodexSeatConfiguration>(`/api/v1/rooms/${roomId}/codex-seats`, { cache: "no-store", signal }),
   addCodexSeat: (roomId: string, seat: string, settings: CodexSeatInput) =>
     requestJson<{ room: Room }>(`/api/v1/rooms/${roomId}/codex-seats/${seat}`, "PUT", settings),
+  addLocalAiSeat: (roomId: string, seat: string, deck: LocalAiSeatInput) =>
+    requestJson<{ room: Room }>(`/api/v1/rooms/${roomId}/local-ai-seats/${seat}`, "PUT", deck),
   changeCodexSeatSpeed: (scope: "rooms" | "games", id: string, seat: string, ultrafast: boolean) =>
     requestJson<{ seat: string; ultrafast: boolean }>("/api/v1/" + scope + "/" + encodeURIComponent(id)
       + "/codex-seats/" + encodeURIComponent(seat) + "/speed", "PATCH", { ultrafast }),

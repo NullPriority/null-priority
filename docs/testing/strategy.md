@@ -110,6 +110,191 @@ quantity, provenance, rollback and replay assertions active after a promotion;
 preserve the distinction between current capability closure and a remaining
 reviewed compatibility path.
 
+### Local AI evaluation
+
+Use a pinned local database. Run focused tests and bounded trials from the
+repository root after setting `MTG_CARD_DB`. The same CPU pilot plays all
+lists. The preset and held-out manifests supply inputs only to the demo
+and trials. Custom rooms retain their ordinary admission path.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/test_local_ai.py tests/test_local_ai_decks.py tests/test_local_ai_eval.py tests/test_local_ai_server.py
+.\.venv\Scripts\python.exe -m scripts.local_ai_eval --games 12 --seats 4 --seed 29001 --timeout 1800
+.\.venv\Scripts\python.exe -m scripts.local_ai_eval --games 3 --seats 2 --seed 29301 --policies enhanced cheap random --timeout 900
+.\.venv\Scripts\python.exe -m scripts.local_ai_eval --games 1 --seats 2 --start-index 4 --seed 29401 --policies enhanced-vs-cheap cheap-vs-enhanced --timeout 900
+```
+
+To compare the six demo decks, keep both pilots the same. This runs
+each pair twice with the same seed and swaps which deck goes first.
+Use distinct names to separate win totals for different lists.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.local_ai_eval --manifest web/src/localAiDecks.json --policies navigator --seats 2 --round-robin --seed 59101 --timeout 900
+```
+
+Count both games in a pair, including any failures. Ten games per deck
+can reveal a one-sided matchup but do not establish deck balance. Check
+a different seed range before changing a list.
+
+Use `--start-index` to replay the original rotation. Each trial starts an
+isolated worker, blocks network and provider calls, checks the lists, and
+submits responses through the browser's command validator. Reports under
+`local/ai-evaluation` separate setup, decision, submission and engine costs.
+A deadline, cap, stall or unavailable rules support is never scored as a draw.
+The random comparison samples complete offers using the same field solvers.
+The cheap comparison removes tactical scoring but retains the decision
+contract. Rotating matched games compare behavior and reliability. They
+cannot establish relative strength from a small self-play sample.
+
+### Calibrate difficulty
+
+Keep four measures separate. Deck preflight checks the engine. Rejected
+commands, retries and terminal games measure reliability. A tactical test
+asks whether the pilot chooses a defined outcome in a specific position.
+Matched games measure relative strength under a particular deal and roster.
+Check CPU decision time separately from projection, rules execution and
+durable server latency.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.local_ai_rubric --split development --output local/rubric-dev.json
+.\.venv\Scripts\python.exe -m scripts.local_ai_rubric --split held-out --output local/rubric-holdout.json
+.\.venv\Scripts\python.exe -m scripts.local_ai_ladder --blocks 3 --seed 29601 --workers 1
+.\.venv\Scripts\python.exe -m scripts.local_ai_ladder --levels learner strategist --blocks 3 --seed 29701
+```
+
+For a separate challenge set, run
+`python -m scripts.local_ai_challenge --output local/challenge.json`
+with the same worktree interpreter. Keep the challenge results independent
+of any further tuning. To play a single level in every seat, use
+`--policies learner`, `standard`, `tactical` or `strategist` with the trial
+runner. Use `navigator` for the fifth level. The default is Strategist.
+The original experimental names
+`cheap` and `enhanced` select Standard and Tactical respectively.
+The rubric, challenge and transfer scripts score all five levels. The
+ladder keeps its original four-player lineup by default. Select two
+or four distinct levels for a different comparison. Only the Navigator
+seat gets its own unordered registration profile in a mixed game.
+
+```powershell
+$py = '.venv/Scripts/python.exe'
+& $py -m scripts.local_ai_eval --policies navigator --seats 4 --games 2 --seed 29921 --timeout 1800
+& $py -m scripts.local_ai_ladder --levels strategist navigator --blocks 2 --seed 29931
+& $py -m scripts.local_ai_ladder --levels standard tactical strategist navigator --blocks 1 --seed 29941
+```
+
+To generate new combinations of mana costs, attackers, blockers and life
+totals, run `python -m scripts.local_ai_transfer --seed 2026122983 --per-family 60 --output local/transfer.json`.
+This samples new inputs from five known mechanics. Change the seed on
+a frozen pilot for another independent parameter sample. The report includes
+the exact generated input fingerprint and exclusions made before scoring.
+
+The rubric scores one binary objective per synthetic position with real
+form controls. Seat and menu permutations expose sensitivity. They do not
+multiply the independent sample size. Lock the policy before using the
+held-out split. Once a failure influences tuning it becomes regression
+evidence and a fresh holdout is needed for an independent estimate.
+
+The ladder rotates each difficulty through every seat on the same deal,
+without changing which deck goes first. Its Markdown scorecard and JSON
+results appear in the printed folder. A level winning more on a small
+rotation does not establish human strength. To evaluate that claim, recruit
+consenting players, stratify by recent experience, blind them to difficulty,
+balance decks and initiative, and compare win share and play time with a
+matched human-only table. Do not infer human ratings from AI self-play.
+
+### Compare one challenger
+
+To compare the enhanced policy with three cheap opponents, run the
+following from the same environment. Each block plays a control and
+four games changing only one pilot at a time. Read `scorecard.md` and
+`summary.json` under the printed directory. One worker is sufficient.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.local_ai_benchmark --blocks 2 --seed 29501 --workers 1
+```
+
+The reference win share is 25% across a complete four-seat rotation
+without draws. Deals, deck assignments and initiative are fixed within
+a block. Treat the deal as the independent sample. Compare rejection
+counts, CPU decision time and action patterns alongside the match results.
+The outcome report excludes incomplete blocks from paired rates and retains
+the failures. Do not use a run with mixed source fingerprints for ranking.
+
+Test the browser with `MTG_LOCAL_AI_LIVE=1` and
+`MTG_AUTO_PASS_EMPTY_PRIORITY=1` in its isolated headless test environment.
+Run `npm --prefix web run e2e -- local-ai.spec.ts --trace off` after
+the [Windows instruction check](../operations/local-app.md#codex-deck-and-player-instructions).
+Avoid sharing private traces. See [the contract matrix](../reference/protocol.md#local-ai-decisions).
+
+### Navigator experiments
+
+Keep the worktree interpreter and pinned database from the local evaluation
+above. Run the offline checks on a stable source snapshot. Use a fresh
+directory on each attempt.
+
+```powershell
+$py = '.venv/Scripts/python.exe'
+& $py -m pytest -q tests/test_local_ai_next.py tests/test_local_ai_profile.py tests/test_local_ai_policy.py tests/test_local_ai_race.py
+& $py -m scripts.local_ai_gauntlet --split tune --with-presets --seats 2 --deals 2 --workers 1
+& $py -m scripts.local_ai_gauntlet --split tune --with-presets --seats 4 --deals 1 --workers 1
+& $py -m scripts.local_ai_next_challenge --freeze --lock local/checks/known.json
+& $py -m scripts.local_ai_next_challenge --lock local/checks/known.json --natural --output local/checks/known-run.json
+& $py -m scripts.local_ai_transfer_challenge --freeze --lock local/checks/extra.json
+& $py -m scripts.local_ai_transfer_challenge --lock local/checks/extra.json --natural --output local/checks/extra-run.json
+```
+
+The challenge verifies one successful and one unsuccessful legal line for
+each start. A fresh cursor supplies definitions and events after setup.
+The grade depends on the resulting state. Removing `--natural` also tests
+seat and menu variation. These repetitions are correlated. A position
+used to improve a policy becomes a regression, even if it was originally
+hidden. Test genuine transfer with new lists and new situations.
+
+The gauntlet plays a Strategist control and replaces each seat in turn
+on the same seed and ordered lists. The engine can draw different cards
+after the first different choice. Count a block only when every game
+has a sound terminal result. Keep an independent log of rejections,
+engine faults and interruptions. Do not convert a game with repeated
+combat damage into a pilot victory, even if the actor reports a winner.
+For a final run, freeze the policy and source first, use `--split final`
+with each seat count and keep the complete schedule. Review paired gains
+and losses, starter bias, deck concentration and clustered uncertainty.
+
+For capacity, run
+`python -m scripts.local_ai_capacity --tables 10 --out local/checks/capacity.json`
+with that interpreter. This starts isolated in-process HTTP rooms on one
+server with real controller workers and persistence. It omits browser
+rendering and image requests. Compare accepted commands, per-seat choices,
+time between commands at the same table, queue, execution, storage and
+peak process memory. Phase reports separate CPU spent inside rules,
+persistence, receipt indexing and view projection from wall time. The
+heartbeat measures extra delay in waking a task on the server event loop.
+The command and phase percentiles cover overlapping periods. Do not add
+them. An interrupted checkpoint establishes only observed progress.
+
+Training is optional. `python -m scripts.train_local_ai collect --games 30 --workers 2 --out local/checks/training`
+generates public numeric rows from development self-play. Verify clean
+engine outcomes and source consistency before running
+`python -m scripts.train_local_ai fit --out local/checks/training`.
+The fit reserves whole games by seed and compares log loss with a
+uniform predictor. Inspect results by the number of live seats. Rows
+from a single game are correlated, including after an elimination. A
+pooled improvement alone does not support using the fit in a full pod.
+Only add `--export` when intentionally replacing the
+tracked coefficients. Never use the evaluation lists for training.
+
+`python -m scripts.local_ai_arena --pool development` prints the
+predeclared comparison schedule with no provider call. An authorized
+operator can use the separate `scripts.local_ai_codex_match` runner after
+the [Windows instruction check](../operations/local-app.md#codex-deck-and-player-instructions).
+Its explicit `--play` switch consumes account allowance for the specified
+opponent seats only. Keep credentials, instruction pins and private
+traces out of the repository. Score ordered receipts via
+`python -m scripts.local_ai_arena --pool development --score <receipt-directory>`.
+Use `--pool final` only for the separately frozen primary comparison.
+
+### Scripted pilot fixtures
+
 Deterministic pilot fixtures submit the selected offered price and its current
 payment selectors. Fixed exile collections use the exported cardinality and
 legal references; they do not depend on a card label or a legacy price kind.

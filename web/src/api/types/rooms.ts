@@ -1,10 +1,14 @@
 import type { DeckPreflight, LegalityIssue } from "./decks.ts";
 import type { TableVisibility } from "./profile.ts";
 
+export type LocalAiLevel = 1 | 2 | 3 | 4 | 5;
+
 export interface Seat {
   seat: string;
   removal_token?: string;
   codex?: boolean;
+  local_ai?: boolean;
+  local_ai_difficulty?: LocalAiLevel;
   personal_pilot?: boolean;
   personal_mine?: boolean;
   personal_delegated?: boolean;
@@ -72,6 +76,16 @@ export interface RoomDeckSource {
   liked_deck_id?: string;
   public_deck_id?: string;
   precon_id?: string;
+}
+
+export interface LocalAiSeatInput extends RoomDeckSource {
+  name: string;
+  difficulty?: LocalAiLevel;
+  commander?: string;
+  decklist?: string;
+  source_url?: string;
+  legality_confirmation?: string;
+  replace_own_seat?: true;
 }
 
 export interface CodexSeatInput extends RoomDeckSource {

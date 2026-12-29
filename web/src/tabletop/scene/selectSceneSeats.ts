@@ -45,7 +45,7 @@ function sameSelection(previous: SceneSelection, next: SceneSelection) {
 
 // A session owns this selector. Hovering changes the inspection, while a
 // new projection, visible seat, group split or action gate changes the scene.
-export function createSceneSeatSelector() {
+export function createSceneSeatSelector(localAiSeats: readonly string[] = []) {
   let last: { input: SceneSelection; seats: SceneSeat[] } | undefined;
   return (...input: SceneSelection) => {
     if (last && sameSelection(last.input, input)) return last.seats;
@@ -60,7 +60,7 @@ export function createSceneSeatSelector() {
       const offer = actions.zoneOffers.get(ref);
       return offer ? offer.actions.length > 0 : playable.has(ref);
     };
-    const seats = selectSceneSeats(view, displayed, pending, attachments, groups, canPlay, groupMana.signature);
+    const seats = selectSceneSeats(view, displayed, pending, attachments, groups, canPlay, groupMana.signature, localAiSeats);
     last = { input, seats };
     return seats;
   };
@@ -71,6 +71,7 @@ function selectSceneSeats(
   attachments: ReturnType<typeof attachedBattlefieldCards>, groups: ReadonlyMap<string, RelatedCardGroup> | undefined,
   canPlay: (ref: string) => boolean = () => false,
   manaSignature: (ref: string) => string = () => "",
+  localAiSeats: readonly string[] = [],
 ): SceneSeat[] {
   const turn = record(view.state.turn);
   const individual = new Set(pending);
@@ -150,7 +151,7 @@ function selectSceneSeats(
       gy: { count: Number(row.gy_n ?? graveyard.length), representative: sceneCard(graveyard.at(-1)), playable: zoneHasAction(graveyard) },
     };
     return {
-      id, name: typeof row.name === "string" ? row.name : "Seat " + id,
+      id, name: localAiSeats.includes(id) ? "Local AI " + id : typeof row.name === "string" ? row.name : "Seat " + id,
       life: Number(row.life ?? 0), hand: Number(row.hand_n ?? 0), accent: palette[id] ?? "#edc88b",
       // Deliberately separate the visible subset from the anonymous count.
       knownHandCount: list(row.known_hand).length || undefined,
