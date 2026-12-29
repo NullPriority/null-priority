@@ -167,6 +167,70 @@ _KYTHEONS_TACTICS_CARD = {
 }
 
 
+_BREAK_OF_DAY_CARD = {
+    "oracle_id": "59674589-b174-4150-b8d6-30d25c5ead4c",
+    "name": "Break of Day",
+    "mana_cost": "{1}{W}",
+    "cmc": 2.0,
+    "type_line": "Instant",
+    "oracle_text": (
+        "Creatures you control get +1/+1 until end of turn.\n"
+        "Fateful hour \u2014 If you have 5 or less life, those creatures gain indestructible until end of turn. "
+        '(Damage and effects that say "destroy" don\'t destroy them.)'
+    ),
+    "power": None,
+    "toughness": None,
+    "loyalty": None,
+    "defense": None,
+    "colors": ["W"],
+    "color_identity": ["W"],
+    "keywords": ["Fateful hour"],
+    "produced_mana": [],
+    "layout": "normal",
+    "released_at": "2012-02-03",
+    "faces": [],
+    "legalities": {
+        "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+        "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+        "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+        "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "not_legal",
+        "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+        "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+    },
+}
+
+_EFFLORESCENCE_CARD = {
+    "oracle_id": "181da74b-53fb-4e46-afc0-e7c990fda128",
+    "name": "Efflorescence",
+    "mana_cost": "{2}{G}",
+    "cmc": 3.0,
+    "type_line": "Instant",
+    "oracle_text": (
+        "Put two +1/+1 counters on target creature.\n"
+        "Infusion \u2014 If you gained life this turn, that creature also gains trample and indestructible until end of turn."
+    ),
+    "power": None,
+    "toughness": None,
+    "loyalty": None,
+    "defense": None,
+    "colors": ["G"],
+    "color_identity": ["G"],
+    "keywords": ["Infusion"],
+    "produced_mana": [],
+    "layout": "normal",
+    "released_at": "2026-04-24",
+    "faces": [],
+    "legalities": {
+        "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+        "duel": "legal", "future": "legal", "gladiator": "legal", "historic": "legal",
+        "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+        "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "legal",
+        "predh": "not_legal", "premodern": "not_legal", "standard": "legal", "standardbrawl": "legal",
+        "timeless": "legal", "tlr": "legal", "vintage": "legal",
+    },
+}
+
+
 class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -181,7 +245,9 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
 
         cls.temporary = TemporaryDirectory()
         extra = Path(cls.temporary.name) / "spell-mastery-keyword-append-cards.json"
-        extra.write_text(json.dumps({"schema_version": 1, "cards": [_KYTHEONS_TACTICS_CARD]}), encoding="utf-8")
+        extra.write_text(json.dumps({"schema_version": 1, "cards": [
+            _KYTHEONS_TACTICS_CARD, _BREAK_OF_DAY_CARD, _EFFLORESCENCE_CARD,
+        ]}), encoding="utf-8")
         path = Path(cls.temporary.name) / "spell-mastery-keyword.sqlite3"
         build_fixture_database([
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
@@ -253,4 +319,81 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
                 self.until(game, lambda match: match.state.active_player == "B")
                 self.assertEqual((2, 2), self.stats(game, own))
                 self.assertFalse(self.keywords(game, own))
+                self.replay(game, load=True)
+
+    def test_break_of_day_and_efflorescence_compile_with_exact_conditions_and_reject_variants(self):
+        from quorune.rules.ferocious_keyword_append import (
+            FATEFUL_HOUR_KEYWORD_TEMPLATE, INFUSION_KEYWORD_TEMPLATE,
+            fateful_hour_condition, infusion_life_gained_condition,
+        )
+
+        break_of_day = self.db.lookup("Break of Day")
+        ir = compile_oracle_card(break_of_day, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(FATEFUL_HOUR_KEYWORD_TEMPLATE, node.template_id)
+        self.assertEqual(fateful_hour_condition().to_dict(), node.effects[1]["condition"])
+        self.assertEqual(["Indestructible"], node.effects[1]["effects"][0]["keywords"])
+        self.assertTrue(compile_oracle_card(
+            replace(break_of_day, oracle_text=break_of_day.oracle_text.replace("5 or less", "6 or less")),
+            capability_registry=self.registry, capability_profile="commander_review",
+        ).material_residuals)
+
+        efflorescence = self.db.lookup("Efflorescence")
+        ir = compile_oracle_card(efflorescence, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(INFUSION_KEYWORD_TEMPLATE, node.template_id)
+        self.assertEqual(1, node.target_schema["count"])
+        self.assertEqual(2, node.effects[0]["amount"])
+        self.assertEqual(infusion_life_gained_condition().to_dict(), node.effects[1]["condition"])
+        self.assertEqual(["Trample", "Indestructible"], [c["keyword"] for c in node.effects[1]["effects"]])
+        self.assertTrue(compile_oracle_card(
+            replace(efflorescence, oracle_text=efflorescence.oracle_text.replace("two +1/+1", "three +1/+1")),
+            capability_registry=self.registry, capability_profile="commander_review",
+        ).material_residuals)
+
+    def test_break_of_day_pumps_and_grants_indestructible_only_at_five_or_less_life(self):
+        for life in (6, 5):
+            with self.subTest(life=life):
+                game = self.session(7021960 + life)
+                spell = self.add(game.engine, "Break of Day", zone="hand")
+                own = self.add(game.engine, "Grizzly Bears", ref="fateful-own-bear")
+                foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="fateful-foreign-bear")
+                game.state.players["A"].life = life
+                self.assert_closed(game, spell)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
+                self.cast_for(game, "A", spell)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((3, 3), self.stats(game, own))
+                self.assertEqual((2, 2), self.stats(game, foreign))
+                expected = {"indestructible"} if life <= 5 else set()
+                self.assertEqual(expected, self.keywords(game, own))
+                self.assertFalse(self.keywords(game, foreign))
+                game = self.replay(game, load=True)
+                self.until(game, lambda match: match.state.active_player == "B")
+                self.assertEqual((2, 2), self.stats(game, own))
+                self.assertFalse(self.keywords(game, own))
+                self.replay(game, load=True)
+
+    def test_efflorescence_places_counters_and_grants_keywords_only_if_life_gained_this_turn(self):
+        for gained_life in (0, 2):
+            with self.subTest(gained_life=gained_life):
+                game = self.session(7021970 + gained_life)
+                spell = self.add(game.engine, "Efflorescence", zone="hand")
+                target = self.add(game.engine, "Grizzly Bears", ref="infusion-target")
+                if gained_life:
+                    game.state.players["A"].life_gained_this_turn = gained_life
+                self.assert_closed(game, spell)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
+                self.cast_for(game, "A", spell, (target.ref,))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2, game.state.cards[target.object_id].counters.get("+1/+1", 0))
+                self.assertEqual((4, 4), self.stats(game, target))
+                expected = {"trample", "indestructible"} if gained_life > 0 else set()
+                self.assertEqual(expected, self.keywords(game, target))
+                game = self.replay(game, load=True)
+                self.until(game, lambda match: match.state.active_player == "B")
+                self.assertEqual((4, 4), self.stats(game, target))
+                self.assertFalse(self.keywords(game, target))
                 self.replay(game, load=True)
