@@ -905,3 +905,194 @@ class OrderedUpkeepPowerResultsTests(actions.InheritedNativeFixture, unittest.Te
                     game.state.cards[card.object_id].counters.get("+1/+1", 0) for card in (member, ally, enemy)
                 ])
                 self.replay(game, load=True)
+
+
+class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, unittest.TestCase):
+    HIDDEN_PREDATORS = {
+        "oracle_id": "3b143227-f373-4403-b246-ee1c9a0dc85a",
+        "name": "Hidden Predators",
+        "mana_cost": "{G}",
+        "cmc": 1.0,
+        "type_line": "Enchantment",
+        "oracle_text": (
+            "When an opponent controls a creature with power 4 or greater, "
+            "if this permanent is an enchantment, it becomes a 4/4 Beast creature."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["G"],
+        "color_identity": ["G"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "1998-10-12",
+        "faces": [],
+    }
+    VEILED_CROCODILE = {
+        "oracle_id": "bdc3ff35-f8d8-477d-b042-94a9f8ed7243",
+        "name": "Veiled Crocodile",
+        "mana_cost": "{2}{U}",
+        "cmc": 3.0,
+        "type_line": "Enchantment",
+        "oracle_text": (
+            "When a player has no cards in hand, "
+            "if this permanent is an enchantment, it becomes a 4/4 Crocodile creature."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["U"],
+        "color_identity": ["U"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "1998-10-12",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        basics = "Generic Bound Plains"
+        keep = [row for row in base["cards"] if row["name"] in {commander, basics}]
+        legalities = keep[0]["legalities"]
+
+        def creature(index, name, power):
+            return {
+                **keep[0],
+                "oracle_id": f"00000000-0000-4000-8000-{926100 + index:012d}",
+                "name": name,
+                "mana_cost": "{3}{G}",
+                "cmc": 4.0,
+                "type_line": "Creature — Beast",
+                "oracle_text": "",
+                "power": str(power),
+                "toughness": str(power),
+                "colors": ["G"],
+                "color_identity": ["G"],
+                "keywords": [],
+                "faces": [],
+            }
+
+        cards = [
+            *keep,
+            {**cls.HIDDEN_PREDATORS, "legalities": legalities},
+            {**cls.VEILED_CROCODILE, "legalities": legalities},
+            creature(1, "Test Power 3 Creature", 3),
+            creature(2, "Test Power 4 Creature", 4),
+        ]
+        fixture = folder / "latent-enchantment-state-triggers.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "latent-enchantment-state-triggers.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Latent state triggers", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
+        ], [commander])
+
+    def test_hidden_predators_runtime_controls_animation_persistence_and_replay(self):
+        from quorune.rules.state_triggers import observe_public_state_triggers, state_trigger_available
+
+        game = self.session(926101)
+        engine = game.engine
+        source = self.add(engine, "Hidden Predators")
+        self.assert_closed(game, source)
+        self.prepare(game)
+
+        # Negative: controller's own power-4 creature and opponent's power-3 creature do not trigger.
+        self.add(engine, "Test Power 4 Creature", seat="A", ref="own-power-4")
+        self.add(engine, "Test Power 3 Creature", seat="B", ref="opp-power-3")
+        observe_public_state_triggers(engine)
+        self.assertEqual(0, self.trigger_count(game, source))
+
+        # Positive: opponent's power-4 creature triggers Hidden Predators.
+        opp_four = self.add(engine, "Test Power 4 Creature", seat="B", ref="opp-power-4")
+        observe_public_state_triggers(engine)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"beast"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+        # No longer an enchantment, so state trigger cannot fire again.
+        program = next(
+            p for p in engine.semantics.programs_for_oracle(source.oracle_id)
+            if p.event == "state.condition"
+        )
+        self.assertFalse(state_trigger_available(engine, animated, program))
+
+        # Animation persists even after the opponent's power-4 creature leaves.
+        engine.move_card(opp_four.object_id, "graveyard", log=False)
+        observe_public_state_triggers(engine)
+        self.assertEqual(0, self.trigger_count(game, source))
+        still = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"beast"}), engine._effective_type_parts(still)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        game = self.replay(game, load=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        replayed = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"beast"}), game.engine._effective_type_parts(replayed)[:2])
+
+    def test_veiled_crocodile_runtime_controls_animation_persistence_and_replay(self):
+        from quorune.rules.state_triggers import observe_public_state_triggers, state_trigger_available
+
+        game = self.session(926102)
+        engine = game.engine
+        source = self.add(engine, "Veiled Crocodile")
+        self.assert_closed(game, source)
+        self.prepare(game)
+
+        # Negative: every player has at least one card in hand.
+        self.assertTrue(all(player.zones["hand"] for player in game.state.players.values()))
+        observe_public_state_triggers(engine)
+        self.assertEqual(0, self.trigger_count(game, source))
+
+        # Positive: opponent B's hand becomes empty -> triggers Veiled Crocodile.
+        moved = list(game.state.players["B"].zones["hand"])
+        for oid in moved:
+            engine.move_card(oid, "library", log=False)
+        self.assertEqual([], game.state.players["B"].zones["hand"])
+        observe_public_state_triggers(engine)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"crocodile"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+        # No longer an enchantment, so state trigger cannot fire again.
+        program = next(
+            p for p in engine.semantics.programs_for_oracle(source.oracle_id)
+            if p.event == "state.condition"
+        )
+        self.assertFalse(state_trigger_available(engine, animated, program))
+
+        # Animation persists even after opponent B has a card in hand again.
+        engine.move_card(moved[0], "hand", log=False)
+        observe_public_state_triggers(engine)
+        self.assertEqual(0, self.trigger_count(game, source))
+        still = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"crocodile"}), engine._effective_type_parts(still)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        game = self.replay(game, load=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        replayed = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"crocodile"}), game.engine._effective_type_parts(replayed)[:2])
