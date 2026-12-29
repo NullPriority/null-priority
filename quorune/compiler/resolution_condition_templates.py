@@ -517,6 +517,8 @@ def _compile_resolution_condition_candidate(
             r"^you(?:['’]ve| have)(?= gained .+ or more life this turn$)",
             "you", condition_text, flags=re.IGNORECASE,
         )
+    if body.casefold() == "draw another card.":
+        body = "draw a card."
     if re.fullmatch(
         r"you control (?:a|an) (?P<state>tapped|untapped) (?P<type>artifact|creature|enchantment|land|permanent)",
         condition_text, re.IGNORECASE,

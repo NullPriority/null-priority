@@ -665,3 +665,100 @@ class DecodeTransmissionsResolutionTests(unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 session = self.replay(session, load=True)
                 self.assertEqual(before, authoritative_state_hash(session.state))
+
+
+class HymnOfTheFallerResolutionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = actions.SpreeModeCostRuntimeTests.session
+    add = actions.SpreeModeCostRuntimeTests.add
+    prepare = actions.SpreeModeCostRuntimeTests.prepare
+    checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
+    replay = actions.SpreeModeCostRuntimeTests.replay
+    resolve = actions.SpreeModeCostRuntimeTests.resolve
+    assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
+
+    HYMN_OF_THE_FALLER = {
+        "oracle_id": "ab1379b7-0016-4d2a-a83b-952666e43b89",
+        "name": "Hymn of the Faller",
+        "mana_cost": "{1}{B}",
+        "cmc": 2.0,
+        "type_line": "Sorcery",
+        "oracle_text": (
+            "Surveil 1, then you draw a card and lose 1 life. "
+            "(To surveil 1, look at the top card of your library. You may put it into your graveyard.)\n"
+            "Void \u2014 If a nonland permanent left the battlefield this turn or a spell was warped "
+            "this turn, draw another card."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["B"],
+        "color_identity": ["B"],
+        "keywords": ["Surveil", "Void"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2025-08-01",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = Path(cls.temp.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        keep = [row for row in base["cards"] if row["name"] in {
+            "Generic Bound Commander", "Generic Bound Plains",
+        }]
+        legalities = keep[0]["legalities"]
+        cards = [
+            *keep,
+            {**cls.HYMN_OF_THE_FALLER, "legalities": legalities},
+        ]
+        fixture = folder / "hymn-of-the-faller.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "hymn-of-the-faller.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Hymn of the Faller", land_count=20)
+
+    tearDownClass = native_database_teardown(temporary_attribute="temp")
+
+    def test_hymn_of_the_faller_compiles_with_void_draw_condition(self):
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+        card = self.db.lookup("Hymn of the Faller")
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("fixed-resolution-public-condition-v1", node.template_id)
+        self.assertEqual("surveil", node.effects[0]["op"])
+        wrapper = node.effects[-1]
+        self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
+        self.assertEqual(["draw"], [e["op"] for e in wrapper["effects"]])
+
+    def test_hymn_of_the_faller_runtime_void_false_vs_true_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        for void_active, expected_draws in ((False, 1), (True, 2)):
+            with self.subTest(void_active=void_active):
+                session = self.session(934100 + int(void_active))
+                spell = self.add(session.engine, "Hymn of the Faller", zone="hand")
+                if void_active:
+                    session.engine._record_turn_history(
+                        "spell_warped", actor="A", object_incarnation="fixture:warped",
+                    )
+                hand_before = len(session.state.players["A"].zones["hand"])
+                life_before = session.state.players["A"].life
+                scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1})
+                self.assert_closed(session, spell)
+                accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                pending = self.resolve(session)
+                if pending is not None and pending.kind == "surveil":
+                    session.act("pilot:A", {"action_id": "choose", "graveyard": [], "top": []})
+                    self.resolve(session)
+                self.assertEqual(hand_before - 1 + expected_draws, len(session.state.players["A"].zones["hand"]))
+                self.assertEqual(life_before - 1, session.state.players["A"].life)
+                before = authoritative_state_hash(session.state)
+                session = self.replay(session, load=True)
+                self.assertEqual(before, authoritative_state_hash(session.state))

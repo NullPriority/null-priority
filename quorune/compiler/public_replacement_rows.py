@@ -179,13 +179,17 @@ def _compile_public_replacement_rows(compile_effect, oracle_text, rows, source_n
                 continue
         tail = without_ability_word_label(material) if "Then if " in material else None
         ordered = tail is not None and tail.startswith("Then if ")
+        void_cond = material.casefold().startswith(("void — if ", "void - if "))
         attacking_untap = material.casefold().startswith("each attacking creature ")
-        if not result or (not ordered and not attacking_untap and not re.search(r'\binstead\b', material, re.I)):
+        if not result or (not ordered and not void_cond and not attacking_untap and not re.search(r'\binstead\b', material, re.I)):
             result.append(row)
             continue
         previous = result[-1]
         if ordered:
             combined = previous[1] + " " + tail
+            templates = {"fixed-resolution-public-condition-v1"}
+        elif void_cond:
+            combined = previous[1] + " " + without_ability_word_label(material)
             templates = {"fixed-resolution-public-condition-v1"}
         elif attacking_untap:
             combined = previous[1] + " " + material
