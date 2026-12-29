@@ -105,12 +105,20 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
     assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
     reject = actions.SpreeModeCostRuntimeTests.reject
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
+    resolve_top = copy_actions.FixedStackSpellCopyRuntimeTests.resolve_top
 
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'replicate.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
+        fixtures = ROOT / 'tests' / 'fixtures'
+        support = json.loads((fixtures / 'shared-card-records.json').read_bytes())['cards']
+        responses = path.with_name('aura-responses.json')
+        responses.write_text(json.dumps({
+            'schema_version': 1, 'source': 'Shared mana and stack responses for Replicate',
+            'cards': [support[name] for name in ('Plains', 'Swamp', 'Island', 'Stifle')], 'rulings': [],
+        }), encoding='utf-8')
+        build_fixture_database([fixtures / 'bound-effect-program-cards.json', FIXTURE, responses], path)
         finish_bound_native_database(cls, path, deck_name='Replicate witness')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
@@ -294,28 +302,88 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
                     source = self.add(session.engine, row['name'], zone='hand', ref='replicate-original-table')
                     self.assert_closed(session, source)
 
-    def test_actual_changing_loyalty_replicates_aura_token_copies_and_retargets(self):
-        session = self.session(70256009)
+    def _replicated_aura_scene(self, seed, count):
+        session = self.session(seed)
         engine = session.engine
         source = self.add(engine, 'Changing Loyalty', zone='hand', ref='cl-aura')
         first = self.add(engine, 'Generic Bound Body', seat='B', ref='cl-target-1')
         second = self.add(engine, 'Generic Bound Body', seat='C', ref='cl-target-2')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 3, 'B': 1})
-        self.checkpoint(session)
-        self.reject(session, 'cast:' + source.ref, replicate_count=2, targets=[first.ref], pay='auto')
-        self.reject(session, 'cast:' + source.ref, replicate_count=1, targets=['D'], pay='auto')
+        private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='cl-private')
+        self.add(engine, 'Plains', ref='cl-white')
+        for i in range(1 + 2 * count):
+            self.add(engine, 'Swamp', ref=f'cl-black-{i}')
+        return session, source, first, second, private
+
+    def _finish_replicated_aura(self, session, private):
+        self.assertFalse(session.state.stack)
+        for seat in 'ABC':
+            self.assertNotIn(private.ref, json.dumps(session.packet('pilot:' + seat, full=True)))
+        self.replay(session, load=True)
+
+    def test_changing_loyalty_binds_flash_replicate_enchant_and_attached_death_return(self):
+        record = self.db.lookup('Changing Loyalty', fuzzy=False)
+        options = {'capability_registry': self.registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
+        face, = ir.faces
+        self.assertEqual({1, 2, 3, 4}, {node.span.line for node in face.nodes})
+        replicate, = (node for node in face.nodes if REPLICATE_CAPABILITY in node.capability_dependencies)
+        self.assertEqual(2, replicate.span.line)
+        spec = FixedManaReplicateSpec.from_dict(replicate.handlers[0]['replicate'])
+        self.assertEqual(2, spec.requirements['GENERIC'])
+        death, = (node for node in face.nodes if node.event == 'creature.dies')
+        self.assertIsNone(death.target_schema)
+        self.assertEqual({'field': 'attachments', 'op': 'contains_any', 'value': ['$source.ref']},
+                         death.event_condition)
+        self.assertIn('attachment.reference.current_or_lki', death.capability_dependencies)
+        self.assertIn('zone.return.fixed_event_battlefield', death.capability_dependencies)
+        result, = death.effects
+        self.assertEqual(('$context.card', '$controller', '$context.card_zone_change_counter'),
+                         (result['card'], result['controller'], result['expected_zone_change_counter']))
+        self.assertFalse(result['tapped'])
+        invalid = replace(record, oracle_text=record.oracle_text.replace('Replicate {2}', 'Replicate {X}'))
+        self.assertNotEqual('exact', compile_oracle_card(invalid, **options).status)
+
+    def test_actual_changing_loyalty_replicates_aura_token_copies_and_retargets(self):
+        session, source, first, second, private = self._replicated_aura_scene(70256009, 1)
+        ordinary = self.add(session.engine, 'Generic Bound Body', zone='hand', ref='cl-no-flash')
+        removals = []
+        for seat in ('B', 'C'):
+            removals.append(self.add(session.engine, 'Murder', seat=seat, zone='hand', ref=f'cl-kill-{seat}'))
+            for i in range(3):
+                self.add(session.engine, 'Swamp', seat=seat, ref=f'cl-kill-land-{seat}-{i}')
+        scenario.prepare_checkpoint(self, session, source, actor='A', active='B')
+        actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+        self.assertNotIn('cast:' + ordinary.ref, {row['id'] for row in actions})
+        self.reject(session, 'cast:' + ordinary.ref, pay='auto')
+        offered = next(row for row in actions if row['id'] == 'cast:' + source.ref)
+        paid = next(row['id'] for row in offered['cost_options'] if '+replicate:' in row['id'])
+        for option in ({}, {'cost_option': paid}):
+            self.reject(session, 'cast:' + source.ref, replicate_count=2, targets=[first.ref], pay='auto', **option)
+            self.reject(session, 'cast:' + source.ref, replicate_count=1, targets=['D'], pay='auto', **option)
         self.replicated_cast(session, source, 1, [first.ref])
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
+        self.assertEqual(4, sum(session.state.cards[oid].tapped
+                                for oid in session.state.players['A'].zones['battlefield']))
         self.assertEqual(2, len(session.state.stack))
         original, trigger = session.state.stack
+        self.assertEqual([first.ref], original.targets)
         self.assertEqual('builtin:replicate', trigger.semantic_key)
         self.assertTrue(trigger.context['copy_template'].get('copy_permanent_spell'))
         pending = self.resolve(session)
         self.assertEqual('semantic.storm', pending.kind)
+        for seat in 'BCD':
+            self.assertIsNone(session.packet('pilot:' + seat, full=True)['decision'])
+        self.reject(session, 'choose', 'B', copy_targets=[[second.ref]])
         self.reject(session, 'choose', copy_targets=[['D']])
         result = session.act('pilot:A', {'action_id': 'choose', 'copy_targets': [[second.ref]]})
         self.assertTrue(result.ok, result.summary)
+        original, copied = session.state.stack
+        self.assertEqual(('spell', 'spell_copy'), (original.kind, copied.kind))
+        self.assertEqual(([first.ref], [second.ref]), (original.targets, copied.targets))
+        self.assertFalse(session.state.cards[copied.card_object_id].is_token)
+        self.assertEqual(1, len(session.engine._current_turn_history('spell_cast')))
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         orig_card = session.state.cards[source.object_id]
@@ -326,8 +394,83 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
             if card.is_token and card.zone == 'battlefield' and card.printed_name == 'Changing Loyalty']
         self.assertEqual(1, len(tokens))
         self.assertEqual(second.object_id, tokens[0].attached_to)
+        self.assertEqual(copied.card_object_id, tokens[0].object_id)
         self.assertFalse(session.state.stack)
-        self.replay(session)
+        self.assertEqual(1, len(session.engine._current_turn_history('spell_cast')))
+
+        # The first Aura has already left play when the token's own trigger is needed.
+        for removal, body, aura in zip(removals, (first, second), (orig_card, tokens[0]), strict=True):
+            before = session.state.cards[body.object_id].zone_change_counter
+            self.cast(session, body.owner, removal, [body.ref])
+            self.resolve_top(session)
+            self.assertEqual('graveyard', session.state.cards[body.object_id].zone)
+            self.assertEqual('outside' if aura.is_token else 'graveyard', session.state.cards[aura.object_id].zone)
+            death, = session.state.stack
+            self.assertEqual(('triggered_ability', 'A', aura.object_id),
+                             (death.kind, death.controller, death.source_object_id))
+            self.assertEqual((body.ref, before + 1), (death.context['card'], death.context['card_zone_change_counter']))
+            self.assertFalse(death.targets)
+            session = self.replay(session, load=True)
+            self.assertIsNone(self.resolve(session))
+            returned = session.state.cards[body.object_id]
+            self.assertEqual(('battlefield', body.owner, 'A', before + 2),
+                             (returned.zone, returned.owner, returned.controller, returned.zone_change_counter))
+            self.assertFalse(returned.tapped)
+            self.assertFalse(returned.attachments)
+        self.assertEqual(3, len(session.engine._current_turn_history('spell_cast')))
+        self._finish_replicated_aura(session, private)
+
+    def test_changing_loyalty_countering_replicate_leaves_only_the_original_aura(self):
+        session, source, first, second, private = self._replicated_aura_scene(70256010, 1)
+        stifle = self.add(session.engine, 'Stifle', seat='B', zone='hand')
+        self.add(session.engine, 'Island', seat='B')
+        scenario.prepare_checkpoint(self, session, source, stifle)
+        self.replicated_cast(session, source, 1, [first.ref])
+        original, trigger = session.state.stack
+        self.cast(session, 'B', stifle, [trigger.ref])
+        self.resolve_top(session)
+        self.assertEqual([original.ref], [item.ref for item in session.state.stack])
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(first.object_id, session.state.cards[source.object_id].attached_to)
+        self.assertFalse(session.state.cards[second.object_id].attachments)
+        self.assertFalse(any(card.is_token for card in session.state.cards.values() if card.zone == 'battlefield'))
+        self.assertEqual(2, len(session.engine._current_turn_history('spell_cast')))
+        self._finish_replicated_aura(session, private)
+
+    def test_changing_loyalty_countered_original_still_copies_and_each_copy_is_counterable(self):
+        session, source, first, second, private = self._replicated_aura_scene(70256011, 2)
+        counters = []
+        for seat in ('B', 'C'):
+            counters.append(self.add(session.engine, 'Counterspell', seat=seat, zone='hand', ref=f'cl-counter-{seat}'))
+            for i in range(2):
+                self.add(session.engine, 'Island', seat=seat, ref=f'cl-blue-{seat}-{i}')
+        scenario.prepare_checkpoint(self, session, source)
+        self.replicated_cast(session, source, 2, [first.ref])
+        original, trigger = session.state.stack
+        self.cast(session, 'B', counters[0], [original.ref])
+        self.resolve_top(session)
+        self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
+        self.assertEqual([trigger.ref], [item.ref for item in session.state.stack])
+        session = self.replay(session, load=True)
+        self.assertEqual('semantic.storm', self.resolve(session).kind)
+        self.reject(session, 'choose', copy_targets=[[first.ref]])
+        scenario.accepted_action(self, session.act, 'pilot:A', {
+            'action_id': 'choose', 'copy_targets': [[first.ref], [second.ref]],
+        })
+        lower, upper = session.state.stack
+        self.assertEqual(['spell_copy', 'spell_copy'], [lower.kind, upper.kind])
+        self.assertEqual(([first.ref], [second.ref]), (lower.targets, upper.targets))
+        self.assertEqual(2, len(session.engine._current_turn_history('spell_cast')))
+        self.cast(session, 'C', counters[1], [lower.ref])
+        self.resolve_top(session)
+        self.assertEqual([upper.ref], [item.ref for item in session.state.stack])
+        self.assertIsNone(self.resolve(session))
+        token, = (card for card in session.state.cards.values() if card.zone == 'battlefield' and card.is_token)
+        self.assertEqual((upper.card_object_id, second.object_id), (token.object_id, token.attached_to))
+        self.assertFalse(session.state.cards[first.object_id].attachments)
+        self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
+        self.assertEqual(3, len(session.engine._current_turn_history('spell_cast')))
+        self._finish_replicated_aura(session, private)
 
     def test_replicate_repeat_price_omission_preserves_admission_but_changes_native_payment(self):
         from quorune.rules.casting import replicate_costs as owner
