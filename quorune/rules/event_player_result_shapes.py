@@ -957,10 +957,47 @@ def _equipped_combat_hand_count_runtime_dependencies(program):
     return required
 
 
+NONTOKEN_OWNER_LOSS_TEMPLATE = "fixed-nontoken-graveyard-owner-loss-v1"
+
+
+def nontoken_graveyard_condition():
+    return {"field": "token", "op": "eq", "value": False}
+
+
+def nontoken_owner_loss_effect():
+    return {"op": "lose_life", "player": "$context.owner", "amount": 1}
+
+
+def _uses_nontoken_owner_loss(program):
+    return (getattr(program, "provenance", {}).get("template_id") == NONTOKEN_OWNER_LOSS_TEMPLATE
+            or (program.event == "permanent.graveyard" and program.event_condition == nontoken_graveyard_condition()
+                and any(effect.get("player") == "$context.owner" for effect in program.effects)))
+
+
+def _nontoken_owner_loss_dependencies(program):
+    # CR 400.3 and 603.10a. The graveyard identifies the owner, even for a stolen permanent.
+    if ({EVENT_PLAYER_DAMAGE_MECHANIC, "one_or_more_event_batch", "fixed_multi_event_subscription",
+         "intervening_condition"} & set(program.coverage)
+            or not native.native_closed_turn_result(
+                program, ("trigger:", "permanent.graveyard", "battlefield"),
+                ((nontoken_owner_loss_effect(),), None, nontoken_graveyard_condition()),
+                (EVENT_PLAYER_RESULT_MECHANIC, "cr-119-life", "trigger-event-normalized-zone-change"),
+                NONTOKEN_OWNER_LOSS_TEMPLATE,
+            )):
+        return ()
+    return (EVENT_PLAYER_RESULT_CAPABILITY, "life.change.effect", "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap")
+
+
 def event_player_damage_runtime_dependencies(program):
     from . import noncreature_cast_damage
     from .land_mana_tap_triggers import runtime_dependencies as qualified_land_tap_dependencies
 
+    if _uses_nontoken_owner_loss(program):
+        required = _nontoken_owner_loss_dependencies(program)
+        if not required:
+            raise ValueError("Owner life loss requires one nontoken battlefield departure to its graveyard")
+        return required
     if required := enchanted_damage_loss_runtime_dependencies(program):
         return required
     if required := qualified_land_tap_dependencies(program):
@@ -1221,6 +1258,8 @@ def _land_mana_tap_damage_dependencies(program):
 
 
 def _event_player_reference_is_closed(program,player,*,amount=None):
+    if _uses_nontoken_owner_loss(program):
+        return player == "$context.owner" and _program_satisfies(program, _nontoken_owner_loss_dependencies(program))
     if player == "$context.stack_controller" and program.target_schema is not None:
         from .target_announcements import announcing_controller_destroy_program_dependencies
 
