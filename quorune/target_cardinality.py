@@ -126,6 +126,11 @@ def bind_any_number_target_schema(schema: Mapping[str, Any], maximum: int) -> di
     """Use the authoritative finite object universe, without choosing targets."""
     parameter = schema.get("count_parameter")
     if parameter is None:
+        if isinstance(schema.get("groups"), (list, tuple)) and any(
+            isinstance(g, Mapping) and "count_parameter" in g for g in schema["groups"]
+        ):
+            from .rules.etb_grouped_target_counters import bind_grouped_any_number_schema
+            return bind_grouped_any_number_schema(schema, maximum)
         return deepcopy(dict(schema))
     spec = AnnouncedTargetCardinality.from_dict(parameter)
     if spec.parameter != "any_number":

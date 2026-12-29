@@ -1318,6 +1318,13 @@ def _early_trigger_node(*, material_line, **kwargs):
             **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
         ):
             return node
+    if "each of any number of target" in folded and "counter on each of any number of target" in folded:
+        from .etb_grouped_target_counters_templates import etb_grouped_target_counters_node
+        if node := etb_grouped_target_counters_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
     if (
         "at the beginning of combat on your turn" in folded
         and "choose an opponent at random" in folded

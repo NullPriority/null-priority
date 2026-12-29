@@ -2471,7 +2471,8 @@
       "test_worldslayer_source_exclusion",
       "test_zenos_transform_win",
       "test_zero_mana_cast_counters",
-      "tests.test_attack_return_linked_exile_e2e"
+      "tests.test_attack_return_linked_exile_e2e",
+      "tests.test_etb_grouped_target_counters_e2e"
     ],
     "functional-05": [
       "test_702_agenda",

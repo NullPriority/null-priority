@@ -1274,6 +1274,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as ETB_MADNESS_GY_MECH,
         etb_if_madness_paid_return_gy_node_capabilities,
     )
+    from .etb_grouped_target_counters import (
+        MECHANIC as ETB_GROUPED_COUNTERS_MECH,
+        etb_grouped_target_counters_node_capabilities,
+    )
     from .etb_counter_on_convoke_payers import (
         MECHANIC as ETB_CONVOKE_PAYERS_MECH,
         etb_counter_on_convoke_payers_node_capabilities,
@@ -1405,6 +1409,12 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         )
     if ETB_MADNESS_GY_MECH in mechanics:
         return etb_if_madness_paid_return_gy_node_capabilities(effects, target_schema, cost_schema)
+    if ETB_GROUPED_COUNTERS_MECH in mechanics:
+        return etb_grouped_target_counters_node_capabilities(
+            effects=effects,
+            target_schema=target_schema,
+            cost_schema=cost_schema,
+        )
     if ETB_CONVOKE_PAYERS_MECH in mechanics:
         return etb_counter_on_convoke_payers_node_capabilities(
             effects=effects, target_schema=target_schema, cost_schema=cost_schema,

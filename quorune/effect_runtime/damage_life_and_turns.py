@@ -1969,4 +1969,7 @@ HANDLERS = {
     'upkeep_sacrifice_self_return_named_haste': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.dies_create_token_triggers', fromlist=('execute_upkeep_sacrifice_return_named_haste',),
     ).execute_upkeep_sacrifice_return_named_haste(host, effect, actor=actor, operation=operation, reason=reason),
+    'put_counters_on_grouped_targets': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_grouped_target_counters', fromlist=('execute_etb_grouped_target_counters_effect',),
+    ).execute_etb_grouped_target_counters_effect(host, effect, actor=actor, operation=operation, reason=reason),
 }

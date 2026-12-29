@@ -387,6 +387,7 @@ def _zone_move_counter_and_return_resolvers():
     from ..rules.dies_distribute_source_counters import register_dies_distribute_source_counters_capabilities
     from ..rules.dies_create_token_triggers import dies_create_token_runtime_dependencies
     from ..rules.etb_if_madness_paid_return_gy import etb_if_madness_paid_return_gy_runtime_dependencies
+    from ..rules.etb_grouped_target_counters import etb_grouped_target_counters_runtime_dependencies
     from ..rules.opponent_choose_lone_blocker import opponent_choose_lone_blocker_program_dependencies
     from ..rules.search_opp_lib_onto_bf import search_opp_lib_onto_bf_runtime_dependencies
     from ..rules.search_lib_any_number_exile import search_lib_any_number_exile_runtime_dependencies
@@ -512,6 +513,7 @@ def _zone_move_counter_and_return_resolvers():
         (register_dies_distribute_source_counters_capabilities, 'dies_distribute_source_counters'),
         (dies_create_token_runtime_dependencies, 'dies_create_token_triggers'),
         (etb_if_madness_paid_return_gy_runtime_dependencies, 'etb_if_madness_paid_return_gy'),
+        (etb_grouped_target_counters_runtime_dependencies, 'etb_grouped_target_counters'),
         (opponent_choose_lone_blocker_program_dependencies, 'opponent_choose_lone_blocker'),
         (search_opp_lib_onto_bf_runtime_dependencies, 'search_opp_lib_onto_bf'),
         (search_lib_any_number_exile_runtime_dependencies, 'search_lib_any_number_exile'),

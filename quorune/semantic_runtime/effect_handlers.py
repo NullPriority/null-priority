@@ -835,6 +835,15 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.exile.linked_ability_pair",
         )
+    if operation == "put_counters_on_grouped_targets":
+        return (
+            "counter.producer.fixed_effect",
+            "target.cardinality.any_number",
+            "target.revalidate_resolution",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+        )
     if operation == "put_counters_on_convoke_payers":
         return (
             "casting.payment.convoke",

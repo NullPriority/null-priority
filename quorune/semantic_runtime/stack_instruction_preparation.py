@@ -236,6 +236,7 @@ def _prepare_op_bound_effect(host, item, raw_effect):
     from ..rules.next_loyalty_ability_copy import RESOLVE_OPERATION as NEXT_LOYALTY_COPY_RESOLVE, bind_resolve_next_loyalty_copy
     from ..rules.attack_return_linked_exile import OPERATION as ATTACK_RETURN_LINKED_EXILE_OP, bind_attack_return_linked_exile
     from ..rules.etb_counter_on_convoke_payers import OPERATION as ETB_CONVOKE_PAYERS_OP, bind_etb_counter_on_convoke_payers
+    from ..rules.etb_grouped_target_counters import OPERATION as ETB_GROUPED_COUNTERS_OP, bind_etb_grouped_target_counters
 
     binding = {
         SORCERER_CLASS_DAMAGE: bind_sorcerer_class_damage,
@@ -260,6 +261,7 @@ def _prepare_op_bound_effect(host, item, raw_effect):
         NEXT_LOYALTY_COPY_RESOLVE: bind_resolve_next_loyalty_copy,
         ATTACK_RETURN_LINKED_EXILE_OP: bind_attack_return_linked_exile,
         ETB_CONVOKE_PAYERS_OP: bind_etb_counter_on_convoke_payers,
+        ETB_GROUPED_COUNTERS_OP: bind_etb_grouped_target_counters,
     }.get(raw_effect.get("op"))
     if binding is not None:
         try:
