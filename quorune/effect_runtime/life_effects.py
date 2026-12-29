@@ -297,6 +297,10 @@ def _apply_life(
     from ..rad_counter_model import RAD_EFFECT_FIELD
     from ..rad_counters import plan_rad_removal
 
+    from ..rules import sacrifice_power_emblem
+
+    if sacrifice_power_emblem.uses_effect(effect):
+        return sacrifice_power_emblem.apply(host, effect, actor=actor, operation=operation, reason=reason)
     from ..rules.artifact_destruction_life import ARTIFACT_LIFE_RESULT_FIELD
 
     if ARTIFACT_LIFE_RESULT_FIELD in effect:

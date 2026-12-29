@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from ...cost_payments import ManaCostPayment
 
-from ...abilities import ActivatedAbility, activation_origin_allowed
+from ...abilities import ActivatedAbility
+from .query import activation_source_allowed
 from ...characteristic_read_frames import characteristic_read_frame, characteristic_read_method
 from ...activation_mana_cost import (
     ActivationManaCostOption,
@@ -209,7 +210,7 @@ def _revalidate_activation(
     from .proposal import unique_activation_instance, validate_activation_price, validate_activation_window
 
     ability = unique_activation_instance(
-        (a for a in host._activated_abilities(source) if activation_origin_allowed(a, source.zone)),
+        (a for a in host._activated_abilities(source) if activation_source_allowed(host, source, a)),
         proposal.ability_id,
     )
     if ability is None:

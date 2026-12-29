@@ -13,6 +13,13 @@ def prepare_pre_binding_stack_effect(
     instruction_pointer: int,
 ) -> tuple[bool, Any]:
     """Run source-bound and pre-event bindings before resolving effect values."""
+    from ..rules import sacrifice_power_emblem
+
+    if sacrifice_power_emblem.uses_effect(raw_effect):
+        try:
+            return True, sacrifice_power_emblem.bind(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..chosen_attack_turn_model import DESTROY as DESTROY_CHOSEN_NONATTACKERS
     if raw_effect.get("op") == DESTROY_CHOSEN_NONATTACKERS:
         from ..rules.chosen_attack_turn import resolve_chosen_nonattackers

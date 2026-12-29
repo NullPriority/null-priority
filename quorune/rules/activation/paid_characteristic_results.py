@@ -332,6 +332,10 @@ def capture_activation_paid_creature_fact(host, proposal, source, ability, respo
     program = host.semantics.get(proposal.semantic_key)
     if program is None:
         return None
+    from ..sacrifice_power_emblem import capture_paid_creature_power, uses_effect as uses_emblem
+
+    if any(uses_emblem(effect) for effect in program.effects):
+        return capture_paid_creature_power(host, proposal, source, ability, response)
     from ..paid_artifact_library_search import capture_paid_artifact_search_receipt, is_paid_artifact_search
 
     if any(is_paid_artifact_search(effect) for effect in program.effects):

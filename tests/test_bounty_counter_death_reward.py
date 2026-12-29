@@ -33,6 +33,7 @@ from quorune.record import authoritative_state_hash
 from quorune.replacement_effects import ReplacementClass, ReplacementEffect
 from quorune.rules import bounty_counter_death_reward as owner
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.trigger_processing import begin_pending_trigger_batch
 
 TARGET_ORACLE_ID = "1e8d9d0c-185b-4149-9ec9-74a2f2fe8764"
 EXACT_END_STEP_LINE = (
@@ -275,8 +276,10 @@ class BountyCounterDeathRewardUnitTests(unittest.TestCase):
 
         # Canonical child effects preserve ordered private draw then public opponent life gain.
         draw_eff, life_eff = owner.granted_death_reward_child_effects(draw_count=1, life_gain=2)
-        self.assertEqual(draw_eff, {"op": "draw_each_player", "players": "$opponents", "count": 1, "private": True})
-        self.assertEqual(life_eff, {"op": "life", "scope": "controller_opponents", "delta": 2})
+        self.assertEqual(draw_eff, {"op": "draw_each_player", "scope": "controller_opponents", "count": 1, "private": True})
+        self.assertEqual(life_eff, {
+            "op": "life", "public_life_gain_version": 1, "scope": "controller_opponents", "delta": 2,
+        })
 
         # Unrelated capability programs return empty dependencies cleanly.
         self.assertEqual(
@@ -314,6 +317,34 @@ class BountyCounterDeathRewardMultiplayerTests(InheritedNativeFixture, unittest.
             sentinels[seat] = top_card
         self.checkpoint(game)
         return game, source, own_creature, victim, noncreature, sentinels
+
+    def test_death_waits_for_priority_and_uses_last_controller(self) -> None:
+        game, source, _own, victim, _land, _sentinels = self._stage_four_seat_board(941109)
+        engine = game.engine
+        owner.resolve_place_counter_grant_death_reward(
+            engine, owner.counter_bound_death_reward_effect(), actor="A",
+            target_ref=victim.ref, source_card=source,
+        )
+        before = {s: (len(p.zones["hand"]), p.life) for s, p in game.state.players.items()}
+        old_id = victim.logical_object_id
+        engine.move_card(victim.object_id, "graveyard", semantic_events=True, reason="destroy")
+        self.assertEqual(before, {s: (len(p.zones["hand"]), p.life) for s, p in game.state.players.items()})
+        self.assertEqual(sum(len(batch.items) for batch in game.state.pending_trigger_batches), 1)
+        begin_pending_trigger_batch(engine)
+        trigger, = game.state.stack
+        self.assertEqual((trigger.kind, trigger.controller), ("triggered_ability", "B"))
+        self.assertEqual(trigger.context["source_logical_object_id"], old_id)
+        engine._grant_priority(game.state.active_player)
+        engine.pump()
+        self.assertEqual(game.state.pending_decision.kind, "priority")
+        self.assertEqual(before, {s: (len(p.zones["hand"]), p.life) for s, p in game.state.players.items()})
+        self.checkpoint(game)
+        self.resolve_top(game)
+        for seat, (cards, life) in before.items():
+            player = game.state.players[seat]
+            self.assertEqual(len(player.zones["hand"]), cards + (0 if seat == "B" else 1))
+            self.assertEqual(player.life, life + (0 if seat == "B" else 2))
+        self.replay(game)
 
     def test_four_player_death_reward_privacy_and_replay(self) -> None:
         game, source, _own, victim, _land, sentinels = self._stage_four_seat_board(941101)
@@ -480,10 +511,9 @@ class BountyCounterDeathRewardMultiplayerTests(InheritedNativeFixture, unittest.
         )
         self.assertEqual({s: game.state.players[s].life for s in "ABCD"}, before_life)
 
-        # Expiring the grant record ensures a later bounty counter from another source
-        # does not revive the ended grant.
-        removed = owner.expire_card_death_reward_grants(victim_card, counter_name="bounty")
-        self.assertEqual(removed, 1)
+        # The canonical removal already ended the grant, even with no continuous effects.
+        self.assertNotIn(owner.ANNOTATION_KEY, victim_card.annotations)
+        self.assertEqual(owner.expire_card_death_reward_grants(victim_card, counter_name="bounty"), 0)
         place_counters_on_refs(
             game.engine,
             actor="A",

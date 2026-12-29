@@ -310,12 +310,13 @@ def granted_death_reward_child_effects(
     return (
         {
             "op": "draw_each_player",
-            "players": "$opponents",
+            "scope": "controller_opponents",
             "count": draw_count,
             "private": True,
         },
         {
             "op": "life",
+            "public_life_gain_version": 1,
             "scope": "controller_opponents",
             "delta": life_gain,
         },
@@ -611,6 +612,40 @@ def resolve_place_counter_grant_death_reward(
     )
 
 
+def collect_granted_death_rewards(host, occurrence, context, pending) -> None:
+    """Queue one response-capable trigger per grant on the departing incarnation."""
+    from ..model import StackItem
+
+    raw = occurrence.previous_characteristics.get(ANNOTATION_KEY)
+    controller = occurrence.previous_controller
+    if not raw or controller not in host.active_seats:
+        return
+    subject = ContinuousObjectIdentity(occurrence.object_id, occurrence.previous_logical_object_id)
+    counters = occurrence.previous_counters or {}
+    grants = tuple(GrantedCounterDeathReward.from_dict(record) for record in raw)
+    for grant in grants:
+        if grant.subject != subject or counters.get(grant.counter_name, 0) <= 0:
+            continue
+        ref = host._next_ref("S")
+        pending.append(StackItem(
+            stack_id=host._stable_runtime_id("stack", ref),
+            ref=ref,
+            kind="triggered_ability",
+            controller=controller,
+            label=f"{occurrence.card_ref}: each opponent draws and gains life",
+            source_object_id=occurrence.object_id,
+            visibility=list(host.seats),
+            context={
+                "event": "creature.dies",
+                "event_context": thaw_value(context),
+                "source_logical_object_id": occurrence.previous_logical_object_id,
+                "dynamic_effects": list(granted_death_reward_child_effects(
+                    draw_count=grant.draw_count, life_gain=grant.life_gain,
+                )),
+            },
+        ))
+
+
 def resolve_granted_death_rewards(
     host: Any,
     card: Any,
@@ -703,6 +738,7 @@ __all__ = [
     "VARIANT",
     "VERSION",
     "active_death_reward_grants",
+    "collect_granted_death_rewards",
     "counter_bound_death_reward_effect",
     "counter_bound_death_reward_node_capabilities",
     "counter_bound_death_reward_runtime_dependencies",

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, packet_without_decision_capability
+from common import ROOT, packet_without_decision_capability, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import ActivatedAbility
 from quorune.carddb import CardDatabase
@@ -20,8 +20,11 @@ from quorune.compiler.ir_model import SourceSpan
 from quorune.continuous_effect_model import ContinuousOperation, Layer
 from quorune.continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.emblem_program_model import EMBLEM_CHILD_COVERAGE, EMBLEM_PROGRAM_CAPABILITY
-from quorune.emblems import create_emblem
+from quorune.emblem_program_model import (
+    CompiledEmblemSpec, EMBLEM_CHILD_COVERAGE, EMBLEM_PROGRAM_CAPABILITY, EmblemAbilityProgram,
+)
+from quorune.emblem_programs import command_emblem_programs
+from quorune.emblems import create_compiled_emblem, create_emblem
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
 from quorune.rules import sacrifice_power_emblem as owner
@@ -434,6 +437,74 @@ class SacrificePowerEmblemUnitTests(unittest.TestCase):
                 )
 
 
+class RegisteredSacrificePowerEmblemTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Registered command activation",
+            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 35)],
+            ["Isamaru, Hound of Konda"],
+        )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.db.close()
+
+    def test_registered_loyalty_child_activates_after_creator_dies_and_replays(self) -> None:
+        import scenario_protocol_fixture as scenario
+        from quorune.compiler.program_generation import _is_closed_effect_program
+
+        game = self.session(80402009)
+        engine = game.engine
+        creator = self.add(engine, "Ob Nixilis of the Black Oath", ref="emblem-creator")
+        creator.counters["loyalty"] = 8
+        creature = self.add(engine, "Grizzly Bears", ref="emblem-sacrifice")
+        child, = [
+            p for p in engine.semantics.programs_for_oracle(creator.oracle_id)
+            if p.active_zone == "command" and p.event == "activate"
+        ]
+        self.assertTrue(engine.semantic_program_is_current_trusted(child))
+        self.assertFalse(child.requires_arbiter)
+        self.assertTrue(_is_closed_effect_program(child))
+        reduced = [cap for cap in child.capability_dependencies if cap != EMBLEM_PROGRAM_CAPABILITY]
+        for mutant in (
+            replace(child, cost_schema=None),
+            replace(child, effects=[{**child.effects[0], owner.FIELD: 2}]),
+            replace(child, provenance={**child.provenance, "granted_only": False}),
+            replace(
+                child, capability_dependencies=reduced,
+                capability_closure=self.registry.closure(reduced, profile="commander_review").to_dict(),
+            ),
+        ):
+            self.assertFalse(_is_closed_effect_program(mutant))
+
+        def offered(source):
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            return [row["id"] for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
+        ultimate = f"activate:{creator.ref}:ab3"
+        self.assertIn(ultimate, offered(creator))
+        result = game.act("pilot:A", {"action_id": ultimate, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(game.state.cards[creator.object_id].zone, "graveyard")
+        self.resolve_top(game)
+        emblem, = [c for c in game.state.cards.values() if c.object_kind == "emblem"]
+        ability, = engine._activated_abilities(emblem)
+        self.assertEqual(ability.builtin_semantic_key, child.key)
+        action, = offered(emblem)
+        before = game.state.players["A"].life, len(game.state.players["A"].zones["hand"])
+        result = game.act("pilot:A", {"action_id": action, "pay": "auto", "cost_cards": [creature.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(game.state.cards[creature.object_id].zone, "graveyard")
+        self.resolve_top(game)
+        player = game.state.players["A"]
+        self.assertEqual((player.life, len(player.zones["hand"])), (before[0] + 2, before[1] + 2))
+        self.replay(game)
+
+
 class SacrificePowerEmblemEngineTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -549,6 +620,73 @@ class SacrificePowerEmblemEngineTests(InheritedNativeFixture, unittest.TestCase)
     def _trusted_program(self, engine, program: SemanticProgram):
         self._register_program(engine, program)
         return patch.object(engine, "semantic_program_is_current_trusted", return_value=True)
+
+    def test_compiled_command_activation_accepts_only_the_closed_trusted_cost(self) -> None:
+        game = self.session(80402002)
+        engine = game.engine
+        program = _canonical_program()
+        reference = EmblemAbilityProgram(
+            semantic_key=program.key, kind="activated", event="activate", text=EXACT_EMBLEM_LINE,
+            capabilities=tuple(sorted(program.capability_dependencies)),
+        )
+        spec = CompiledEmblemSpec(oracle_id=program.oracle_id, abilities=(reference,))
+        before = authoritative_state_hash(game.state)
+        with self._trusted_program(engine, replace(program, cost_schema=None)):
+            with self.assertRaises(GameRuleError):
+                create_compiled_emblem(engine, "A", spec, reason="missing sacrifice cost")
+        self._register_program(engine, program)
+        with patch.object(engine, "semantic_program_is_current_trusted", return_value=False):
+            with self.assertRaises(GameRuleError):
+                create_compiled_emblem(engine, "A", spec, reason="untrusted command ability")
+        self.assertEqual(authoritative_state_hash(game.state), before)
+        with self._trusted_program(engine, program):
+            ref = create_compiled_emblem(engine, "A", spec, reason="compiled command ability")
+            emblem = next(c for c in game.state.cards.values() if c.ref == ref)
+            self.assertIn(emblem.object_id, game.state.players["A"].zones["command"])
+            self.assertEqual(command_emblem_programs(
+                engine.semantics, emblem, program_is_trusted=engine.semantic_program_is_current_trusted,
+            ), (program,))
+
+    def test_command_ability_offer_payment_and_resolution_use_the_sacrificed_power(self) -> None:
+        import scenario_protocol_fixture as scenario
+        from quorune.rules.activation.query import activation_source_allowed
+
+        game = self.session(80402003)
+        engine = game.engine
+        creature = self.add(engine, GENERIC_BODY, seat="A", ref="sacrificed-body")
+        creature.counters["+1/+1"] = 1
+        program = _canonical_program()
+        reference = EmblemAbilityProgram(
+            semantic_key=program.key, kind="activated", event="activate", text=EXACT_EMBLEM_LINE,
+            capabilities=tuple(sorted(program.capability_dependencies)),
+        )
+        spec = CompiledEmblemSpec(oracle_id=program.oracle_id, abilities=(reference,))
+        with self._trusted_program(engine, program):
+            ref = create_compiled_emblem(engine, "A", spec, reason="sacrifice for power")
+            emblem = next(c for c in game.state.cards.values() if c.ref == ref)
+            ability, = engine._activated_abilities(emblem)
+            self.assertFalse(activation_source_allowed(
+                engine, SimpleNamespace(zone="command", object_kind="card"), ability,
+            ))
+            scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
+            rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            action, = [row for row in rows if row["id"] == f"activate:{ref}:{ability.ability_id}"]
+            payload = {"action_id": action["id"], "pay": "auto", "cost_cards": [creature.ref]}
+            player = game.state.players["A"]
+            before = (player.life, len(player.zones["hand"]))
+            old_id = creature.logical_object_id
+            unchanged = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:B", payload).ok)
+            self.assertEqual(unchanged, authoritative_state_hash(game.state))
+            result = game.act("pilot:A", payload)
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual(game.state.cards[creature.object_id].zone, "graveyard")
+            fact = game.state.stack[-1].context[owner.PAID_POWER_CONTEXT]
+            self.assertEqual((fact["paid_logical_object_id"], fact["lki_power"]), (old_id, 3))
+            self.assertEqual(before, (player.life, len(player.zones["hand"])))
+            self.resolve_top(game)
+            player = game.state.players["A"]
+            self.assertEqual((player.life, len(player.zones["hand"])), (before[0] + 3, before[1] + 3))
 
     def test_positive_lki_layer7_counters_life_gain_private_draw_multiplayer_and_replay(self) -> None:
         game = self.session(80402001)

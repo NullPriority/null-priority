@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from ...abilities import ActivatedAbility, activation_origin_allowed
+from ...abilities import ActivatedAbility
+from .query import activation_source_allowed
 from ...cast_timing import ActionWindow
 from ...life_state import LifeStateError, available_life_for_payment
 from .pricing import payable_activation_mana_options
@@ -75,7 +76,7 @@ def activation_availability(
 
     player = host.state.players[seat]
     zone = card.zone
-    if not activation_origin_allowed(ability, zone):
+    if not activation_source_allowed(host, card, ability):
         return "unavailable", "wrong_zone"
     from ...activation_usage import ActivationLimit, ActivationUsageError, exhaust_begun_this_turn
     if ability.activation_limit is ActivationLimit.EXHAUST_ONCE:

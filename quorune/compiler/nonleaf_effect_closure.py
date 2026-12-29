@@ -65,7 +65,15 @@ def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
     from ..activation_x import announced_artifact_tap_dependencies
     from ..rules.extra_turn_shapes import turn_reversal_runtime_dependencies
+    from ..rules import sacrifice_power_emblem
 
+    if any(sacrifice_power_emblem.uses_effect(effect) for effect in program.effects):
+        from ..emblem_program_model import EMBLEM_PROGRAM_CAPABILITY
+
+        return (
+            EMBLEM_PROGRAM_CAPABILITY in program.capability_dependencies
+            and sacrifice_power_emblem.is_closed(program)
+        )
     try:
         if turn_reversal_runtime_dependencies(program):
             return True

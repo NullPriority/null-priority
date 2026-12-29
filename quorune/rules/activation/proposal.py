@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, Sequence
 
-from ...abilities import ActivatedAbility, activation_origin_allowed, choose_ability
+from ...abilities import ActivatedAbility, choose_ability
 from ...activation_condition_model import public_activation_program_timing
 from ...announced_damage import announced_allocation_details
 from .pricing import (
@@ -33,7 +33,7 @@ from .model import (
     ActivationProposalResult,
 )
 from .offer_payload import activation_offer_cost_hint
-from .query import activation_actor_allowed
+from .query import activation_actor_allowed, activation_source_allowed
 from .equip_permissions import (
     EQUIP_PAYMENT_FIELD, EQUIP_PAYMENT_OPTIONS, PRINTED_EQUIP_PAYMENT, ZERO_EQUIP_PAYMENT,
     equip_instant_timing, selected_equip_price, zero_equip_price,
@@ -164,7 +164,7 @@ def _select_ability(
     # Usage keys are shared across actors. Commit sees the entire active zone.
     current = tuple(
         ability for ability in (host._activated_abilities(source) if catalog is None else catalog)
-        if activation_origin_allowed(ability, source.zone)
+        if activation_source_allowed(host, source, ability)
     )
     abilities = tuple(
         ability for ability in current
@@ -225,7 +225,7 @@ def _validate_activation_cost_contract(
     *,
     priced_ability: ActivatedAbility | None = None,
 ) -> None:
-    if not activation_origin_allowed(ability, source.zone):
+    if not activation_source_allowed(host, source, ability):
         raise ActivationProposalError(
             f"{ability.ability_id} cannot be activated from {source.zone}",
             reason="source_zone",

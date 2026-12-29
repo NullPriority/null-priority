@@ -416,8 +416,10 @@ class _CounterAdapter:
             card.counters.pop(transition.counter_name, None)
             if transition.before:
                 from .continuous_effect_state import expire_counter_bound_attack_restrictions
+                from .rules.bounty_counter_death_reward import expire_card_death_reward_grants
 
                 expire_counter_bound_attack_restrictions(host.state, card, transition.counter_name)
+                expire_card_death_reward_grants(card, transition.counter_name)
 
 
 def _counter_planner_error(error: ValueError) -> CounterStateError:

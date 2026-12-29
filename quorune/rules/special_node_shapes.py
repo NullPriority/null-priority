@@ -1010,10 +1010,6 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as COPY_SINGLE_MECH,
         node_capabilities as copy_single_node_capabilities,
     )
-    from .corrupted_opponent_check import (
-        MECHANIC as CORRUPTED_REANIMATE_MECH,
-        node_dependencies as corrupted_reanimate_node_capabilities,
-    )
     from .cycling_gy_batch_return import (
         MECHANIC as CYCLING_BATCH_MECH,
         cycling_gy_batch_return_node_capabilities,
@@ -1093,7 +1089,6 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         (COLORED_REVEAL_MECH, colored_hand_reveal_shrink_node_capabilities),
         (SUBTYPE_SAC_MECH, subtype_sacrifice_reflexive_node_capabilities),
         (COPY_SINGLE_MECH, copy_single_node_capabilities),
-        (CORRUPTED_REANIMATE_MECH, corrupted_reanimate_node_capabilities),
     ):
         if mech in mechanics:
             return fn(effects, target_schema) if cost_schema is None else ()

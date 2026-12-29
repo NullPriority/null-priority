@@ -38,6 +38,28 @@ class ActivatedAbilityQueryHost(Protocol):
     def _effective_card_data(self, card: Any) -> dict[str, Any]: ...
 
 
+def _command_emblem_activations(host, source):
+    from ...emblem_programs import command_emblem_programs
+    from ...semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    programs = command_emblem_programs(
+        host.semantics, source, program_is_trusted=host.semantic_program_is_current_trusted,
+    )
+    return tuple(
+        ability for program in programs if program.event == "activate"
+        for ability in activated_abilities_from_descriptors(program.handlers)
+    )
+
+
+def activation_source_allowed(host, source, ability):
+    """Only a current trusted emblem child can grant its command-zone price."""
+    from ...abilities import activation_origin_allowed
+
+    if source.zone == "command" and getattr(source, "object_kind", None) == "emblem":
+        return ability in _command_emblem_activations(host, source)
+    return activation_origin_allowed(ability, source.zone)
+
+
 def activated_abilities(
     host: ActivatedAbilityQueryHost,
     card: Any,
@@ -46,6 +68,10 @@ def activated_abilities(
 
     from .battlefield_grants import battlefield_creature_activated_abilities
 
+    if getattr(card, "object_kind", None) == "emblem" and card.zone == "command":
+        command_abilities = _command_emblem_activations(host, card)
+        if command_abilities:
+            return command_abilities
     data = read_characteristic_fields(
         host, card,
         ("activated_abilities", "ability_fragments", "keywords", "name", "executable_oracle_text", "oracle_text"),
