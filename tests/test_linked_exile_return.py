@@ -8,6 +8,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 import json
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -28,6 +29,7 @@ from quorune.session import CommanderSession
 from quorune.record import checkpoint_envelope, authoritative_state_hash, replay_record
 from quorune.oracle_ir import register_generated_programs
 from common import ROOT, keep_all
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
@@ -369,6 +371,215 @@ class LinkedExileReturnIntegratedCompilerTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertNotEqual("exact", compile_oracle_card(record(text), capability_registry=registry, capability_profile="commander_review").status)
+
+
+_OTHER_ENTRY_RETURN = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [{
+        "oracle_id": "831e9f71-9664-4dbb-94f5-935d7cf95d77", "name": "Saltskitter",
+        "mana_cost": "{3}{W}", "cmc": 4.0, "type_line": "Creature — Wurm",
+        "oracle_text": ("Whenever another creature enters, exile this creature. Return this creature to the "
+                        "battlefield under its owner's control at the beginning of the next end step."),
+        "power": "3", "toughness": "4", "loyalty": None, "defense": None, "layout": "normal",
+        "released_at": "2007-05-04", "colors": ["W"], "color_identity": ["W"], "keywords": [],
+        "produced_mana": [], "faces": [],
+        "legalities": {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+        },
+    }],
+    "rulings": [{
+        "oracle_id": "831e9f71-9664-4dbb-94f5-935d7cf95d77", "published_at": "2007-05-01", "source": "wotc",
+        "comment": ('If a creature enters after "at the beginning of the end step" abilities have triggered '
+                    "during that turn, Saltskitter won't return to the battlefield until the end of the following turn."),
+    }],
+}
+
+
+class OtherCreatureEntryReturnTests(InheritedNativeFixture, unittest.TestCase):
+    """Only another entrant triggers the mandatory exile of the original source."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        source = folder / "other-entry.json"
+        source.write_text(json.dumps(_OTHER_ENTRY_RETURN), encoding="utf-8")
+        fixtures = ROOT / "tests/fixtures"
+        support = [
+            write_fixture_card_subset(fixtures, folder, filename, names)
+            for filename, names in (
+                ("target-player-query-amount-cards.json", {"Island", "Plains", "Memnite"}),
+                ("cast-or-attack-source-exile-cards.json", {"Norin the Wary"}),
+                ("bargain-cards.json", {"Raise the Alarm"}),
+                ("limited-event-triggers.json", {"Pouncing Cheetah"}),
+                ("state-qualified-zone-cards.json", {"Cloudshift"}),
+                ("fixed-public-state-characteristics-cards.json", {"Turn to Frog"}),
+            )
+        ]
+        database = folder / "other-entry.sqlite3"
+        build_fixture_database([source, fixtures / "bound-effect-program-cards.json", *support], database)
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Other creature entry")
+
+    def test_both_references_require_the_same_source_and_the_complete_mandatory_trigger(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        card = self.db.lookup("Saltskitter", fuzzy=False)
+        self.assertEqual(_OTHER_ENTRY_RETURN["cards"][0]["oracle_id"], card.oracle_id)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(("creature.enter", "battlefield", None), (node.event, node.active_zone, node.target_schema))
+        self.assertEqual({"field": "card", "op": "ne", "value": "$source.ref"}, node.event_condition)
+        exile, returning = node.effects
+        self.assertEqual(("exile", "return", "$source.zone_object"),
+                         (exile["phase"], returning["phase"], exile["cards"]))
+        self.assertEqual(exile["binding_id"], returning["binding_id"])
+        self.assertEqual(exile["spec"], returning["spec"])
+        self.assertEqual(LinkedExileReturnSpec(timing="next_end_step").to_dict(), exile["spec"])
+        required = {"zone.linked_exile_return.fixed", "trigger.placement.apnap",
+                    "trigger.effect.fixed_event", "trigger.event.normalized_zone_change"}
+        self.assertTrue(required <= set(node.capability_dependencies), node.capability_dependencies)
+        self.assertNotIn("effect.choice.optional_fixed", node.capability_dependencies)
+        game = self.session(607380)
+        source = self.add(game.engine, card.name)
+        self.assert_closed(game, source)
+        program, = game.engine.semantics.programs_for_oracle(card.oracle_id)
+        self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, program.coverage)
+        deps = tuple(d for d in program.capability_dependencies if d != "zone.linked_exile_return.fixed")
+        stripped = replace(program, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            stripped, capability_registry=self.registry, profile="commander_review")["strict"])
+        renamed = record(card.oracle_text.replace("this creature", "Generic Exile Return Fixture"),
+                         type_line="Creature — Wurm")
+        self.assertEqual("exact", compile_oracle_card(renamed, **options).status)
+        for old, new in (
+            ("another creature", "a creature"), ("another creature", "another artifact"),
+            ("exile this creature", "you may exile this creature"), ("Return this creature", "Return that creature"),
+            ("its owner's control", "your control"), ("the next end step", "your next end step"),
+            ("the next end step.", "the next end step. Draw a card."),
+        ):
+            changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertTrue(compile_oracle_card(changed, **options).material_residuals, changed.oracle_text)
+
+    def _start(self, game, *cards):
+        self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="hidden-return-card")
+        scenario.prepare_checkpoint(self, game, *cards)
+
+    def _reload(self, game):
+        loaded = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertEqual(viewer == "pilot:D", "hidden-return-card" in json.dumps(loaded.packet(viewer, full=True)))
+        return loaded
+
+    def _return(self, game, source, *, active, turn):
+        exiled = game.state.cards[source.object_id]
+        self.assertEqual("exile", exiled.zone)
+        delayed, = (trigger for trigger in game.state.delayed_triggers if trigger.active)
+        self.assertEqual(("A", {"step": "end_step"}), (delayed.controller, delayed.condition))
+        effect, = delayed.stack_template["context"]["dynamic_effects"]
+        identity, = effect["objects"]
+        self.assertEqual((source.object_id, exiled.logical_object_id),
+                         (identity["object_id"], identity["logical_object_id"]))
+        game = self._reload(game)
+        self.until(game, lambda g: any(i.label == "Return linked exiled objects" for i in g.state.stack))
+        self.assertEqual((active, turn, "end_step"), (game.state.active_player, game.state.turn_sequence, game.state.step))
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[source.object_id]
+        self.assertEqual(("battlefield", source.owner), (returned.zone, returned.controller))
+        self.assertNotEqual(exiled.logical_object_id, returned.logical_object_id)
+        self.assertFalse(any(trigger.active for trigger in game.state.delayed_triggers))
+        self._reload(game)
+
+    def test_casting_the_source_does_not_trigger_itself_and_a_late_entrant_waits_one_turn(self):
+        game = self.session(607381)
+        source = self.add(game.engine, "Saltskitter", zone="hand")
+        flash = self.add(game.engine, "Pouncing Cheetah", seat="B", zone="hand")
+        for i in range(4):
+            self.add(game.engine, "Plains", ref=f"return-plains-{i}")
+        for i in range(3):
+            self.add(game.engine, "Forest", seat="B", ref=f"late-forest-{i}")
+        self._start(game, source, flash)
+        offer = self.action(game, "A", source)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
+        self.cast_for(game, "A", source)
+        self.assertEqual(4, game.state.stack[-1].context["mana_spent_total"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.delayed_triggers)
+        self.until(game, lambda g: g.state.step == "end_step")
+        turn = game.state.turn_sequence
+        self.cast_for(game, "B", flash)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[flash.object_id].zone)
+        self._return(game, source, active="B", turn=turn + 1)
+
+    def test_token_entries_and_cast_regression_schedule_one_return_to_the_actual_owner(self):
+        for name, on_cast, on_entry in (("Saltskitter", 0, 2), ("Norin the Wary", 1, 0)):
+            with self.subTest(name=name):
+                game = self.session(607382 + on_cast)
+                source = self.add(game.engine, name, seat="B", zone="hand")
+                game.engine.move_card(source.object_id, "battlefield", controller="A", log=False)
+                source = game.state.cards[source.object_id]
+                self.assertEqual(("B", "A"), (source.owner, source.controller))
+                alarm = self.add(game.engine, "Raise the Alarm", seat="C", zone="hand")
+                for i in range(2):
+                    self.add(game.engine, "Plains", seat="C", ref=f"alarm-plains-{i}")
+                self._start(game, source, alarm)
+                self.cast_for(game, "C", alarm)
+                self.assertEqual(on_cast, self.trigger_count(game, source))
+                if on_entry:
+                    self.until(game, lambda g: self.trigger_count(g, source) == on_entry)
+                self.resolve_top(game)
+                self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                game = self._reload(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2, sum(c.is_token and c.zone == "battlefield" for c in game.state.cards.values()))
+                self._return(game, source, active="A", turn=game.state.turn_sequence)
+
+    def test_lost_ability_and_reentered_source_cannot_create_a_return(self):
+        for lose_ability in (False, True):
+            with self.subTest(lose_ability=lose_ability):
+                game = self.session(607384 + lose_ability)
+                source = self.add(game.engine, "Saltskitter")
+                initial = source.logical_object_id
+                entrant = self.add(game.engine, "Memnite", zone="hand")
+                answer = self.add(game.engine, "Turn to Frog" if lose_ability else "Cloudshift", zone="hand")
+                self.add(game.engine, "Plains")
+                self.add(game.engine, "Island")
+                self._start(game, source, answer)
+                if lose_ability:
+                    self.cast_for(game, "A", answer, [source.ref])
+                    self.assertIsNone(self.resolve(game))
+                self.cast_for(game, "A", entrant)
+                self.resolve_top(game)
+                self.assertEqual(0 if lose_ability else 1, self.trigger_count(game, source))
+                if not lose_ability:
+                    self.cast_for(game, "A", answer, [source.ref])
+                    self.resolve_top(game)
+                    self.assertNotEqual(initial, game.state.cards[source.object_id].logical_object_id)
+                game = self._reload(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                self.assertFalse(game.state.delayed_triggers)
+                self._reload(game)
 
 
 class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):

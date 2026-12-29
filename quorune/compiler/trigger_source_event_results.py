@@ -224,7 +224,12 @@ def _bound_source_zone_and_combat_result(binding, body, *, card_name, allow_opti
     from .exile_templates import triggered_source_exile_template
     from .source_self_effect_templates import bound_source_fixed_damage
     from .aggregated_zone_event_bindings import AGGREGATED_ZONE_VARIANT
-    from .linked_exile_return_templates import linked_exile_return_effect_template
+    from .linked_exile_return_templates import linked_exile_return_effect_template, repeated_source_return_template
+
+    if (_is_binding(binding, body, "creature.enter")
+            and binding.event_condition == {"field": "card", "op": "ne", "value": "$source.ref"}):
+        if result := repeated_source_return_template(body, card_name=card_name):
+            return result, True
 
     transform = re.fullmatch(
         r"You may exile (.+?), then return (?:him|her|it) to the battlefield transformed "

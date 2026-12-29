@@ -484,6 +484,24 @@ def canonical_optional_enchantment_return(text: str) -> str | None:
     return None
 
 
+def repeated_source_return_template(text: str, *, card_name: str):
+    """A repeated self-reference follows the object exiled by the first instruction."""
+    match = re.fullmatch(
+        r"Exile (?P<source>[^.]+)\. Return (?P=source) (?P<return>to the battlefield "
+        r"under its owner['’]s control at the beginning of the next end step\.)",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    source = match["source"]
+    if source.casefold() != "this creature" and not SourceReferenceSpec(card_name).matches(source):
+        return None
+    return linked_exile_return_effect_template(
+        f"Exile {source}. Return it {match['return']}".replace("’", "'"),
+        card_name=card_name, source_is_permanent=True,
+    )
+
+
 def linked_exile_return_effect_template(text: str, *, card_name: str,
                                       source_is_permanent: bool | None = None,
                                       allow_owner_transform: bool = False) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
