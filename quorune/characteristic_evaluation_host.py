@@ -26,6 +26,7 @@ from .card_programs.runtime import (
     collect_card_program_continuous_effects,
     fixed_public_state_condition_matches,
 )
+from . import composition_characteristics
 from .composition_characteristics import tracks_copied_static_instances
 from .continuous_conditions import (
     GREATEST_CREATURE_POWER_FACTS, FixedPublicStateConditionKind, FixedPublicStateConditionSpec,
@@ -62,6 +63,7 @@ from .dynamic_characteristics import (
 )
 from .errors import GameRuleError
 from .model import CardInstance
+from .rules import granted_characteristic_shapes
 from .rules.object_continuation import STATIC_ABILITY_CONTINUATION_FIELD
 from .rules.source_speed_designations import current_source_designations
 from .object_query import ObjectQueryResult, object_query_result
@@ -808,14 +810,12 @@ class CharacteristicEvaluationHostMixin:
         )
 
     def _granted_characteristic_occurrences(self, source, fragments, keys):
-        from .rules.granted_characteristic_shapes import granted_characteristic_occurrences
-        return granted_characteristic_occurrences(
+        return granted_characteristic_shapes.granted_characteristic_occurrences(
             fragments.get(source.object_id, ()), keys.get(source.object_id, ()),
         )
 
     def _copied_characteristic_occurrences(self,source,fragments,keys):
-        from .composition_characteristics import copied_static_component_instances_from_canonical
-        return copied_static_component_instances_from_canonical(
+        return composition_characteristics.copied_static_component_instances_from_canonical(
             fragments.get(source.object_id, ()), keys.get(source.object_id, ()),
         )
 
@@ -823,9 +823,9 @@ class CharacteristicEvaluationHostMixin:
         # Only a battlefield object participates in this layer-one read.
         if source.zone != "battlefield":
             return None
-        from .composition_characteristics import copied_static_source_fragments
+        read = composition_characteristics.copied_static_source_fragments
         return memoized_characteristic_read(self,('copied-static-source',source.object_id,source.logical_object_id),
-            lambda:copied_static_source_fragments(self,source),identity=source)
+            lambda: read(self, source), identity=source)
 
     def _static_component_candidate_effects(
         self,

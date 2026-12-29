@@ -144,10 +144,10 @@ def copied_static_component_instances(values,applicable_keys):
 
 
 def copied_static_component_instances_from_canonical(fragments, applicable_keys):
-    from collections import Counter
     allowed=set(applicable_keys)
     if not allowed:
         return ()
+    from collections import Counter
     components=Counter(fragment.semantic_key for fragment in fragments
         if isinstance(fragment,StaticComponentSpec) and fragment.schema_version==1)
     instances=tuple(fragment for fragment in fragments if isinstance(fragment,CopiableStaticInstanceSpec)
@@ -171,9 +171,7 @@ def tracks_copied_static_instances(values):
 
 def copied_static_source_fragments(host,card):
     """Read a copied source at layer one without entering static collection."""
-    from .continuous_effect_model import Layer
     from .continuous_effect_state import active_resolution_effects
-    from .errors import GameRuleError
     if card.zone!='battlefield':return None
     copies=active_resolution_effects(host.state,card,copy_only=True)
     annotations=card.annotations
@@ -187,6 +185,8 @@ def copied_static_source_fragments(host,card):
             and tracks_copied_static_instances(operation.value.get('ability_fragments',()))
             for effect in copies for operation in effect.operations))
     if not participating:return None
+    from .continuous_effect_model import Layer
+    from .errors import GameRuleError
     base=host._compiled_base_characteristics(card,host.card_record(card),error_type=GameRuleError)
     values=host._apply_layered_characteristic_annotations(card,base,runtime_effects=copies,
         maximum_layer=Layer.COPY,_enforce_static_component_applicability=False)
