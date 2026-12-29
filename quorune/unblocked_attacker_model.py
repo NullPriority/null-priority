@@ -1,5 +1,6 @@
-"""CR509.3g: one unblocked occurrence after blocker declarations finish."""
+"""CR 506.3d and 509.3g. Current attacker status and unblocked occurrences."""
 from dataclasses import dataclass
+from typing import Any, Protocol
 
 UNBLOCKED_ATTACKER_EVENT='creature.unblocked'
 UNBLOCKED_ATTACKER_CAPABILITY='trigger.event.unblocked_attacker'
@@ -8,6 +9,33 @@ CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION = 2
 UNBLOCKED_PLAYER_ATTACK_EVENT = "combat.player_attacked_unblocked"
 UNBLOCKED_PLAYER_ATTACK_VARIANT = "opponent_attacks_controller_unblocked"
 UNBLOCKED_ATTACKER_PLAYER = "$context.attacking_player"
+
+
+class _CombatRelations(Protocol):
+    attackers: dict[str, str]
+    blockers: dict[str, list[str]]
+    blockers_declared: bool
+
+
+def current_attacker(combat: _CombatRelations | None, card: Any) -> bool:
+    """An attack survives loss of its recipient while the attack edge remains."""
+    return (
+        combat is not None and card is not None and card.zone == "battlefield"
+        and not card.phased_out and isinstance(card.attacking, str) and bool(card.attacking)
+        and combat.attackers.get(card.object_id) == card.attacking
+    )
+
+
+def is_unblocked_attacker_after_declaration(
+    combat: _CombatRelations, card: Any, *, step: str | None = None,
+) -> bool:
+    # With no attackers at declaration, blockers may have been skipped.
+    # A new attacker in end combat still enters unblocked (CR 506.3d).
+    return (
+        current_attacker(combat, card)
+        and (combat.blockers_declared or step in {"combat_damage", "end_combat"})
+        and card.object_id not in combat.blockers
+    )
 
 
 def unblocked_player_attack_condition():

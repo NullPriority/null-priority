@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Mapping
 from .damage_prevention_permission import UNPREVENTABLE_SOURCE_FACT
+from .unblocked_attacker_model import is_unblocked_attacker_after_declaration
 
 _FACTS=frozenset({'attacking','unblocked','token','enchanted','no-plus-one-counter',UNPREVENTABLE_SOURCE_FACT})
 
@@ -21,8 +22,6 @@ def canonical_damage_partner_identities(values):
 
 
 def current_damage_scope_facts(host,card,data: Mapping):
-    from .combat_relationship_state import is_unblocked_attacker_after_declaration
-
     facts=[]
     if card.is_token:facts.append('token')
     if card.object_id in host.state.combat.attackers:
