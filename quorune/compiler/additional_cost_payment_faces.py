@@ -56,6 +56,72 @@ def _sacrifice_flashback_face(
     )
 
 
+def _sacrifice_rider_face(
+    *, record, face_id, face_name, oracle_text, material_rows, effect_template,
+    trusted_mechanics, capability_registry, capability_profile, residuals,
+):
+    """Keep a mandatory sacrifice with its result and an independently owned sibling."""
+    if len(material_rows) != 3:
+        return None
+    from .spell_additional_cost_templates import fixed_sacrifice_additional_cost_template
+
+    buyback = material_rows[0][1].casefold().startswith("buyback {")
+    rows = material_rows[1:] if buyback else material_rows[:2]
+    price = fixed_sacrifice_additional_cost_template(rows[0][1])
+    subject = "creature" if buyback else "land"
+    if price is None or price.permanent_types != (subject,):
+        return None
+    line, material, span = material_rows[0] if buyback else material_rows[-1]
+
+    # A declined composition must not leave residuals in the ordinary face compiler.
+    pending = list(residuals)
+    scope = dict(capability_registry=capability_registry, capability_profile=capability_profile)
+    spell = typed_additional_cost_spell_node(
+        node_id=f"{face_id}:n{2 if buyback else 1}", rows=rows, card_name=face_name or record.name,
+        effect_template=effect_template, trusted_mechanics=trusted_mechanics, residuals=pending, **scope,
+    )
+    if spell is None or spell.cost != price.cost_schema or spell.target_schema is not None or len(spell.effects) != 1:
+        return None
+    result, = spell.effects
+    if buyback:
+        from ..scalar_effect_amount_model import PAID_SACRIFICE_STAT_MECHANIC
+        from .cast_lifecycle_nodes import fixed_cast_lifecycle_keyword_node
+
+        if (result.get("op") != "life" or result.get("player") != "$controller"
+                or PAID_SACRIFICE_STAT_MECHANIC not in spell.mechanics):
+            return None
+        keyword = fixed_cast_lifecycle_keyword_node(
+            record=record, face_id=face_id, node_id=f"{face_id}:n1", line=line, material_line=material,
+            span=span, mechanics=("buyback",), residuals=pending, **scope,
+        )
+        if keyword is None:
+            return None
+        nodes = (keyword, spell)
+    else:
+        from .delayed_draw_templates import fixed_next_turn_upkeep_draw_effect_template
+        from .gated_node import build_gated_spell_node
+        from .library_search_templates import FIXED_LIBRARY_SEARCH_MECHANIC_ID
+
+        draw = fixed_next_turn_upkeep_draw_effect_template(material)
+        if (draw is None or FIXED_LIBRARY_SEARCH_MECHANIC_ID not in spell.mechanics
+                or result.get("selector") != {"types": ["land"], "supertypes": ["basic"]}
+                or result.get("count") != {"minimum": 1, "maximum": 1}):
+            return None
+        template, effects, targets, mechanics = draw.compiled()
+        gate = dependency_gate(
+            mechanics=mechanics, effects=effects, target_schema=targets, trusted_mechanics=trusted_mechanics, **scope,
+        )
+        delayed = build_gated_spell_node(
+            node_id=f"{face_id}:n2", line=line, span=span, template_id=template,
+            effects=effects, mechanics=mechanics, target_schema=targets, residuals=pending, gate=gate,
+            reason="The delayed draw needs its next-turn upkeep and draw capabilities", **scope,
+        )
+        nodes = (spell, delayed)
+    return OracleFaceIR(
+        face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=nodes, residuals=tuple(pending),
+    )
+
+
 def compile_additional_cost_payment_face(*,record,face_id,face_name,oracle_text,material_rows,
         effect_template,trusted_mechanics,capability_registry,capability_profile,residuals):
     from .gift_card_spells import compile_gift_card_face
@@ -151,6 +217,8 @@ def compile_typed_additional_cost_face(
     composed = compile_additional_cost_payment_face(**face, **context)
     if composed is not None:
         return composed
+    if priced := _sacrifice_rider_face(**face, **context):
+        return priced
     from .spell_additional_cost_nodes import paid_sacrifice_token_ability_nodes
 
     token_nodes = paid_sacrifice_token_ability_nodes(
