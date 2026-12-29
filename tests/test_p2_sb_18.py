@@ -349,10 +349,13 @@ class P2Sb18Vault11Tests(unittest.TestCase):
         self.assertNotIn(VAULT_11_CH1_CAPABILITY, altered.faces[0].nodes[0].capability_dependencies)
 
     def test_token_quantity_excludes_the_controllers_teammate(self) -> None:
+        from engine_advance_support import clear_engine_priority
         from quorune.team import TeamLedger
 
         session, _ = _build_session(self.db, seed=1104)
         eng = session.engine
+        # The fixture opened a single-player prompt before team seating was installed.
+        clear_engine_priority(eng, clear_passes=True)
         eng.state.config.format_name = "two_headed_giant"
         eng.state.config.giant_teams = dict(A="north", C="north", B="south", D="south")
         eng.state.config.giant_order = (("A", "C"), ("B", "D"))

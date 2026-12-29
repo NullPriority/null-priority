@@ -251,7 +251,15 @@ def _resolve_effect_subject_values(host, value, item):
             or not source_incarnation
         ):
             raise SemanticNodeError("Source exclusion requires the triggering source incarnation")
-    resolved = {key: _values.resolve_semantic_value(host, child, item) for key, child in value.items()}
+    from ..fixed_dual_damage_model import FIXED_DUAL_DAMAGE_FIELD
+
+    # _bind_target_damage has already validated and allocated these shares.
+    # The damaged-object tag is part of the contract even after that creature dies.
+    resolved = {
+        key: child if key == FIXED_DUAL_DAMAGE_FIELD and value.get("op") == "damage_fixed_set"
+        else _values.resolve_semantic_value(host, child, item)
+        for key, child in value.items()
+    }
     if value.get("op") == "linked_exile_return" and value.get("phase") == "exile" and isinstance(value.get("cards"), (list, tuple)):
         from ..pawprint_modes import REPEATABLE_MODE_SELECTION_FIELD
 

@@ -199,9 +199,21 @@ class TestP2Sb155(unittest.TestCase):
         self.assertIn(GYRUS_ETB_CAPABILITY, legacy.nodes[0].capability_dependencies)
         self.assertEqual(legacy.nodes[1].template_id, GYRUS_ATTACK_TEMPLATE_ID)
         self.assertIn(GYRUS_ATTACK_CAPABILITY, legacy.nodes[1].capability_dependencies)
-        self.assertTrue(gyrus_nodes[1].lowerable)
-        self.assertEqual(gyrus_nodes[1].template_id, GYRUS_ATTACK_TEMPLATE_ID)
-        self.assertIn(GYRUS_ATTACK_CAPABILITY, gyrus_nodes[1].capability_dependencies)
+        self.assertTrue(legacy.nodes[1].lowerable)
+        self.assertFalse(gyrus_nodes[0].exact)
+        self.assertTrue(gyrus_nodes[0].residual_ids)
+        self.assertFalse(gyrus_nodes[1].exact)
+        self.assertFalse(gyrus_nodes[1].lowerable)
+        self.assertIsNone(gyrus_nodes[1].template_id)
+        attack = production.faces[0].nodes[1]
+        self.assertTrue(attack.lowerable)
+        self.assertEqual(attack.template_id, GYRUS_ATTACK_TEMPLATE_ID)
+        self.assertIn(GYRUS_ATTACK_CAPABILITY, attack.capability_dependencies)
+        self.assertFalse(attack.exact)
+        self.assertIn(
+            "capability:missing:" + GYRUS_ATTACK_CAPABILITY,
+            {b for r in production.material_residuals for b in r.blockers},
+        )
 
         # Choice registry & creation intent registry contain all 3 handlers/intents.
         reg = default_semantic_choice_registry()

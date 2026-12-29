@@ -359,6 +359,11 @@ class BellowingFiendDualDamageTests(unittest.TestCase):
         )
         # Pending continuation retains sealed recipients without targets_revalidated
         self.assertEqual(bound_opp, bind_fixed_dual_damage(host, {**effect, FIELD: bound_opp}, opp_item))
+        for damaged in (None, "OPP_CREATURE", "$target.0"):
+            with self.subTest(damaged=damaged), self.assertRaisesRegex(ValueError, "version-three descriptor"):
+                bind_fixed_dual_damage(
+                    host, {**effect, FIELD: {**bound_opp, "damaged_object": damaged}}, opp_item,
+                )
         # Own creature -> single combined 6-damage event to A (CR 120.4)
         own_item = SimpleNamespace(controller="A", targets=[], context={
             DAMAGE_PERMANENT_CONTEXT: {"reference": "OWN_CREATURE", "logical_object_id": "own@1"},
