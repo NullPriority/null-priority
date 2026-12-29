@@ -11,8 +11,7 @@ from pathlib import Path
 import time
 from types import SimpleNamespace
 
-from scripts.local_ai_table_worker import StartClock, worker
-from scripts.tooling_io import read_json, write_json
+from scripts.local_ai_table_worker import StartClock, publish_report, read_report, worker
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -178,15 +177,15 @@ def run(args, directory, *, show=None):
                 raise TimeoutError("Not all rooms passed preparation in time")
             if step is not None and current - step > args.timeout + 180:
                 raise TimeoutError("A worker stopped reporting after its game deadline")
-            rows = [read_json(o.out) for o in owners if o.out.exists()]
+            rows = [read_report(o.out) for o in owners if o.out.exists()]
             finished = {row["worker"] for row in rows if row.get("phase") == "finished"}
             if any(p.exitcode is not None and i not in finished and
-                   (not owners[i].out.exists() or read_json(owners[i].out).get("phase") != "finished")
+                   (not owners[i].out.exists() or read_report(owners[i].out).get("phase") != "finished")
                    for i, p in enumerate(jobs)):
                 raise RuntimeError("A worker exited without a final game receipt")
             data = aggregate(rows, args.tables, args.workers, args.seed, args.replay_rounds)
             data.update(setup_s=round((step or current) - started, 3), elapsed_s=round(current - started, 3))
-            write_json(directory / "summary.json", data, atomic=True)
+            publish_report(directory / "summary.json", data)
             if show:
                 show.publish(data)
             status = (data["workers_ready"], data["accepted"] // 100, len(data["tables"]),

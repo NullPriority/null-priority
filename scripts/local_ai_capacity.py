@@ -265,7 +265,9 @@ def run(args, directory, *, group=None):
     def save(row):
         if group:
             row = group.measure(row, tables, start)
-        write_json(args.out, {**metadata, **row, **measured.report()}, atomic=True)
+            group.publish({**metadata, **row, **measured.report()})
+        else:
+            write_json(args.out, {**metadata, **row, **measured.report()}, atomic=True)
 
     async def watch():
         timer = asyncio.create_task(measured.heartbeat())

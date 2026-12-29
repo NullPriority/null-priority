@@ -4,11 +4,12 @@ import json
 from threading import Barrier
 from types import SimpleNamespace
 from unittest import TestCase
+from unittest.mock import patch
 
 from quorune.local_ai_next import NextPilot
 from quorune.pilot import PilotMemory
 from scripts.local_ai_parallel import aggregate, peak_overlap, split
-from scripts.local_ai_table_worker import Examples, StartClock, _batch
+from scripts.local_ai_table_worker import Examples, StartClock, _batch, publish_report, read_report
 from test_local_ai import decision, position
 from test_local_ai_policy import issue, spell
 
@@ -22,6 +23,24 @@ def receipt(worker, first, start):
 
 
 class CoverageTests(TestCase):
+    def test_atomic_worker_receipts_survive_sharing_conflicts_without_hiding_bad_data(self):
+        row = receipt(1, 30, 1)
+        with (patch("scripts.local_ai_table_worker.sleep") as delay,
+              patch("scripts.local_ai_table_worker.read_json", side_effect=[PermissionError(), row]) as read,
+              patch("scripts.local_ai_table_worker.write_json", side_effect=[PermissionError(), None]) as write):
+            publish_report("metrics.json", row)
+            write.assert_called_with("metrics.json", row, atomic=True)
+            self.assertEqual(row, read_report("metrics.json"))
+            self.assertEqual(2, delay.call_count)
+            read.side_effect = ValueError("malformed")
+            with self.assertRaisesRegex(ValueError, "malformed"):
+                read_report("metrics.json")
+            self.assertEqual(2, delay.call_count)
+            write.side_effect = PermissionError("permanent")
+            with self.assertRaisesRegex(PermissionError, "permanent"):
+                publish_report("metrics.json", row)
+            self.assertLessEqual(sum(c.args[0] for c in delay.call_args_list), .2)
+
     def test_split_and_overlap_dont_double_count_adjacent_or_zero_duration_intervals(self):
         self.assertEqual([3, 3, 2, 2], split(10, 4))
         self.assertEqual([1] * 10, split(10, 10))

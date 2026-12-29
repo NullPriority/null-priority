@@ -9,9 +9,27 @@ import os
 from pathlib import Path
 import sys
 from threading import BrokenBarrierError
-from time import perf_counter, perf_counter_ns
+from time import perf_counter, perf_counter_ns, sleep
 
 from scripts.tooling_io import read_json, write_json
+
+
+def _report_access(operation, *args, **kwargs):
+    """Windows can briefly deny a read or rename while another process opens the same receipt."""
+    for delay in (.005, .01, .02, .04, .08):
+        try:
+            return operation(*args, **kwargs)
+        except PermissionError:
+            sleep(delay)
+    return operation(*args, **kwargs)
+
+
+def read_report(path):
+    return _report_access(read_json, path)
+
+
+def publish_report(path, payload):
+    _report_access(write_json, path, payload, atomic=True)
 
 
 @dataclass
@@ -165,6 +183,9 @@ class Group:
             if self.options.rounds:
                 table.probe = Examples()
 
+    def publish(self, row):
+        publish_report(self.options.out, row)
+
     def synchronize(self, client, meters, metadata):
         for game, table in meters.items():
             if self.origin:
@@ -183,10 +204,10 @@ class Group:
                     raise InterruptedError
             if not server.started:
                 raise TimeoutError("Observer app unavailable")
-        write_json(self.options.out, {**metadata, "ready": True, "worker": self.options.index,
-                                      "phase": "ready", "tables": [
+        self.publish({**metadata, "ready": True, "worker": self.options.index,
+                      "phase": "ready", "tables": [
             {"seed": t.seed, "status": "ready", "watch": self.urls.get(t.seed)} for t in meters.values()
-        ]}, atomic=True)
+        ]})
         self.ready.set()
         while not self.release.wait(.2):
             if self.cancel.is_set():
@@ -205,12 +226,12 @@ class Group:
                 }}
 
     def finish(self, path, tables, client):
-        result = read_json(path)
+        result = read_report(path)
         result["phase"] = "finished"
         if self.options.rounds and not self.cancel.is_set():
             items = [t.probe.by_seat.get("pilot:" + s) for t in tables for s in "ABCD"]
             result["phase"] = "replay"
-            write_json(path, result, atomic=True)
+            publish_report(path, result)
             result["replay_mode"] = self.options.replay_mode
             try:
                 if self.options.replay_mode == "queue":
@@ -222,7 +243,7 @@ class Group:
                 result["burst_failed"] = True
         result["phase"] = "finished"
         result["blocked"] = max(result.get("blocked", 0), len(self.blocked))
-        write_json(path, result, atomic=True)
+        publish_report(path, result)
         for table in tables:
             table.probe = None
         if self.origin:
