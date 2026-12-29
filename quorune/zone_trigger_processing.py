@@ -108,6 +108,7 @@ def _committed_entry_facts(host, card, departure):
     """Bind each entry reader to the same resolution at capture and dispatch."""
     from .rules.entry_cast_information import information_for_committed_entry
     from .rules.paid_alternative_cast_facts import information_for_paid_entry
+    from .rules.etb_if_madness_paid_return_gy import information_for_madness_entry
     from .rules.ravenous import ravenous_entry_information
 
     return {
@@ -116,6 +117,7 @@ def _committed_entry_facts(host, card, departure):
         "source_entry_x_information": (ravenous_entry_information(host, card, departure)
                                        if getattr(host, "semantics", None) is not None else None),
         "paid_alternative_entry_information": information_for_paid_entry(host, card, departure),
+        "madness_entry_information": information_for_madness_entry(host, card, departure),
     }
 
 

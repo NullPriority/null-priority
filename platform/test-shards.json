@@ -4887,7 +4887,8 @@
       "test_vehicle_block_restrictions",
       "test_vehicle_self_attack_binding",
       "test_villainous_choice",
-      "test_ward_discard_replay"
+      "test_ward_discard_replay",
+      "tests.test_etb_if_madness_paid_return_gy_e2e"
     ],
     "functional-11": [
       "test_702_protection",
@@ -5288,6 +5289,7 @@
       "test_wave_b2q_model_variants",
       "test_zara_renegade_recruiter",
       "test_zenos_linked_card",
+      "tests.test_etb_counter_on_convoke_payers_e2e",
       "tests.test_etb_damage_and_tap_matching_e2e"
     ],
     "functional-12": [

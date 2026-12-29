@@ -296,10 +296,13 @@ def stack_entry_cast_facts(
 
     value = card.annotations.get(PAID_ENTRY_COPY_FIELD)
     delve_exile = read_paid_delve_exile(card)
+    from .rules.etb_counter_on_convoke_payers import read_paid_convoke_payers
+    convoke_payers = read_paid_convoke_payers(card)
     return {'cast_option': 'kicked' if card.zone == 'stack' and card.annotations.get(KICKER_ANNOTATION) is True else None,
         **({'paid_beheld_exile': PaidBeheldExile.from_dict(card.annotations[PAID_BEHELD_EXILE_FIELD])}
            if card.zone == 'stack' and PAID_BEHELD_EXILE_FIELD in card.annotations else {}),
         **({'paid_delve_exile': delve_exile} if delve_exile is not None else {}),
+        **({'paid_convoke_payers': convoke_payers} if convoke_payers is not None else {}),
         **({MULTIKICKER_FIELD: validate_multikicker_fact(card.annotations[MULTIKICKER_FIELD])}
            if include_multikicker_result and card.zone == 'stack' and MULTIKICKER_FIELD in card.annotations else {}),
         **({PAIRED_KICKER_PAID_FIELD: PairedKickerPaid.from_dict(card.annotations[PAIRED_KICKER_PAID_FIELD]).to_dict()}

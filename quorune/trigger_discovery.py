@@ -249,6 +249,12 @@ def _entry_condition_actual(host, field, condition, *, source, context):
         from .rules.spell_cast_events import first_x_cost_spell_this_turn_holds
 
         return first_x_cost_spell_this_turn_holds(host, condition, context, source=source)
+    from .rules.etb_if_madness_paid_return_gy import (
+        ENTRY_CONDITION_FIELD as MADNESS_ENTRY_CONDITION_FIELD,
+        madness_entry_condition_holds,
+    )
+    if field == MADNESS_ENTRY_CONDITION_FIELD:
+        return madness_entry_condition_holds(condition, context, source=source)
     if field in {'unpaid_creature_entry_group_has_first_member', 'source_entry_cast_by_controller',
                  'entrant_cast_by_controller_from_nonhand', ENTRY_HASTE_CONDITION}:
         from .rules.entry_cast_information import entry_condition_actual

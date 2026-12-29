@@ -1294,6 +1294,20 @@ def _early_trigger_node(*, material_line, **kwargs):
             **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
         ):
             return node
+    if "madness cost was paid" in folded:
+        from .etb_if_madness_paid_return_gy_templates import etb_if_madness_paid_return_gy_node
+        if node := etb_if_madness_paid_return_gy_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "card_name", "source_is_permanent", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "each creature that convoked it" in folded:
+        from .etb_counter_on_convoke_payers_templates import etb_counter_on_convoke_payers_node
+        if node := etb_counter_on_convoke_payers_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
     if (
         "at the beginning of combat on your turn" in folded
         and "choose an opponent at random" in folded

@@ -809,6 +809,14 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.exile.linked_ability_pair",
         )
+    if operation == "put_counters_on_convoke_payers":
+        return (
+            "casting.payment.convoke",
+            "counter.producer.fixed_effect",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+        )
     if operation == "opponent_choose_lone_blocker":
         return (
             "continuous.resolution.declaration_rules_until_end_of_turn",
@@ -829,6 +837,19 @@ def _domain_capabilities(operation):
             "library.search.restriction.static",
             "library.shuffle.fixed_controller",
             "zone.change.destination_replacement",
+        )
+    if operation == "etb_if_madness_paid_return_gy":
+        return (
+            "card.return.own_graveyard_to_owner_hand",
+            "card.return.public_graveyard_to_owner_hand",
+            "casting.madness.fixed_mana",
+            "effect.choice.optional_fixed",
+            "target.revalidate_resolution",
+            "trigger.condition.source_entry_cast",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.discard.typed_cause",
         )
     if operation == "etb_each_may_discard_search_basic":
         return (
@@ -913,5 +934,6 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "etb_each_may_discard_search_basic",
                          "resolve_next_loyalty_ability_copy",
                          "return_linked_exile_to_owner_hand",
-                         "verse_counter_sacrifice_resolve"}
+                         "verse_counter_sacrifice_resolve",
+                         "etb_if_madness_paid_return_gy"}
 )

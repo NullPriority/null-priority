@@ -2005,10 +2005,12 @@ from ..rules.etb_mill_return_type_or_counter import EtbMillReturnTypeOrCounterCh
 from ..rules.etb_each_may_discard_search_basic import EtbEachMayDiscardSearchBasicChoiceHandler
 from ..rules.dies_distribute_source_counters import DiesDistributeSourceCountersChoiceHandler
 from .verse_prevention_choice import VerseCounterSacrificeChoiceHandler
+from ..rules.etb_if_madness_paid_return_gy import EtbIfMadnessPaidReturnGyChoiceHandler
 
 EXTENDED_RESOLUTION_CHOICE_HANDLERS = (
     DiesDistributeSourceCountersChoiceHandler(),
     VerseCounterSacrificeChoiceHandler(),
+    EtbIfMadnessPaidReturnGyChoiceHandler(),
     OptionalPayXSearchChoiceHandler(),
     DynamicPunisherSacrificeChoiceHandler(),
     TurnDiedGyBatchReturnChoiceHandler(),

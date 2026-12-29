@@ -192,6 +192,8 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .end_step_combat_name_life_loss import DEPENDENCIES as ECN_DEPS, MECHANIC as ECN_MECH
     from .etb_damage_and_tap_matching import DEPENDENCIES as EDTM_DEPS, MECHANIC as EDTM_MECH
     from .dies_distribute_source_counters import DEPENDENCIES as DDSC_DEPS, MECHANIC as DDSC_MECH
+    from .etb_counter_on_convoke_payers import DEPENDENCIES as ECP_DEPS, MECHANIC as ECP_MECH
+    from .etb_if_madness_paid_return_gy import DEPENDENCIES as ETB_MADNESS_GY_DEPS, MECHANIC as ETB_MADNESS_GY_MECH
     from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
     from .search_opp_lib_onto_bf import DEPENDENCIES as SOLB_DEPS, MECHANIC as SOLB_MECH
     from .search_lib_any_number_exile import DEPENDENCIES as SLNE_DEPS, MECHANIC as SLNE_MECH
@@ -222,6 +224,8 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (ECN_DEPS, ECN_MECH),
         (EDTM_DEPS, EDTM_MECH),
         (DDSC_DEPS, DDSC_MECH),
+        (ECP_DEPS, ECP_MECH),
+        (ETB_MADNESS_GY_DEPS, ETB_MADNESS_GY_MECH),
         (OCLB_DEPS, OCLB_MECH),
         (SOLB_DEPS, SOLB_MECH),
         (SLNE_DEPS, SLNE_MECH),

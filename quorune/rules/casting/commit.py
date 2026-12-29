@@ -2620,6 +2620,8 @@ def _commit_cast_costs_and_stack_body(
         from ..attack_return_linked_exile import bind_paid_delve_exile
 
         bind_paid_delve_exile(item, card, costs.delve_linked_exile)
+    from ..etb_counter_on_convoke_payers import bind_paid_convoke_payers
+    bind_paid_convoke_payers(host, item, card, selected_option, committed_taps, proposal.seat)
     from .behold_costs import commit_behold_additional_costs
     beheld = commit_behold_additional_costs(host, proposal, card, item, selected_option)
     if beheld is not None:

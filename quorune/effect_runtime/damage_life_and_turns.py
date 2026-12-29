@@ -1752,6 +1752,15 @@ HANDLERS = {
         reason=reason,
         replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
     ),
+    'etb_if_madness_paid_return_gy': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_if_madness_paid_return_gy', fromlist=('resolve_etb_if_madness_paid_return_gy',),
+    ).resolve_etb_if_madness_paid_return_gy(
+        host,
+        effect,
+        actor=actor,
+        reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
     'upkeep_destroy_least_power_self_sac': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.upkeep_destroy_least_power_self_sac', fromlist=('resolve_upkeep_destroy_least_power',),
     ).resolve_upkeep_destroy_least_power(
@@ -1948,4 +1957,7 @@ HANDLERS = {
     'return_linked_exile_to_owner_hand': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.attack_return_linked_exile', fromlist=('resolve_return_linked_exile_to_owner_hand',),
     ).resolve_return_linked_exile_to_owner_hand(host, effect, actor=actor, operation=operation, reason=reason),
+    'put_counters_on_convoke_payers': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_counter_on_convoke_payers', fromlist=('execute_etb_counter_on_convoke_payers_effect',),
+    ).execute_etb_counter_on_convoke_payers_effect(host, effect, actor=actor, operation=operation, reason=reason),
 }

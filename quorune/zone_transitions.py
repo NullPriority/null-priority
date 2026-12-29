@@ -1471,6 +1471,9 @@ class ZoneTransitionOwner:
             from .rules.attack_return_linked_exile import commit_delve_exile_entry
 
             commit_delve_exile_entry(self.host, card, departure)
+        if departure.paid_convoke_payers is not None:
+            from .rules.etb_counter_on_convoke_payers import commit_convoke_payers_entry
+            commit_convoke_payers_entry(self.host, card, departure)
         journal_visibility = None
         if replacement_journal_viewer is not None and (card.face_down or card.zone not in PUBLIC_ZONES):
             journal_visibility = (replacement_journal_viewer, "analyst")
