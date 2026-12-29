@@ -233,6 +233,7 @@ def _prepare_op_bound_effect(host, item, raw_effect):
     from ..rules.sacrificed_source_inheritance import OPERATION as SACRIFICED_SOURCE, bind as bind_sacrificed_source
     from ..rules.sacrifice_return_monarch import OP as OWNER_RETURN, bind as bind_owner_return
     from ..rules.next_loyalty_ability_copy import RESOLVE_OPERATION as NEXT_LOYALTY_COPY_RESOLVE, bind_resolve_next_loyalty_copy
+    from ..rules.attack_return_linked_exile import OPERATION as ATTACK_RETURN_LINKED_EXILE_OP, bind_attack_return_linked_exile
 
     binding = {
         SORCERER_CLASS_DAMAGE: bind_sorcerer_class_damage,
@@ -254,6 +255,7 @@ def _prepare_op_bound_effect(host, item, raw_effect):
         SACRIFICED_SOURCE: bind_sacrificed_source,
         OWNER_RETURN: bind_owner_return,
         NEXT_LOYALTY_COPY_RESOLVE: bind_resolve_next_loyalty_copy,
+        ATTACK_RETURN_LINKED_EXILE_OP: bind_attack_return_linked_exile,
     }.get(raw_effect.get("op"))
     if binding is not None:
         try:

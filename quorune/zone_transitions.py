@@ -1467,6 +1467,10 @@ class ZoneTransitionOwner:
             from .beheld_exile_state import commit_beheld_exile_entry
 
             commit_beheld_exile_entry(self.host, card, departure)
+        if departure.paid_delve_exile is not None:
+            from .rules.attack_return_linked_exile import commit_delve_exile_entry
+
+            commit_delve_exile_entry(self.host, card, departure)
         journal_visibility = None
         if replacement_journal_viewer is not None and (card.face_down or card.zone not in PUBLIC_ZONES):
             journal_visibility = (replacement_journal_viewer, "analyst")

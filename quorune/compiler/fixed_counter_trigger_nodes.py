@@ -1217,6 +1217,13 @@ def _early_trigger_node(*, material_line, **kwargs):
     if "any player may sacrifice a land" in folded and "on top of its owner's library" in folded:
         if node := _etb_any_player_sac_land_node(material_line=material_line, **kwargs):
             return node
+    if "each player may discard a card" in folded and "basic land card, reveal it, put it into their hand, then shuffle" in folded:
+        from .etb_each_may_discard_search_basic_templates import etb_each_may_discard_search_basic_node
+        if node := etb_each_may_discard_search_basic_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
     if "destroy the creature with the least power" in folded:
         if node := _upkeep_destroy_least_power_node(material_line=material_line, **kwargs):
             return node
@@ -1238,6 +1245,20 @@ def _early_trigger_node(*, material_line, **kwargs):
         if node := end_step_damaged_opponent_counter_node(
             material_line=material_line,
             **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "tap those creatures" in folded and "damage to each creature" in folded:
+        from .etb_damage_and_tap_matching_templates import etb_damage_and_tap_matching_node
+        if node := etb_damage_and_tap_matching_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "dies, you may distribute a number of" in folded and "counters equal to the number of" in folded:
+        from .dies_distribute_source_counters_templates import dies_distribute_source_counters_node
+        if node := dies_distribute_source_counters_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "card_name", "capability_registry", "capability_profile", "residuals"}},
         ):
             return node
     if "in your graveyard" in folded and "roll a " in folded and "die" in folded:
@@ -1265,6 +1286,13 @@ def _early_trigger_node(*, material_line, **kwargs):
             return node
     if "this creature enters or attacks" in folded:
         if node := _etb_or_attack_triggers_node(material_line=material_line, **kwargs):
+            return node
+    if "exiled with this creature to its owner's hand" in folded:
+        from .attack_return_linked_exile_templates import attack_return_linked_exile_node
+        if node := attack_return_linked_exile_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
             return node
     if (
         "at the beginning of combat on your turn" in folded

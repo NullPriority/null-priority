@@ -168,6 +168,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .tap_any_number_creatures_gain_life import DEPENDENCIES as TAN_DEPS, MECHANIC as TAN_MECH
     from .blocked_shrink_beyond_first import DEPENDENCIES as BSB_DEPS, MECHANIC as BSB_MECH
     from .etb_any_player_sac_land_top_library import DEPENDENCIES as ESL_DEPS, MECHANIC as ESL_MECH
+    from .etb_each_may_discard_search_basic import DEPENDENCIES as EEDSB_DEPS, MECHANIC as EEDSB_MECH
     from .upkeep_destroy_least_power_self_sac import DEPENDENCIES as ULP_DEPS, MECHANIC as ULP_MECH
     from .upkeep_counter_and_mill_copy import (
         AVEN_DEPENDENCIES as UCPK_DEPS,
@@ -178,6 +179,8 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .exile_self_and_nonflying_attacker import DEPENDENCIES as ESN_DEPS, MECHANIC as ESN_MECH
     from .end_step_combat_name_life_loss import DEPENDENCIES as ECN_DEPS, MECHANIC as ECN_MECH
     from .end_step_damaged_opponent_counter import DEPENDENCIES as EDC_DEPS, MECHANIC as EDC_MECH
+    from .etb_damage_and_tap_matching import DEPENDENCIES as EDTM_DEPS, MECHANIC as EDTM_MECH
+    from .dies_distribute_source_counters import DEPENDENCIES as DDSC_DEPS, MECHANIC as DDSC_MECH
     from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
     from .search_opp_lib_onto_bf import DEPENDENCIES as SOLB_DEPS, MECHANIC as SOLB_MECH
     from .search_lib_any_number_exile import DEPENDENCIES as SLNE_DEPS, MECHANIC as SLNE_MECH
@@ -202,12 +205,26 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (TAN_DEPS, TAN_MECH),
         (BSB_DEPS, BSB_MECH),
         (ESL_DEPS, ESL_MECH),
+        (EEDSB_DEPS, EEDSB_MECH),
         (ULP_DEPS, ULP_MECH),
         (UCPK_DEPS, UCPK_MECH),
         (SKMC_DEPS, SKMC_MECH),
         (ESN_DEPS, ESN_MECH),
         (ECN_DEPS, ECN_MECH),
         (EDC_DEPS, EDC_MECH),
+        (EDTM_DEPS, EDTM_MECH),
+        (DDSC_DEPS, DDSC_MECH),
+        (
+            (
+                "casting.payment.delve",
+                "effect.choice.optional_fixed",
+                "trigger.effect.fixed_event",
+                "trigger.placement.apnap",
+                "zone.change.destination_replacement",
+                "zone.exile.linked_ability_pair",
+            ),
+            "attack-return-linked-exile-type-hand",
+        ),
         (OCLB_DEPS, OCLB_MECH),
         (SOLB_DEPS, SOLB_MECH),
         (SLNE_DEPS, SLNE_MECH),

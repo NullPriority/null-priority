@@ -190,6 +190,7 @@ class ZoneDepartureSnapshot:
     putting_player: str | None = None
     exiling_controller: str | None = None
     paid_beheld_exile: PaidBeheldExile | None = None
+    paid_delve_exile: Any = None
 
     @classmethod
     def from_event_sources(

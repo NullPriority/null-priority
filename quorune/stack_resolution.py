@@ -976,9 +976,11 @@ def _complete_stack_resolution(
     if item.card_object_id:
         from .zone_object_state import mark_resolving_cast_facts
         from .beheld_exile_state import mark_resolving_beheld_exile
+        from .rules.attack_return_linked_exile import mark_resolving_delve_exile
 
         mark_resolving_cast_facts(host.state.cards[item.card_object_id], item)
         mark_resolving_beheld_exile(host, host.state.cards[item.card_object_id], item)
+        mark_resolving_delve_exile(host, host.state.cards[item.card_object_id], item)
     from .rules.event_spell_copy import pin_event_spell_copy_departure
     pin_event_spell_copy_departure(host,item)
     host.state.stack.remove(item)

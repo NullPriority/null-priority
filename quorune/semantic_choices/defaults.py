@@ -500,6 +500,7 @@ def _named_selection_and_replacement_handlers():
     from .static_control_01_choices import P2_B1_16_CHOICE_HANDLERS
     from ..rules.exile_count_reveal import CountedCreatureEntry
     from ..rules.next_loyalty_ability_copy import ResolveNextLoyaltyCopyChoiceHandler
+    from .attack_return_linked_exile_choice import AttackReturnLinkedExileChoiceHandler
     from .tokens_counters_13_choices import T45UpkeepPayAndCounterChoiceHandler
     from .draw_library_08_choices import P2_B2_16_CHOICE_HANDLERS
     from .draw_library_02_choices import DispersalBounceAndDiscardChoiceHandler
@@ -589,6 +590,7 @@ def _named_selection_and_replacement_handlers():
         InnocuousResearcherEndStepChoiceHandler(),
         RenegadeSilentEndStepChoiceHandler(),
         ResolveNextLoyaltyCopyChoiceHandler(),
+        AttackReturnLinkedExileChoiceHandler(),
     )
 
 

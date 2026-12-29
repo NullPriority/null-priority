@@ -383,6 +383,8 @@ def _zone_move_counter_and_return_resolvers():
     from ..rules.exile_self_and_nonflying_attacker import exile_self_and_nonflying_attacker_program_dependencies
     from ..rules.end_step_damaged_opponent_counter import register_end_step_damaged_opponent_counter_capabilities
     from ..rules.end_step_combat_name_life_loss import register_end_step_combat_name_life_loss_capabilities
+    from ..rules.etb_each_may_discard_search_basic import etb_each_may_discard_search_basic_runtime_dependencies
+    from ..rules.dies_distribute_source_counters import register_dies_distribute_source_counters_capabilities
     from ..rules.opponent_choose_lone_blocker import opponent_choose_lone_blocker_program_dependencies
     from ..rules.search_opp_lib_onto_bf import search_opp_lib_onto_bf_runtime_dependencies
     from ..rules.search_lib_any_number_exile import search_lib_any_number_exile_runtime_dependencies
@@ -504,6 +506,8 @@ def _zone_move_counter_and_return_resolvers():
         (exile_self_and_nonflying_attacker_program_dependencies, 'exile_self_and_nonflying_attacker'),
         (register_end_step_damaged_opponent_counter_capabilities, 'end_step_damaged_opponent_counter'),
         (register_end_step_combat_name_life_loss_capabilities, 'end_step_combat_name_life_loss'),
+        (etb_each_may_discard_search_basic_runtime_dependencies, 'etb_each_may_discard_search_basic'),
+        (register_dies_distribute_source_counters_capabilities, 'dies_distribute_source_counters'),
         (opponent_choose_lone_blocker_program_dependencies, 'opponent_choose_lone_blocker'),
         (search_opp_lib_onto_bf_runtime_dependencies, 'search_opp_lib_onto_bf'),
         (search_lib_any_number_exile_runtime_dependencies, 'search_lib_any_number_exile'),

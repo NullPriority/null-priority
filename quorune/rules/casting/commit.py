@@ -236,6 +236,7 @@ class _AdditionalCostCommit:
     paid_sacrifice_characteristics: PaidSacrificeCharacteristics | None = None
     paid_discard_reveals: set[str] = field(default_factory=set)
     beheld_linked_exile: tuple[str, Any] | None = None
+    delve_linked_exile: list[Any] = field(default_factory=list)
     deferred_event_arrivals: dict[tuple[str, str], tuple[str, int, str, dict[str, int]]] = field(default_factory=dict)
 
 
@@ -2615,6 +2616,10 @@ def _commit_cast_costs_and_stack_body(
         from ...beheld_exile_state import bind_paid_beheld_exile
 
         bind_paid_beheld_exile(item, card, costs.beheld_linked_exile)
+    if costs.delve_linked_exile:
+        from ..attack_return_linked_exile import bind_paid_delve_exile
+
+        bind_paid_delve_exile(item, card, costs.delve_linked_exile)
     from .behold_costs import commit_behold_additional_costs
     beheld = commit_behold_additional_costs(host, proposal, card, item, selected_option)
     if beheld is not None:

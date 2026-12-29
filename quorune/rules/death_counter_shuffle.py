@@ -77,6 +77,8 @@ def death_counter_shuffle_dependencies(program):
     shuffle = any(DEATH_COUNTER_SHUFFLE_FIELD in effect for effect in program.effects)
     placement = any(DEATH_COUNTER_PLACEMENT_FIELD in effect for effect in program.effects)
     if not (shuffle or placement):
+        if any(e.get("op") == "offer_dies_distribute_source_counters" for e in program.effects):
+            return ()
         if ((program.event, program.active_zone) == ("creature.dies.self", "battlefield")
                 and DEATH_COUNTER_PLACEMENT_CAPABILITY in program.capability_dependencies):
             raise ValueError("Source-death counters require their original placement descriptor")

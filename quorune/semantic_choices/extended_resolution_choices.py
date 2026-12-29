@@ -2002,8 +2002,11 @@ class SearchLibAnyNumberExileChoiceHandler:
 
 
 from ..rules.etb_mill_return_type_or_counter import EtbMillReturnTypeOrCounterChoiceHandler
+from ..rules.etb_each_may_discard_search_basic import EtbEachMayDiscardSearchBasicChoiceHandler
+from ..rules.dies_distribute_source_counters import DiesDistributeSourceCountersChoiceHandler
 
 EXTENDED_RESOLUTION_CHOICE_HANDLERS = (
+    DiesDistributeSourceCountersChoiceHandler(),
     OptionalPayXSearchChoiceHandler(),
     DynamicPunisherSacrificeChoiceHandler(),
     TurnDiedGyBatchReturnChoiceHandler(),
@@ -2022,6 +2025,7 @@ EXTENDED_RESOLUTION_CHOICE_HANDLERS = (
     EachPlayerDrawUpToOrGainLifeChoiceHandler(),
     TapAnyNumberCreaturesGainLifeChoiceHandler(),
     EtbAnyPlayerSacLandTopLibraryChoiceHandler(),
+    EtbEachMayDiscardSearchBasicChoiceHandler(),
     UpkeepDestroyLeastPowerChoiceHandler(),
     UpkeepCounterSetPtKeywordChoiceHandler(),
     UpkeepEachMillExileCopyChoiceHandler(),

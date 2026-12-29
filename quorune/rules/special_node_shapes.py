@@ -115,6 +115,16 @@ def special_or_modal_node_capabilities(
             return ()
         return etb_each_opponent_effect_node_capabilities(effects, target_schema)
 
+    from .attack_return_linked_exile import (
+        MECHANIC as ATTACK_RETURN_LINKED_EXILE_MECH,
+        attack_return_linked_exile_node_capabilities,
+    )
+
+    if ATTACK_RETURN_LINKED_EXILE_MECH in mechanics:
+        return attack_return_linked_exile_node_capabilities(
+            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
+
     from .etb_or_attack_triggers import (
         MECHANIC as ETB_OR_ATTACK_MECH,
         etb_or_attack_node_capabilities,
@@ -1211,6 +1221,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as ETB_ANY_SAC_LAND_MECH,
         etb_any_player_sac_land_top_library_node_capabilities,
     )
+    from .etb_each_may_discard_search_basic import (
+        MECHANIC as ETB_DISCARD_SEARCH_BASIC_MECH,
+        etb_each_may_discard_search_basic_node_capabilities,
+    )
     from .upkeep_destroy_least_power_self_sac import (
         MECHANIC as UPKEEP_LEAST_POWER_MECH,
         upkeep_destroy_least_power_node_capabilities,
@@ -1234,6 +1248,15 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         DEPENDENCIES as END_STEP_DMG_CTR_DEPS,
         MECHANIC as END_STEP_DMG_CTR_MECH,
         validate_effect_dict as validate_end_step_dmg_ctr_effect,
+    )
+    from .etb_damage_and_tap_matching import (
+        DEPENDENCIES as ETB_DMG_TAP_MATCHING_DEPS,
+        MECHANIC as ETB_DMG_TAP_MATCHING_MECH,
+        validate_effect_dict as validate_etb_dmg_tap_matching_effect,
+    )
+    from .dies_distribute_source_counters import (
+        MECHANIC as DIES_DIST_CTR_MECH,
+        dies_distribute_source_counters_node_capabilities,
     )
     from .opponent_choose_lone_blocker import (
         MECHANIC as OCLB_MECH,
@@ -1303,6 +1326,8 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         )
     if ETB_ANY_SAC_LAND_MECH in mechanics:
         return etb_any_player_sac_land_top_library_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if ETB_DISCARD_SEARCH_BASIC_MECH in mechanics:
+        return etb_each_may_discard_search_basic_node_capabilities(effects, target_schema, cost_schema)
     if UPKEEP_LEAST_POWER_MECH in mechanics:
         return upkeep_destroy_least_power_node_capabilities(effects, target_schema) if cost_schema is None else ()
     if UPKEEP_COUNTER_PT_KW_MECH in mechanics:
@@ -1341,6 +1366,18 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
             return END_STEP_DMG_CTR_DEPS
         except (TypeError, ValueError, KeyError):
             return ()
+    if ETB_DMG_TAP_MATCHING_MECH in mechanics:
+        if cost_schema is not None or target_schema is not None or len(effects) != 1:
+            return ()
+        try:
+            validate_etb_dmg_tap_matching_effect(effects[0])
+            return ETB_DMG_TAP_MATCHING_DEPS
+        except (TypeError, ValueError, KeyError):
+            return ()
+    if DIES_DIST_CTR_MECH in mechanics:
+        return dies_distribute_source_counters_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema
+        )
     if OCLB_MECH in mechanics:
         return opponent_choose_lone_blocker_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema

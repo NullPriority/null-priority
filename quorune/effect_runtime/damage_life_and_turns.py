@@ -1737,6 +1737,15 @@ HANDLERS = {
         reason=reason,
         stack_item=effect.get('stack_item'),
     ),
+    'etb_each_may_discard_search_basic': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_each_may_discard_search_basic', fromlist=('resolve_etb_each_may_discard_search_basic',),
+    ).resolve_etb_each_may_discard_search_basic(
+        host,
+        effect,
+        actor=actor,
+        reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
     'upkeep_destroy_least_power_self_sac': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.upkeep_destroy_least_power_self_sac', fromlist=('resolve_upkeep_destroy_least_power',),
     ).resolve_upkeep_destroy_least_power(
@@ -1921,4 +1930,16 @@ HANDLERS = {
         stack_item=effect.get('stack_item'),
         reason=reason,
     ),
+    'etb_damage_and_tap_matching_permanents': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_damage_and_tap_matching', fromlist=('execute_etb_damage_and_tap_matching_effect',),
+    ).execute_etb_damage_and_tap_matching_effect(
+        host,
+        effect,
+        actor=actor,
+        operation=operation,
+        reason=reason,
+    ),
+    'return_linked_exile_to_owner_hand': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.attack_return_linked_exile', fromlist=('resolve_return_linked_exile_to_owner_hand',),
+    ).resolve_return_linked_exile_to_owner_hand(host, effect, actor=actor, operation=operation, reason=reason),
 }

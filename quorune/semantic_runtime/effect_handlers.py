@@ -786,6 +786,23 @@ def _domain_capabilities(operation):
             "trigger.placement.apnap",
             "life.change.effect",
         )
+    if operation == "etb_damage_and_tap_matching_permanents":
+        return (
+            "damage.amount.positive",
+            "permanent.tap.effect",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+        )
+    if operation == "return_linked_exile_to_owner_hand":
+        return (
+            "casting.payment.delve",
+            "effect.choice.optional_fixed",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.exile.linked_ability_pair",
+        )
     if operation == "opponent_choose_lone_blocker":
         return (
             "continuous.resolution.declaration_rules_until_end_of_turn",
@@ -805,6 +822,16 @@ def _domain_capabilities(operation):
             "library.search.fixed_counted",
             "library.search.restriction.static",
             "library.shuffle.fixed_controller",
+            "zone.change.destination_replacement",
+        )
+    if operation == "etb_each_may_discard_search_basic":
+        return (
+            "choice.affected_player.fixed_discard",
+            "library.search.fixed_type_to_hand",
+            "library.search.restriction.static",
+            "library.shuffle.fixed_controller",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
             "zone.change.destination_replacement",
         )
     if operation == "graveyard_upkeep_die_roll_return":
@@ -877,5 +904,7 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "opponent_choose_lone_blocker",
                          "search_opp_lib_onto_bf",
                          "search_lib_any_number_exile",
-                         "resolve_next_loyalty_ability_copy"}
+                         "etb_each_may_discard_search_basic",
+                         "resolve_next_loyalty_ability_copy",
+                         "return_linked_exile_to_owner_hand"}
 )

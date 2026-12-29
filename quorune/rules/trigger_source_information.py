@@ -157,6 +157,8 @@ def _collect_entry_and_death_source_information(
     result.update(linked_play_source_context(program, source))
     result.update(death_manifest_context(source, program, event, occurrence_context))
     result.update(death_counter_shuffle_context(source, program, event, occurrence_context))
+    from .dies_distribute_source_counters import capture_dies_distribute_source_counters_context
+    result.update(capture_dies_distribute_source_counters_context(source, program, event, occurrence_context))
     result.update(end_step_source_owner_shuffle_context(source, program))
     result.update(entry_x_support_trigger_context(program, source, stack_context))
     result.update(enchanted_departure_observer_context(source, program, event, occurrence_context))

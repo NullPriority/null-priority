@@ -1251,7 +1251,8 @@
       "test_well_rested",
       "test_wild_magic_surge",
       "test_yojimbo_chapters",
-      "test_zack_fair_c10"
+      "test_zack_fair_c10",
+      "tests.test_dies_distribute_source_counters_e2e"
     ],
     "functional-02": [
       "test_a290_1_test_fixed_zone_cast_lifecycles",
@@ -2468,7 +2469,8 @@
       "test_whole_hand_discard",
       "test_worldslayer_source_exclusion",
       "test_zenos_transform_win",
-      "test_zero_mana_cast_counters"
+      "test_zero_mana_cast_counters",
+      "tests.test_attack_return_linked_exile_e2e"
     ],
     "functional-05": [
       "test_702_agenda",
@@ -3273,7 +3275,8 @@
       "test_wave_b2d_morph_sectors_craft_exchange",
       "test_wave_b2m_ten_sections",
       "test_whole_hand_mana",
-      "test_zero_mana_damage_and_life_gain_permission"
+      "test_zero_mana_damage_and_life_gain_permission",
+      "tests.test_etb_each_may_discard_search_basic_e2e"
     ],
     "functional-07": [
       "test_a290_1_test_multiplayer_rules",
@@ -5283,7 +5286,8 @@
       "test_wave_b2h_planar",
       "test_wave_b2q_model_variants",
       "test_zara_renegade_recruiter",
-      "test_zenos_linked_card"
+      "test_zenos_linked_card",
+      "tests.test_etb_damage_and_tap_matching_e2e"
     ],
     "functional-12": [
       "test_a290_1_test_target_pair_private_search",

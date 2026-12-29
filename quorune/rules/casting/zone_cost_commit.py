@@ -340,6 +340,10 @@ def commit_card_cost_changes(
                 replacement_selections=replacement_selections,
                 transition_kind=transition_kind,
             )
+        if kind == "delve" and paid.zone == "exile":
+            from ..attack_return_linked_exile import capture_paid_delve_exile
+
+            capture_paid_delve_exile(paid, result.delve_linked_exile)
         if price is not None and kind == "discard":
             # CR 701.9c. Use only a committed reveal of this hand incarnation.
             defined = (paid.zone in PUBLIC_ZONES and not paid.face_down) or logical_id in reveals
