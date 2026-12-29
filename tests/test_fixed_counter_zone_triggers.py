@@ -2482,6 +2482,7 @@ class SelfGraveyardTokenTriggerTests(InheritedNativeFixture, unittest.TestCase):
     # CR 201.5c and 603.6c. A permanent's last controller controls its departure trigger.
     EYE = "Gods' Eye, Gate to the Reikai"
     HAUNCH = "Krovod Haunch"
+    PRIVATE_REF = "self-graveyard-private-card-d"
     FIXTURE = {
         "schema_version": 1,
         "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
@@ -2630,11 +2631,17 @@ class SelfGraveyardTokenTriggerTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotEqual("exact", ir.status)
                     self.assertTrue(ir.material_residuals)
 
+    def session(self, seed):
+        game = super().session(seed)
+        self.add(game.engine, "Generic Bound Body", seat="D", zone="hand", ref=self.PRIVATE_REF)
+        return game
+
     def reloaded(self, game):
         expected = authoritative_state_hash(game.state)
         resumed = self.replay(game, load=True)
         self.assertEqual(expected, authoritative_state_hash(resumed.state))
-        private = resumed.state.cards[resumed.state.players["D"].zones["hand"][0]].ref
+        private = self.PRIVATE_REF
+        self.assertIn(private, json.dumps(resumed.packet("pilot:D", full=True)))
         for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
             self.assertNotIn(private, json.dumps(resumed.packet(viewer, full=True)))
         return resumed
