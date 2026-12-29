@@ -530,6 +530,8 @@ def fixed_target_characteristics_effect_template(
 ) -> FixedTargetCharacteristicsTemplate | None:
     """Parse one fixed target or target-pronoun characteristic instruction."""
 
+    from ..native_rules import native
+
     normalized = text.strip()
     if leading := re.fullmatch(r"Until end of turn, (?P<body>.+?)\.?", normalized, re.IGNORECASE):
         normalized = leading["body"] + " until end of turn."
@@ -539,6 +541,9 @@ def fixed_target_characteristics_effect_template(
     subject = match.group("subject").casefold()
     if (subject == "it") is not existing_target:
         return None
+    # The entering creature can still be a target of a source-excluding trigger.
+    if not extended and native.source_excluded_base_subject(subject):
+        subject = "another target creature"
     target_spec = (
         None if existing_target else direct_permanent_target_spec(subject)
     )

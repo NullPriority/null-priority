@@ -64,7 +64,10 @@ from quorune.semantic_runtime import (
 )
 from quorune.semantics import SemanticProgram
 from fixture_db_support import build_fixture_card_database
-from native_database_fixture import native_database_teardown
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import finish_native_database, native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
 from engine_advance_support import (
     enter_main_grant_and_reset_checkpoint,
@@ -1892,6 +1895,222 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         ):
             with self.assertRaises(AssertionError):
                 exact()
+
+
+_SOURCE_EXCLUDED_TARGETS = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "40e8ade9-9cec-4983-ab11-d9e6278fb29f",
+            "name": "Weed-Pruner Poplar", "mana_cost": "{4}{B}", "cmc": 5.0,
+            "type_line": "Creature — Treefolk Assassin",
+            "oracle_text": (
+                "At the beginning of your upkeep, target creature other than this creature gets -1/-1 "
+                "until end of turn."
+            ),
+            "power": "3", "toughness": "3", "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2008-02-01", "colors": ["B"], "color_identity": ["B"], "keywords": [], "faces": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "legal",
+                "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "legal",
+                "paupercommander": "legal", "penny": "legal", "pioneer": "not_legal", "predh": "legal",
+                "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+                "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "e049eb22-a01a-463e-8de9-705d6eaf84e2",
+            "name": "Elegant Entourage", "mana_cost": "{3}{G}", "cmc": 4.0,
+            "type_line": "Creature — Elf Druid",
+            "oracle_text": (
+                "Alliance — Whenever another creature you control enters, target creature other than this "
+                "creature gets +1/+1 and gains trample until end of turn."
+            ),
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2022-04-29", "colors": ["G"], "color_identity": ["G"], "keywords": ["Alliance"],
+            "faces": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal",
+                "standardbrawl": "not_legal", "timeless": "legal", "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "40e8ade9-9cec-4983-ab11-d9e6278fb29f",
+            "published_at": "2008-04-01", "source": "wotc",
+            "comment": (
+                "The ability is mandatory. If you’re the only player who controls any other creatures, you "
+                "must target one of your own creatures with the ability."
+            ),
+        },
+    ],
+}
+
+
+class SourceExcludedTargetTriggerTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 603.3d, 608.2b and 514.2. Choose another creature on placement, then revalidate."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "source-excluded-targets.json"
+        fixture.write_text(json.dumps(_SOURCE_EXCLUDED_TARGETS), encoding="utf-8")
+        database = directory / "source-excluded-targets.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/source-upkeep-targeted-transfer-cards.json", fixture,
+        ], database)
+        finish_native_database(cls, database, deck_name="Source-excluding triggers",
+                               commander="Isamaru, Hound of Konda", land="Plains")
+
+    def test_both_printed_triggers_bind_a_single_source_excluding_creature(self):
+        for name, event, amount in (
+            ("Weed-Pruner Poplar", "step.begin", -1),
+            ("Elegant Entourage", "creature.enter", 1),
+        ):
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                settings = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(record, **settings)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                face, = ir.faces
+                node, = face.nodes
+                self.assertEqual(("triggered_ability", event), (node.kind, node.event))
+                self.assertEqual((0, len(record.oracle_text)), (node.span.start, node.span.end))
+                self.assertEqual(record.oracle_text, node.text)
+                self.assertEqual({
+                    "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+                    "count": 1, "source_exclusion": True,
+                }, node.target_schema)
+                self.assertIn("target.revalidate_resolution", node.capability_closure)
+                self.assertIn("trigger.placement.apnap", node.capability_closure)
+                expected = [{"op": "modify_stats_until_end_of_turn", "card": "$target.0",
+                             "power": amount, "toughness": amount}]
+                if event == "creature.enter":
+                    expected.append({"op": "grant_keyword_until_end_of_turn", "card": "$target.0",
+                                     "keyword": "Trample"})
+                self.assertEqual(expected, list(node.effects))
+                for changed in ("other than that creature", "other than enchanted creature"):
+                    text = record.oracle_text.replace("other than this creature", changed)
+                    rejected = compile_oracle_card(replace(record, oracle_text=text), **settings)
+                    self.assertTrue(rejected.material_residuals, text)
+
+    def choose_creature(self, game, source, selected, legal):
+        self.assertEqual(("semantic.target", ["pilot:A"]),
+                         (game.state.pending_decision.kind, list(game.pending_principals())))
+        schema = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+        self.assertCountEqual([card.ref for card in legal], schema["legal_refs"])
+        for refs in ([], [source.ref], [selected.ref, selected.ref]):
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:A", {"action_id": "choose", "targets": refs},
+            )
+        game = self.replay(game, load=True)
+        self.target(game, "A", [selected.ref])
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, "A", [selected.ref]),
+                         (trigger.source_object_id, trigger.controller, trigger.targets))
+        return game
+
+    def assert_creature(self, game, creature, size, *, trample=False):
+        live = game.state.cards[creature.object_id]
+        self.assertEqual("battlefield", live.zone)
+        stats = tuple(game.engine._numeric_stat(live.object_id, stat) for stat in ("power", "toughness"))
+        self.assertEqual((size, size), stats)
+        self.assertEqual(trample, "trample" in game.engine._combat_keywords(live))
+
+    def test_upkeep_requires_even_the_only_friendly_creature_then_expires(self):
+        for index, owner in enumerate(("A", "B", None)):
+            with self.subTest(owner=owner):
+                game = self.session(60339100 + index)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, "Weed-Pruner Poplar")
+                self.assert_closed(game, source)
+                bear = self.add(game.engine, "Grizzly Bears", seat=owner) if owner else None
+                private = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="private-upkeep-card")
+                game.engine.move_card(game.state.players["A"].zones["hand"][0], "library", log=False)
+                self.enter_owner_upkeep(game)
+                if bear is None:
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                else:
+                    game = self.choose_creature(game, source, bear, [bear])
+                    self.assert_creature(game, bear, 2)
+                    self.assertIsNone(self.resolve(game))
+                    self.assert_creature(game, bear, 1)
+                    self.assert_creature(game, source, 3)
+                    self.until(game, lambda g: g.state.active_player != "A" and g.state.step == "upkeep")
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    self.assert_creature(game, bear, 2)
+                loaded = self.replay(game, load=True)
+                self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+                for seat in "ABD":
+                    self.assertNotIn(private.ref, json.dumps(loaded.packet("pilot:" + seat, full=True)))
+
+    def test_alliance_can_target_the_entrant_or_an_opponent_and_rechecks_at_resolution(self):
+        for index, target in enumerate(("entrant", "opponent", "departed")):
+            with self.subTest(target=target):
+                game = self.session(60339110 + index)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, "Elegant Entourage", zone="hand")
+                entrant = self.add(game.engine, "Grizzly Bears", zone="hand")
+                opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing-bear")
+                for number in range(5):
+                    self.add(game.engine, "Forest", ref=f"alliance-land-{number}")
+                land = self.add(game.engine, "Forest", zone="hand")
+                response = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="private-response")
+                self.add(game.engine, "Island", seat="B")
+                scenario.prepare_checkpoint(self, game, source, response)
+                self.cast_for(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(game.state.stack)
+                self.priority(game, "A")
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
+                self.assertFalse(game.state.stack)
+                self.cast_for(game, "A", entrant)
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                chosen, other = (opponent, entrant) if target == "opponent" else (entrant, opponent)
+                game = self.choose_creature(game, source, chosen, [entrant, opponent])
+                for seat in "ACD":
+                    self.assertNotIn(response.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+                if target == "departed":
+                    self.cast_for(game, "B", response, [chosen.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[chosen.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                self.assert_creature(game, other, 2)
+                self.assert_creature(game, source, 4)
+                if target == "departed":
+                    self.assertEqual("hand", game.state.cards[chosen.object_id].zone)
+                else:
+                    self.assert_creature(game, chosen, 3, trample=True)
+                    self.until(game, lambda g: g.state.active_player != "A" and g.state.step == "upkeep")
+                    self.assert_creature(game, chosen, 2)
+                self.replay(game, load=True)
+
+    def test_opponents_creature_entry_does_not_trigger_alliance(self):
+        game = self.session(60339120)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Elegant Entourage")
+        other = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand")
+        for number in range(2):
+            self.add(game.engine, "Forest", seat="B", ref=f"opposing-land-{number}")
+        scenario.prepare_checkpoint(self, game, source, actor="B", active="B")
+        self.cast_for(game, "B", other)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        self.assert_creature(game, other, 2)
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":
