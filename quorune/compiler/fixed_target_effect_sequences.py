@@ -20,6 +20,7 @@ from .direct_target import (
     DirectPermanentTargetSpec,
     direct_permanent_target_spec,
 )
+from .effect_template_result import SingleEffectTemplate
 
 
 _TARGET_CHARACTERISTICS = re.compile(
@@ -287,13 +288,43 @@ class FixedSourceCharacteristicsTemplate:
         )
 
 
+def _temporary_creature_form(body: str) -> SingleEffectTemplate | None:
+    """Set the creature subtype and base stats without replacing other card types or abilities."""
+    from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION, FixedResolutionCharacteristicsSpec
+
+    base = r"base power and toughness (?P<power>[0-9]{1,2})/(?P<toughness>[0-9]{1,2})"
+    subtype = r"an? (?P<subtype>[A-Za-z]+)"
+    form = re.fullmatch(
+        rf"becomes {subtype} with {base}, (?P<keywords>[a-z ]+, and [a-z ]+)\.", body, re.I,
+    ) or re.fullmatch(
+        rf"has {base}, gains (?P<keywords>[a-z ]+), and is {subtype}\.", body, re.I,
+    )
+    if form is None:
+        return None
+    kind = canonical_creature_subtype(form["subtype"])
+    keywords = _keyword_list(form["keywords"].casefold().replace(", and ", " and "))
+    if kind is None or keywords is None:
+        return None
+    spec = FixedResolutionCharacteristicsSpec(
+        card_types=("Creature",), retain_types=True, creature_subtypes=(kind.title(),),
+        base_power=int(form["power"]), base_toughness=int(form["toughness"]), keywords=keywords,
+    )
+    return SingleEffectTemplate(
+        template_id="fixed-resolution-characteristics-v2",
+        effect={"op": CHARACTERISTIC_OPERATION, "schema_version": 2, "card": SOURCE_ZONE_OBJECT,
+                "characteristics": spec.to_dict()},
+        mechanic_ids=("cr-611-continuous-effects", FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
+                      *(keyword.casefold() for keyword in keywords)),
+    )
+
+
 def fixed_source_characteristics_effect_template(
     text: str,
     *,
     source_is_permanent: bool | None,
     source_card_types: tuple[str, ...],
     source_name: str | None = None,
-) -> FixedSourceCharacteristicsTemplate | None:
+) -> FixedSourceCharacteristicsTemplate | SingleEffectTemplate | None:
     """Lower one closed, identity-pinned source characteristic effect."""
 
     if source_is_permanent is not True:
@@ -302,6 +333,10 @@ def fixed_source_characteristics_effect_template(
         sorted(value.casefold() for value in source_card_types)
     )
     normalized = _TRAILING_REMINDER.sub("", text.strip()).strip()
+    prefix = "until end of turn, this creature "
+    if "creature" in normalized_types and normalized.casefold().startswith(prefix):
+        if form := _temporary_creature_form(normalized[len(prefix):]):
+            return form
     leading_duration = re.fullmatch(
         r"Until end of turn, (?P<result>.+ gets [+-]\d+/[+-]\d+ and gains .+?)\.?",
         normalized, re.IGNORECASE,
