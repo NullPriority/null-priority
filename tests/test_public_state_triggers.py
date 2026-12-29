@@ -998,7 +998,7 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
         ], [commander])
 
     def test_hidden_predators_runtime_controls_animation_persistence_and_replay(self):
-        from quorune.rules.state_triggers import observe_public_state_triggers, state_trigger_available
+        from quorune.rules.state_triggers import state_trigger_available
 
         game = self.session(926101)
         engine = game.engine
@@ -1006,15 +1006,20 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
         self.assert_closed(game, source)
         self.prepare(game)
 
+        def check_state():
+            engine.state.pending_decision = None
+            engine.turn_priority.grant_priority("A")
+            engine.pump()
+
         # Negative: controller's own power-4 creature and opponent's power-3 creature do not trigger.
         self.add(engine, "Test Power 4 Creature", seat="A", ref="own-power-4")
         self.add(engine, "Test Power 3 Creature", seat="B", ref="opp-power-3")
-        observe_public_state_triggers(engine)
+        check_state()
         self.assertEqual(0, self.trigger_count(game, source))
 
         # Positive: opponent's power-4 creature triggers Hidden Predators.
         opp_four = self.add(engine, "Test Power 4 Creature", seat="B", ref="opp-power-4")
-        observe_public_state_triggers(engine)
+        check_state()
         self.assertEqual(1, self.trigger_count(game, source))
         self.checkpoint(game)
         self.assertIsNone(self.resolve(game))
@@ -1033,7 +1038,7 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
 
         # Animation persists even after the opponent's power-4 creature leaves.
         engine.move_card(opp_four.object_id, "graveyard", log=False)
-        observe_public_state_triggers(engine)
+        check_state()
         self.assertEqual(0, self.trigger_count(game, source))
         still = game.state.cards[source.object_id]
         self.assertEqual(({"creature"}, {"beast"}), engine._effective_type_parts(still)[:2])
@@ -1047,7 +1052,7 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
         self.assertEqual(({"creature"}, {"beast"}), game.engine._effective_type_parts(replayed)[:2])
 
     def test_veiled_crocodile_runtime_controls_animation_persistence_and_replay(self):
-        from quorune.rules.state_triggers import observe_public_state_triggers, state_trigger_available
+        from quorune.rules.state_triggers import state_trigger_available
 
         game = self.session(926102)
         engine = game.engine
@@ -1055,9 +1060,14 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
         self.assert_closed(game, source)
         self.prepare(game)
 
+        def check_state():
+            engine.state.pending_decision = None
+            engine.turn_priority.grant_priority("A")
+            engine.pump()
+
         # Negative: every player has at least one card in hand.
         self.assertTrue(all(player.zones["hand"] for player in game.state.players.values()))
-        observe_public_state_triggers(engine)
+        check_state()
         self.assertEqual(0, self.trigger_count(game, source))
 
         # Positive: opponent B's hand becomes empty -> triggers Veiled Crocodile.
@@ -1065,7 +1075,7 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
         for oid in moved:
             engine.move_card(oid, "library", log=False)
         self.assertEqual([], game.state.players["B"].zones["hand"])
-        observe_public_state_triggers(engine)
+        check_state()
         self.assertEqual(1, self.trigger_count(game, source))
         self.checkpoint(game)
         self.assertIsNone(self.resolve(game))
@@ -1084,7 +1094,7 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
 
         # Animation persists even after opponent B has a card in hand again.
         engine.move_card(moved[0], "hand", log=False)
-        observe_public_state_triggers(engine)
+        check_state()
         self.assertEqual(0, self.trigger_count(game, source))
         still = game.state.cards[source.object_id]
         self.assertEqual(({"creature"}, {"crocodile"}), engine._effective_type_parts(still)[:2])
