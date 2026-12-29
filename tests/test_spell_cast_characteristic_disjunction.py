@@ -599,18 +599,29 @@ class OpposingCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_casting_a_copy_of_a_blue_card_during_the_controllers_turn_triggers(self):
+        from test_qualified_public_history import QualifiedPublicHistoryNativeTests
+
         game = self.session(60340806)
         wolf = self.add(game.engine, "Witchstalker")
         scepter = self.add(game.engine, "Isochron Scepter", seat="D", zone="hand")
         blue = self.add(game.engine, "Reach Through Mists", seat="D", zone="hand", ref="hidden-imprint")
         self.fund(game, "D", "WWWW")
+        # The active player and normal turn rotation must both start at D so A is next.
+        game.state.last_normal_turn_player = "D"
+        if game.state.current_turn is not None:
+            game.state.current_turn = replace(game.state.current_turn, player="D")
         scenario.prepare_checkpoint(self, game, wolf, scepter, actor="D", active="D")
+        imprint_turn = game.state.turn_sequence
         self.cast_for(game, "D", scepter)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
             self.assertNotIn(blue.ref, json.dumps(game.packet(principal, full=True)))
         scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "choose", "cards": [blue.ref]})
-        self.until(game, lambda g: g.state.active_player == "A" and g.state.phase == "precombat_main")
+        self.assertEqual("exile", game.state.cards[blue.object_id].zone)
+        QualifiedPublicHistoryNativeTests.until(
+            self, game, lambda g: g.state.active_player == "A" and g.state.phase == "precombat_main",
+        )
+        self.assertEqual(imprint_turn + 1, game.state.turn_sequence)
         self.priority(game, "D")
         actions = game.packet("pilot:D", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = [r for r in actions if r["id"].startswith(f"activate:{scepter.ref}:")]
