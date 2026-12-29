@@ -315,7 +315,7 @@ class CouncilsDilemmaVoteTests(unittest.TestCase):
 
                     step = handler.prepare(effect, step_ctx)
                     # Each voter sees all previously cast ballots in turn order (WotC ruling).
-                    self.assertEqual(i, len(step.public_context["ballots"]))
+                    self.assertEqual(i, len(step.request.public_context["ballots"]))
                     cont = NS(
                         handler_id=handler.handler_id,
                         handler_version=handler.schema_version,
