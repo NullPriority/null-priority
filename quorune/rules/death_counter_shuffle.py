@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_COVERAGE
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..counter_snapshot import permanent_counter_snapshot
 from ..errors import GameRuleError
@@ -12,6 +13,8 @@ from ..replacement.immutable import FrozenMap
 DEATH_COUNTER_SHUFFLE_FIELD = "source_death_counter_shuffle"
 DEATH_COUNTER_PLACEMENT_FIELD = "source_death_counter_placement"
 DEATH_COUNTER_PLACEMENT_CAPABILITY = "counter.producer.source_death_placement"
+GUARDED_PLACEMENT_TEMPLATE = "source-death-counter-guarded-placement-v1"
+OPTIONAL_TARGET_TEMPLATE = "source-death-counter-optional-target-v1"
 DEATH_COUNTER_SHUFFLE_DEPENDENCIES = (
     "counter.producer.fixed_multikind_effect",
     "library.shuffle.fixed_controller",
@@ -25,6 +28,13 @@ DEATH_COUNTER_PLACEMENT_DEPENDENCIES = (
     "counter.placement.quantity_replacement",
     *(capability for capability in DEATH_COUNTER_SHUFFLE_DEPENDENCIES if capability != "library.shuffle.fixed_controller"),
 )
+GUARDED_PLACEMENT_DEPENDENCIES = (*DEATH_COUNTER_PLACEMENT_DEPENDENCIES, "trigger.condition.fixed_public_state")
+GUARDED_PLACEMENT_COVERAGE = ("intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE)
+
+
+def death_counter_condition():
+    # Both CR 603.4 checks read the same pre-departure facts, even after a return.
+    return {"field": "counter_names", "op": "truthy"}
 
 
 def _death_counter_batch(field):
@@ -53,13 +63,13 @@ def death_counter_shuffle_effects():
     )
 
 
-def death_counter_shuffle_target_schema():
+def death_counter_shuffle_target_schema(*, optional=False):
     return {
         "categories": ["permanent"],
         "zones": ["battlefield"],
         "types_any": ["creature"],
         "controller_relation": "you",
-        "count": 1,
+        ("up_to" if optional else "count"): 1,
     }
 
 
@@ -73,18 +83,28 @@ def death_counter_shuffle_dependencies(program):
         return ()
     expected_effects = death_counter_shuffle_effects() if shuffle else death_counter_placement_effects()
     marker = DEATH_COUNTER_SHUFFLE_FIELD if shuffle else DEATH_COUNTER_PLACEMENT_FIELD
+    template = program.provenance.get("template_id")
+    guarded = template == GUARDED_PLACEMENT_TEMPLATE
+    optional = template == OPTIONAL_TARGET_TEMPLATE
+    coverage = set(program.coverage).intersection(GUARDED_PLACEMENT_COVERAGE)
     if (
         (program.event, program.active_zone) != ("creature.dies.self", "battlefield")
-        or program.event_condition is not None
+        or (shuffle and (guarded or optional))
+        or program.event_condition != (death_counter_condition() if guarded else None)
+        or coverage != (set(GUARDED_PLACEMENT_COVERAGE) if guarded else set())
+        or program.trigger_limit is not None
         or program.cost_schema is not None
         or program.handlers
         or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
         or program.target_schema is None
-        or FrozenMap(program.target_schema) != FrozenMap(death_counter_shuffle_target_schema())
+        or type(program.target_schema.get("up_to" if optional else "count")) is not int
+        or FrozenMap(program.target_schema) != FrozenMap(death_counter_shuffle_target_schema(optional=optional))
         or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, expected_effects))
         or any(type(effect[marker]) is not int for effect in program.effects)
     ):
         raise ValueError("Departure counter placement requires its own death and original controlled target result")
+    if guarded:
+        return GUARDED_PLACEMENT_DEPENDENCIES
     return DEATH_COUNTER_SHUFFLE_DEPENDENCIES if shuffle else DEATH_COUNTER_PLACEMENT_DEPENDENCIES
 
 
@@ -133,6 +153,10 @@ def death_counter_shuffle_context(source, program, event, occurrence):
             or type(change) is not int or change != source.zone_change_counter + 1):
         raise ValueError("Departure counters require the original battlefield departure")
     snapshot = permanent_counter_snapshot(source.counters)
+    if program.event_condition is not None and (
+        not snapshot or tuple(occurrence.get("counter_names", ())) != tuple(sorted(snapshot))
+    ):
+        raise ValueError("Conditional death placement lost the source's pre-departure counters")
     placements = [{"counter": name, "amount": count} for name, count in sorted(snapshot.items())]
     if DEATH_COUNTER_PLACEMENT_FIELD in program.effects[0]:
         return {"death_counter_placements": placements}

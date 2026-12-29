@@ -27,10 +27,38 @@ _FIRST_DAMAGE_COUNTERS = re.compile(
 )
 
 
-def source_counter_trigger_node(*, card_name, material_line, **source):
-    """Bind a counter reward to the attacking or damaged source incarnation."""
-    if "counter" not in material_line.casefold():
+def _death_counter_placement(text, **source):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules import death_counter_shuffle as placement
+    from .gated_node import build_gated_triggered_node
+
+    guarded = text == (
+        "when this creature dies, if it had counters on it, put those counters on target creature you control."
+    )
+    if not guarded and text != "when this creature dies, put its counters on up to one target creature you control.":
         return None
+    coverage = placement.GUARDED_PLACEMENT_COVERAGE if guarded else ()
+    return build_gated_triggered_node(
+        **source, event="creature.dies.self",
+        template_id=placement.GUARDED_PLACEMENT_TEMPLATE if guarded else placement.OPTIONAL_TARGET_TEMPLATE,
+        dependencies=(placement.GUARDED_PLACEMENT_DEPENDENCIES if guarded
+                      else placement.DEATH_COUNTER_PLACEMENT_DEPENDENCIES),
+        event_condition=placement.death_counter_condition() if guarded else None,
+        effects=placement.death_counter_placement_effects(),
+        target_schema=placement.death_counter_shuffle_target_schema(optional=not guarded),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, *coverage),
+        mechanics=("cr-603-handling-triggered-abilities",),
+        reason="Death counter placement requires the original counter snapshot and controlled creature target.",
+    )
+
+
+def source_counter_trigger_node(*, card_name, material_line, **source):
+    """Bind counter results to the attacking, damaged or dying source incarnation."""
+    text = material_line.casefold()
+    if "counter" not in text:
+        return None
+    if text.startswith("when this creature dies, "):
+        return _death_counter_placement(text, **source)
     attack = _SOURCE_ATTACK_GRANT.fullmatch(material_line)
     match = attack or _FIRST_DAMAGE_COUNTERS.fullmatch(material_line)
     if not match:
