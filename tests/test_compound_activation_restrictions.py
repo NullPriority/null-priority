@@ -476,6 +476,7 @@ class LiveBattlefieldActivationTests(InheritedNativeFixture, unittest.TestCase):
             for basename, names in (
                 ("activation-target-view", {"Island", "Mountain"}),
                 ("announced-x-activation", {"Wind Drake"}),
+                ("activation-public-state", {"Security Detail", "Thought Shucker", "Vampire Bats", "Duskwielder"}),
             )
         ]
         database = folder / "live-battlefield-activation.sqlite3"
@@ -518,10 +519,24 @@ class LiveBattlefieldActivationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({"Pay {G}", "Pay {U}"}, set(options))
         return options
 
+    def _assert_runtime_requirement(self, program, missing):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.activation.restriction_requirements import activation_restriction_runtime_dependencies
+
+        self.assertIn(missing, program.capability_dependencies)
+        deps = tuple(key for key in program.capability_dependencies if key != missing)
+        closure = self.registry.closure(deps, profile="commander_review")
+        self.assertTrue(closure.trusted, closure.blockers)
+        stripped = replace(program, capability_dependencies=deps, capability_closure=closure.to_dict())
+        self.assertIn(missing, activation_restriction_runtime_dependencies(stripped))
+        denied = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(denied["strict"])
+        self.assertNotIn("capability:closure_binding_mismatch", denied["blockers"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + missing, denied["blockers"])
+
     def test_exact_restrictions_and_independent_ability_bindings(self):
         from quorune.activation_condition_model import ActivationCondition, ACTIVATION_PUBLIC_STATE_CAPABILITY
         from quorune.activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY
-        from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.compiler.activated_mana_nodes import _activated_effect_material
         from quorune.compiler.public_state_queries import fixed_public_state_condition
         from quorune.continuous_conditions import FixedPublicStateConditionKind
@@ -572,17 +587,41 @@ class LiveBattlefieldActivationTests(InheritedNativeFixture, unittest.TestCase):
                 if not index:
                     self.assertIn("activation.mana_cost.fixed_complex", program.capability_dependencies)
                 for required in (ACTIVATION_PUBLIC_STATE_CAPABILITY, ACTIVATION_ONCE_PER_TURN_CAPABILITY):
-                    self.assertIn(required, program.capability_dependencies)
-                    self.assert_shared_capability_required(record.oracle_id, required, withdraw=withdraw)
-                deps = tuple(key for key in program.capability_dependencies if key != ACTIVATION_PUBLIC_STATE_CAPABILITY)
-                stripped = replace(program, capability_dependencies=deps,
-                                   capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
-                denied = bind_semantic_program_runtime(
-                    stripped, capability_registry=self.registry, profile="commander_review",
-                )
-                self.assertFalse(denied["strict"])
-                self.assertIn("capability:undeclared_runtime_dependency:" + ACTIVATION_PUBLIC_STATE_CAPABILITY,
-                              denied["blockers"])
+                    with self.subTest(missing=required):
+                        self.assert_shared_capability_required(record.oracle_id, required, withdraw=withdraw)
+                        self._assert_runtime_requirement(program, required)
+
+    def test_runtime_limits_distinguish_ordinary_boast_object_twice_and_unrestricted_activations(self):
+        from quorune.activation_usage import (
+            ACTIVATION_ONCE_PER_OBJECT_CAPABILITY as per_object,
+            ACTIVATION_ONCE_PER_TURN_CAPABILITY as per_turn,
+            ACTIVATION_TWICE_PER_TURN_CAPABILITY as twice_per_turn,
+        )
+        from quorune.boast import BOAST_CAPABILITY
+        from quorune.rules.activation.restriction_requirements import activation_restriction_runtime_dependencies
+
+        family = {per_turn, twice_per_turn, per_object, BOAST_CAPABILITY}
+        cases = (
+            ("Security Detail", ActivationLimit.ONCE_PER_TURN, {per_turn}),
+            ("Duskwielder", ActivationLimit.ONCE_PER_TURN, {per_turn, BOAST_CAPABILITY}),
+            ("Thought Shucker", ActivationLimit.ONCE_PER_OBJECT, {per_object}),
+            ("Vampire Bats", ActivationLimit.TWICE_PER_TURN, {twice_per_turn}),
+            (self.manticore, None, set()),
+        )
+        for index, (name, limit, expected) in enumerate(cases):
+            with self.subTest(name=name):
+                game = self.session(612501250 + index)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                ability, = (a for a in game.engine._activated_abilities(source) if a.activation_limit is limit)
+                program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if p.ability_id == "ability:" + ability.ability_id)
+                required = activation_restriction_runtime_dependencies(program)
+                self.assertCountEqual(expected, [key for key in required if key in family])
+                self.assertEqual(expected, family.intersection(program.capability_dependencies))
+                for missing in sorted(expected):
+                    with self.subTest(missing=missing):
+                        self._assert_runtime_requirement(program, missing)
 
     def test_incomplete_compound_and_unowned_qualifiers_stay_unresolved(self):
         for row, phrase, alteration in (
