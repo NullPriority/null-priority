@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed spell nodes whose mandatory additional cost is separately typed."""
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from . import regex_working_set as re
@@ -24,6 +25,12 @@ from .spell_additional_cost_templates import (
 )
 from ..rules.capabilities import CapabilityRegistry
 from ..rules.casting_additional_costs import fixed_creature_sacrifice_price
+from ..rules.collect_evidence import (
+    OPTIONAL_COLLECT_EVIDENCE_CHOICE_FIELD,
+    OPTIONAL_COLLECT_EVIDENCE_COST_KIND,
+    OPTIONAL_COLLECT_EVIDENCE_MECHANIC,
+    OPTIONAL_COLLECT_EVIDENCE_SCHEMA_VERSION,
+)
 from ..scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs
 from .paid_sacrifice_amount_templates import paid_sacrifice_amount_template
 from .paid_creature_search_templates import paid_creature_search_template
@@ -50,6 +57,61 @@ EffectTemplate = Callable[
 SourceRow = tuple[str, str, SourceSpan]
 _ADDITIONAL_COST_PREFIX = "as an additional cost to cast this spell,"
 _QUOTED_AMOUNT_SEPARATOR = re.compile(r',"(?=\s+where X is )', re.I)
+_OPTIONAL_COLLECT_EVIDENCE_COST = re.compile(
+    r"^as an additional cost to cast this spell, you may collect evidence "
+    r"(?P<minimum>\d+)\."
+    r"(?:\s*\(exile cards with total mana value (?P=minimum) or greater from your graveyard\.\))?$",
+    re.I,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class OptionalCollectEvidenceAdditionalCostTemplate:
+    """One optional collect-evidence additional cost paid while casting (CR 701.59)."""
+
+    minimum: int
+    schema_version: int = OPTIONAL_COLLECT_EVIDENCE_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if type(self.minimum) is not int or self.minimum < 1:
+            raise ValueError("Optional collect-evidence minimum must be a positive integer")
+
+    @property
+    def template_id(self) -> str:
+        return "spell-additional-cost-optional-collect-evidence-v1"
+
+    @property
+    def descriptor(self) -> Mapping[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "kind": OPTIONAL_COLLECT_EVIDENCE_COST_KIND,
+            "minimum": self.minimum,
+            "optional": True,
+            "choice_field": OPTIONAL_COLLECT_EVIDENCE_CHOICE_FIELD,
+            "predicate": {
+                "zones": ["graveyard"],
+                "owner": "$actor",
+                "known_to_actor": True,
+            },
+        }
+
+    @property
+    def cost_schema(self) -> Mapping[str, Any]:
+        return {"additional_costs": [dict(self.descriptor)]}
+
+
+def optional_collect_evidence_additional_cost_template(
+    text: str,
+) -> OptionalCollectEvidenceAdditionalCostTemplate | None:
+    """Parse an exact optional collect-evidence casting additional-cost clause."""
+    normalized = " ".join(text.split())
+    match = _OPTIONAL_COLLECT_EVIDENCE_COST.fullmatch(normalized)
+    if match is None:
+        return None
+    minimum = int(match.group("minimum"))
+    if minimum < 1:
+        return None
+    return OptionalCollectEvidenceAdditionalCostTemplate(minimum=minimum)
 
 
 def _combined_span(rows: Sequence[SourceRow]) -> SourceSpan:
@@ -365,6 +427,11 @@ def typed_additional_cost_spell_node(
     if cost is None:
         cost = mandatory_creature_reveal_template(first_clause) or fixed_alternative_additional_cost_template(first_clause)
         cost_mechanics = ()
+    if cost is None:
+        optional_evidence = optional_collect_evidence_additional_cost_template(first_clause)
+        if optional_evidence is not None:
+            cost = optional_evidence
+            cost_mechanics = (OPTIONAL_COLLECT_EVIDENCE_MECHANIC,)
     if cost is None and not first_clause.casefold().startswith(
         _ADDITIONAL_COST_PREFIX
     ):
@@ -495,6 +562,8 @@ fixed_counter_additional_cost_spell_node = typed_additional_cost_spell_node
 
 
 __all__ = [
+    "OptionalCollectEvidenceAdditionalCostTemplate",
     "fixed_counter_additional_cost_spell_node",
+    "optional_collect_evidence_additional_cost_template",
     "typed_additional_cost_spell_node",
 ]
