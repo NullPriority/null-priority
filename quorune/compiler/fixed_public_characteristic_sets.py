@@ -12,7 +12,8 @@ from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacter
 from .continuous_templates import controlled_characteristic_until_end_of_turn_effect
 from .descriptor_template_common import player_target_schema
 from .fixed_resolution_characteristic_queries import (
-    CONTROLLED_FLYING_CREATURES_QUERY, fixed_resolution_characteristic_query_is_closed,
+    CONTROLLED_FLYING_CREATURES_QUERY, COUNTERLESS_CREATURES_QUERY, NONSNOW_CREATURES_QUERY,
+    fixed_resolution_characteristic_query_is_closed,
 )
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
 
@@ -34,6 +35,10 @@ def _supported_resolution_query(query):
 
 def _public_query(subject):
     normalized = " ".join(subject.casefold().split())
+    if normalized == "creatures with no counters on them":
+        return COUNTERLESS_CREATURES_QUERY, None
+    if normalized == "all nonsnow creatures":
+        return NONSNOW_CREATURES_QUERY, None
     opponent_only = normalized == "creatures target opponent controls"
     qualifier = None
     if opponent_only:

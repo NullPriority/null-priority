@@ -764,3 +764,314 @@ class ControlledFirstStrikeSetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
         self.check(game, recipient, (2, 1), True)
         self.replay(game, load=True)
+
+
+_CREATURE_SET_FORMATS = {
+    "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+    "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal", "legacy": "legal",
+    "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+    "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal", "predh": "not_legal",
+    "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal",
+    "tlr": "not_legal", "vintage": "legal",
+}
+_CREATURE_SET_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "ebdd2ac6-5159-4e71-9a12-3005c843686b", "name": "Hazardous Conditions",
+            "mana_cost": "{2}{B}{G}", "cmc": 4.0, "type_line": "Sorcery",
+            "oracle_text": "Creatures with no counters on them get -2/-2 until end of turn.",
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2020-11-12", "colors": ["B", "G"], "color_identity": ["B", "G"],
+            "keywords": [], "produced_mana": [], "faces": [], "legalities": _CREATURE_SET_FORMATS,
+        },
+        {
+            "oracle_id": "4d877c28-5276-4ea6-91c6-eeed890ca545", "name": "Dead of Winter",
+            "mana_cost": "{2}{B}", "cmc": 3.0, "type_line": "Sorcery",
+            "oracle_text": "All nonsnow creatures get -X/-X until end of turn, where X is the number of snow "
+                           "permanents you control.",
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2019-06-14", "colors": ["B"], "color_identity": ["B"],
+            "keywords": [], "produced_mana": [], "faces": [],
+            "legalities": {
+                **_CREATURE_SET_FORMATS, "brawl": "not_legal", "competitivebrawl": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "penny": "legal", "pioneer": "not_legal",
+                "timeless": "not_legal", "tlr": "legal",
+            },
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "ebdd2ac6-5159-4e71-9a12-3005c843686b", "published_at": "2016-09-20", "source": "wotc",
+            "comment": "Hazardous Conditions doesn't care what kind of counter a creature has on it. Whether "
+                       "+1/+1, -1/-1, charge, or fate, any kind of counter causes a creature to be "
+                       "unaffected.",
+        },
+        {
+            "oracle_id": "ebdd2ac6-5159-4e71-9a12-3005c843686b", "published_at": "2016-09-20", "source": "wotc",
+            "comment": "The set of creatures affected by Hazardous Conditions is determined as the spell "
+                       "resolves. Creatures that get a counter later in the turn will continue to get -2/-2. "
+                       "Creatures that enter the battlefield or lose their counters later in the turn and "
+                       "noncreature permanents that become creatures later in the turn won't get -2/-2.",
+        },
+        {
+            "oracle_id": "4d877c28-5276-4ea6-91c6-eeed890ca545", "published_at": "2019-06-14", "source": "wotc",
+            "comment": "Dead of Winter affects only creatures that aren’t snow creatures at the time it "
+                       "resolves. Creatures that enter the battlefield later in the turn won’t get -X/-X.",
+        },
+        {
+            "oracle_id": "4d877c28-5276-4ea6-91c6-eeed890ca545", "published_at": "2019-06-14", "source": "wotc",
+            "comment": "The value of X is determined only as Dead of Winter begins to resolve. It won’t "
+                       "change later in the turn if the number of snow permanents you control changes.",
+        },
+    ],
+}
+
+
+class ResolutionLockedCreaturePenaltyTests(InheritedNativeFixture, unittest.TestCase):
+    cleanup = SingularCharacteristicNativeTests.cleanup
+    _assert_stats = QualifiedCreatureSetActivationTests._assert_stats
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        source = folder / "creature-penalties.json"
+        source.write_text(json.dumps(_CREATURE_SET_FIXTURE), encoding="utf-8")
+        support = [
+            write_fixture_card_subset(fixtures, folder, filename + "-cards.json", names)
+            for filename, names in (
+                ("bound-static-declaration", {"Battlegrowth", "Vampire Hexmage", "Island"}),
+                ("landwalk-as-though", {"Swamp", "Snow-Covered Swamp"}),
+                ("additional-continuous-carriers", {"Hill Giant"}),
+                ("conditional-recipient", {"Mutavault"}),
+                ("activation-restriction-material", {"Memnite"}),
+                ("b11-w1", {"Karplusan Wolverine"}),
+            )
+        ]
+        path = folder / "creature-penalties.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", source, *support], path)
+        finish_bound_native_database(cls, path, deck_name="Resolution-time creature sets")
+
+    def test_untargeted_sets_and_one_declared_snow_count_require_their_own_authorities(self):
+        from quorune.characteristic_fragments import CharacteristicQuantityScope
+        from quorune.object_predicate import COUNTER_ABSENCE_QUERY_CAPABILITY, CounterAbsenceSpec
+        from quorune.query_effect_amount_model import (
+            DECLARED_AMOUNT_CAPABILITY, PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec,
+        )
+        from quorune.rules.fixed_resolution_characteristic_shapes import FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        for row in _CREATURE_SET_FIXTURE["cards"]:
+            with self.subTest(name=row["name"]):
+                oid = row["oracle_id"]
+                record = self.db.by_oracle_id(oid)
+                ir = compile_oracle_card(
+                    record, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual(row["oracle_text"], record.oracle_text[node.span.start:node.span.end])
+                self.assertIsNone(node.target_schema)
+                effect, = node.effects
+                self.assertEqual("modify_all_matching_permanents_until_end_of_turn", effect["op"])
+                query = ObjectQuerySpec.from_dict(effect["predicate"])
+                self.assertEqual((("battlefield",), ("creature",), None),
+                                 (query.zones, query.types_all, query.controller))
+                owners = [FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY]
+                if record.name == "Hazardous Conditions":
+                    self.assertEqual(CounterAbsenceSpec(None), query.state_predicate.counter_absence)
+                    self.assertEqual((-2, -2), (effect["power"], effect["toughness"]))
+                    owners.append(COUNTER_ABSENCE_QUERY_CAPABILITY)
+                else:
+                    self.assertEqual(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                                     excluded_supertypes=("snow",)), query)
+                    amount = PublicQueryAmountSpec.from_dict(effect["power"])
+                    self.assertEqual(amount, PublicQueryAmountSpec.from_dict(effect["toughness"]))
+                    self.assertEqual((2, -1), (amount.schema_version, amount.coefficient))
+                    self.assertTrue(amount.binding_id)
+                    self.assertEqual(CharacteristicQuantityScope.CONTROLLER_ZONE, amount.quantity.scope)
+                    self.assertEqual(("snow",), amount.quantity.query.supertypes_all)
+                    self.assertEqual(("battlefield",), amount.quantity.query.zones)
+                    self.assertFalse(amount.quantity.query.types_all)
+                    owners.extend((DECLARED_AMOUNT_CAPABILITY, PUBLIC_QUERY_AMOUNT_CAPABILITY))
+                bound, semantics = register_card(self.db, self.registry, record.name)
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                program, = semantics.programs_for_oracle(oid)
+                self.assertIsNone(program.target_schema)
+                for owner in owners:
+                    self.assert_shared_capability_required(oid, owner)
+                    self.assertIn(owner, program.capability_dependencies)
+                    deps = tuple(dep for dep in program.capability_dependencies if dep != owner)
+                    closure = self.registry.closure(deps, profile="commander_review").to_dict()
+                    denied = bind_semantic_program_runtime(
+                        replace(program, capability_dependencies=deps, capability_closure=closure),
+                        capability_registry=self.registry, profile="commander_review",
+                    )
+                    self.assertFalse(denied["strict"], denied)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + owner, denied["blockers"])
+
+    def test_named_counter_filters_combined_scopes_and_unbound_global_x_stay_closed(self):
+        from quorune.compiler.fixed_resolution_characteristic_queries import (
+            fixed_resolution_characteristic_query_is_closed,
+        )
+        from quorune.compiler.qualified_destruction_queries import creature_counter_absence_query
+
+        all_snow_excluded = ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), excluded_supertypes=("snow",),
+        )
+        for query in (creature_counter_absence_query(None), all_snow_excluded):
+            self.assertTrue(fixed_resolution_characteristic_query_is_closed(query, target_schema=None))
+            self.assertFalse(fixed_resolution_characteristic_query_is_closed(query, target_schema={"count": 1}))
+            self.assertFalse(fixed_resolution_characteristic_query_is_closed(
+                replace(query, controller="$controller"), target_schema=None,
+            ))
+        self.assertFalse(fixed_resolution_characteristic_query_is_closed(
+            creature_counter_absence_query("+1/+1"), target_schema=None,
+        ))
+        cases = (
+            ("Hazardous Conditions", "no counters", "no charge counters"),
+            ("Hazardous Conditions", "no counters", "no +1/+1 counters"),
+            ("Dead of Winter", ", where X is the number of snow permanents you control", ""),
+            ("Dead of Winter", "snow permanents you control", "cards in target player's hand that are red"),
+            ("Dead of Winter", "until end of turn", "until your next upkeep"),
+            ("Dead of Winter", "nonsnow creatures", "nonsnow creatures with unknown abilities"),
+        )
+        for name, old, new in cases:
+            with self.subTest(name=name, replacement=new):
+                card = self.db.lookup(name, fuzzy=False)
+                changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                ir = compile_oracle_card(
+                    changed, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+
+    def _lands(self, game, seat, *names):
+        return [self.add(game.engine, name, seat=seat, ref=f"penalty-{seat}-land-{i}")
+                for i, name in enumerate(names)]
+
+    def _reload(self, game):
+        loaded = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+        return loaded
+
+    def _announce(self, game, spell, lands, creature):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        action = self.action(game, "A", spell)
+        self.assertFalse(action.get("target_schema"))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": action["id"], "targets": [creature.ref], "pay": "auto",
+        })
+        self.assertFalse(any(game.state.cards[land.object_id].tapped for land in lands))
+        self.cast_for(game, "A", spell)
+        self.assertFalse(game.state.stack[-1].targets)
+        self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+
+    def _remove_counters(self, game, hexmage, card):
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (a for a in actions if a["id"].startswith(f"activate:{hexmage.ref}:"))
+        result = game.act("pilot:B", {"action_id": activation["id"], "targets": [card.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertFalse(game.state.cards[card.object_id].counters)
+
+    def test_any_kind_of_counter_protects_only_if_present_as_the_spell_resolves(self):
+        game = self.session(998090)
+        spell = self.add(game.engine, "Hazardous Conditions", zone="hand")
+        giant = self.add(game.engine, "Hill Giant")
+        stripped = self.add(game.engine, "Grizzly Bears", seat="B", ref="stripped")
+        stripped.counters["fate"] = 1
+        charged = self.add(game.engine, "Grizzly Bears", seat="C", ref="charged")
+        charged.counters["charge"] = 1
+        smaller = self.add(game.engine, "Grizzly Bears", seat="D", ref="smaller")
+        smaller.counters["-1/-1"] = 1
+        saved = self.add(game.engine, "Grizzly Bears", seat="C", ref="saved")
+        before, after = [self.add(game.engine, "Vampire Hexmage", seat="B", ref=f"hexmage-{i}") for i in (1, 2)]
+        after.counters["charge"] = 1
+        protect, grow = [self.add(game.engine, "Battlegrowth", seat="C", zone="hand", ref=f"growth-{i}")
+                         for i in (1, 2)]
+        late = self.add(game.engine, "Memnite", zone="hand")
+        vault = self.add(game.engine, "Mutavault", seat="D")
+        lands = self._lands(game, "A", "Forest", "Forest", "Swamp", "Swamp")
+        self._lands(game, "C", "Forest", "Forest")
+        self._lands(game, "D", "Island")
+        prepare_checkpoint(self, game, spell, before, after, protect, grow, late, vault)
+        self._announce(game, spell, lands, giant)
+        self._remove_counters(game, before, stripped)
+        self.cast_for(game, "C", protect, [saved.ref])
+        self.resolve_top(game)
+        self._assert_stats(game, (saved, (3, 3)), (stripped, (2, 2)), (giant, (3, 3)))
+        game = self._reload(game)
+        self.assertNotIn(grow.ref, json.dumps(game.packet("spectator", full=True)))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[stripped.object_id].zone)
+        self._assert_stats(game, (saved, (3, 3)), (charged, (2, 2)), (smaller, (1, 1)), (giant, (1, 1)))
+        self._remove_counters(game, after, charged)
+        self.cast_for(game, "C", grow, [giant.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[giant.object_id].counters["+1/+1"])
+        self.cast_for(game, "A", late)
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "D")
+        current = game.state.cards[vault.object_id]
+        self.assertNotIn("creature", game.engine._effective_type_parts(current)[0])
+        animate, = (a for a in game.engine._activated_abilities(current) if a.cost_text == "{1}")
+        result = game.act("pilot:D", {"action_id": f"activate:{current.ref}:{animate.ability_id}", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertIn("creature", game.engine._effective_type_parts(game.state.cards[vault.object_id])[0])
+        self._assert_stats(game, (giant, (2, 2)), (charged, (2, 2)), (late, (1, 1)), (vault, (2, 2)))
+        self.cleanup(game)
+        self._assert_stats(game, (giant, (4, 4)), (charged, (2, 2)), (late, (1, 1)))
+        self.assertNotIn("creature", game.engine._effective_type_parts(game.state.cards[vault.object_id])[0])
+        self._reload(game)
+
+    def test_only_own_snow_permanents_count_once_before_the_set_and_amount_are_locked(self):
+        for snow in (False, True):
+            with self.subTest(snow=snow):
+                game = self.session(998091 + snow)
+                spell = self.add(game.engine, "Dead of Winter", zone="hand")
+                giant = self.add(game.engine, "Hill Giant")
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                foreign = self.add(game.engine, "Karplusan Wolverine", seat="B", ref="foreign-snow")
+                late = self.add(game.engine, "Memnite", zone="hand")
+                lands = self._lands(game, "A", "Swamp", "Swamp", "Snow-Covered Swamp" if snow else "Swamp")
+                self._lands(game, "B", "Island", "Island", "Snow-Covered Swamp")
+                if snow:
+                    first, second = [self.add(game.engine, "Karplusan Wolverine", ref=f"snow-{i}") for i in (1, 2)]
+                    before, after = [self.add(game.engine, "Unsummon", seat="B", zone="hand", ref=f"bounce-{i}")
+                                     for i in (1, 2)]
+                prepare_checkpoint(self, game, spell, late)
+                self._announce(game, spell, lands, bear)
+                if snow:
+                    self.cast_for(game, "B", before, [first.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[first.object_id].zone)
+                    self.assertNotIn(after.ref, json.dumps(game.packet("pilot:A", full=True)))
+                game = self._reload(game)
+                self._assert_stats(game, (giant, (3, 3)), (bear, (2, 2)))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard" if snow else "battlefield", game.state.cards[bear.object_id].zone)
+                self._assert_stats(game, (foreign, (1, 1)), (giant, (1, 1) if snow else (3, 3)))
+                if snow:
+                    self._assert_stats(game, (second, (1, 1)))
+                    self.cast_for(game, "B", after, [second.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("hand", game.state.cards[second.object_id].zone)
+                else:
+                    self._assert_stats(game, (bear, (2, 2)))
+                self.cast_for(game, "A", late)
+                self.assertIsNone(self.resolve(game))
+                game = self._reload(game)
+                self._assert_stats(game, (late, (1, 1)), (giant, (1, 1) if snow else (3, 3)))
+                self.cleanup(game)
+                self._assert_stats(game, (late, (1, 1)), (giant, (3, 3)), (foreign, (1, 1)))
+                self._reload(game)

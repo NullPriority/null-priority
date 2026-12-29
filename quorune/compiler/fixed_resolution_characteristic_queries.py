@@ -8,8 +8,13 @@ from dataclasses import fields,replace
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from .descriptor_template_common import player_target_schema
+from .qualified_destruction_queries import creature_counter_absence_query
 
 
+COUNTERLESS_CREATURES_QUERY = creature_counter_absence_query(None)
+NONSNOW_CREATURES_QUERY = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), excluded_supertypes=("snow",),
+)
 CONTROLLED_FLYING_CREATURES_QUERY = ObjectQuerySpec(
     zones=("battlefield",), controller="$controller", types_all=("creature",), keywords_all=("flying",),
 )
@@ -80,6 +85,10 @@ def fixed_resolution_characteristic_query_is_closed(
 ) -> bool:
     """Validate one shared controlled or public resolution-time set."""
 
+    if query.state_predicate is not None and query.state_predicate.counter_absence is not None:
+        return target_schema is None and query == COUNTERLESS_CREATURES_QUERY
+    if "snow" in query.excluded_supertypes:
+        return target_schema is None and query == NONSNOW_CREATURES_QUERY
     if query in (CONTROLLED_TREEFOLK_AND_FORESTS_QUERY, OTHER_ATTACKING_CONTROLLED_FLYING_CREATURES_QUERY):
         return target_schema is None
     if query.any_of:
