@@ -55,6 +55,8 @@ def record_damage_turn_history(
         ),
         amount=event.dealt_amount,
     )
+    from .rules.end_step_combat_name_life_loss import record_combat_damage_source_name
+    record_combat_damage_source_name(host, event)
 
 
 def red_noncombat_damage(state, controller):

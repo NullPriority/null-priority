@@ -382,6 +382,7 @@ def _zone_move_counter_and_return_resolvers():
     from ..rules.tap_any_number_creatures_gain_life import tap_any_number_creatures_gain_life_runtime_dependencies
     from ..rules.exile_self_and_nonflying_attacker import exile_self_and_nonflying_attacker_program_dependencies
     from ..rules.end_step_damaged_opponent_counter import register_end_step_damaged_opponent_counter_capabilities
+    from ..rules.end_step_combat_name_life_loss import register_end_step_combat_name_life_loss_capabilities
     from ..rules.opponent_choose_lone_blocker import opponent_choose_lone_blocker_program_dependencies
     from ..rules.search_opp_lib_onto_bf import search_opp_lib_onto_bf_runtime_dependencies
     from ..rules.search_lib_any_number_exile import search_lib_any_number_exile_runtime_dependencies
@@ -502,6 +503,7 @@ def _zone_move_counter_and_return_resolvers():
         (tap_any_number_creatures_gain_life_runtime_dependencies, 'tap_any_number_creatures_gain_life'),
         (exile_self_and_nonflying_attacker_program_dependencies, 'exile_self_and_nonflying_attacker'),
         (register_end_step_damaged_opponent_counter_capabilities, 'end_step_damaged_opponent_counter'),
+        (register_end_step_combat_name_life_loss_capabilities, 'end_step_combat_name_life_loss'),
         (opponent_choose_lone_blocker_program_dependencies, 'opponent_choose_lone_blocker'),
         (search_opp_lib_onto_bf_runtime_dependencies, 'search_opp_lib_onto_bf'),
         (search_lib_any_number_exile_runtime_dependencies, 'search_lib_any_number_exile'),

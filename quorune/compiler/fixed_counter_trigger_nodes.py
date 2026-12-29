@@ -1226,6 +1226,13 @@ def _early_trigger_node(*, material_line, **kwargs):
     if "at the beginning of your upkeep, each player mills three cards" in folded and "exile a creature card from among the cards milled this way" in folded and "becomes a copy of that card, except it has this ability" in folded:
         if node := _upkeep_each_mill_exile_copy_node(material_line=material_line, **kwargs):
             return node
+    if "at the beginning of your end step, each opponent dealt combat damage this game by a creature named" in folded:
+        from .end_step_combat_name_life_loss_templates import end_step_combat_name_life_loss_node
+        if node := end_step_combat_name_life_loss_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
     if "at the beginning of each end step, if" in folded and "dealt damage to an opponent this turn" in folded:
         from .end_step_damaged_opponent_counter_templates import end_step_damaged_opponent_counter_node
         if node := end_step_damaged_opponent_counter_node(

@@ -168,6 +168,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "upkeep_destroy_least_power_self_sac",
                 "upkeep_counter_set_pt_keyword",
                 "upkeep_each_mill_exile_copy",
+                "each_opponent_damaged_this_game_by_name_loses_life_gained_this_turn",
                 "exile_self_and_nonflying_attacker",
                 "put_self_counter_if_damaged_opponent_this_turn",
                 "search_opp_lib_onto_bf",

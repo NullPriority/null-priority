@@ -176,6 +176,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         SHADOW_KIN_MECHANIC as SKMC_MECH,
     )
     from .exile_self_and_nonflying_attacker import DEPENDENCIES as ESN_DEPS, MECHANIC as ESN_MECH
+    from .end_step_combat_name_life_loss import DEPENDENCIES as ECN_DEPS, MECHANIC as ECN_MECH
     from .end_step_damaged_opponent_counter import DEPENDENCIES as EDC_DEPS, MECHANIC as EDC_MECH
     from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
     from .search_opp_lib_onto_bf import DEPENDENCIES as SOLB_DEPS, MECHANIC as SOLB_MECH
@@ -200,6 +201,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (UCPK_DEPS, UCPK_MECH),
         (SKMC_DEPS, SKMC_MECH),
         (ESN_DEPS, ESN_MECH),
+        (ECN_DEPS, ECN_MECH),
         (EDC_DEPS, EDC_MECH),
         (OCLB_DEPS, OCLB_MECH),
         (SOLB_DEPS, SOLB_MECH),

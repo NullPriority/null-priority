@@ -1896,6 +1896,16 @@ HANDLERS = {
         reason=reason,
         replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
     ),
+    'each_opponent_damaged_this_game_by_name_loses_life_gained_this_turn': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.end_step_combat_name_life_loss', fromlist=('EndStepCombatNameLifeLossSpec', 'resolve_end_step_combat_name_life_loss'),
+    ).resolve_end_step_combat_name_life_loss(
+        host,
+        controller=actor,
+        spec=__import__('quorune.rules.end_step_combat_name_life_loss', fromlist=('EndStepCombatNameLifeLossSpec',)).EndStepCombatNameLifeLossSpec.from_dict(
+            effect['end_step_combat_name_life_loss']
+        ),
+        reason=reason,
+    ),
     'etb_each_opponent_party_drain': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_each_opponent_effect', fromlist=('resolve_etb_party_drain',),
     ).resolve_etb_party_drain(

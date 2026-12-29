@@ -1215,6 +1215,11 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as EXILE_NONFLYING_MECH,
         exile_self_and_nonflying_attacker_node_capabilities,
     )
+    from .end_step_combat_name_life_loss import (
+        DEPENDENCIES as END_STEP_COMBAT_NAME_LIFE_LOSS_DEPS,
+        MECHANIC as END_STEP_COMBAT_NAME_LIFE_LOSS_MECH,
+        validate_effect_dict as validate_end_step_combat_name_life_loss_effect,
+    )
     from .end_step_damaged_opponent_counter import (
         DEPENDENCIES as END_STEP_DMG_CTR_DEPS,
         MECHANIC as END_STEP_DMG_CTR_MECH,
@@ -1310,6 +1315,14 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         return exile_self_and_nonflying_attacker_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
         )
+    if END_STEP_COMBAT_NAME_LIFE_LOSS_MECH in mechanics:
+        if cost_schema is not None or target_schema is not None or len(effects) != 1:
+            return ()
+        try:
+            validate_end_step_combat_name_life_loss_effect(effects[0])
+            return END_STEP_COMBAT_NAME_LIFE_LOSS_DEPS
+        except (TypeError, ValueError, KeyError):
+            return ()
     if END_STEP_DMG_CTR_MECH in mechanics:
         if cost_schema is not None or target_schema is not None or len(effects) != 1:
             return ()

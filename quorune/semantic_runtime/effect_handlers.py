@@ -773,6 +773,12 @@ def _domain_capabilities(operation):
             "trigger.placement.apnap",
             "counter.producer.fixed_effect",
         )
+    if operation == "each_opponent_damaged_this_game_by_name_loses_life_gained_this_turn":
+        return (
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "life.change.effect",
+        )
     if operation == "opponent_choose_lone_blocker":
         return (
             "continuous.resolution.declaration_rules_until_end_of_turn",

@@ -5,11 +5,12 @@ Target cards:
 - Leyline of Lifeforce (997478aa-b790-4269-a626-abf0cb30fea0) [already wired]
 - Leyline of Combustion (49a5c149-5067-4840-8385-c2989d7e5a34) [neutral template + hub patch pending]
 - Leyline of Resonance (f69574dd-097f-4908-9cab-344b0eb39c62) [neutral template + hub patch pending]
-- Leyline of Singularity (bc9f159b-984d-4b9f-8904-b38b5cb79636) [Layer-4 handler + hub/cap/fixture pending]
+- Leyline of Singularity (bc9f159b-984d-4b9f-8904-b38b5cb79636) [wired via continuous.characteristics.fixed-public-setting.v1, 0 new caps]
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -299,6 +300,134 @@ class LeylineOpeningHandEnterE2ETests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.temp = tempfile.TemporaryDirectory()
+        singularity_fixture = Path(cls.temp.name) / "leyline-singularity-cards.json"
+        singularity_fixture.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "fixture_kind": "leyline_singularity_pinned_records",
+                    "source": "Pinned catalog records and official rulings for Leyline of Singularity tests.",
+                    "cards": [
+                        {
+                            "oracle_id": "bc9f159b-984d-4b9f-8904-b38b5cb79636",
+                            "name": "Leyline of Singularity",
+                            "mana_cost": "{2}{U}{U}",
+                            "cmc": 4.0,
+                            "type_line": "Enchantment",
+                            "oracle_text": (
+                                "If this card is in your opening hand, you may begin the game with it on the battlefield.\n"
+                                "All nonland permanents are legendary."
+                            ),
+                            "power": None,
+                            "toughness": None,
+                            "loyalty": None,
+                            "defense": None,
+                            "colors": ["U"],
+                            "color_identity": ["U"],
+                            "keywords": [],
+                            "produced_mana": [],
+                            "layout": "normal",
+                            "released_at": "2006-02-03",
+                            "legalities": {
+                                "alchemy": "not_legal",
+                                "brawl": "not_legal",
+                                "commander": "legal",
+                                "competitivebrawl": "not_legal",
+                                "duel": "legal",
+                                "future": "not_legal",
+                                "gladiator": "not_legal",
+                                "historic": "not_legal",
+                                "legacy": "legal",
+                                "modern": "legal",
+                                "oathbreaker": "legal",
+                                "oldschool": "not_legal",
+                                "pauper": "not_legal",
+                                "paupercommander": "not_legal",
+                                "penny": "legal",
+                                "pioneer": "not_legal",
+                                "predh": "legal",
+                                "premodern": "not_legal",
+                                "standard": "not_legal",
+                                "standardbrawl": "not_legal",
+                                "timeless": "not_legal",
+                                "tlr": "not_legal",
+                                "vintage": "legal",
+                            },
+                        },
+                        {
+                            "oracle_id": "2fcc69ff-8ab5-4e14-afe3-db892049a872",
+                            "name": "Boreal Druid",
+                            "mana_cost": "{G}",
+                            "cmc": 1.0,
+                            "type_line": "Snow Creature \u2014 Elf Druid",
+                            "oracle_text": "{T}: Add {C}.",
+                            "power": "1",
+                            "toughness": "1",
+                            "loyalty": None,
+                            "defense": None,
+                            "colors": ["G"],
+                            "color_identity": ["G"],
+                            "keywords": [],
+                            "produced_mana": ["C"],
+                            "layout": "normal",
+                            "released_at": "2006-07-21",
+                            "legalities": {
+                                "alchemy": "not_legal",
+                                "brawl": "not_legal",
+                                "commander": "legal",
+                                "competitivebrawl": "not_legal",
+                                "duel": "legal",
+                                "future": "not_legal",
+                                "gladiator": "not_legal",
+                                "historic": "not_legal",
+                                "legacy": "legal",
+                                "modern": "legal",
+                                "oathbreaker": "legal",
+                                "oldschool": "not_legal",
+                                "pauper": "legal",
+                                "paupercommander": "legal",
+                                "penny": "not_legal",
+                                "pioneer": "not_legal",
+                                "predh": "legal",
+                                "premodern": "not_legal",
+                                "standard": "not_legal",
+                                "standardbrawl": "not_legal",
+                                "timeless": "not_legal",
+                                "tlr": "legal",
+                                "vintage": "legal",
+                            },
+                        },
+                    ],
+                    "rulings": [
+                        {
+                            "oracle_id": "bc9f159b-984d-4b9f-8904-b38b5cb79636",
+                            "published_at": "2006-02-01",
+                            "source": "wotc",
+                            "comment": "Adding a supertype doesn't overwrite other supertypes. Each nonland permanent will be legendary in addition to its other supertypes.",
+                        },
+                        {
+                            "oracle_id": "bc9f159b-984d-4b9f-8904-b38b5cb79636",
+                            "published_at": "2013-07-01",
+                            "source": "wotc",
+                            "comment": "If the game starts with more than one Leyline of Singularity under a single player's control, all but one of them will be put into their owners' graveyards right after the upkeep of the first turn starts. If the game started with multiple copies of any other Leylines under a single player's control, that player will also put all but one of them into their graveyard at that time.",
+                        },
+                        {
+                            "oracle_id": "bc9f159b-984d-4b9f-8904-b38b5cb79636",
+                            "published_at": "2013-07-01",
+                            "source": "wotc",
+                            "comment": "The \"legend rule\" says that if a player controls two or more legendary permanents with the same name, that player chooses one of them and the rest are put into their owners' graveyards. Notably, if you control Leyline of Singularity and two or more creature tokens with the same name, only one of the tokens will be allowed to remain on the battlefield.",
+                        },
+                        {
+                            "oracle_id": "bc9f159b-984d-4b9f-8904-b38b5cb79636",
+                            "published_at": "2021-03-19",
+                            "source": "wotc",
+                            "comment": "A player's \"opening hand\" is the hand of cards the player has after all players have taken mulligans. If players have any cards in hand that allow actions to be taken with them from a player's opening hand, the starting player takes all such actions first in any order, followed by each other player in turn order. Then the first turn begins.",
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
         db_path = Path(cls.temp.name) / "leyline-opening-hand.sqlite3"
         build_fixture_database(
             [
@@ -308,6 +437,7 @@ class LeylineOpeningHandEnterE2ETests(unittest.TestCase):
                 ROOT / "tests/fixtures/event-player-fixed-damage-cards.json",
                 ROOT / "tests/fixtures/event-spell-copy-cards.json",
                 ROOT / "tests/fixtures/mandatory-single-stack-target-change-cards.json",
+                singularity_fixture,
             ],
             db_path,
         )
@@ -814,6 +944,220 @@ class LeylineOpeningHandEnterE2ETests(unittest.TestCase):
         self.assertEqual(len(session.state.stack), 1)
         self.assertEqual(session.state.stack[0].kind, "spell")
         self._resolve_all(session)
+        assert_replay_hash_match(self, self, session)
+
+    def test_leyline_opening_hand_enter_singularity_e2e_catalog_action(self) -> None:
+        singularity = require_catalog_card(self, self.db, "Leyline of Singularity")
+        self.assertEqual(singularity.oracle_id, "bc9f159b-984d-4b9f-8904-b38b5cb79636")
+        for profile in ("commander_duel", "commander_review", "traditional"):
+            s_ir = compile_oracle_card(
+                singularity,
+                capability_registry=self.registry,
+                capability_profile=profile,
+            )
+            self.assertEqual(s_ir.status, "exact", f"{profile}: {s_ir.material_residuals}")
+            self.assertEqual(s_ir.material_residuals, ())
+
+        sentinel = make_unique_sentinel("leyline-opening-hand-enter", "singularity")
+        session = self._opening_session(84301130, {"A": ["Leyline of Singularity"]})
+        card = self._hand_card(session, "Leyline of Singularity", "A")
+        card.ref = sentinel
+        self._keep_all(session)
+
+        # Pre-turn-1 opening.hand window + privacy + negative rollback controls.
+        self.assertFalse(session.state.started)
+        self.assertEqual(session.state.pending_decision.kind, "opening.hand")
+        self.assertEqual(list(session.state.pending_decision.actors), ["A"])
+        assert_sentinel_hidden(self, session, sentinel, ("pilot:B", "pilot:C", "pilot:D"))
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:B", {"action_id": "choose", "choices": {"refs": [sentinel]}}),
+        )
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:A", {"action_id": "choose", "choices": {"refs": [sentinel, sentinel]}}),
+        )
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:A", {"action_id": "choose", "choices": {"refs": ["unknown-ref"]}}),
+        )
+
+        # Traverse unmodified legal offer -> battlefield before turn 1.
+        packet_a = session.packet("pilot:A", full=True)
+        choose_action = _opening_legal_action(packet_a, action_id="choose")
+        self.assertIsNotNone(choose_action)
+        res = session.act("pilot:A", {"action_id": "choose", "choices": {"refs": [sentinel]}})
+        self.assertTrue(res.ok, res.summary)
+        self.assertEqual(session.state.cards[card.object_id].zone, "battlefield")
+        self.assertTrue(session.state.started)
+        self.assertEqual(session.state.turn_sequence, 1)
+        assert_replay_hash_match(self, self, session)
+
+        # Advance to main phase; stage lands, snow creature, same-name bears across controllers, removal, and sentinel.
+        self._advance_to_main(session)
+        plains1 = self._add_catalog_card(session, "Generic Bound Plains", seat="A", zone="battlefield", ref="los-plains-a1")
+        plains2 = self._add_catalog_card(session, "Generic Bound Plains", seat="A", zone="battlefield", ref="los-plains-a2")
+        druid = self._add_catalog_card(session, "Boreal Druid", seat="A", zone="battlefield", ref="los-druid-a1")
+        b1 = self._add_catalog_card(session, "Grizzly Bears", seat="A", zone="battlefield", ref="los-bears-a1")
+        b_opp = self._add_catalog_card(session, "Grizzly Bears", seat="B", zone="battlefield", ref="los-bears-b1")
+        disenchant = self._add_catalog_card(session, "Disenchant", seat="A", zone="hand", ref="los-disenchant-a1")
+        hidden_c = self._add_catalog_card(session, "Grizzly Bears", seat="C", zone="hand", ref="sentinel-los-c-hand-4b81f2a7")
+        hidden_c.known_to = ["C"]
+        session.state.players["A"].mana_pool.update({"W": 1, "C": 1})
+        session.engine.permissions.invalidate_current()
+        session.engine.state.pending_decision = None
+        session.engine._grant_priority("A")
+        session.engine.pump()
+
+        # Lands stay nonlegendary (no legend rule conflict).
+        for land in (plains1, plains2):
+            _types, _subtypes, supertypes = session.engine._effective_type_parts(land)
+            self.assertNotIn("legendary", supertypes)
+        # 2006-02-01 ruling: adding legendary preserves existing Snow supertype.
+        _d_types, _d_subtypes, druid_supertypes = session.engine._effective_type_parts(druid)
+        self.assertIn("snow", druid_supertypes)
+        self.assertIn("legendary", druid_supertypes)
+        # Leyline itself and both players' Grizzly Bears are legendary; different controllers do not conflict.
+        live_ley = session.state.cards[card.object_id]
+        for perm in (live_ley, b1, b_opp):
+            _p_types, _p_subtypes, p_supertypes = session.engine._effective_type_parts(perm)
+            self.assertIn("legendary", p_supertypes)
+        self.assertEqual(session.state.pending_decision.kind, "priority")
+        assert_sentinel_hidden(self, session, hidden_c.ref, ("pilot:A", "pilot:B", "pilot:D"))
+
+        # Add a second Grizzly Bears for seat A -> CR 704.5j legend rule decision!
+        b2 = self._add_catalog_card(session, "Grizzly Bears", seat="A", zone="battlefield", ref="los-bears-a2")
+        session.engine.permissions.invalidate_current()
+        session.engine.state.pending_decision = None
+        session.engine._grant_priority("A")
+        session.engine.pump()
+        self.assertEqual(session.state.pending_decision.kind, "state.legend")
+        self.assertEqual(list(session.state.pending_decision.actors), ["A"])
+        offered = set(session.state.pending_decision.payload_by_actor["A"]["keep_one"])
+        self.assertEqual(offered, {b1.ref, b2.ref})
+
+        # Negative rollback controls: wrong seat and opponent's Grizzly Bears ref leave hash unchanged.
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:B", {"action_id": "choose", "card": b1.ref}),
+        )
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:A", {"action_id": "choose", "card": b_opp.ref}),
+        )
+
+        # Keep b1 -> b2 goes to graveyard, b1 and b_opp remain on battlefield.
+        keep_res = session.act("pilot:A", {"action_id": "choose", "card": b1.ref})
+        self.assertTrue(keep_res.ok, keep_res.summary)
+        self.assertEqual(session.state.cards[b1.object_id].zone, "battlefield")
+        self.assertEqual(session.state.cards[b2.object_id].zone, "graveyard")
+        self.assertEqual(session.state.cards[b_opp.object_id].zone, "battlefield")
+        self.assertEqual(session.state.pending_decision.kind, "priority")
+        assert_replay_hash_match(self, self, session)
+
+        # Destroy Leyline of Singularity via real Disenchant offer -> legendary disappears, Snow stays.
+        a_packet = session.packet("pilot:A", full=True)
+        self.assertIsNotNone(find_legal_action(a_packet, action_id=f"cast:{disenchant.ref}"))
+        cast_res = session.act(
+            "pilot:A",
+            {"action_id": f"cast:{disenchant.ref}", "targets": [card.ref], "pay": "auto"},
+        )
+        self.assertTrue(cast_res.ok, cast_res.summary)
+        self._resolve_all(session)
+        self.assertEqual(session.state.cards[card.object_id].zone, "graveyard")
+        _b_types, _b_subtypes, b1_after = session.engine._effective_type_parts(b1)
+        _d_types, _d_subtypes, druid_after = session.engine._effective_type_parts(druid)
+        self.assertNotIn("legendary", b1_after)
+        self.assertNotIn("legendary", druid_after)
+        self.assertIn("snow", druid_after)
+        assert_sentinel_hidden(self, session, hidden_c.ref, ("pilot:A", "pilot:B", "pilot:D"))
+        assert_replay_hash_match(self, self, session)
+
+    def test_leyline_opening_hand_enter_singularity_multi_opening_and_tokens_e2e(self) -> None:
+        session = self._opening_session(84301131, {"A": ["Leyline of Singularity", "Leyline of Singularity"]})
+        opening_leys = [
+            session.state.cards[oid]
+            for oid in session.state.players["A"].zones["hand"]
+            if session.state.cards[oid].printed_name == "Leyline of Singularity"
+        ]
+        self.assertEqual(len(opening_leys), 2)
+        opening_refs = [c.ref for c in opening_leys]
+        self._keep_all(session)
+
+        self.assertFalse(session.state.started)
+        self.assertEqual(session.state.pending_decision.kind, "opening.hand")
+        for ref in opening_refs:
+            assert_sentinel_hidden(self, session, ref, ("pilot:B", "pilot:C", "pilot:D"))
+
+        packet_a = session.packet("pilot:A", full=True)
+        self.assertIsNotNone(_opening_legal_action(packet_a, action_id="choose"))
+        res1 = session.act("pilot:A", {"action_id": "choose", "choices": {"refs": [opening_refs[0]]}})
+        self.assertTrue(res1.ok, res1.summary)
+        self.assertFalse(session.state.started)
+        self.assertEqual(session.state.pending_decision.kind, "opening.hand")
+        packet_a2 = session.packet("pilot:A", full=True)
+        self.assertIsNotNone(_opening_legal_action(packet_a2, action_id="choose"))
+        res2 = session.act("pilot:A", {"action_id": "choose", "choices": {"refs": [opening_refs[1]]}})
+        self.assertTrue(res2.ok, res2.summary)
+
+        # 2013-07-01 ruling: both enter before turn 1; legend rule triggers right after upkeep starts.
+        self.assertTrue(session.state.started)
+        self.assertEqual((session.state.active_player, session.state.step), ("A", "upkeep"))
+        self.assertEqual(session.state.pending_decision.kind, "state.legend")
+        self.assertEqual(list(session.state.pending_decision.actors), ["A"])
+        self.assertEqual(
+            set(session.state.pending_decision.payload_by_actor["A"]["keep_one"]),
+            set(opening_refs),
+        )
+        keep_ley = opening_leys[0]
+        drop_ley = opening_leys[1]
+        assert_rollback_unchanged(
+            self,
+            session,
+            lambda: session.act("pilot:B", {"action_id": "choose", "card": keep_ley.ref}),
+        )
+        l_res = session.act("pilot:A", {"action_id": "choose", "card": keep_ley.ref})
+        self.assertTrue(l_res.ok, l_res.summary)
+        self.assertEqual(session.state.cards[keep_ley.object_id].zone, "battlefield")
+        self.assertEqual(session.state.cards[drop_ley.object_id].zone, "graveyard")
+        assert_replay_hash_match(self, self, session)
+
+        # 2013-07-01 ruling: two creature tokens with the same name trigger CR 704.5j legend rule.
+        self._advance_to_main(session)
+        tok1_ref, = session.engine.create_token(
+            "A",
+            name="Bear Cub",
+            characteristics={"type_line": "Token Creature \u2014 Bear", "power": "2", "toughness": "2", "colors": ["G"]},
+            reason="Leyline of Singularity token legend-rule ruling test",
+        )
+        tok2_ref, = session.engine.create_token(
+            "A",
+            name="Bear Cub",
+            characteristics={"type_line": "Token Creature \u2014 Bear", "power": "2", "toughness": "2", "colors": ["G"]},
+            reason="Leyline of Singularity token legend-rule ruling test",
+        )
+        session.engine.permissions.invalidate_current()
+        session.engine.state.pending_decision = None
+        session.engine._grant_priority("A")
+        session.engine.pump()
+        self.assertEqual(session.state.pending_decision.kind, "state.legend")
+        self.assertEqual(
+            set(session.state.pending_decision.payload_by_actor["A"]["keep_one"]),
+            {tok1_ref, tok2_ref},
+        )
+        t_res = session.act("pilot:A", {"action_id": "choose", "card": tok1_ref})
+        self.assertTrue(t_res.ok, t_res.summary)
+        battlefield_cubs = [
+            oid for oid in session.state.players["A"].zones["battlefield"]
+            if session.state.cards[oid].printed_name == "Bear Cub"
+        ]
+        self.assertEqual(len(battlefield_cubs), 1)
+        self.assertEqual(session.state.cards[battlefield_cubs[0]].ref, tok1_ref)
         assert_replay_hash_match(self, self, session)
 
 

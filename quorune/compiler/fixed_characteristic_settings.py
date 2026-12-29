@@ -360,8 +360,8 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
         predicate = ObjectQuerySpec(zones=("battlefield",), types_all=() if kind == "permanent" else (kind,))
         target = {"kind": "attached", "controller": None, "predicate": predicate.to_dict(), "exclude_source": False}
     else:
-        distributive=re.fullmatch(r'Each (?P<quality>nonland )?permanent(?P<controller> you control| your opponents control)?',subject,re.I)
-        query_subject=((distributive['quality'] or '')+'permanents'+(distributive['controller'] or '')) if distributive is not None else subject
+        distributive=re.fullmatch(r'(?:Each (?P<quality>nonland )?permanent|All (?P<all_quality>nonland )?permanents)(?P<controller> you control| your opponents control)?',subject,re.I)
+        query_subject=((distributive['quality'] or distributive['all_quality'] or '')+'permanents'+(distributive['controller'] or '')) if distributive is not None else subject
         parsed = fixed_characteristic_battlefield_query_subject(query_subject)
         if parsed is None:
             return None

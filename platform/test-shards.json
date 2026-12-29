@@ -3020,6 +3020,7 @@
       "test_hand_artifact_reveal_mana",
       "test_hand_exile_mana_source",
       "test_hand_graveyard_library_reset",
+      "test_haunt_creature_triggers_e2e",
       "test_hybrid_warp",
       "test_impl241_12",
       "test_impl241_35",
