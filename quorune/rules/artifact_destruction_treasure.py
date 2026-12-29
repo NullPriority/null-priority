@@ -60,6 +60,7 @@ def uses_artifact_destruction_treasure(value):
     from .destroy_nonbasic_land_damage import uses_destroy_nonbasic_land_damage
     from .destroy_other_died_draw import uses_destroy_other_died_draw
     from .destroy_subtype_toughness_life import uses_destroy_subtype_toughness_life
+    from .destruction_result_model import uses_conditional_subtype_exile
     from .nonbasic_land_source_untap import uses_nonbasic_land_source_untap
     from .target_controller_library_reveal import uses_target_controller_library_reveal
 
@@ -69,6 +70,7 @@ def uses_artifact_destruction_treasure(value):
             and not uses_destroy_nonbasic_land_damage(value)
             and not uses_destroy_other_died_draw(value)
             and not uses_destroy_subtype_toughness_life(value)
+            and not uses_conditional_subtype_exile(value)
             and not uses_target_controller_library_reveal(value))
 
 

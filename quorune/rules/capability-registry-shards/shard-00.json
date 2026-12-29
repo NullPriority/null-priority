@@ -82025,6 +82025,92 @@
         "commander_review"
       ],
       "version": 10
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other recipients, subtype replacement, other zones, duplicate or unlinked choices, and unrepresented printed siblings"
+        ],
+        "inputs": [
+          "an intact same-face plain entry choice and exact self subtype addition",
+          "entering creature and its prospective current creature types",
+          "retained canonical subtype and current source incarnation"
+        ],
+        "outputs": [
+          "one controller-authorized designation through ordinary replacement processing",
+          "prospective creature subtype for subsequent entry replacements",
+          "one additive live subtype while the source applies and exact saved replay"
+        ],
+        "summary": "One linked creature-type entry designation adds the selected subtype to the prospective source creature, then applies the same retained subtype to that live source incarnation in layer four."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Both exact descriptors require the independent self subtype capability. Without a linked, complete source the old entry guard remains.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.self_chosen_creature_type_addition",
+      "implementation_components": [
+        "quorune.compiler.entry_designation_templates._compose_self_chosen_subtype_entry",
+        "quorune.semantic_runtime.cross_zone_type_additions.SelfChosenCreatureSubtypeHandler",
+        "quorune.semantic_runtime.entry_designations.SelfChosenSubtypeEntryHandler",
+        "quorune.replacement.application._apply_sequence_operation",
+        "quorune.card_programs.reviewed_overlay.shadowed_reviewed_self_chosen_subtype_keys"
+      ],
+      "implementation_mutation_rationale": "Explicit omission and genuine withdrawal restore unsupported entry authority for both originals, while the ordinary Warrior result retains its original owner.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "multiplayer_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "negative_tests": [
+        "test_unrepresented_sibling_and_unlinked_or_duplicate_choices_still_fail_closed",
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce"
+      ],
+      "official_rules": [
+        "205.1b",
+        "205.3d",
+        "205.3m",
+        "400.7",
+        "607.2d",
+        "611.3b",
+        "613.1d",
+        "614.12",
+        "614.12a",
+        "616.1"
+      ],
+      "positive_tests": [
+        "test_both_originals_bind_the_exact_prospective_and_live_type_owners",
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "privacy_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "replay_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

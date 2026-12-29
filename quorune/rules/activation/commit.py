@@ -240,6 +240,14 @@ def _revalidate_activation(
         quoted_life = details.get(ACTIVATION_COMMANDER_LIFE_FIELD)
         if not current_life_price or type(quoted_life) is not int or quoted_life != current_life_price[ACTIVATION_COMMANDER_LIFE_FIELD]:
             raise ActivationProposalError("Commander-identity life price changed after proposal", reason="stale_commander_life_price")
+    from .fractional_life_cost import ACTIVATION_FRACTIONAL_LIFE_PROPOSAL_FIELD, fractional_life_details
+
+    current_frac_life = fractional_life_details(host, proposal.seat, ability)
+    if current_frac_life or ACTIVATION_FRACTIONAL_LIFE_PROPOSAL_FIELD in details:
+        quoted_frac_life = details.get(ACTIVATION_FRACTIONAL_LIFE_PROPOSAL_FIELD)
+        if (not current_frac_life or type(quoted_frac_life) is not int
+                or quoted_frac_life != current_frac_life[ACTIVATION_FRACTIONAL_LIFE_PROPOSAL_FIELD]):
+            raise ActivationProposalError("Fractional life price changed after proposal", reason="stale_fractional_life_price")
     if ability.variable_colored_reveal_price is not None:
         from .variable_colored_reveal import revalidate_variable_colored_reveal_payment
 
@@ -415,9 +423,9 @@ def _commit_resource_costs(
             raise ActivationProposalError(
                 str(exc), reason="loyalty_cost_placement"
             ) from exc
-    from .commander_identity_life import activation_life_from_proposal
+    from .fractional_life_cost import activation_life_payment_from_proposal
 
-    life_payment = activation_life_from_proposal(ability, proposal.details) + (
+    life_payment = activation_life_payment_from_proposal(ability, proposal.details) + (
         mana_option.life_payment if mana_option is not None else 0
     )
     if life_payment:
@@ -1282,7 +1290,7 @@ def _publish_activation_stack_placement(host, proposal, source, ability, item, *
 
 def _log_committed_activation(host, proposal, source, item, ability, *, origin,
                               spent, activations, paid_objects, mana_option):
-    from .commander_identity_life import activation_life_from_proposal
+    from .fractional_life_cost import activation_life_payment_from_proposal
     from ..activation_counter_cost import committed_counter_cost_log
 
     from copy import deepcopy
@@ -1310,7 +1318,7 @@ def _log_committed_activation(host, proposal, source, item, ability, *, origin,
             ],
             "targets": list(item.targets),
             "modes": list(item.modes),
-            "life_paid": activation_life_from_proposal(ability, proposal.details) + (
+            "life_paid": activation_life_payment_from_proposal(ability, proposal.details) + (
                 mana_option.life_payment if mana_option is not None else 0
             ),
             **({"tickets_paid": ability.ticket_payment} if getattr(ability, "ticket_payment", 0) else {}),

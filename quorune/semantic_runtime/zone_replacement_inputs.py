@@ -411,11 +411,17 @@ def source_zone_replacement_context(host, source, descriptor):
     from ..qualified_entry_state_model import EntryStateSourceSnapshot, QUALIFIED_ENTRY_STATE_HANDLER
     from ..external_entry_counter_model import EXTERNAL_ENTRY_COUNTER_HANDLER_IDS
     from ..rules.external_entry_counters import snapshot_external_entry_counter_source
+    from ..rules.damage_death_exile import (
+        STATIC_SOURCE_DAMAGE_DEATH_EXILE_HANDLER,
+        snapshot_static_source_damage_death_exile_context,
+    )
     from ..rules.linked_graveyard_play import REPLACEMENT_HANDLER
     from ..rules.linked_death_exile_life import DEATH_EXILE_LIFE_HANDLER
     from ..rules.zone_replacement_token_trigger import HANDLER as TOKEN_TRIGGER_HANDLER, ReplacementTokenSource
 
     handler = descriptor.get("handler_id")
+    if handler == STATIC_SOURCE_DAMAGE_DEATH_EXILE_HANDLER:
+        return snapshot_static_source_damage_death_exile_context(host, source, descriptor)
     if handler == TOKEN_TRIGGER_HANDLER:
         return ReplacementTokenSource.from_card(source)
     if handler in EXTERNAL_ENTRY_COUNTER_HANDLER_IDS:

@@ -33,6 +33,7 @@ from .activation_condition_model import (
 from .activation_restriction_composition import activation_restriction_from_effect
 from .activated_ability_descriptor import (
     ABILITY_LOCAL_MANA_REDUCTION_FIELD, ACTIVATED_ABILITY_DESCRIPTOR_FIELDS,
+    FRACTIONAL_LIFE_PAYMENT_FIELD,
     SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST,
     SOURCE_COUNTER_PLACEMENT_FIELD, SOURCE_COUNTER_PLACEMENT_OFFER_FIELD,
     SOURCE_HAND_RETURN_FIELD, SOURCE_HAND_RETURN_OFFER, source_hand_return_mana_price,
@@ -56,6 +57,7 @@ from .forecast_model import FORECAST_UNCOMPILED
 from .ability_line_normalization import forecast_cost_without_source_reveal
 from .colored_hand_reveal_model import VariableColoredRevealPrice, VARIABLE_COLORED_REVEAL_PRICE_FIELD
 from .replacement.immutable import FrozenMap, thaw_value
+from .fractional_life_payment_model import FractionalLifePaymentSpec
 from .color_set_mana_abilities import ColorSetActivatedManaAbilitySpec
 from .creature_subtypes import canonical_creature_subtype
 from .fixed_mana_abilities import FixedManaMode, supports_hybrid_filter_price
@@ -202,6 +204,7 @@ class ActivatedAbility:
     activation_grantor: str | None = None
     linked_exile_mana_value: bool = False
     ticket_payment: int = 0
+    fractional_life_payment: FractionalLifePaymentSpec | None = None
 
     def __post_init__(self) -> None:
         if type(self.reconfigure) is not bool:
@@ -290,6 +293,9 @@ class ActivatedAbility:
             validate_saddle_ability(self)
         validate_boast_ability(self)
         validate_forecast_ability(self)
+        if self.fractional_life_payment is not None:
+            from .rules.activation.fractional_life_cost import validate_fractional_life_ability
+            validate_fractional_life_ability(self)
 
     @property
     def chooses_activation_x(self) -> bool:
@@ -401,6 +407,8 @@ class ActivatedAbility:
             result[ABILITY_LOCAL_MANA_REDUCTION_FIELD] = self.ability_local_mana_reduction.to_dict()
         if self.ticket_payment:
             result["ticket_payment"] = self.ticket_payment
+        if self.fractional_life_payment is not None:
+            result[FRACTIONAL_LIFE_PAYMENT_FIELD] = self.fractional_life_payment.to_dict()
         if self.activation_grantor is not None:
             result["activation_grantor"] = self.activation_grantor
         return result
@@ -447,6 +455,10 @@ class ActivatedAbility:
             sacrifice_source=value["sacrifice_source"],
             exile_source=value["exile_source"],
             life_payment=value["life_payment"],
+            fractional_life_payment=(
+                FractionalLifePaymentSpec.from_dict(value[FRACTIONAL_LIFE_PAYMENT_FIELD])
+                if FRACTIONAL_LIFE_PAYMENT_FIELD in value else None
+            ),
             energy_payment=value["energy_payment"],
             ticket_payment=value.get("ticket_payment", 0),
             random_discard_payment=value.get('random_discard_payment',0),
@@ -549,6 +561,8 @@ class ActivatedAbility:
             result["exile_self"] = 1
         if self.life_payment:
             result["life"] = self.life_payment
+        if self.fractional_life_payment is not None:
+            result[FRACTIONAL_LIFE_PAYMENT_FIELD] = self.fractional_life_payment.to_dict()
         if self.ticket_payment:
             result["tickets"] = self.ticket_payment
         if self.energy_payment:
@@ -1149,6 +1163,7 @@ def _fixed_attachment_keyword_ability(
         sacrifice_source=cost.sacrifice_source,
         exile_source=cost.exile_source,
         life_payment=cost.life_payment,
+        fractional_life_payment=cost.fractional_life_payment,
         energy_payment=cost.energy_payment,
         random_discard_payment=cost.random_discard_payment,
         waterbend=cost.waterbend,
@@ -1295,6 +1310,7 @@ class _ParsedCost:
     waterbend: FixedWaterbendCost | None = None
     loyalty_x: bool = False
     has_loyalty_symbol: bool = False
+    fractional_life_payment: FractionalLifePaymentSpec | None = None
 
 
 def _fixed_activation_energy_payment(clause: str) -> int | None:
@@ -1312,24 +1328,11 @@ def _fixed_random_discard_payment(clause: str) -> int | None:
 
 def _activation_cost_clauses(actual_cost: str, card_name: str) -> list[str]:
     """Recognize one complete joined cost using the existing source-cost owner."""
-    joined = re.fullmatch(r'(?P<removal>Remove .+?) and sacrifice it', actual_cost.strip(), re.I)
-    if joined is not None and _source_counter_removal_cost(joined['removal'], card_name=card_name) is not None:
-        return [joined['removal'], 'Sacrifice this permanent']
-    clauses: list[str] = []
-    for clause in _split_cost_clauses(actual_cost):
-        compound = re.fullmatch(
-            r"(?P<self>Sacrifice this (?:artifact|creature|enchantment|land|permanent))\s+and\s+"
-            r"(?P<rest>(?:two|three|four|five|six|seven|eight|nine|ten|thirteen|[2-9]|1[0-9]|20)\s+"
-            r"(?:Blood|Clue|Food|Treasure)\s+tokens)",
-            clause.strip(),
-            re.I,
-        )
-        if compound is not None:
-            clauses.append(compound.group("self"))
-            clauses.append(f"Sacrifice {compound.group('rest')}")
-            continue
-        clauses.append(clause)
-    return clauses
+    from .rules.activation.cost_clauses import split_activation_cost_clauses
+    return split_activation_cost_clauses(
+        actual_cost, card_name, split_clauses=_split_cost_clauses,
+        source_counter_removal_cost=_source_counter_removal_cost,
+    )
 
 
 _TICKET_CLAUSE = re.compile(r"(?:Pay )?\{TK([1-9][0-9]*)\}", re.I)
@@ -1350,6 +1353,7 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
     complex_symbols = [value for value in raw_complex if value not in {"T", "Q"}]
     flags = {"discard": False, "sacrifice": False, "exile": False}
     life_payment = 0
+    fractional_life_payment: FractionalLifePaymentSpec | None = None
     energy_payment = 0
     random_discard_payment = 0
     from .rules.linked_loyalty_exile_model import is_loyalty_x_cost
@@ -1362,24 +1366,8 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
     choices: list[CostChoice] = []
     uncompiled: list[str] = []
     source_reference = SourceReferenceSpec(card_name)
-    source_costs = {
-        "discard": {"discard this card"},
-        "sacrifice": {
-            "sacrifice this permanent", "sacrifice this artifact",
-            "sacrifice this battle", "sacrifice this creature",
-            "sacrifice this enchantment", "sacrifice this equipment",
-            "sacrifice this aura", "sacrifice this land",
-            "sacrifice this planeswalker", "sacrifice this token",
-            "sacrifice this card",
-        },
-        "exile": {
-            *_EXILE_PAYMENT_ORIGINS, "exile this card",
-            "exile this permanent", "exile this artifact",
-            "exile this battle", "exile this creature",
-            "exile this enchantment", "exile this land",
-            "exile this planeswalker", "exile this token",
-        },
-    }
+    from .rules.activation.cost_clauses import activation_source_costs
+    source_costs = activation_source_costs(_EXILE_PAYMENT_ORIGINS)
     for clause in _activation_cost_clauses(actual_cost, card_name):
         bend=re.fullmatch(r'Waterbend \{(?P<amount>\d+)\}',clause.strip(),re.I)
         if bend is not None:
@@ -1390,6 +1378,14 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
             continue
         if "{TK" in clause.upper():
             uncompiled.append(clause.strip())
+            continue
+        from .rules.activation.fractional_life_cost import parse_fractional_life_clause
+        matched_frac, fractional_life_payment, rejected_frac = parse_fractional_life_clause(
+            clause, existing_spec=fractional_life_payment, life_payment=life_payment,
+        )
+        if matched_frac:
+            if rejected_frac:
+                uncompiled.append(clause.strip())
             continue
         symbols = parse_mana_symbols(clause)
         if 'E' in symbols:
@@ -1441,7 +1437,10 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
             continue
         life_match = _PAY_LIFE.match(lower)
         if life_match:
-            life_payment += int(life_match.group(1))
+            if fractional_life_payment is not None:
+                uncompiled.append(residue)
+            else:
+                life_payment += int(life_match.group(1))
             continue
         counter_cost = _source_counter_removal_cost(
             residue,
@@ -1467,6 +1466,7 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
         sacrifice_source=flags["sacrifice"],
         exile_source=flags["exile"],
         life_payment=life_payment,
+        fractional_life_payment=fractional_life_payment,
         energy_payment=energy_payment,
         ticket_payment=ticket_payment,
         random_discard_payment=random_discard_payment,
@@ -1783,6 +1783,7 @@ def _parse_activated_line(
             sacrifice_source=cost.sacrifice_source,
             exile_source=cost.exile_source,
             life_payment=cost.life_payment,
+            fractional_life_payment=cost.fractional_life_payment,
             energy_payment=cost.energy_payment,
             ticket_payment=cost.ticket_payment,
             random_discard_payment=cost.random_discard_payment,

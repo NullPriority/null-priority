@@ -1292,6 +1292,17 @@ def fixed_typed_event_effect_trigger_node(
         *((GROUPED_GRAVEYARD_DEPARTURE_COVERAGE,) if departure_result is not None else ()),
         *((SCHEDULED_PLAYER_DEPARTURE_COVERAGE,) if SCHEDULED_PLAYER_MECHANIC in body_mechanics else ()),
     )
+    from ..semantic_runtime.counter_placement_handlers import (
+        TARGET_EACH_KIND_INCREMENT_MECHANIC,
+        target_each_kind_increment_node_capabilities,
+    )
+    each_kind_increment_caps = (
+        target_each_kind_increment_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if len(effects) == 1
+        else ()
+    )
     return _lower_trigger_node(
         node_id=node_id, line=line, span=span, binding=binding, template_id=binding.typed_effect_template_id,
         effects=effects, target_schema=target_schema, mechanics=mechanics,
@@ -1299,11 +1310,17 @@ def fixed_typed_event_effect_trigger_node(
             *binding.explicit_capabilities,
             *attack_set_owners,
             *clash_dependencies,
+            *each_kind_increment_caps,
             *(departure_result[2] if departure_result is not None else ()),
             *ring_damage_trigger_node_dependencies(effects),
         ),
         runtime_coverage=runtime_coverage,
-        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        trusted_mechanics=(
+            frozenset(trusted_mechanics) | {TARGET_EACH_KIND_INCREMENT_MECHANIC}
+            if each_kind_increment_caps
+            else trusted_mechanics
+        ),
+        capability_registry=capability_registry,
         capability_profile=capability_profile, residuals=residuals,
         reason="fixed typed event-effect trigger lacks a trusted capability closure",
     )

@@ -372,11 +372,13 @@ def _owned_special_result_capabilities(**context):
         return source_power_combat_target_counter_node_capabilities(context["effects"], context["target_schema"])
     from .defending_land_power_pump import defending_land_power_pump_node_capabilities
     from .source_power_self_counters import node_capabilities as source_power_self_counter_capabilities
+    from ..semantic_runtime.counter_placement_handlers import target_each_kind_increment_node_capabilities
     for resolver in (
         shared_return_dependencies,
         current_blocker_bonus_node_capabilities,
         defending_land_power_pump_node_capabilities,
         source_power_self_counter_capabilities,
+        target_each_kind_increment_node_capabilities,
         optional_sacrifice_stat_node_capabilities,
         life_gain_counter_node_capabilities,
         subtype_damage_node_capabilities,
@@ -713,10 +715,14 @@ def _source_and_public_object_result_capabilities(*, effects, target_schema, mec
         from .destroy_subtype_toughness_life import (
             destroy_subtype_toughness_dependencies, uses_destroy_subtype_toughness_life,
         )
+        from .destruction_result_model import (
+            conditional_subtype_exile_dependencies, uses_conditional_subtype_exile,
+        )
         for matcher, resolver in (
             (uses_destroy_nonbasic_land_damage, destroy_nonbasic_land_damage_dependencies),
             (uses_destroy_other_died_draw, destroy_other_died_draw_dependencies),
             (uses_destroy_subtype_toughness_life, destroy_subtype_toughness_dependencies),
+            (uses_conditional_subtype_exile, conditional_subtype_exile_dependencies),
         ):
             if matcher(effects[0]):
                 try:

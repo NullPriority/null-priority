@@ -234,7 +234,12 @@ def validate_counter_intent_identity(value: Mapping[str, Any]) -> dict[str, Any]
     reason = value[_REASON_FIELD]
     source = value["source_ref"]
     from ..counter_names import ALL_COUNTER_AMOUNTS
-    all_kinds=type(amount) is str and amount==ALL_COUNTER_AMOUNTS and name is None
+    from ..semantic_runtime.counter_placement_handlers import TARGET_EACH_KIND_INCREMENT_AMOUNT
+    all_kinds = (
+        type(amount) is str
+        and amount in (ALL_COUNTER_AMOUNTS, TARGET_EACH_KIND_INCREMENT_AMOUNT)
+        and name is None
+    )
     if (
         not isinstance(actor, str)
         or not actor

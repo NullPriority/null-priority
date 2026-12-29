@@ -68,10 +68,147 @@ class CounterIntentMixin:
         }
         return tuple(by_ref[ref] for ref in refs if ref in by_ref)
 
+    def _log_each_kind_increment(
+        self, actor: str, message: str, *, target: str | None, target_kind: str | None,
+        count: int, source_ref: str | None, fizzled: bool, importance: int = 1, **extra: Any,
+    ) -> None:
+        self._log(
+            actor, "counter.target_each_kind_increment", message,
+            {"target": target, "target_kind": target_kind, "counter_placements": count,
+             "source": source_ref, "fizzled": fizzled},
+            importance=importance, **extra,
+        )
+
+    def _apply_each_kind_requests(
+        self, *, actor: str, subject_kind: str, subject_id: str, counts: Mapping[str, int],
+        source_ref: str | None, reason: str, replacement_selections: tuple[object, ...],
+    ):
+        requests = tuple(
+            CounterPlacementRequest(
+                subject_kind=subject_kind, subject_id=subject_id, counter_name=name,
+                amount=1, placing_player=actor, source_ref=source_ref,
+            )
+            for name in sorted(counts)
+        )
+        try:
+            return place_counters(
+                self, requests,
+                selections=tuple(thaw_value(value) for value in replacement_selections),
+                reason=reason,
+            )
+        except CounterPlacementError as exc:
+            raise GameRuleError(str(exc)) from exc
+
+    def _increment_player_counter_kinds(
+        self, *, actor: str, target: str, source_ref: str | None, reason: str,
+        replacement_selections: tuple[object, ...],
+    ) -> tuple[str, ...]:
+        from ..rad_counter_model import RAD_COUNTER
+        from ..rad_counters import require_rad_authority
+
+        player = self.state.players.get(target)
+        if player is None or not player.in_game or target not in self.active_seats:
+            self._log_each_kind_increment(
+                actor, f"{actor}'s counter increment fizzled (player {target} not in game).",
+                target=target, target_kind="player", count=0, source_ref=source_ref, fizzled=True,
+            )
+            return ()
+        counts = player_counter_snapshot(player)
+        if not counts:
+            self._log_each_kind_increment(
+                actor, f"{actor} resolved counter increment on {target} (no counters present).",
+                target=target, target_kind="player", count=0, source_ref=source_ref, fizzled=False,
+            )
+            return ()
+        if RAD_COUNTER in counts:
+            require_rad_authority(self)
+        results = self._apply_each_kind_requests(
+            actor=actor, subject_kind="player", subject_id=target, counts=counts,
+            source_ref=source_ref, reason=reason, replacement_selections=replacement_selections,
+        )
+        changed = sorted({r.subject_id for r in results if r.subject_kind == "player" and r.after != r.before})
+        self._log_each_kind_increment(
+            actor, f"{actor} added one counter of each kind to {target}.",
+            target=target, target_kind="player", count=len(results), source_ref=source_ref,
+            fizzled=False, importance=2, changed_players=changed,
+        )
+        return tuple(unique_preserving_order(r.subject_id for r in results))
+
+    def increment_each_counter_kind_on_target(
+        self,
+        *,
+        actor: str,
+        target: str | None,
+        source_ref: str | None,
+        reason: str,
+        replacement_selections: tuple[object, ...] = (),
+    ) -> tuple[str, ...]:
+        """Give one targeted permanent or player another counter of each kind already there."""
+        from ..counter_snapshot import permanent_counter_snapshot
+
+        if target is None:
+            self._log_each_kind_increment(
+                actor, f"{actor}'s counter increment fizzled (no legal target).",
+                target=None, target_kind=None, count=0, source_ref=source_ref, fizzled=True,
+            )
+            return ()
+        if target in self.state.players:
+            return self._increment_player_counter_kinds(
+                actor=actor, target=target, source_ref=source_ref, reason=reason,
+                replacement_selections=replacement_selections,
+            )
+        rows = self.counter_target_object_rows(actor, (target,))
+        if not rows:
+            self._log_each_kind_increment(
+                actor, f"{actor}'s counter increment fizzled (permanent {target} no longer on battlefield).",
+                target=target, target_kind="permanent", count=0, source_ref=source_ref, fizzled=True,
+            )
+            return ()
+        row = rows[0]
+        if not row.known_to_actor:
+            raise GameRuleError("Target counter state is unavailable")
+        try:
+            counts = permanent_counter_snapshot(row.counters)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        if not counts:
+            self._log_each_kind_increment(
+                actor, f"{actor} resolved counter increment on {row.ref} (no counters present).",
+                target=row.ref, target_kind="permanent", count=0, source_ref=source_ref, fizzled=False,
+            )
+            return ()
+        results = self._apply_each_kind_requests(
+            actor=actor, subject_kind="permanent", subject_id=row.object_id, counts=counts,
+            source_ref=source_ref, reason=reason, replacement_selections=replacement_selections,
+        )
+        changed = sorted({r.subject_id for r in results if r.subject_kind == "permanent" and r.after != r.before})
+        self._log_each_kind_increment(
+            actor, f"{actor} added one counter of each kind to {row.ref}.",
+            target=row.ref, target_kind="permanent", count=len(results), source_ref=source_ref,
+            fizzled=False, importance=2, changed_objects=changed,
+        )
+        return tuple(unique_preserving_order(self.state.cards[r.object_id].ref for r in results))
+
     def place_counters_intent(
         self,
         intent: PlaceCountersIntent,
     ) -> tuple[str, ...]:
+        from ..semantic_runtime.counter_placement_handlers import (
+            TARGET_EACH_KIND_INCREMENT_AMOUNT,
+        )
+
+        if intent.amount == TARGET_EACH_KIND_INCREMENT_AMOUNT:
+            if intent.counter_name is not None or len(intent.object_refs) != 1:
+                raise GameRuleError(
+                    "Each-kind counter increment requires one target and no fixed counter name"
+                )
+            return self.increment_each_counter_kind_on_target(
+                actor=intent.actor,
+                target=intent.object_refs[0],
+                source_ref=intent.source_ref,
+                reason=intent.reason,
+                replacement_selections=intent.replacement_selections,
+            )
         try:
             results = place_counters_on_refs(
                 self,

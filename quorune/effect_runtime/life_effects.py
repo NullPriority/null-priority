@@ -618,6 +618,11 @@ def apply_fractional_life_loss(host, effect, *, actor, operation, reason):
     if KICKED_HALF_FIELD in effect:
         return apply_half_life_kicked_gain(host, effect, actor=actor, reason=reason)
 
+    from ..rules.fractional_player_result_shapes import HALF_LIFE_DRAIN_FIELD, apply_half_life_drain
+
+    if HALF_LIFE_DRAIN_FIELD in effect:
+        return apply_half_life_drain(host, effect, actor=actor, reason=reason)
+
     try:
         amount=effect['amount']
         from collections.abc import Mapping

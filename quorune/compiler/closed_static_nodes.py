@@ -101,6 +101,36 @@ def _closed_printed_replacement_node(*, record, face_name, type_line, node_id, l
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
     ):
         return noncast_exile
+    from ..rules.damage_death_exile import (
+        STATIC_SOURCE_DAMAGE_DEATH_EXILE_DEPENDENCIES,
+        STATIC_SOURCE_DAMAGE_DEATH_EXILE_TEMPLATE,
+        match_static_source_damage_death_exile,
+        static_source_damage_death_exile_descriptor,
+    )
+    if (dealer_scope := match_static_source_damage_death_exile(
+        material_line, source_name=face_name or record.name, type_line=type_line,
+    )) is not None:
+        return runtime_handler_node(
+            node_id=node_id,
+            line=line,
+            span=span,
+            compiled=(
+                STATIC_SOURCE_DAMAGE_DEATH_EXILE_TEMPLATE,
+                static_source_damage_death_exile_descriptor(dealer_scope),
+                STATIC_SOURCE_DAMAGE_DEATH_EXILE_DEPENDENCIES,
+            ),
+            kind="replacement_effect",
+            event="zone.change",
+            active_zone="battlefield",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason=(
+                "Static source-damage death exile requires current-turn damage history "
+                "and canonical destination replacement authority."
+            ),
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
+        )
     from .replacement_shield_nodes import (
         cosmic_intervention_spell_node,
         eye_for_an_eye_spell_node,

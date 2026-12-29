@@ -70,6 +70,33 @@ def _equipped_counter_proliferate_result(binding, body):
             ("cr-122-counters", *proliferate.mechanics, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC))
 
 
+def _target_each_kind_increment_result(binding, body):
+    if (
+        (binding.event.value, binding.variant, binding.active_zone)
+        != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+        or body != binding.body
+        or " ".join(body.split()).casefold() != (
+            "for each kind of counter on target permanent or player, "
+            "give that permanent or player another counter of that kind."
+        )
+    ):
+        return None
+
+    from ..semantic_runtime.counter_placement_handlers import (
+        TARGET_EACH_KIND_INCREMENT_MECHANIC,
+        TARGET_EACH_KIND_INCREMENT_TEMPLATE_ID,
+        target_each_kind_increment_effect,
+        target_each_kind_increment_target_schema,
+    )
+
+    return (
+        TARGET_EACH_KIND_INCREMENT_TEMPLATE_ID,
+        (target_each_kind_increment_effect(),),
+        target_each_kind_increment_target_schema(),
+        ("cr-122-counters", "cr-115-targets", TARGET_EACH_KIND_INCREMENT_MECHANIC),
+    )
+
+
 def _optional_combat_creature_mill_result(binding, body):
     from ..replacement.immutable import FrozenMap
     from ..rules.combat_damage_library_access import COMBAT_DAMAGE_LIBRARY_CONDITION
@@ -162,6 +189,8 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
         return land_set
     if counter_proliferate := _equipped_counter_proliferate_result(binding, body):
         return counter_proliferate
+    if target_increment := _target_each_kind_increment_result(binding, body):
+        return target_increment
     if allow_optional:
         from .optional_effect_templates import optional_entry_exempt_discard_trigger_result
         from .self_transform_templates import optional_equipped_source_transform_result

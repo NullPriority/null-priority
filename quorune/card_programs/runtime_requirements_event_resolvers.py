@@ -178,6 +178,11 @@ def collect_target_shape_requirements(program: Any, required: set[str], blockers
         required.update(mods["_m2_rules_destroy_subtype_toughness_life"].destroy_subtype_toughness_program_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_destroy_subtype_toughness:invalid:{exc}")
+    try:
+        from ..rules.destruction_result_model import conditional_subtype_exile_program_dependencies
+        required.update(conditional_subtype_exile_program_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_conditional_subtype_exile:invalid:{exc}")
 
     try:
         required.update(mods["_m2_rules_linked_death_token_copy"].linked_death_token_copy_program_dependencies(program))

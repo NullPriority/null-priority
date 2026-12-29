@@ -73,4 +73,9 @@ def _cost_metric_runtime_requirements(program):
         required.update(paid_revealed_creature_runtime_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_paid_revealed_creature:invalid:{exc}")
+    from ..rules.activation.fractional_life_cost import activation_fractional_life_runtime_dependencies
+    try:
+        required.update(activation_fractional_life_runtime_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_fractional_life_cost:invalid:{exc}")
     return required, blockers

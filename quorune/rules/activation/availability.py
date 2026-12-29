@@ -4,7 +4,7 @@ from typing import Any, Protocol
 
 from ...abilities import ActivatedAbility, activation_origin_allowed
 from ...cast_timing import ActionWindow
-from ...life_state import available_life_for_payment
+from ...life_state import LifeStateError, available_life_for_payment
 from .pricing import payable_activation_mana_options
 from .x_costs import activation_requirements
 from ...crew import CrewAbilityError, activation_power_tap_cost, available_crew_power
@@ -26,6 +26,7 @@ from ...semantic_runtime.activation_restrictions import (
 from .conditions import activation_condition_status
 from .equip_permissions import equip_instant_timing
 from .commander_identity_life import current_commander_identity_life
+from .fractional_life_cost import fractional_life_amount
 
 
 class ActivationAvailabilityHost(Protocol):
@@ -120,9 +121,15 @@ def activation_availability(
     source_status = _source_cost_availability(host, seat, card, ability)
     if source_status is not None:
         return source_status
-    life_payment = current_commander_identity_life(host, seat, ability)
-    if life_payment is None:
-        return "unavailable", "commander_identity_life_unavailable"
+    if ability.fractional_life_payment is not None:
+        try:
+            life_payment = fractional_life_amount(host, seat, ability)
+        except LifeStateError:
+            return "unavailable", "fractional_life_unavailable"
+    else:
+        life_payment = current_commander_identity_life(host, seat, ability)
+        if life_payment is None:
+            return "unavailable", "commander_identity_life_unavailable"
     if life_payment and not ability.mana_ability:
         from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
 

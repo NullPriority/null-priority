@@ -464,12 +464,14 @@ def _collect_activation_payment(host, actor, source, ability, response, targets,
     from .variable_colored_reveal import variable_colored_reveal_proposal_details
     from .announced_selected_zone_cost import announced_selected_zone_cost_details
     from .commander_identity_life import commander_identity_life_details
+    from .fractional_life_cost import fractional_life_details
 
     details = {
         **waterbend_details,
         **variable_colored_reveal_proposal_details(host, actor, ability, announced_x, response),
         **announced_selected_zone_cost_details(host, actor, source, ability, announced_x, response),
         **commander_identity_life_details(host, actor, ability),
+        **fractional_life_details(host, actor, ability),
     }
     if ability.loyalty_delta is not None:
         from .cost_modifiers import loyalty_quote

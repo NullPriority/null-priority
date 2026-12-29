@@ -359,6 +359,9 @@ def activated_ability_cost_capabilities(
 
     if uses_commander_identity_life(ability) and ability.compiled_cost:
         additional.append(ACTIVATION_COMMANDER_LIFE_CAPABILITY)
+    if ability.fractional_life_payment is not None and ability.compiled_cost:
+        from ..fractional_life_payment_model import FRACTIONAL_LIFE_PAYMENT_CAPABILITY
+        additional.append(FRACTIONAL_LIFE_PAYMENT_CAPABILITY)
     if ability.loyalty_x:
         from ..rules.linked_loyalty_exile_model import LOYALTY_X_CAPABILITY
 
@@ -477,6 +480,9 @@ def activated_ability_cost(
 
     if uses_commander_identity_life(ability) and ability.compiled_cost:
         result[ACTIVATION_COMMANDER_LIFE_FIELD] = 1
+    if ability.fractional_life_payment is not None and ability.compiled_cost:
+        from ..activated_ability_descriptor import FRACTIONAL_LIFE_PAYMENT_FIELD
+        result[FRACTIONAL_LIFE_PAYMENT_FIELD] = ability.fractional_life_payment.to_dict()
 
     if ability.announced_energy_reanimation:
         result["announced_energy_reanimation"] = True

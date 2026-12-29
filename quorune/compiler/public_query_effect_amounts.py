@@ -84,7 +84,8 @@ _LIFE_PATTERNS = (
 )
 _DRAW_PATTERNS = (
     re.compile(
-        r"^Draw a card for each (?P<quantity>.+?)\.?$",
+        r"^Draw (?P<coefficient>a|one|two|three|four|five|[1-9]\d*) "
+        r"card(?P<plural>s)? for each (?P<quantity>.+?)\.?$",
         re.IGNORECASE,
     ),
     re.compile(
@@ -269,7 +270,10 @@ def _parsed_candidate(
     for index, pattern in enumerate(_DRAW_PATTERNS):
         match = pattern.fullmatch(text)
         if match is not None:
-            return "draw", match.group("quantity"), 1, "Draw two cards.", index == 1
+            coefficient = _coefficient(match.groupdict().get("coefficient"))
+            if index == 0 and (coefficient == 1) == bool(match.group("plural")):
+                return None
+            return "draw", match.group("quantity"), coefficient, "Draw two cards.", index == 1
     mill = _MILL_FOR_EACH.fullmatch(text)
     if mill is not None:
         return (

@@ -439,6 +439,40 @@ def _destroy_subtype_toughness_life(text, *, compile_literal):
     )
 
 
+_DESTROY_SUBTYPE_EXILE = re.compile(
+    r"(?P<destroy>destroy target(?: attacking)? creature\.) "
+    r"if that creature is (?:a|an) (?P<subtype>[A-Za-z][A-Za-z'-]*), exile it instead\.",
+    re.IGNORECASE,
+)
+
+
+def _destroy_subtype_exile(text, *, compile_literal):
+    match = _DESTROY_SUBTYPE_EXILE.fullmatch(" ".join(text.split()))
+    if match is None:
+        return None
+    from ..rules.destruction_result_model import (
+        CONDITIONAL_SUBTYPE_EXILE_TEMPLATE,
+        ConditionalSubtypeExile,
+        conditional_subtype_exile_dependencies,
+    )
+
+    _, destroy, schema, mechanics = compile_literal(match["destroy"])
+    if destroy != ({"op": "destroy", "card": "$target.0"},) or schema is None:
+        return None
+    try:
+        followup = ConditionalSubtypeExile(subtype=match["subtype"])
+        effect = followup.effect()
+        conditional_subtype_exile_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return (
+        CONDITIONAL_SUBTYPE_EXILE_TEMPLATE,
+        (effect,),
+        schema,
+        tuple(dict.fromkeys((*mechanics, "exile"))),
+    )
+
+
 def destruction_followup_template(text, *, compile_literal, source_name=""):
     from ..native_rules import native
 
@@ -466,6 +500,8 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
         return other_died
     if subtype_life := _destroy_subtype_toughness_life(normalized, compile_literal=compile_literal):
         return subtype_life
+    if subtype_exile := _destroy_subtype_exile(normalized, compile_literal=compile_literal):
+        return subtype_exile
     if life := affected_artifact_life_template(normalized):
         return life
     if copies := _destroyed_creature_half_copy_template(normalized, compile_literal=compile_literal):

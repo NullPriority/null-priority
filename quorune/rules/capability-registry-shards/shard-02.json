@@ -3,125 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Chosen types, other target cardinalities and unrepresented attachment subjects",
-          "Recursive attachment closure, hidden zones, extra followups and implicit regeneration prohibition",
-          "Historical affected-set layouts are unchanged"
-        ],
-        "inputs": [
-          "Closed four-scope AttachmentDestructionSetSpec",
-          "Current effective battlefield rows and reciprocal object/player attachment owner",
-          "Canonical legal creature/land target where specified and APNAP controller view"
-        ],
-        "outputs": [
-          "One deduplicated immutable affected set before any movement",
-          "Existing shield, regeneration, indestructible, replacement ordering and canonical zone transaction"
-        ],
-        "summary": "One explicitly versioned current attachment selected destruction set, including a simultaneous creature-and-attachment union, through the existing destruction transaction."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "New payload independently requires this fine capability even without coverage; closed version/schema, target relation and compiler-shape checks reject unsupported fields.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.attached_set",
-      "implementation_components": [
-        "quorune.attachment_destruction_model.AttachmentDestructionSetSpec",
-        "quorune.attachment_destruction_model.current_attachment_destruction_rows",
-        "quorune.attachment_destruction_model.select_attachment_destruction_rows",
-        "quorune.compiler.attached_destruction_sets.attached_destruction_set_template",
-        "quorune.destruction_sets.snapshot_destruction_set",
-        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities"
-      ],
-      "implementation_mutation_rationale": "Fresh unrestricted affected-set substitution is rejected by actual Strip Bare source/action and survivor assertions.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_fault_after_first_attachment_movement_restores_the_entire_set_and_retries",
-        "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
-        "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "multiplayer_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "negative_tests": [
-        "test_unknown_or_incomplete_new_fields_and_target_scope_mismatches_reject",
-        "test_other_attachment_kinds_subjects_followups_and_extra_targets_stay_unrepresented",
-        "test_new_target_schema_cannot_be_withdrawn_or_reinterpreted_as_player_target",
-        "test_fine_dependency_is_owned_by_new_payload_without_coverage_annotations",
-        "test_actual_registered_set_dependency_remains_required_without_coverage"
-      ],
-      "official_rules": [
-        "115.1a",
-        "115.1d",
-        "122.1c",
-        "301.5",
-        "301.5d",
-        "303.4b",
-        "303.4e",
-        "400.7",
-        "608.2b",
-        "608.2c",
-        "608.2h",
-        "700.1",
-        "701.3a",
-        "701.3b",
-        "701.8a",
-        "701.8b",
-        "701.8c",
-        "702.12b",
-        "702.26b",
-        "702.26c",
-        "702.26f"
-      ],
-      "positive_tests": [
-        "test_all_four_exact_clauses_use_existing_destroy_all_and_matching_anchor_targets",
-        "test_four_complete_originals_close_normally_and_unrepresented_choice_neighbors_do_not",
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure"
-      ],
-      "privacy_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token"
-      ],
-      "replay_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_fault_after_first_attachment_movement_restores_the_entire_set_and_retries",
-        "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
-        "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Multiple choosers, additional effect clauses, regeneration prohibition, targeted destruction, noncreature permanents, and duration or designation choices"
         ],
         "inputs": [
@@ -435,6 +316,84 @@
       ],
       "status": "trusted",
       "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-matching creature subtypes",
+          "illegal or non-attacking targets when restricted",
+          "arbitrary non-subtype replacement predicates"
+        ],
+        "inputs": [
+          "one legal targeted creature",
+          "effective Layer 4 type_line subtype on resolution",
+          "canonical destroy and exile zone movement authorities"
+        ],
+        "outputs": [
+          "exile replacement when subtype matches, ordinary destruction otherwise"
+        ],
+        "summary": "Destroy a targeted creature, replacing destruction with exile if that creature has the specified subtype on resolution."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.effect",
+        "permanent.exile.effect",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires destruction, exile, target revalidation, and destination replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.conditional_subtype_exile",
+      "implementation_components": [
+        "quorune.compiler.destruction_followup_templates._destroy_subtype_exile",
+        "quorune.rules.destruction_result_model.ConditionalSubtypeExile",
+        "quorune.effect_runtime.zones_and_attachments._destroy_resolved_target"
+      ],
+      "implementation_mutation_rationale": "Skipping Layer 4 subtype evaluation or failing to bypass destruction shields breaks CR 614.1a / 701.7b.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_indestructible_and_regeneration_bypassed_only_when_replaced_by_exile",
+        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_effective_subtype_change_and_all_creature_types_are_respected"
+      ],
+      "multiplayer_tests": [
+        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_rollback_determinism_multiplayer_and_privacy"
+      ],
+      "negative_tests": [
+        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileCompilerTests.test_nearby_unsupported_wordings_are_rejected",
+        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_malformed_followup_raises_game_rule_error"
+      ],
+      "official_rules": [
+        "115.1a",
+        "608.2b",
+        "608.2h",
+        "614.1a",
+        "614.6",
+        "701.7a",
+        "701.7b",
+        "701.10a"
+      ],
+      "positive_tests": [
+        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileCompilerTests.test_exact_attacking_and_generic_creature_clauses_compile",
+        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_matching_subtype_exiled_and_non_matching_destroyed"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_conditional_exile_destroy_m28.ConditionalSubtypeExileRuntimeTests.test_rollback_determinism_multiplayer_and_privacy"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
         "commander_review"
       ],
       "version": 1
@@ -71558,6 +71517,77 @@
       "replay_tests": [
         "test_p2_wire_sa_57_all_cards_exact_with_caps",
         "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.turn_watcher.opponent_nontoken_creature_etb_token_copy and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b45_all_cards_exact_with_caps, test_p2_wire_b45_fail_closed_without_caps_or_none, test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.turn_watcher.opponent_nontoken_creature_etb_token_copy (P2_wire_b45_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_copy",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_copy, trigger.event.normalized_public_action, trigger.placement.apnap, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_b45_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sb_2",
+        "quorune.rules.p2_b45.create_theoretical_duplication_watcher",
+        "quorune.rules.p2_b45.resolve_theoretical_duplication_trigger"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b45_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "603.7",
+        "707.2",
+        "111.1"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b45_all_cards_exact_with_caps",
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b45_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b45_all_cards_exact_with_caps",
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
       ],
       "required_evidence": [
         "positive",

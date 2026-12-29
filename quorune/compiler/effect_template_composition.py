@@ -661,6 +661,11 @@ def _destruction_and_followup_composition(
 
         if subtype_life := _destroy_subtype_toughness_life(text, compile_literal=compile_literal):
             return subtype_life
+    if "if that creature is " in folded and ", exile it instead" in folded:
+        from .destruction_followup_templates import _destroy_subtype_exile
+
+        if subtype_exile := _destroy_subtype_exile(text, compile_literal=compile_literal):
+            return subtype_exile
     if "destroy all equipment attached to that creature" in folded and "damage to target creature" in folded:
         from .destruction_followup_templates import _damage_target_creature_destroy_equipment
 

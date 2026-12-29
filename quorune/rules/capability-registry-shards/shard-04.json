@@ -6,78 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.royal_guard_legendary_indestructible_while_controlled and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b45_all_cards_exact_with_caps, test_p2_wire_b45_preserves_already_exact_nodes, test_p2_wire_b45_fail_closed_without_caps_or_none, test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.royal_guard_legendary_indestructible_while_controlled (P2_wire_b45_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.indestructible.ordinary",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (permanent.indestructible.ordinary, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b45_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_2",
-        "quorune.rules.p2_b45.resolve_royal_guard_trigger",
-        "quorune.rules.p2_b45.has_royal_guard_indestructible"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "611.2b",
-        "702.12"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_preserves_already_exact_nodes",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_preserves_already_exact_nodes",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
         ],
         "outputs": [
@@ -47203,6 +47131,83 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "sources that left the battlefield before the creature would die",
+          "previous-turn damage",
+          "zero or prevented damage",
+          "nearby unsupported wording"
+        ],
+        "inputs": [
+          "live battlefield permanent and optional reciprocal Aura attachment",
+          "current-turn typed permanent_damaged history",
+          "zone.change battlefield-to-graveyard creature event"
+        ],
+        "outputs": [
+          "mandatory destination replacement to exile for matching damaged creature incarnations"
+        ],
+        "summary": "Static battlefield replacement exiling a creature that would die after being dealt positive damage this turn by this permanent or its enchanted creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.change.destination_replacement",
+        "trigger.event.source_damage_death_history"
+      ],
+      "dependency_fail_closed_rationale": "Requires destination replacement authority and current-turn typed permanent_damaged history; fails closed if capability or history is missing/stale.",
+      "dependency_fail_closed_status": "passed",
+      "id": "zone.change.static_source_damage_death_exile",
+      "implementation_components": [
+        "quorune.rules.damage_death_exile.StaticSourceDamageDeathExileHandler",
+        "quorune.rules.damage_death_exile.match_static_source_damage_death_exile",
+        "quorune.rules.damage_death_exile.snapshot_static_source_damage_death_exile_context"
+      ],
+      "implementation_mutation_rationale": "Removing turn_sequence, logical_object_id incarnation, live-source, or reciprocal Aura attachment checks breaks rulings.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_self_reference_exiles_damaged_creature_and_spares_undamaged_and_simultaneous"
+      ],
+      "multiplayer_tests": [
+        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_rollback_multiplayer_and_replay_load"
+      ],
+      "negative_tests": [
+        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileCompilerTests.test_generic_self_short_legend_name_and_nearby_unsupported_wording",
+        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_short_legend_name_exiles_and_stops_after_leaving_battlefield",
+        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_zero_damage_incarnation_mismatch_turn_rollover_and_stale_history"
+      ],
+      "official_rules": [
+        "201.5",
+        "201.5c",
+        "400.7",
+        "614.1a",
+        "614.4",
+        "614.6",
+        "616.1",
+        "700.4"
+      ],
+      "positive_tests": [
+        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileCompilerTests.test_all_five_real_cards_compile_exact_and_fail_closed",
+        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_aura_enchanted_creature_tracks_live_attachment_and_departure"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_static_damage_death_exile_m28.StaticDamageDeathExileRuntimeTests.test_rollback_multiplayer_and_replay_load"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {

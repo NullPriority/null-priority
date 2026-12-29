@@ -434,3 +434,154 @@ def owned_creature_return_from_committed_batch(host, result, *, actor):
         "op": "choose_option", "player": actor, "prompt": "Choose a creature card put into your graveyard by this destruction.",
         "options": options, "then_by_choice": branches,
     }),))
+
+
+CONDITIONAL_SUBTYPE_EXILE_KIND = "destroy_subtype_exile"
+CONDITIONAL_SUBTYPE_EXILE_CAPABILITY = "permanent.destroy.conditional_subtype_exile"
+CONDITIONAL_SUBTYPE_EXILE_TEMPLATE = "destroy-target-creature-subtype-exile-v1"
+CONDITIONAL_SUBTYPE_EXILE_DEPENDENCIES = (
+    CONDITIONAL_SUBTYPE_EXILE_CAPABILITY,
+    "permanent.destroy.effect",
+    "permanent.exile.effect",
+    "target.revalidate_resolution",
+    "zone.change.destination_replacement",
+)
+_CONDITIONAL_SUBTYPE_EXILE_BASE_TARGET = FrozenMap({
+    "zones": ["battlefield"],
+    "categories": ["permanent"],
+    "types_any": ["creature"],
+    "count": 1,
+})
+_CONDITIONAL_SUBTYPE_EXILE_ATTACKING_TARGET = FrozenMap({
+    "zones": ["battlefield"],
+    "categories": ["permanent"],
+    "types_any": ["creature"],
+    "count": 1,
+    "combat_state": "attacking",
+})
+_CONDITIONAL_SUBTYPE_EXILE_TARGETS = (
+    _CONDITIONAL_SUBTYPE_EXILE_BASE_TARGET,
+    _CONDITIONAL_SUBTYPE_EXILE_ATTACKING_TARGET,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ConditionalSubtypeExile:
+    """Self-replacement turning single-target destruction into exile for a matching subtype (CR 614.1a / 701.7b)."""
+
+    subtype: str
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        from ..creature_subtypes import canonical_creature_subtype
+
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise ValueError("Conditional subtype exile requires schema version 1")
+        if type(self.subtype) is not str:
+            raise ValueError("Conditional subtype exile requires a subtype string")
+        canonical = canonical_creature_subtype(self.subtype)
+        if canonical is None:
+            raise ValueError(f"Unsupported creature subtype for conditional exile: {self.subtype!r}")
+        object.__setattr__(self, "subtype", canonical)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": CONDITIONAL_SUBTYPE_EXILE_KIND,
+            "schema_version": self.schema_version,
+            "subtype": self.subtype,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> ConditionalSubtypeExile:
+        if (
+            not isinstance(value, Mapping)
+            or set(value) != {"kind", "schema_version", "subtype"}
+            or value["kind"] != CONDITIONAL_SUBTYPE_EXILE_KIND
+        ):
+            raise ValueError("Conditional subtype exile requires its complete descriptor")
+        return cls(subtype=value["subtype"], schema_version=value["schema_version"])
+
+    def effect(self) -> dict[str, Any]:
+        return {"op": "destroy", "card": "$target.0", "followup": self.to_dict()}
+
+    def matches_subtypes(self, subtypes: Iterable[str]) -> bool:
+        target = self.subtype.casefold()
+        return any(str(part).casefold() == target for part in subtypes)
+
+
+def uses_conditional_subtype_exile(effect: Any) -> bool:
+    followup = effect.get("followup") if isinstance(effect, Mapping) else None
+    return (
+        isinstance(followup, Mapping)
+        and effect.get("op") == "destroy"
+        and followup.get("kind") == CONDITIONAL_SUBTYPE_EXILE_KIND
+    )
+
+
+def conditional_subtype_exile_dependencies(effect: Any, target_schema: Any) -> tuple[str, ...]:
+    if not uses_conditional_subtype_exile(effect):
+        return ()
+    if (
+        set(effect) != {"op", "card", "followup"}
+        or effect.get("card") != "$target.0"
+        or not isinstance(target_schema, Mapping)
+        or FrozenMap(target_schema) not in _CONDITIONAL_SUBTYPE_EXILE_TARGETS
+    ):
+        raise ValueError("Conditional subtype exile requires one target creature or attacking creature")
+    ConditionalSubtypeExile.from_dict(effect["followup"])
+    return CONDITIONAL_SUBTYPE_EXILE_DEPENDENCIES
+
+
+def conditional_subtype_exile_program_dependencies(program: Any) -> tuple[str, ...]:
+    from .effect_shape_walkers import nested_effects
+    marked = tuple(
+        effect
+        for effect in nested_effects((program.effects, program.handlers, program.target_schema))
+        if uses_conditional_subtype_exile(effect)
+    )
+    if not marked and CONDITIONAL_SUBTYPE_EXILE_CAPABILITY not in program.capability_dependencies:
+        return ()
+    is_direct_spell = (
+        (program.event, program.active_zone) == ("resolve", "stack")
+        and program.ability_id.startswith("spell:")
+        and not program.handlers
+    )
+    is_direct_trigger = (
+        program.ability_id.startswith("trigger:")
+        and not program.handlers
+        and program.active_zone == "battlefield"
+    )
+    if (
+        len(marked) != 1
+        or marked != tuple(program.effects)
+        or not (is_direct_spell or is_direct_trigger)
+    ):
+        raise ValueError("Conditional subtype exile requires its direct single-target destroy instruction")
+    return conditional_subtype_exile_dependencies(marked[0], program.target_schema)
+
+
+def maybe_replace_destroy_with_subtype_exile(host: Any, card: Any, effect: Mapping[str, Any], *, reason: str, actor: str | None) -> Any:
+    """CR 614.1a / 614.6 / 701.7b: replace destroy with exile if Layer 4 subtype matches."""
+    if not uses_conditional_subtype_exile(effect):
+        return _NO_REPLACEMENT
+    from ..errors import GameRuleError
+    from ..effect_runtime.zones_and_attachments import (
+        _EXILE_ZONE, commit_resolved_zone_movement, read_characteristic_field,
+    )
+    from ..zone_transition_model import ZoneTransitionKind
+
+    try:
+        replacement = ConditionalSubtypeExile.from_dict(effect["followup"])
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    type_line = str(read_characteristic_field(host, card, "type_line") or "")
+    _, subtypes, _ = host._type_parts(type_line)
+    if not replacement.matches_subtypes(subtypes):
+        return _NO_REPLACEMENT
+    return commit_resolved_zone_movement(
+        host, card, effect, destination=_EXILE_ZONE, reason=reason,
+        transition_kind=ZoneTransitionKind.ORDINARY, actor=actor,
+    )
+
+
+_NO_REPLACEMENT = object()

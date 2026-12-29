@@ -70,6 +70,9 @@ def _destroy_resolved_target(
 
         if not temporary_target_condition_matches(host, effect, card):
             return None
+    from ..rules.destruction_result_model import _NO_REPLACEMENT, maybe_replace_destroy_with_subtype_exile
+    if (exiled := maybe_replace_destroy_with_subtype_exile(host, card, effect, reason=reason, actor=actor)) is not _NO_REPLACEMENT:
+        return exiled
     result = destroy_permanent_refs(
         host,
         (card.ref,),

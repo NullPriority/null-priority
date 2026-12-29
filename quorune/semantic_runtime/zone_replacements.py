@@ -44,7 +44,11 @@ from ..harmonize import harmonize_subject_replacements
 from ..cast_lifecycles import fixed_cast_lifecycle_subject_replacements
 from ..unearth import unearthed_leave_replacement
 from ..rules.finality_counters import finality_counter_replacement
-from ..rules.damage_death_exile import damage_death_exile_replacements
+from ..rules.damage_death_exile import (
+    STATIC_SOURCE_DAMAGE_DEATH_EXILE_CAPABILITY,
+    StaticSourceDamageDeathExileHandler,
+    damage_death_exile_replacements,
+)
 from ..rules.reanimation_followup import linked_departure_exile_replacements
 from ..zone_trigger_events import ZoneTransitionKind
 from .component_registry import RuntimeComponentRegistry, exact_fields, validate_handler_envelope
@@ -256,6 +260,11 @@ def default_zone_change_replacement_registry(
             *(
                 (EntryBasicLandSacrificeHandler(),)
                 if capabilities.capability(ENTRY_LAND_SACRIFICE_CAPABILITY) is not None
+                else ()
+            ),
+            *(
+                (StaticSourceDamageDeathExileHandler(),)
+                if capabilities.capability(STATIC_SOURCE_DAMAGE_DEATH_EXILE_CAPABILITY) is not None
                 else ()
             ),
             *intrinsic_entry_counter_handlers(),
