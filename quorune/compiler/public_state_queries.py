@@ -559,33 +559,25 @@ def _controlled_subtype_battlefield_query(
     text: str,
 ) -> tuple[str, ObjectQuerySpec, bool] | None:
     subtype: str | None
+    types: tuple[str, ...] = ()
     if (match := _CONTROLLED_SUBTYPE_CREATURES.fullmatch(text)):
         subtype = canonical_creature_subtype(match.group("subtype"))
-        fields: dict[str, Any] = {
-            "zones": ("battlefield",),
-            "types_all": ("creature",),
-        }
+        types = ("creature",)
     elif (match := _CONTROLLED_PLURAL_SUBJECT.fullmatch(text)):
-        plural = match.group("plural")
-        if plural.casefold() == "vehicles":
-            subtype = "vehicle"
-            fields = {
-                "zones": ("battlefield",),
-                "types_all": ("artifact",),
-            }
+        plural = match.group("plural").casefold()
+        if plural == "vehicles":
+            subtype, types = "vehicle", ("artifact",)
+        elif plural == "auras":
+            subtype, types = "aura", ("enchantment",)
         else:
             subtype = canonical_creature_subtype_surface(plural)
-            fields = {
-                "zones": ("battlefield",),
-            }
     else:
         return None
     if subtype is None:
         return None
-    fields["subtypes_all"] = (subtype,)
     return (
         "source_controller",
-        ObjectQuerySpec(**fields),
+        ObjectQuerySpec(zones=("battlefield",), types_all=types, subtypes_all=(subtype,)),
         bool(match.group("other")),
     )
 
@@ -741,6 +733,20 @@ def fixed_power_toughness_battlefield_query(
         return "source_controller", ObjectQuerySpec(
             zones=("battlefield",), types_all=("creature",), subtypes_all=("spacecraft",),
         ), False
+    # Spacecraft is an artifact subtype. The trailing creature requirement
+    # scopes the whole list, and a creature matching several terms counts once.
+    mixed = re.fullmatch(
+        r"other (?P<terms>[a-z][a-z'-]*(?:, [a-z][a-z'-]*)+), and spacecraft creatures you control",
+        normalized,
+    )
+    if mixed is not None:
+        terms = _canonical_subtype_terms(mixed["terms"])
+        if terms is None:
+            return None
+        return "source_controller", ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",),
+            subtypes_any=tuple(sorted((*terms[0], "spacecraft"))),
+        ), True
     if normalized == "face-down creatures you control":
         return "source_controller", ObjectQuerySpec(
             zones=("battlefield",), types_all=("creature",),
