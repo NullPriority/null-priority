@@ -104,6 +104,11 @@ def _same_turn_cast_counter(body):
     )
 
 
+# This parser emits a shape for recognition, not a runnable movement.
+# Only the capability-checked face handler supplies the typed move.
+_ATTACHMENT_ENTRY_RECOGNITION = "vault-101-aura-or-equipment-entry-v1"
+
+
 def _vault_101_aura_or_equipment(body):
     from ..rules.vault_101_birthday_party import (
         CAPABILITY,
@@ -115,7 +120,7 @@ def _vault_101_aura_or_equipment(body):
     if not matches_chapter_body(body):
         return None
     return (
-        ("vault-101-aura-or-equipment-entry-v1", (chapter_effect(),), None, (MECHANIC,)),
+        (_ATTACHMENT_ENTRY_RECOGNITION, (chapter_effect(),), None, (MECHANIC,)),
         (),
         (CAPABILITY, "attachment.action.controlled_aura_or_equipment", "attachment.aura.simple_object"),
     )
@@ -631,7 +636,7 @@ def ordinary_saga_chapter_nodes(
             span=span,
             active_zone="battlefield",
             event=f"saga.chapter.{chapter}",
-            lowerable=True,
+            lowerable=template != _ATTACHMENT_ENTRY_RECOGNITION,
             exact=not gate.blockers,
             template_id=f"ordinary-saga-chapter-{chapter}-v1",
             effects=effects,

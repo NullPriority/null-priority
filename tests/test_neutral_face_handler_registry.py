@@ -142,6 +142,34 @@ class NeutralFaceHandlerRegistryTests(unittest.TestCase):
         reg.clear_manual_p2_face_handlers()
         reg.reset_p2_face_registry_cache()
 
+    def test_attachment_chapters_need_a_registered_move_before_lowering(self) -> None:
+        """A recognition marker alone cannot be submitted as a semantic operation."""
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.oracle_ir import compile_oracle_card, generated_programs
+        from quorune.rules.vault_101_birthday_party import APPLY_FIELD, CAPABILITY, OPERATION
+
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            card = db.by_oracle_id("77322d69-330e-4b00-b984-62c6d45c9540")
+            self.assertEqual(card.name, "Vault 101: Birthday Party")
+            options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+            programs = generated_programs(db, card, **options)
+            by_event = {p.event: p for p in programs}
+            for number in (2, 3):
+                program = by_event[f"saga.chapter.{number}"]
+                self.assertIn(CAPABILITY, program.capability_dependencies)
+                self.assertEqual(list(program.effects), [{"op": "move", APPLY_FIELD: 1, "player": "$controller"}])
+            self.assertEqual(compile_oracle_card(card, **options).status, "exact")
+
+            # Removing authorization must fail closed even though the face
+            # handler recognizes the complete text of both chapters.
+            missing = registry_without_caps(self.registry, CAPABILITY)
+            blocked = compile_oracle_card(card, capability_registry=missing, capability_profile=PROFILE)
+            self.assertNotEqual(blocked.status, "exact")
+            self.assertTrue(any(CAPABILITY in b for r in blocked.material_residuals for b in r.blockers))
+            for node in blocked.faces[0].nodes:
+                self.assertFalse(node.lowerable and any(effect.get("op") == OPERATION for effect in node.effects))
+
     def test_neutral_api_symbols_alias_canonical_registry(self) -> None:
         self.assertIs(reg.FaceHandler, reg.P2FaceHandler)
         self.assertIs(reg.register_face_handler, reg.register_p2_face_handler)
