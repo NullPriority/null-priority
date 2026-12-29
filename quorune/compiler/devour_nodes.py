@@ -102,7 +102,7 @@ def _devour_result_node(*, node_id, line, span, card_name, trusted_mechanics,
         mult_word = (damage_match["mult"] or "").casefold()
         coefficient = {"": 1, "twice": 2, "three times": 3}[mult_word]
         field = "amount"
-        ordinary_body = f"It deals {coefficient} damage to any target."
+        ordinary_body = f"{card_name} deals {coefficient} damage to any target."
 
     template, fixed, schema, leaf_mechanics = ordinary_effect(ordinary_body, card_name=card_name)
     if template is None or len(fixed) != 1 or field not in fixed[0]:

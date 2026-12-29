@@ -37,7 +37,7 @@ class DevourEntryCountedResultsTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         folder = Path(cls.temporary.name)
         base = json.loads((FIXTURES / "bound-effect-program-cards.json").read_bytes())
-        base["cards"] = [row for row in base["cards"] if row["name"] == "Generic Bound Plains"]
+        base["cards"] = [row for row in base["cards"] if row["name"] in {"Generic Bound Commander", "Generic Bound Plains"}]
         base["rulings"] = []
         basic = folder / "base.json"
         basic.write_text(json.dumps(base), encoding="utf-8")
@@ -236,12 +236,14 @@ class VoraciousDragonDevourDamageTests(InheritedNativeFixture, unittest.TestCase
         cls.temporary = TemporaryDirectory()
         folder = Path(cls.temporary.name)
         base = json.loads((FIXTURES / "bound-effect-program-cards.json").read_bytes())
-        base["cards"] = [row for row in base["cards"] if row["name"] == "Generic Bound Plains"]
+        base["cards"] = [row for row in base["cards"] if row["name"] in {"Generic Bound Commander", "Generic Bound Plains"}]
         base["rulings"] = []
         basic = folder / "base.json"
         basic.write_text(json.dumps(base), encoding="utf-8")
         dragon_fixture = folder / "voracious-dragon.json"
         dragon_fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "Pinned Voracious Dragon",
             "cards": [
                 {
                     "oracle_id": "7f39bbae-6c84-4cb3-9a58-d746a723ad35",
@@ -351,7 +353,10 @@ class VoraciousDragonDevourDamageTests(InheritedNativeFixture, unittest.TestCase
         }), encoding="utf-8")
         path = folder / "voracious-dragon.sqlite3"
         build_fixture_database([basic, dragon_fixture], path)
-        native_fixture.finish_native_database(cls, path, deck_name="Voracious Dragon witness", land="Generic Bound Plains")
+        native_fixture.finish_native_database(
+            cls, path, deck_name="Voracious Dragon witness",
+            commander="Generic Bound Commander", land="Generic Bound Plains",
+        )
 
     def test_voracious_dragon_compiles_exact_and_rejects_adjacent_grammars(self):
         original = self.db.lookup("Voracious Dragon", fuzzy=False)
@@ -446,21 +451,24 @@ class VoraciousDragonDevourDamageTests(InheritedNativeFixture, unittest.TestCase
         self.replay(game, load=True)
 
     def test_actual_voracious_dragon_uses_last_known_battlefield_subtype(self):
-        from quorune.continuous_effects import ContinuousEffect, ContinuousEffectDuration, ContinuousOperation, Layer
+        from quorune.continuous_effects import (
+            ContinuousEffect, ContinuousEffectDuration, ContinuousEffectOrigin,
+            ContinuousObjectIdentity, ContinuousOperation, Layer,
+        )
 
         game = self.session(702820403)
         dragon = self.add(game.engine, "Voracious Dragon", zone="hand")
         bear = self.add(game.engine, "Grizzly Bears")
         game.state.continuous_effects.append(ContinuousEffect(
             effect_id="test:bear-is-goblin",
-            source_object_id=bear.object_id,
-            source_logical_object_id=bear.logical_object_id,
-            controller="A",
+            source_id=bear.object_id,
             layer=Layer.TYPE,
+            sublayer="4",
+            origin=ContinuousEffectOrigin.RESOLUTION,
             duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
             timestamp=game.engine._next_zone_timestamp(),
-            operations=(ContinuousOperation(field="subtypes", mode="add", value="Goblin"),),
-            target_object_ids=(bear.object_id,),
+            operations=(ContinuousOperation(op="add_types", field="subtypes", value=("Goblin",)),),
+            locked_objects=(ContinuousObjectIdentity(bear.object_id, bear.logical_object_id),),
         ))
         scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.cast_for(game, "A", dragon, [])
