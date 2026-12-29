@@ -290,7 +290,27 @@ class PublicChoiceOwnerMixin:
             changed_objects=[card.object_id],
             changed_players=[seat],
         )
-        self._stabilize()
+        # CR 510.3 and 117.5. A commander decision can interrupt the priority
+        # grant after a damage batch. Capture this before waiting triggers
+        # reach the stack, including for checkpoints saved at the decision.
+        state = self.state
+        resume_damage = (
+            state.post_resolution_priority_version == 1
+            and (state.phase, state.step) == ("combat", "combat_damage")
+            and state.combat.damage_step_initialized
+            and bool(state.combat.damage_assignments)
+            and not state.stack
+            and state.priority_player is None
+            and state.post_resolution_priority_seat is None
+            and state.priority_concession_resume_from is None
+            and self.turn_steps.pending_ending() is None
+        )
+        waiting = self._stabilize()
+        if resume_damage and not state.game_over:
+            if waiting:
+                self.turn_priority.defer_post_resolution()
+            else:
+                self.turn_priority.grant_stabilized_priority(state.active_player)
 
     def _complete_legend_choice(self, decision: Any) -> None:
         selection = decision.continuation.get('selection', {})

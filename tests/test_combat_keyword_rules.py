@@ -367,6 +367,61 @@ class CombatKeywordRuleTests(unittest.TestCase):
             self.assertTrue(replay["ok"], replay)
             self.assertEqual(2, replay["commands"])
 
+    def test_commander_choice_after_ordinary_damage_resumes_priority_without_another_hit(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        for choice, destination in (("command", "command"), ("remain", "graveyard")):
+            with self.subTest(choice=choice):
+                game = self.make_session(510490, step="declare_blockers", players=4)
+                engine = game.engine
+                commander = game.state.cards[game.state.players["A"].zones["command"][0]]
+                engine.move_card(commander.object_id, "battlefield", controller="A", log=False)
+                striker = self.token(engine, "A", "First striker", keywords=("First strike",), toughness=4)
+                guard = self.token(engine, "B", "Guard", toughness=4)
+                slayer = self.token(engine, "B", "Commander blocker", power=5, toughness=7)
+                unblocked = [self.token(engine, "A", f"Unblocked {power}", power=power) for power in (6, 7)]
+                self.set_combat(engine, commander, slayer)
+                for attacker in [striker, *unblocked]:
+                    attacker.attacking = "B"
+                    game.state.combat.attackers[attacker.object_id] = "B"
+                guard.blocking = striker.object_id
+                game.state.combat.blockers[striker.object_id] = [guard.object_id]
+                game.state.players["B"].life = 18
+                engine._grant_priority("A")
+                engine.pump()
+                game.initial_checkpoint = checkpoint_envelope(game.state)
+
+                for seat in "ABCD":
+                    self.assertEqual("pilot:" + seat, pass_current(game))
+                self.assertEqual((0, 2, 18), (game.state.combat.damage_step_index,
+                                              game.state.cards[guard.object_id].marked_damage,
+                                              game.state.players["B"].life))
+                for seat in "ABCD":
+                    self.assertEqual("pilot:" + seat, pass_current(game))
+                self.assertEqual("state.commander_zone", game.state.pending_decision.kind)
+                self.assertEqual(["A"], game.state.pending_decision.actors)
+                self.assertEqual(5, game.state.players["B"].life)
+                self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+                game = InheritedNativeFixture.replay(self, game, load=True)
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": choice})
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "pass"})
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": choice})
+                self.assertEqual(destination, game.state.cards[commander.object_id].zone)
+                self.assertEqual(5, game.state.players["B"].life)
+                self.assertIn("B", game.engine.active_seats)
+                self.assertEqual(("combat_damage", 1, "priority", "A"), (
+                    game.state.step, game.state.combat.damage_step_index,
+                    game.state.pending_decision.kind, game.state.priority_player,
+                ))
+                self.assertEqual([1, 2], [event.details["damage_step"] for event in game.state.events
+                                           if event.code == "combat.damage"])
+                for seat in "ABCD":
+                    self.assertEqual("pilot:" + seat, pass_current(game))
+                self.assertEqual("end_combat", game.state.step)
+                self.assertEqual(5, game.state.players["B"].life)
+                InheritedNativeFixture.replay(self, game, load=True)
+
     def test_double_strike_does_not_hit_player_after_its_blocker_dies(self):
         session = self.make_session(51048)
         engine = session.engine
