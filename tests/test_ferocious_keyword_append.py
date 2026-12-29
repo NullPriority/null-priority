@@ -5,11 +5,12 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.ferocious_keyword_append import FEROCIOUS_KEYWORD_CAPABILITY, ferocious_creature_condition
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Temur Battle Rage"
@@ -297,7 +298,7 @@ _STOLEN_VITALITY_CARD = {
 }
 
 
-class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
+class SpellMasteryKeywordAppendTests(SelectedCatalogFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import json
@@ -311,10 +312,15 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
 
         cls.temporary = TemporaryDirectory()
         extra = Path(cls.temporary.name) / "spell-mastery-keyword-append-cards.json"
-        extra.write_text(json.dumps({"schema_version": 1, "cards": [
-            _KYTHEONS_TACTICS_CARD, _BREAK_OF_DAY_CARD, _EFFLORESCENCE_CARD,
-            _VIOLENT_URGE_CARD, _STOLEN_VITALITY_CARD,
-        ]}), encoding="utf-8")
+        extra.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [
+                _KYTHEONS_TACTICS_CARD, _BREAK_OF_DAY_CARD, _EFFLORESCENCE_CARD,
+                _VIOLENT_URGE_CARD, _STOLEN_VITALITY_CARD,
+            ],
+            "rulings": [],
+        }), encoding="utf-8")
         path = Path(cls.temporary.name) / "spell-mastery-keyword.sqlite3"
         build_fixture_database([
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
@@ -470,12 +476,24 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(self.keywords(game, target))
                 self.replay(game, load=True)
 
+    def _turn_spell_catalog(self):
+        import os
+        from scripts.build_test_database import _card_payload
+
+        if os.environ.get("QUORUNE_PINNED_CARD_DB"):
+            self.use_selected_catalog()
+        for expected in (_STOLEN_VITALITY_CARD, _VIOLENT_URGE_CARD):
+            record = self.db.by_oracle_id(expected["oracle_id"])
+            self.assertEqual(expected, {**_card_payload(record), "faces": list(record.faces)})
+            self.assertEqual([], self.db.rulings(record))
+
     def test_violent_urge_and_stolen_vitality_compile_with_exact_conditions_and_reject_variants(self):
         from quorune.rules.ferocious_keyword_append import (
             DELIRIUM_KEYWORD_TEMPLATE, TURN_CHOICE_KEYWORD_TEMPLATE,
             controller_turn_condition, delirium_condition,
         )
 
+        self._turn_spell_catalog()
         violent_urge = self.db.lookup("Violent Urge")
         ir = compile_oracle_card(violent_urge, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
@@ -492,13 +510,23 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
         stolen = self.db.lookup("Stolen Vitality")
         ir = compile_oracle_card(stolen, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
         node, = ir.faces[0].nodes
         self.assertEqual(TURN_CHOICE_KEYWORD_TEMPLATE, node.template_id)
+        self.assertEqual((0, len(stolen.oracle_text)), (node.span.start, node.span.end))
+        self.assertEqual(["creature"], node.target_schema["types_any"])
         self.assertEqual(1, node.target_schema["count"])
         self.assertEqual((3, 1), (node.effects[0]["power"], node.effects[0]["toughness"]))
         self.assertEqual(controller_turn_condition().to_dict(), node.effects[1]["condition"])
         self.assertEqual(["Trample"], [c["keyword"] for c in node.effects[1]["effects"]])
         self.assertEqual(["First Strike"], [c["keyword"] for c in node.effects[1]["otherwise_effects"]])
+        pump, conditional = node.effects
+        for result in (pump, *conditional["effects"], *conditional["otherwise_effects"]):
+            self.assertEqual("$target.0", result["card"])
+        self.assertTrue({"target.revalidate_resolution", "resolution.effect.public_condition",
+                         "combat.damage.assignment.trample", "combat.damage.participation.strike_steps",
+                         "continuous.resolution.fixed_characteristics_until_end_of_turn"}
+                        <= set(node.capability_dependencies))
         self.assertTrue(compile_oracle_card(
             replace(stolen, oracle_text=stolen.oracle_text.replace("+3/+1", "+2/+1")),
             capability_registry=self.registry, capability_profile="commander_review",
@@ -527,25 +555,76 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_stolen_vitality_branches_on_controller_turn(self):
-        for own_turn in (True, False):
-            with self.subTest(own_turn=own_turn):
-                game = self.session(7021990 + own_turn)
+        from quorune.rules.ferocious_keyword_append import TURN_CHOICE_KEYWORD_TEMPLATE
+
+        self._turn_spell_catalog()
+        for seed, active, recipient in ((7021991, "A", "A"), (7021990, "B", "A"), (7021992, "A", "B")):
+            with self.subTest(active=active, recipient=recipient):
+                game = self.session(seed)
                 spell = self.add(game.engine, "Stolen Vitality", zone="hand")
-                target = self.add(game.engine, "Grizzly Bears", ref="vitality-target")
-                self.assert_closed(game, spell)
-                if own_turn:
-                    scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
-                else:
-                    game.state.players["A"].mana_pool.update({"C": 1, "R": 1})
-                    scenario.prepare_checkpoint(self, game, actor="B", active="B")
+                target = self.add(game.engine, "Grizzly Bears", seat=recipient, ref="vitality-target")
+                lands = [self.add(game.engine, name) for name in ("Mountain", "Plains")]
+                scenario.prepare_checkpoint(self, game, spell, actor=active, active=active)
                 self.cast_for(game, "A", spell, (target.ref,))
+                self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+                program = game.engine.semantics.get(game.state.stack[-1].semantic_key)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+                self.assertEqual(TURN_CHOICE_KEYWORD_TEMPLATE, program.provenance["template_id"])
+                self.assertEqual((2, 2), self.stats(game, target))
+                self.assertFalse(self.keywords(game, target))
                 self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
                 self.assertEqual((5, 3), self.stats(game, target))
-                expected = {"trample"} if own_turn else {"first strike"}
+                expected = {"trample"} if active == "A" else {"first strike"}
                 self.assertEqual(expected, self.keywords(game, target))
                 game = self.replay(game, load=True)
+                self.assertEqual((5, 3), self.stats(game, target))
+                self.assertEqual(expected, self.keywords(game, target))
                 turn = game.state.turn_sequence
                 self.until(game, lambda match: match.state.turn_sequence > turn)
                 self.assertEqual((2, 2), self.stats(game, target))
                 self.assertFalse(self.keywords(game, target))
                 self.replay(game, load=True)
+
+    def test_stolen_vitality_rejects_illegal_targets_and_loses_both_results_on_departure(self):
+        self._turn_spell_catalog()
+        for index, active in enumerate(("A", "B")):
+            with self.subTest(active=active):
+                game = self.session(7021993 + index)
+                spell = self.add(game.engine, "Stolen Vitality", zone="hand")
+                target = self.add(game.engine, "Grizzly Bears", seat="B", ref="departing-target")
+                other = self.add(game.engine, "Grizzly Bears", ref="other-creature")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="private-bounce")
+                island = self.add(game.engine, "Island", seat="B")
+                lands = [self.add(game.engine, name) for name in ("Mountain", "Plains")]
+                scenario.prepare_checkpoint(self, game, spell, bounce, actor=active, active=active)
+                self.priority(game, "A")
+                offer = self.action(game, "A", spell)
+                self.assertEqual({target.ref, other.ref}, set(offer["target_schema"]["legal_refs"]))
+                self.assertNotIn(bounce.ref, str(game.packet("pilot:A", full=True)))
+                for seat, refs in (("C", [target.ref]), ("A", []), ("A", [island.ref]),
+                                   ("A", ["B"]), ("A", [target.ref, other.ref])):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {
+                        "action_id": offer["id"], "targets": refs, "pay": "auto",
+                    })
+                self.assertFalse(any(game.state.cards[land.object_id].tapped for land in lands))
+                self.cast_for(game, "A", spell, (target.ref,))
+                original = game.state.stack[-1].ref
+                self.cast_for(game, "B", bounce, (target.ref,))
+                self.assertTrue(all(game.state.cards[land.object_id].tapped for land in (*lands, island)))
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                events = [event for event in game.state.events if event.details.get("stack") == original]
+                self.assertEqual(["all targets illegal on resolution"],
+                                 [event.details["reason"] for event in events if event.code == "stack.counter"])
+                self.assertFalse(any(event.code == "stack.resolve" for event in events))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                self.assertFalse(self.keywords(game, target))
+                self.assertEqual((2, 2), self.stats(game, other))
+                self.assertFalse(self.keywords(game, other))
+                restored = self.replay(game, load=True)
+                self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
