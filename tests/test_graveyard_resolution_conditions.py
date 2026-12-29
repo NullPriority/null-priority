@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.resolution_conditions import resolution_condition_is_closed
@@ -130,6 +131,47 @@ class GraveyardResolutionConditionTests(unittest.TestCase):
         self.replay(session, load=True)
 
 
+_THRESHOLD_LEGALITIES = {
+    "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+    "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+    "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+    "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "not_legal", "predh": "legal",
+    "premodern": "legal", "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+    "tlr": "not_legal", "vintage": "legal",
+}
+
+
+def _build_threshold_damage_database(cls, spell, targets, *, support=(), rulings=()):
+    cls.temp = tempfile.TemporaryDirectory()
+    folder = Path(cls.temp.name)
+    fixtures = ROOT / "tests" / "fixtures"
+    shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+    bound = json.loads((fixtures / "bound-effect-program-cards.json").read_bytes())
+    base = [row for row in bound["cards"] if row["name"] in {
+        "Generic Bound Commander", "Generic Bound Plains", "Generic Bound Growth",
+    }]
+    body = next(row for row in bound["cards"] if row["name"] == "Generic Bound Body")
+    bodies = [
+        {
+            **body, "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name, "mana_cost": "{2}{G}",
+            "cmc": 3.0, "type_line": "Creature — Beast", "oracle_text": "\n".join(keywords),
+            "power": "2", "toughness": "6", "colors": ["G"], "color_identity": ["G"],
+            "keywords": keywords, "faces": [],
+        }
+        for index, name, keywords in targets
+    ]
+    fixture = folder / "threshold-damage.json"
+    fixture.write_text(json.dumps({
+        "schema_version": 1,
+        "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+        "cards": [*base, spell, *bodies, shared["Mountain"], *(shared[name] for name in support)],
+        "rulings": list(rulings),
+    }), encoding="utf-8")
+    path = folder / "threshold-damage.sqlite3"
+    build_fixture_database([fixture], path)
+    finish_bound_native_database(cls, path, deck_name=spell["name"], land_count=20)
+
+
 class SwirlingSandstormResolutionTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     session = actions.SpreeModeCostRuntimeTests.session
@@ -160,47 +202,20 @@ class SwirlingSandstormResolutionTests(unittest.TestCase):
         "produced_mana": [],
         "layout": "normal",
         "released_at": "2002-05-27",
+        "legalities": {**_THRESHOLD_LEGALITIES, "pauper": "legal", "paupercommander": "legal"},
         "faces": [],
     }
 
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
-        folder = Path(cls.temp.name)
-        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
-        keep = [row for row in base["cards"] if row["name"] in {
-            "Generic Bound Commander", "Generic Bound Plains", "Generic Bound Growth",
-        }]
-        legalities = keep[0]["legalities"]
-
-        def creature(index, name, keywords):
-            return {
-                **keep[0],
-                "oracle_id": f"00000000-0000-4000-8000-{928100 + index:012d}",
-                "name": name,
-                "mana_cost": "{2}{G}",
-                "cmc": 3.0,
-                "type_line": "Creature — Beast",
-                "oracle_text": "\n".join(keywords),
-                "power": "2",
-                "toughness": "6",
-                "colors": ["G"],
-                "color_identity": ["G"],
-                "keywords": list(keywords),
-                "faces": [],
-            }
-
-        cards = [
-            *keep,
-            {**cls.SWIRLING_SANDSTORM, "legalities": legalities},
-            creature(1, "Test Ground Six", []),
-            creature(2, "Test Flyer Six", ["Flying"]),
-        ]
-        fixture = folder / "swirling-sandstorm.json"
-        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
-        path = folder / "swirling-sandstorm.sqlite3"
-        build_fixture_database([fixture], path)
-        finish_bound_native_database(cls, path, deck_name="Swirling Sandstorm", land_count=20)
+        _build_threshold_damage_database(
+            cls, cls.SWIRLING_SANDSTORM,
+            [(928101, "Test Ground Six", []), (928102, "Test Flyer Six", ["Flying"])],
+            rulings=[{
+                "oracle_id": cls.SWIRLING_SANDSTORM["oracle_id"], "published_at": "2004-10-04", "source": "wotc",
+                "comment": "This card does nothing if you don’t have seven cards in your graveyard when it resolves.",
+            }],
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute="temp")
 
@@ -210,6 +225,9 @@ class SwirlingSandstormResolutionTests(unittest.TestCase):
         card = self.db.lookup("Swirling Sandstorm")
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
+        ruling, = self.db.rulings(card)
+        self.assertIn("when it resolves", ruling.comment)
         node, = ir.faces[0].nodes
         self.assertEqual("fixed-resolution-public-condition-v1", node.template_id)
         wrapper, = node.effects
@@ -230,7 +248,9 @@ class SwirlingSandstormResolutionTests(unittest.TestCase):
                 flyer = self.add(session.engine, "Test Flyer Six", seat="B", ref="flyer-target")
                 for i in range(graveyard_count):
                     self.add(session.engine, "Generic Bound Growth", zone="graveyard", ref=f"gy-{i}")
-                scenario.prepare_checkpoint(self, session, mana={"C": 3, "R": 1})
+                for i in range(4):
+                    self.add(session.engine, "Mountain", ref=f"sandstorm-land-{i}")
+                scenario.prepare_checkpoint(self, session)
                 self.assert_closed(session, spell)
                 accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
                 self.assertTrue(accepted.ok, accepted.summary)
@@ -786,7 +806,11 @@ class ShowerOfCoalsResolutionTests(unittest.TestCase):
     checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
     replay = actions.SpreeModeCostRuntimeTests.replay
     resolve = actions.SpreeModeCostRuntimeTests.resolve
+    reject = actions.SpreeModeCostRuntimeTests.reject
     assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
+    offered = GraveyardResolutionConditionTests.offered
+    cast = InheritedNativeFixture.cast
+    resolve_top = InheritedNativeFixture.resolve_top
 
     SHOWER_OF_COALS = {
         "oracle_id": "08261613-1af3-4bd7-9a4d-a366fd508d5f",
@@ -809,47 +833,17 @@ class ShowerOfCoalsResolutionTests(unittest.TestCase):
         "produced_mana": [],
         "layout": "normal",
         "released_at": "2001-10-01",
+        "legalities": _THRESHOLD_LEGALITIES,
         "faces": [],
     }
 
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
-        folder = Path(cls.temp.name)
-        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
-        keep = [row for row in base["cards"] if row["name"] in {
-            "Generic Bound Commander", "Generic Bound Plains", "Generic Bound Growth",
-        }]
-        legalities = keep[0]["legalities"]
-
-        def creature(index, name):
-            return {
-                **keep[0],
-                "oracle_id": f"00000000-0000-4000-8000-{931100 + index:012d}",
-                "name": name,
-                "mana_cost": "{2}{G}",
-                "cmc": 3.0,
-                "type_line": "Creature — Beast",
-                "oracle_text": "",
-                "power": "2",
-                "toughness": "6",
-                "colors": ["G"],
-                "color_identity": ["G"],
-                "keywords": [],
-                "faces": [],
-            }
-
-        cards = [
-            *keep,
-            {**cls.SHOWER_OF_COALS, "legalities": legalities},
-            creature(1, "Test Coals Target A"),
-            creature(2, "Test Coals Target B"),
-        ]
-        fixture = folder / "shower-of-coals.json"
-        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
-        path = folder / "shower-of-coals.sqlite3"
-        build_fixture_database([fixture], path)
-        finish_bound_native_database(cls, path, deck_name="Shower of Coals", land_count=20)
+        _build_threshold_damage_database(
+            cls, cls.SHOWER_OF_COALS,
+            [(931101, "Test Coals Target A", []), (931102, "Test Coals Target B", [])],
+            support=("Shock", "Cremate", "Swamp", "Cloudshift", "Plains"),
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute="temp")
 
@@ -860,7 +854,10 @@ class ShowerOfCoalsResolutionTests(unittest.TestCase):
         card = self.db.lookup("Shower of Coals")
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
         node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, node.text)
+        self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
         self.assertEqual("public-same-target-self-replacement-v1", node.template_id)
         wrapper, = node.effects
         self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
@@ -868,30 +865,153 @@ class ShowerOfCoalsResolutionTests(unittest.TestCase):
         self.assertEqual((4,), tuple(wrapper["effects"][0][FIXED_DAMAGE_ROLE_FIELD]["amounts"]))
         self.assertEqual((2,), tuple(wrapper["otherwise_effects"][0][FIXED_DAMAGE_ROLE_FIELD]["amounts"]))
 
-    def test_shower_of_coals_runtime_threshold_and_replay(self):
+        self.assertEqual(node.target_schema, wrapper["target_binding"])
+        group, = node.target_schema["groups"]
+        self.assertEqual(("damageable", 0, 3), (group["predicate"], group["min"], group["max"]))
+        for branch in ("effects", "otherwise_effects"):
+            role = wrapper[branch][0][FIXED_DAMAGE_ROLE_FIELD]
+            self.assertEqual(((0,), (3,)), (tuple(role["minimums"]), tuple(role["maximums"])))
+        for before, after in (("up to three targets", "up to seven targets"),
+                              ("those permanents and/or players", "three other targets")):
+            neighbor = replace(card, oracle_text=card.oracle_text.replace(before, after))
+            rejected = compile_oracle_card(neighbor, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", rejected.status)
+            self.assertTrue(rejected.material_residuals)
+
+    def test_damage_roles_and_resolution_condition_are_required_by_production_binding(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.fixed_damage_role_model import FIXED_DAMAGE_ROLE_CAPABILITY
+        from quorune.resolution_conditions import PUBLIC_SAME_TARGET_SELF_REPLACEMENT_CAPABILITY
+
+        game = self.session(931105)
+        spell = self.add(game.engine, "Shower of Coals", zone="hand")
+        self.assert_closed(game, spell)
+        program, = game.engine.semantics.programs_for_oracle(spell.oracle_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        options = {"capability_registry": self.registry, "profile": "commander_review"}
+        binding = bind_semantic_program_runtime(program, **options)
+        self.assertTrue(binding["strict"], binding)
+        for capability in (FIXED_DAMAGE_ROLE_CAPABILITY, PUBLIC_SAME_TARGET_SELF_REPLACEMENT_CAPABILITY):
+            self.assertIn(capability, program.capability_dependencies)
+            deps = tuple(c for c in program.capability_dependencies if c != capability)
+            reduced = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            denied = bind_semantic_program_runtime(reduced, **options)
+            self.assertFalse(denied["strict"], denied)
+            self.assertIn("capability:undeclared_runtime_dependency:" + capability, denied["blockers"])
+
+    def _scene(self, seed, count, *, mountains=5):
+        session = self.session(seed)
+        spell = self.add(session.engine, "Shower of Coals", zone="hand")
+        first = self.add(session.engine, "Test Coals Target A", seat="B", ref="coals-a")
+        second = self.add(session.engine, "Test Coals Target B", seat="C", ref="coals-b")
+        for i in range(count):
+            self.add(session.engine, "Generic Bound Growth", zone="graveyard", ref=f"gy-{i}")
+        self.add(session.engine, "Generic Bound Growth", seat="D", zone="graveyard", ref="foreign-graveyard")
+        private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand", ref="coals-private")
+        for i in range(mountains):
+            self.add(session.engine, "Mountain", ref=f"coals-mana-{i}")
+        return session, spell, first, second, private
+
+    def _announce(self, session, spell, targets):
+        scenario.prepare_checkpoint(self, session, spell)
+        offer = self.offered(session, spell)
+        self.assertIsNotNone(offer)
+        self.reject(session, offer["id"], "B", targets=targets, pay="auto")
+        accepted = session.act("pilot:A", {"action_id": offer["id"], "targets": targets, "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        item, = session.state.stack
+        self.assertEqual(targets, item.targets)
+        self.assertEqual(5, sum(session.state.cards[oid].tapped
+                                for oid in session.state.players["A"].zones["battlefield"]))
+        return item.ref
+
+    def _finish(self, session, spell, private):
         from quorune.record import authoritative_state_hash
 
+        self.assertFalse(session.state.stack)
+        self.assertEqual("graveyard", session.state.cards[spell.object_id].zone)
+        before = authoritative_state_hash(session.state)
+        session = self.replay(session, load=True)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+            packet = json.dumps(session.packet(viewer, full=True))
+            self.assertNotIn(private.ref, packet)
+            self.assertNotIn(private.object_id, packet)
+
+    def test_shower_of_coals_runtime_threshold_and_replay(self):
         for graveyard_count, expected_damage in ((6, 2), (7, 4)):
             with self.subTest(graveyard_count=graveyard_count):
-                session = self.session(931100 + graveyard_count)
-                spell = self.add(session.engine, "Shower of Coals", zone="hand")
-                first = self.add(session.engine, "Test Coals Target A", seat="B", ref="coals-a")
-                second = self.add(session.engine, "Test Coals Target B", seat="C", ref="coals-b")
-                for i in range(graveyard_count):
-                    self.add(session.engine, "Generic Bound Growth", zone="graveyard", ref=f"gy-{i}")
+                session, spell, first, second, private = self._scene(931100 + graveyard_count, graveyard_count)
                 life_before = session.state.players["B"].life
-                scenario.prepare_checkpoint(self, session, mana={"C": 3, "R": 2})
-                self.assert_closed(session, spell)
-                accepted = session.act("pilot:A", {
-                    "action_id": "cast:" + spell.ref,
-                    "targets": [first.ref, second.ref, "B"],
-                    "pay": "auto",
-                })
-                self.assertTrue(accepted.ok, accepted.summary)
-                self.resolve(session)
+                self._announce(session, spell, [first.ref, second.ref, "B"])
+                self.assertIsNone(self.resolve(session))
                 self.assertEqual(expected_damage, session.state.cards[first.object_id].marked_damage)
                 self.assertEqual(expected_damage, session.state.cards[second.object_id].marked_damage)
                 self.assertEqual(life_before - expected_damage, session.state.players["B"].life)
-                before = authoritative_state_hash(session.state)
+                self._finish(session, spell, private)
+
+    def test_threshold_recounts_the_casters_graveyard_after_responses_in_both_directions(self):
+        for initial, final, damage in ((6, 7, 4), (7, 6, 2)):
+            with self.subTest(initial=initial, final=final):
+                rising = initial < final
+                session, spell, first, second, private = self._scene(931110 + initial, initial, mountains=6 if rising else 5)
+                if rising:
+                    response = self.add(session.engine, "Shock", zone="hand")
+                else:
+                    response = self.add(session.engine, "Cremate", seat="B", zone="hand")
+                    self.add(session.engine, "Swamp", seat="B")
+                self._announce(session, spell, [first.ref, "C"])
+                self.assertEqual(initial, len(session.state.players["A"].zones["graveyard"]))
+                self.cast(session, "A" if rising else "B", response, ["D" if rising else "gy-0"])
+                self.resolve_top(session)
+                self.assertEqual(final, len(session.state.players["A"].zones["graveyard"]))
+                self.assertEqual("stack", session.state.cards[spell.object_id].zone)
                 session = self.replay(session, load=True)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(damage, session.state.cards[first.object_id].marked_damage)
+                self.assertEqual(0, session.state.cards[second.object_id].marked_damage)
+                self.assertEqual(40 - damage, session.state.players["C"].life)
+                self.assertEqual(38 if rising else 40, session.state.players["D"].life)
+                self._finish(session, spell, private)
+
+    def test_illegal_announcements_rollback_and_zero_targets_resolve_normally(self):
+        session, spell, first, second, private = self._scene(931120, 7)
+        scenario.prepare_checkpoint(self, session, spell)
+        action = self.offered(session, spell)["id"]
+        for targets in ([first.ref, first.ref], ["B", "B"], ["B", "C", first.ref, second.ref], ["coals-mana-0"]):
+            self.reject(session, action, targets=targets, pay="auto")
+        self.reject(session, action, targets=[first.ref], pay="manual", payment={})
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action, "targets": [], "pay": "auto"})
+        item, = session.state.stack
+        self.assertFalse(item.targets)
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertTrue(any(e.code == "stack.resolve" and e.details.get("stack") == item.ref for e in session.state.events))
+        self.assertFalse(any(e.code == "effect.damage" for e in session.state.events))
+        self.assertEqual([40] * 4, [session.state.players[seat].life for seat in "ABCD"])
+        self.assertEqual([0, 0], [session.state.cards[c.object_id].marked_damage for c in (first, second)])
+        self._finish(session, spell, private)
+
+    def test_returned_creature_is_illegal_and_only_surviving_targets_receive_their_share(self):
+        for partial in (False, True):
+            with self.subTest(partial=partial):
+                session, spell, first, second, private = self._scene(931121 + partial, 7)
+                blink = self.add(session.engine, "Cloudshift", seat="B", zone="hand")
+                self.add(session.engine, "Plains", seat="B")
+                before = first.logical_object_id
+                stack_ref = self._announce(session, spell, ["D", first.ref, second.ref] if partial else [first.ref])
+                self.cast(session, "B", blink, [first.ref])
+                self.resolve_top(session)
+                self.assertNotEqual(before, session.state.cards[first.object_id].logical_object_id)
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                events = [event for event in session.state.events if event.details.get("stack") == stack_ref]
+                self.assertEqual([first.ref], [e.details["target"] for e in events if e.code == "target.illegal"])
+                self.assertEqual(partial, any(e.code == "stack.resolve" for e in events))
+                self.assertEqual(not partial, any(e.details.get("reason") == "all targets illegal on resolution"
+                                                  for e in events))
+                self.assertEqual(0, session.state.cards[first.object_id].marked_damage)
+                self.assertEqual(4 if partial else 0, session.state.cards[second.object_id].marked_damage)
+                self.assertEqual(36 if partial else 40, session.state.players["D"].life)
+                self._finish(session, spell, private)
