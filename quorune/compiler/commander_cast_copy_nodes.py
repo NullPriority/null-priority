@@ -34,7 +34,7 @@ def cast_source_copy_node(*, printed_card_types, source_name, **scope):
         node = compiler(source_name=source_name, **scope)
         if node is not None:
             return node
-    for compiler in (_direct_cast_token_node, _cast_target_token_node):
+    for compiler in (_paid_cast_spell_copy_node, _direct_cast_token_node, _cast_target_token_node):
         node = compiler(printed_card_types=printed_card_types, **scope)
         if node is not None:
             return node
@@ -169,6 +169,85 @@ def _fixed_source_target_copy_node(*, source_name, node_id, line, material_line,
                            "trigger-event-normalized-spell-cast", "cr-603-handling-triggered-abilities"),
             )
     return None
+
+
+def _paid_cast_spell_copy_node(*, printed_card_types, node_id, line, material_line, span,
+                               capability_registry, capability_profile, residuals):
+    """Qualify the cast once, then offer one ordinary retargetable copy."""
+    match = re.fullmatch(
+        r"Whenever you cast (?:(?P<multicolor>a multicolored instant or sorcery spell)"
+        r"|an instant or sorcery spell that targets only this creature), (?P<payment>you may pay .+)",
+        material_line.strip(), re.I,
+    )
+    if match is None:
+        return None
+    types = {value.casefold() for value in printed_card_types}
+    if types.intersection({"instant", "sorcery"}):
+        return None
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
+
+    if match["multicolor"]:
+        if not types.intersection({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}):
+            return None
+        from .spell_cast_predicates import (
+            FixedSpellCastCharacteristicKind, FixedSpellCastCharacteristicQuery, FixedSpellCastCharacteristicTerm,
+            FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject,
+        )
+
+        subject = FixedSpellCastSubject(
+            controller=FixedSpellCastController.SOURCE, quality=FixedSpellCastQuality.INSTANT_OR_SORCERY,
+            characteristic_query=FixedSpellCastCharacteristicQuery((
+                FixedSpellCastCharacteristicTerm(FixedSpellCastCharacteristicKind.MULTICOLORED),
+            )),
+        )
+        binding = FixedCounterTriggerBinding(
+            event=FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST, variant=subject.variant,
+            body=match["payment"], spell_subject=subject,
+        )
+    else:
+        if "creature" not in types:
+            return None
+        from ..rules.cast_creature_set_spell_copy import ABILITY_CONTROLLER, cast_creature_set_copy_condition
+
+        binding = FixedCounterTriggerBinding(
+            event=FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST, variant="sole_source_target_instant_or_sorcery",
+            body=match["payment"], public_condition=cast_creature_set_copy_condition(ABILITY_CONTROLLER),
+            public_mechanic="trigger-event-normalized-spell-cast",
+            public_template_id="sole-source-target-instant-or-sorcery-trigger-v1",
+        )
+
+    from ..event_spell_copy_model import EVENT_SPELL_COPY_CAPABILITY
+    from ..rules.fixed_effect_clause_shapes import fixed_optional_mana_payment_node_capabilities
+    from .fixed_stack_spell_copy import cast_event_spell_copy_template
+    from .gated_node import build_gated_triggered_node
+    from .optional_payment_templates import FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY, fixed_optional_mana_payment_template
+
+    def compile_copy(body):
+        if body.casefold() == "copy that spell. you may choose new targets for the copy.":
+            result = cast_event_spell_copy_template(binding, body)
+            if result is not None:
+                return result[0]
+        return None, (), None, ()
+
+    payment = fixed_optional_mana_payment_template(binding.body, compile_effect=compile_copy)
+    if payment is None:
+        return None
+    effects = payment.effects
+    dependencies = fixed_optional_mana_payment_node_capabilities(
+        effects=effects, target_schema=payment.target_schema, mechanic_ids=payment.mechanics,
+    )
+    if not {FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY, EVENT_SPELL_COPY_CAPABILITY}.issubset(dependencies):
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, event=binding.event.value, event_condition=binding.event_condition,
+        template_id=payment.template_id, effects=effects, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        dependencies=(*dependencies, "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event",
+                      "trigger.placement.apnap", "target.revalidate_resolution"),
+        mechanics=(*payment.mechanics, "cr-707-copying-objects", "cr-115-targets",
+                   *binding.event_mechanics, "cr-603-handling-triggered-abilities"),
+        reason="A paid spell copy requires the qualifying cast, optional payment and legal target changes",
+    )
 
 
 def _creature_set_spell_copy_node(*, source_name, node_id, line, material_line, span,
