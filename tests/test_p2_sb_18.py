@@ -313,6 +313,57 @@ class P2Sb18Vault11Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
 
+    def test_chapter_results_require_their_original_effect_and_live_opponents(self) -> None:
+        from dataclasses import replace
+        from common import ROOT
+        from quorune.rules.capabilities import read_capability_registry_document
+        from quorune.semantic_runtime.tokens_counters_04_runtime import (
+            VAULT_11_CH1_CAPABILITY, VAULT_11_VOTE_CAPABILITY,
+        )
+
+        card = self.db.by_oracle_id(VAULT_11_ORACLE_ID)
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual(
+            [n.template_id for n in ir.faces[0].nodes],
+            [f"ordinary-saga-chapter-{i}-v1" for i in (1, 2, 3)],
+        )
+        for cap, indices in ((VAULT_11_CH1_CAPABILITY, (0,)), (VAULT_11_VOTE_CAPABILITY, (1, 2))):
+            with self.subTest(cap=cap):
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+                next(c for c in raw["capabilities"] if c["id"] == cap).update(
+                    status="blocked", blockers=["Withhold the chapter result"],
+                )
+                restricted = CapabilityRegistry(raw)
+                restricted.mark_evidence_verified(registry.evidence_fingerprint)
+                denied = compile_oracle_card(card, capability_registry=restricted, capability_profile="commander_review")
+                self.assertNotEqual(denied.status, "exact")
+                self.assertTrue(any(cap in b for r in denied.material_residuals for b in r.blockers))
+                for i, node in enumerate(denied.faces[0].nodes):
+                    self.assertEqual(i not in indices, node.exact)
+                    self.assertEqual(ir.faces[0].nodes[i].template_id, node.template_id)
+        changed = replace(card, oracle_text=card.oracle_text.replace("For each opponent,", "For each player,"))
+        self.assertNotEqual(changed.oracle_text, card.oracle_text)
+        altered = compile_oracle_card(changed, capability_registry=registry, capability_profile="commander_review")
+        self.assertNotIn(VAULT_11_CH1_CAPABILITY, altered.faces[0].nodes[0].capability_dependencies)
+
+    def test_token_quantity_excludes_the_controllers_teammate(self) -> None:
+        from unittest.mock import patch
+        from quorune.team import TeamLedger
+
+        session, _ = _build_session(self.db, seed=1104)
+        eng = session.engine
+        saga = _attach_card(eng, self.db.by_oracle_id(VAULT_11_ORACLE_ID), "A", "battlefield", counters={"lore": 1})
+        batch = []
+        dispatch_saga_chapters(eng, saga, previous_lore=0, trigger_batch=batch)
+        enqueue_trigger_batch(eng, batch)
+        eng._grant_priority(eng.state.active_player)
+        with patch.object(TeamLedger, "read", return_value=TeamLedger(pairs=(("A", "C"), ("B", "D")))):
+            _resolve_until_choice_or_idle(session)
+        soldiers = [c for c in eng.state.cards.values() if c.zone == "battlefield" and c.printed_name == "Human Soldier"]
+        self.assertEqual(["A", "A"], [card.controller for card in soldiers])
+
     def test_vault11_ch1_creates_token_per_opponent_in_multiplayer(self) -> None:
         session, _ = _build_session(self.db, seed=1101)
         eng = session.engine

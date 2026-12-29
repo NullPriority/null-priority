@@ -608,7 +608,10 @@ def execute_vault11_chapter_one_intent(sink: Any, intent: Vault11ChapterOneInten
     from ..token_creation import create_tokens
 
     _require_resolving_item(sink, actor=intent.actor, stack_ref=intent.stack_ref, label=VAULT_11_NAME)
-    opponent_count = sum(1 for seat in sink.active_seats if seat != intent.actor)
+    from ..team import TeamLedger
+
+    teams = TeamLedger.read(sink.state)
+    opponent_count = sum(teams.are_opponents(intent.actor, seat) for seat in sink.active_seats)
     if opponent_count <= 0:
         return ()
     return tuple(

@@ -276,6 +276,20 @@ class P2Sb24ContractAndCompileTests(unittest.TestCase):
             nodes = ir.faces[0].nodes
             exp_len, exp_tmpls = expected[rec.oracle_id]
             self.assertEqual(len(nodes), exp_len, rec.name)
+            if rec.oracle_id == NARFI_ORACLE_ID:
+                from wire_assertion_support import dispatch_unclaimed_nodes
+
+                self.assertEqual(ir.status, "exact", ir.material_residuals)
+                self.assertEqual(
+                    [node.template_id for node in nodes],
+                    [f"ordinary-saga-chapter-{i}-v1" for i in (1, 2, 3)],
+                )
+                self.assertTrue(all(n.exact and n.lowerable for n in nodes))
+                fallback = dispatch_unclaimed_nodes(
+                    ir.faces[0], (0, 1, 2), registry=self.default_reg, profile="commander_review",
+                )
+                self.assertEqual([n.effects for n in nodes], [n.effects for n in fallback.nodes])
+                nodes = fallback.nodes
             for idx, tpl in exp_tmpls.items():
                 self.assertEqual(nodes[idx].template_id, tpl, (rec.name, idx))
                 self.assertTrue(nodes[idx].lowerable, (rec.name, idx))

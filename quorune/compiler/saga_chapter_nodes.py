@@ -203,6 +203,32 @@ def _budgeted_graveyard_creatures_and_front_return_chapter(line, *, card_name, d
     return (("saga-budgeted-graveyard-creatures-front-return-v1", effects, target, ()), required) if required else None
 
 
+def _opponent_token_chapter(body):
+    """Recognize the closed per-opponent scope supported by the token result."""
+    from ..semantic_runtime.tokens_counters_04_runtime import (
+        VAULT_11_CH1_CAPABILITY, VAULT_11_CH1_DEPS, VAULT_11_CH1_OP, VAULT_11_CH1_TEMPLATE_ID,
+    )
+
+    if " ".join(body.split()) != "For each opponent, you create a 1/1 white Human Soldier creature token.":
+        return None
+    effect = {
+        "op": VAULT_11_CH1_OP,
+        "p2_b2_03_version": 1,
+        "name": "Human Soldier",
+        "characteristics": {
+            "type_line": "Token Creature — Human Soldier",
+            "colors": ["W"],
+            "power": "1",
+            "toughness": "1",
+            "keywords": [],
+        },
+    }
+    return (
+        (VAULT_11_CH1_TEMPLATE_ID, (effect,), None, ("cr-111-tokens", "fixed-token-per-opponent")),
+        (VAULT_11_CH1_CAPABILITY, *VAULT_11_CH1_DEPS),
+    )
+
+
 def _special_chapter_body(
     parsed: SagaChapterLine,
     *,
@@ -236,6 +262,8 @@ def _special_chapter_body(
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (1,):
         from ..rules.yojimbo_target import template as mixed_tapped_exile_template
         prepared = mixed_tapped_exile_template(parsed.body)
+        if prepared is None and declared == (1, 2, 3) and (token := _opponent_token_chapter(parsed.body)):
+            prepared, grant_dependencies = token
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters in {(1,), (2, 3)}:
         from ..semantic_runtime.bounce_exile_04_runtime import narfi_chapter_template
         narfi = narfi_chapter_template(parsed.chapters, parsed.body)

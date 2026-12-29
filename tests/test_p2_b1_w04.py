@@ -125,6 +125,20 @@ def _case_test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(
         assert nodes[idx]["template_id"] == tpl
         assert nodes[idx]["residual_ids"] == []
 
+    if card_name == "Showdown of the Skalds":
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
+        assert ir.status == "exact", ir.material_residuals
+        for idx in drafted_nodes:
+            assert nodes[idx]["template_id"] == f"ordinary-saga-chapter-{idx + 1}-v1"
+            assert nodes[idx]["exact"] and nodes[idx]["lowerable"]
+            assert "saga.chapter.multi_delayed_cast_plus1_counter_target" in nodes[idx]["capability_dependencies"]
+        fallback = dispatch_unclaimed_nodes(
+            ir.faces[0], drafted_nodes, registry=capability_registry, profile="commander_review",
+        )
+        assert fallback.nodes[0] == ir.faces[0].nodes[0]
+        nodes = fallback.to_dict()["nodes"]
+
     for idx, spec in drafted_nodes.items():
         if isinstance(spec, tuple):
             tpl, expected_lowerable = spec

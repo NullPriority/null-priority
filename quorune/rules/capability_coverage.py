@@ -227,6 +227,28 @@ def _combat_prevention_and_counter_covered_mechanics(supplied: set[str]) -> set[
     return covered
 
 
+def _chapter_result_covered_mechanics(supplied: set[str]) -> set[str]:
+    if "counter.producer.saga_lore" not in supplied or "trigger.placement.apnap" not in supplied:
+        return set()
+    from ..semantic_runtime.bounce_exile_04_runtime import (
+        NARFI_CH1_CAPABILITY, NARFI_CH1_DEPS, NARFI_CH23_CAPABILITY, NARFI_CH23_DEPS,
+    )
+    from ..semantic_runtime.tokens_counters_04_runtime import (
+        VAULT_11_CH1_CAPABILITY, VAULT_11_CH1_DEPS, VAULT_11_VOTE_CAPABILITY, VAULT_11_VOTE_DEPS,
+    )
+
+    covered = set()
+    if {NARFI_CH1_CAPABILITY, *NARFI_CH1_DEPS} <= supplied:
+        covered.update(("p2-b2-09", "cr-701-13-mill", "cr-714-sagas"))
+    if {NARFI_CH23_CAPABILITY, *NARFI_CH23_DEPS} <= supplied:
+        covered.update(("p2-b2-09", "cr-607-2a-linked-abilities", "cr-714-sagas"))
+    if {VAULT_11_CH1_CAPABILITY, *VAULT_11_CH1_DEPS} <= supplied:
+        covered.update(("fixed-token-per-opponent", "cr-111-tokens"))
+    if {VAULT_11_VOTE_CAPABILITY, *VAULT_11_VOTE_DEPS} <= supplied:
+        covered.add("p2-b2-03")
+    return covered
+
+
 def capability_covered_mechanics(
     dependencies: Iterable[str],
 ) -> tuple[str, ...]:
@@ -237,6 +259,7 @@ def capability_covered_mechanics(
         if set(required).issubset(supplied)
     }
     covered.update(_lazy_family_covered_mechanics(supplied))
+    covered.update(_chapter_result_covered_mechanics(supplied))
     covered.update(_zone_and_target_covered_mechanics(supplied))
     covered.update(_combat_prevention_and_counter_covered_mechanics(supplied))
     return tuple(sorted(covered))
