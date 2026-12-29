@@ -440,7 +440,8 @@ class OptionalCollectEvidenceAdditionalCostTests(unittest.TestCase):
                         revealed_to=[] if zone in {"hand", "library"} else list(engine.seats),
                     )
                     engine.state.cards[card.object_id] = card
-                    engine.state.players[owner].zones[zone].append(card.object_id)
+                    if zone != "stack":
+                        engine.state.players[owner].zones[zone].append(card.object_id)
                     return card
 
                 def make_spell(ref):
@@ -540,6 +541,7 @@ class OptionalCollectEvidenceAdditionalCostTests(unittest.TestCase):
                     can_exile=allow,
                 )
                 self.assertIsNotNone(receipt)
+                paid_spell = next(item for item in engine.state.stack if item.stack_id == paid_spell.stack_id)
                 self.assertTrue(receipt.matches(paid_spell))
                 self.assertTrue(evidence_collected(paid_spell, cost))
                 self.assertTrue(evidence_collected(replace(paid_spell, controller="C"), cost))
