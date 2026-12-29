@@ -566,4 +566,348 @@ class OtherCreatureGrowthTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
 
+_ATTACKING_COLOR_CARDS = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "e758aecd-6ce1-42f6-9716-32871e3bfa41",
+            "name": "Agrus Kos, Wojek Veteran", "mana_cost": "{3}{R}{W}",
+            "type_line": "Legendary Creature — Human Soldier",
+            "oracle_text": "Whenever Agrus Kos attacks, attacking red creatures get +2/+0 and attacking white creatures get +0/+2 until end of turn.",
+            "power": "3", "toughness": "3", "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "2005-10-07", "cmc": 5.0,
+            "colors": ["R", "W"], "color_identity": ["R", "W"], "keywords": [], "produced_mana": [], "faces": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+                "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+                "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "754d5009-7887-4293-b554-b3decddb33f7",
+            "name": "Glorious Charge", "mana_cost": "{1}{W}",
+            "type_line": "Instant",
+            "oracle_text": "Creatures you control get +1/+1 until end of turn.",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "2009-07-17", "cmc": 2.0,
+            "colors": ["W"], "color_identity": ["W"], "keywords": [], "produced_mana": [], "faces": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "not_legal",
+                "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+                "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "e758aecd-6ce1-42f6-9716-32871e3bfa41",
+            "published_at": "2005-10-01", "source": "wotc",
+            "comment": "Attacking creatures (including Agrus Kos) that are both red and white get +2/+2 until end of turn.",
+        },
+        {
+            "oracle_id": "754d5009-7887-4293-b554-b3decddb33f7",
+            "published_at": "2009-10-01", "source": "wotc",
+            "comment": "Glorious Charge affects only creatures you control at the time it resolves. It won’t affect creatures that come under your control later in the turn. It won’t affect permanents that become creatures later in the turn.",
+        },
+    ],
+}
+
+
+@bind_witness_methods(OtherCreatureGrowthTests, "_stats", "_lands")
+class AttackingColorBonusTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Agrus Kos, Wojek Veteran"
+    CHARGE = "Glorious Charge"
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        names = ("Island", "Plains", "Mountain", "Fervor", "Goblin Piker", "Savannah Lions", "Grizzly Bears",
+                 "Viashino Firstblade", "Memnite", "Cloudshift", "Act of Treason", "Mishra's Factory")
+        source = folder / "attacking-colors.json"
+        source.write_text(json.dumps({
+            **_ATTACKING_COLOR_CARDS, "cards": [*_ATTACKING_COLOR_CARDS["cards"], *(shared[n] for n in names)],
+        }), encoding="utf-8")
+        support = {
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains", "Unsummon"},
+            "target-choice-color-cards.json": {"Distorting Lens"},
+            "attacking-token-result-cards.json": {"Skyknight Vanguard"},
+        }
+        parts = [write_fixture_card_subset(fixtures, folder, filename, names) for filename, names in support.items()]
+        path = folder / "attacking-colors.sqlite3"
+        build_fixture_database([source, *parts], path)
+        finish_bound_native_database(cls, path, deck_name="Attacking colors")
+
+    def _ready(self, game, name, **kwargs):
+        card = self.add(game.engine, name, **kwargs)
+        card.acquired_control_turn_count = -1
+        return card
+
+    def test_legal_pass_resolves_the_original_attack_once_and_cleanup_expires_both_bonuses(self):
+        game = self.session(508367)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self._ready(game, self.SOURCE)
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, [(source, "B")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual((3, 3), self._stats(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((5, 5), self._stats(game, source))
+        self.assert_closed(game, source)
+        game = self.replay(game, load=True)
+        self.until(game, lambda s: s.state.step == "end_combat")
+        self.assertEqual(35, game.state.players["B"].life)
+        self.assertEqual((5, 5), self._stats(game, source))
+        self.until(game, lambda s: s.state.active_player == "B")
+        self.assertEqual((3, 3), self._stats(game, source))
+        self.replay(game, load=True)
+
+    def test_paid_source_counts_each_attacking_color_once_across_defenders(self):
+        game = self.session(508368)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        red = self._ready(game, "Goblin Piker")
+        white = self._ready(game, "Savannah Lions")
+        dual = self._ready(game, "Viashino Firstblade")
+        green = self._ready(game, "Grizzly Bears")
+        idle = self.add(game.engine, "Viashino Firstblade", ref="idle")
+        enemy = self.add(game.engine, "Goblin Piker", ref="enemy", seat="B")
+        secret = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="private-response")
+        self.add(game.engine, "Fervor")
+        self._lands(game, "Mountain", 2)
+        self._lands(game, "Plains", 3)
+        scenario.prepare_checkpoint(self, game, source)
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.attack(game, [(source, "B"), (red, "B"), (white, "C"), (dual, "D"), (green, "D")])
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, "creature.attacks", []),
+                         (trigger.source_object_id, trigger.context["event"], trigger.targets))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([(5, 5), (4, 1), (2, 3), (4, 4), (2, 2), (2, 2), (2, 1)],
+                         [self._stats(game, c) for c in (source, red, white, dual, green, idle, enemy)])
+        self.assertNotIn(secret.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.until(game, lambda s: s.state.active_player == "B")
+        self.assertEqual([31, 38, 34], [game.state.players[seat].life for seat in "BCD"])
+        self.assertEqual([(3, 3), (2, 1), (2, 1), (2, 2)],
+                         [self._stats(game, c) for c in (source, red, white, dual)])
+        self.replay(game, load=True)
+
+    def _color(self, game, lens, target, color):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
+
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in rows if row["id"].startswith("activate:" + lens.ref + ":"))
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        command = {"action_id": "choose", "choice": color}
+        reject(self, game, "pilot:D", command)
+        reject(self, game, "pilot:A", {**command, "choice": "C"})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual({color}, set(game.engine._effective_card_data(game.state.cards[target.object_id])["colors"]))
+
+    def test_new_color_in_response_is_locked_and_removed_or_returned_source_stays_out(self):
+        for index, blink in enumerate((False, True)):
+            with self.subTest(blink=blink):
+                game = self.session(508369 + index)
+                source = self._ready(game, self.SOURCE)
+                recipient = self._ready(game, "Memnite")
+                lenses = [self.add(game.engine, "Distorting Lens", ref=f"lens-{j}") for j in range(2)]
+                spell = self.add(game.engine, "Cloudshift" if blink else "Unsummon", zone="hand")
+                self._lands(game, "Plains" if blink else "Island", 1)
+                scenario.prepare_checkpoint(self, game, source, spell, lenses[0])
+                self.attack(game, [(source, "B"), (recipient, "C")])
+                original = game.state.cards[source.object_id].logical_object_id
+                self.cast_for(game, "A", spell, [source.ref])
+                self.resolve_top(game)
+                current = game.state.cards[source.object_id]
+                self.assertEqual("battlefield" if blink else "hand", current.zone)
+                self.assertNotEqual(original, current.logical_object_id)
+                self.assertNotIn(source.object_id, game.state.combat.attackers)
+                self._color(game, lenses[0], recipient, "R")
+                self.assertEqual(1, self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((3, 1), self._stats(game, recipient))
+                if blink:
+                    self.assertEqual((3, 3), self._stats(game, source))
+                self._color(game, lenses[1], recipient, "W")
+                self.assertEqual((3, 1), self._stats(game, recipient))
+                self.replay(game, load=True)
+
+    def test_attacking_token_gets_toughness_only_if_it_enters_before_the_bonus(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
+
+        for index, token_first in enumerate((True, False)):
+            with self.subTest(token_first=token_first):
+                game = self.session(508371 + index)
+                source = self._ready(game, self.SOURCE)
+                vanguard = self._ready(game, "Skyknight Vanguard")
+                scenario.prepare_checkpoint(self, game, source, vanguard)
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+                command = {"action_id": "attack", "attackers": {source.ref: "B", vanguard.ref: "C"}}
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual("trigger.order", game.state.pending_decision.kind)
+                refs = {item.get("source_object_id"): item.ref for batch in game.state.pending_trigger_batches
+                        for item in batch.items}
+                order = [refs[source.object_id], refs[vanguard.object_id]]
+                if not token_first:
+                    order.reverse()
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": order})
+                self.assertEqual(order, [t.ref for t in game.state.stack])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                game = self.replay(game, load=True)
+                schema = game.state.pending_decision.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
+                ref, = schema["legal_refs"]
+                reject(self, game, "pilot:A", {"action_id": "choose", "attacking": {ref: "A"}})
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attacking": {ref: "D"}})
+                self.assertIsNone(self.resolve(game))
+                soldier, = (c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield")
+                self.assertEqual("D", soldier.attacking)
+                self.assertEqual((1, 3 if token_first else 1), self._stats(game, soldier))
+                self.assertEqual((3, 4), self._stats(game, vanguard))
+                self.until(game, lambda s: s.state.active_player == "B")
+                self.assertEqual((1, 1), self._stats(game, soldier))
+                self.assertEqual((1, 2), self._stats(game, vanguard))
+                self.replay(game, load=True)
+
+    def test_charge_excludes_later_control_and_animation_and_idle_source_does_not_trigger(self):
+        game = self.session(508373)
+        source = self._ready(game, self.SOURCE)
+        attacker = self._ready(game, "Goblin Piker")
+        opposing = self.add(game.engine, "Savannah Lions", seat="B")
+        factory = self.add(game.engine, "Mishra's Factory")
+        charge = self.add(game.engine, self.CHARGE, zone="hand")
+        theft = self.add(game.engine, "Act of Treason", zone="hand")
+        self._lands(game, "Mountain", 4)
+        self._lands(game, "Plains", 3)
+        scenario.prepare_checkpoint(self, game, source, charge, theft, factory)
+        self.cast_for(game, "A", charge)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 4), self._stats(game, source))
+        self.assertEqual((3, 2), self._stats(game, attacker))
+        self.cast_for(game, "A", theft, [opposing.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[opposing.object_id].controller)
+        self.assertEqual((2, 1), self._stats(game, opposing))
+        self.priority(game, "A")
+        animation, = (ability for ability in game.engine._activated_abilities(game.state.cards[factory.object_id])
+                      if "becomes" in ability.effect_text.casefold())
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": f"activate:{factory.ref}:{animation.ability_id}", "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), self._stats(game, factory))
+        self.attack(game, [(attacker, "B"), (opposing, "C")])
+        self.assertFalse(game.state.stack)
+        self.until(game, lambda s: s.state.active_player == "B")
+        self.assertEqual((3, 3), self._stats(game, source))
+        self.assertEqual((2, 1), self._stats(game, attacker))
+        self.assertEqual("B", game.state.cards[opposing.object_id].controller)
+        self.replay(game, load=True)
+
+    def test_original_records_and_rulings_and_independent_source_text(self):
+        from dataclasses import asdict
+        from scripts.build_test_database import _card_payload
+
+        for expected in _ATTACKING_COLOR_CARDS["cards"]:
+            card = self.db.lookup(expected["name"], fuzzy=False)
+            self.assertEqual(expected, {**_card_payload(card), "faces": list(card.faces)})
+            self.assertCountEqual([row for row in _ATTACKING_COLOR_CARDS["rulings"] if row["oracle_id"] == card.oracle_id],
+                                  [asdict(row) for row in self.db.rulings(card)])
+        original = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        printed, = compile_oracle_card(original, **options).faces[0].nodes
+        for subject in ("this creature", "Generic Query Observer"):
+            renamed = query_record(original.oracle_text.replace("Agrus Kos", subject))
+            self.assertNotEqual(original.oracle_id, renamed.oracle_id)
+            ir = compile_oracle_card(renamed, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual("fixed-typed-effect-source-attacks-trigger-v1", node.template_id)
+            self.assertEqual((printed.template_id, printed.event, printed.event_condition, printed.effects),
+                             (node.template_id, node.event, node.event_condition, node.effects))
+
+    def test_exact_attack_pair_withdraws_each_authority_and_rejects_changed_domains(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+
+        game = self.session(508374)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for name in (self.CHARGE, self.SOURCE):
+            source = self.add(game.engine, name, zone="hand")
+            self.assert_closed(game, source)
+            card = self.db.lookup(name, fuzzy=False)
+            ir = compile_oracle_card(card, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertFalse(ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual(card.oracle_text, node.text)
+            self.assertIsNone(node.target_schema)
+            if name == self.CHARGE:
+                self.assertEqual("resolve", node.event)
+                bonus, = node.effects
+                self.assertEqual((1, 1), (bonus["power"], bonus["toughness"]))
+                self.assertEqual(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="$controller"),
+                                 ObjectQuerySpec.from_dict(bonus["predicate"]))
+                continue
+            self.assertEqual(("creature.attacks", "battlefield"), (node.event, node.active_zone))
+            self.assertEqual({"field": "card", "op": "eq", "value": "$source.ref"}, node.event_condition)
+            self.assertEqual(2, len(node.effects))
+            for effect, color, stats in zip(node.effects, ("R", "W"), ((2, 0), (0, 2)), strict=True):
+                query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), colors_all=(color,),
+                                        state_predicate=PermanentStatePredicateSpec(attacking=True))
+                self.assertEqual("modify_all_matching_permanents_until_end_of_turn", effect["op"])
+                self.assertEqual(query, ObjectQuerySpec.from_dict(effect["predicate"]))
+                self.assertEqual(stats, (effect["power"], effect["toughness"]))
+            for before, after in (("attacking red", "blocking red"), ("attacking white", "other attacking white"),
+                                  ("end of turn", "your next turn")):
+                changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
+                self.assertTrue(compile_oracle_card(changed, **options).material_residuals, after)
+
+        def binding(program):
+            return bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if p.event == "creature.attacks")
+        self.assertEqual("trusted", program.trust_level)
+        self.assertFalse(program.requires_arbiter)
+        expected = {"trigger.event.normalized_self_attack", "trigger.effect.fixed_event", "trigger.placement.apnap",
+                    "state_query.permanent.public_state_predicate", "resolution.effect_program.closed_components",
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn"}
+        self.assertLessEqual(expected, set(program.capability_dependencies))
+        self.assertEqual(set(program.capability_dependencies), set(binding(program)["required_registered_capabilities"]))
+        for missing in program.capability_dependencies:
+            with self.subTest(missing=missing):
+                kept = [cap for cap in program.capability_dependencies if cap != missing]
+                closure = self.registry.closure(kept, profile="commander_review")
+                stripped = replace(program, capability_dependencies=kept, capability_closure=closure.to_dict(),
+                                   provenance={**program.provenance, "capability_closure_fingerprint": closure.fingerprint})
+                result = binding(stripped)
+                self.assertFalse(result["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + missing, result["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", result["blockers"])
+        red, white = program.effects
+        for changed in (
+            replace(program, event_condition=None), replace(program, event="creature.blocks"),
+            replace(program, effects=[white, red]),
+            replace(program, effects=[red]), replace(program, effects=[red, {**white, "toughness": 1}]),
+            replace(program, effects=[{**red, "predicate": {**red["predicate"], "controller": "$controller"}}, white]),
+        ):
+            self.assertFalse(binding(changed)["strict"])
+
+
 if __name__=='__main__':unittest.main()

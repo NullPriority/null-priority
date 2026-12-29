@@ -415,6 +415,51 @@ def _controlled_combat_dealer_blink_dependencies(program):
     return (*required, "trigger.event.normalized_damage", "trigger.effect.fixed_event", "trigger.placement.apnap")
 
 
+def attacking_color_bonus_effects():
+    """CR 611.2c locks each color's current attacking creatures at resolution."""
+    from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+
+    return tuple({
+        "op": "modify_all_matching_permanents_until_end_of_turn",
+        "predicate": ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), colors_all=(color,),
+            state_predicate=PermanentStatePredicateSpec(attacking=True),
+        ).to_dict(),
+        "power": power, "toughness": toughness,
+    } for color, power, toughness in (("R", 2, 0), ("W", 0, 2)))
+
+
+def _attacking_color_bonus_dependencies(program):
+    template = (getattr(program, "provenance", None) or {}).get("template_id")
+    if program.event != "creature.attacks" and template != "fixed-typed-effect-source-attacks-trigger-v1":
+        return ()
+    operation = "modify_all_matching_permanents_until_end_of_turn"
+    if not program.effects or any(effect.get("op") != operation for effect in program.effects):
+        return ()
+    if not any(isinstance(query := effect.get("predicate"), Mapping) and query.get("colors_all")
+               and isinstance(state := query.get("state_predicate"), Mapping) and state.get("attacking") is True
+               for effect in program.effects):
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import immutable_fingerprint
+    from .closed_effect_program_shapes import CLOSED_EFFECT_PROGRAM_MECHANIC, closed_effect_program_node_capabilities
+
+    if len(program.effects) != 2 and CLOSED_EFFECT_PROGRAM_MECHANIC not in program.coverage:
+        return ()
+    if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+            or program.handlers or program.cost_schema is not None or program.target_schema is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or immutable_fingerprint(program.effects) != immutable_fingerprint(attacking_color_bonus_effects())):
+        raise ValueError("Attacking color bonuses require the original source attack and both exact creature sets")
+    required = closed_effect_program_node_capabilities(
+        effects=program.effects, target_schema=None, mechanic_ids=program.coverage,
+    )
+    if not required:
+        raise ValueError("Attacking color bonuses require an ordered pair of closed public modifiers")
+    return (*required, "trigger.event.normalized_self_attack", "trigger.effect.fixed_event", "trigger.placement.apnap")
+
+
 def collect_occurrence_runtime_requirements(program, required: set[str], blockers: set[str]) -> None:
     """Collect independently validated event-result bindings and their exact diagnostics."""
     from .death_controller_opponents import death_opponents_program_dependencies
@@ -424,6 +469,7 @@ def collect_occurrence_runtime_requirements(program, required: set[str], blocker
     from .saga_chapter_grants import saga_chapter_grant_runtime_dependencies
 
     for resolve, label in (
+        (_attacking_color_bonus_dependencies, "attacking_color_bonus"),
         (entrant_source_runtime_dependencies, "entrant_source_counters"),
         (entry_counter_draw_runtime_dependencies, "entry_counter_draw"),
         (occurrence_object_runtime_dependencies, "occurrence_object"),

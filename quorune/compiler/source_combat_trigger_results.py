@@ -1,4 +1,4 @@
-"""Compile closed results bound to their source dealing combat damage."""
+"""Compile closed results bound to a source's combat occurrence."""
 
 from . import regex_working_set as re
 
@@ -89,6 +89,27 @@ def _optional_combat_creature_mill_result(binding, body):
             None, (FIXED_OPTIONAL_EFFECT_MECHANIC, "mill"))
 
 
+def _attacking_color_bonuses(binding, body):
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("creature.attacks", "source_attacks", "battlefield")
+            or body != binding.body
+            or binding.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+            or " ".join(body.casefold().split()) != (
+                "attacking red creatures get +2/+0 and attacking white creatures get +0/+2 until end of turn."
+            )):
+        return None
+    from ..rules.occurrence_object_results import attacking_color_bonus_effects
+    from .closed_effect_programs import CLOSED_EFFECT_PROGRAM_MECHANIC, ClosedEffectProgramTemplate
+    from .fixed_public_characteristic_sets import FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID
+
+    # The trailing duration applies to both sets. A creature can belong to both.
+    return ClosedEffectProgramTemplate(
+        component_template_ids=(FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID,) * 2,
+        component_effect_counts=(1, 1), _effects=attacking_color_bonus_effects(), _target_schema=None,
+        mechanic_ids=(CLOSED_EFFECT_PROGRAM_MECHANIC, "cr-611-continuous-effects"),
+    ).compiled()
+
+
 def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
     """Lower fixed results from an original source combat occurrence."""
     from ..combat_damage_library_exile import combat_damage_cast_exile_effect, combat_damage_exile_effect
@@ -103,6 +124,8 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
     from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC
     from ..rules.combat_point_counters import ATTACK_WIN_CONDITION, ATTACK_WIN_TEMPLATE, attack_counter_hand_win_effect
 
+    if bonuses := _attacking_color_bonuses(binding, body):
+        return bonuses
     if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")
             and binding.event_condition == ATTACK_WIN_CONDITION and body == binding.body
             and " ".join(body.casefold().split()) == ("you win the game if there are twenty or more counters on it "
