@@ -14,8 +14,12 @@ from ..external_entry_state_model import PERMANENT_CARD_TYPES
 
 def normalize_public_condition_surface(text: str) -> str:
     text = re.sub(r"\bthere['’]s(?=\s)", 'there is', text, flags=re.I)
-    if text.casefold() == 'you had another creature enter the battlefield under your control this turn':
-        return 'another creature entered the battlefield under your control this turn'
+    entry = re.fullmatch(
+        r'you had (?P<subject>another creature|a land|two or more creatures) '
+        r'enter the battlefield under your control this turn', text.casefold(),
+    )
+    if entry is not None:
+        return f"{entry['subject']} entered the battlefield under your control this turn"
     source = re.fullmatch(r'(?P<subject>this [A-Za-z]+) entered this turn', text, re.I)
     if source is not None:
         kind = source_self_permanent_type(source['subject'])

@@ -10,6 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
+import test_dungeon_progress as dungeon
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.engine import TURN_STEPS
 from quorune.haste import summoning_sickness_prohibits_attack
@@ -408,6 +411,253 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         with patch.object(ObjectQuerySpec,'to_dict',new=remove_exclusion):
             with self.assertRaises(AssertionError):
                 getattr(type(self)(method),method)()
+
+
+class ControlledEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 603.4 and 608.2. Only the end-step condition is an intervening if."""
+
+    _choose = dungeon.DungeonVentureNativeTests._choose
+    _room_options = dungeon.DungeonVentureNativeTests._room_options
+    _order_triggers = dungeon.DungeonVentureNativeTests._order_triggers
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        file = root / "controlled-entry.json"
+        bard_id = "1a304703-6b48-4f3f-bd41-7f10ce0a751c"
+        common = {"layout": "normal", "loyalty": None, "defense": None, "produced_mana": [], "faces": []}
+        legalities = {
+            "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal", "legacy": "legal",
+            "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+            "paupercommander": "not_legal", "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+            "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal", "vintage": "legal",
+        }
+        cards = [
+            {
+                **common, "oracle_id": bard_id, "name": "Wandering Troubadour", "type_line": "Creature — Dragon Bard",
+                "mana_cost": "{3}{G}", "cmc": 4.0, "power": "4", "toughness": "2", "released_at": "2021-07-23",
+                "colors": ["G"], "color_identity": ["G"], "keywords": ["Venture into the dungeon"],
+                "legalities": {**legalities, "penny": "not_legal", "tlr": "not_legal"},
+                "oracle_text": (
+                    "At the beginning of your end step, if you had a land enter the battlefield under your control "
+                    "this turn, venture into the dungeon. (Enter the first room or advance to the next room.)"
+                ),
+            },
+            {
+                **common, "oracle_id": "fd92b588-f273-4206-9887-34e6877fc14f", "name": "Park Heights Pegasus",
+                "type_line": "Creature — Pegasus", "mana_cost": "{G}{W}", "cmc": 2.0, "power": "2", "toughness": "1",
+                "released_at": "2022-04-29", "colors": ["G", "W"], "color_identity": ["G", "W"],
+                "keywords": ["Flying", "Trample"], "legalities": {**legalities, "penny": "legal", "tlr": "legal"},
+                "oracle_text": (
+                    "Flying, trample\nWhenever this creature deals combat damage to a player, draw a card if you had "
+                    "two or more creatures enter the battlefield under your control this turn."
+                ),
+            },
+        ]
+        comments = (
+            "A player may only have one dungeon in the command zone at a time.",
+            "Choosing the dungeon or room to venture into is part of resolving the venture into the "
+            "dungeon keyword action. Once that choice is made, players may not respond until after the "
+            "appropriate room ability has triggered.",
+            "Dungeon cards are not part of a player's deck or sideboard. In both constructed and limited "
+            "formats, players can use any dungeon card when they venture into the dungeon.",
+            "Dungeons are removed from the game as a state-based action.",
+            "If you somehow venture into the dungeon while a room's ability is on the stack, you will "
+            "continue on in the dungeon. If you're already in the last room, complete that dungeon and "
+            "start a new one.",
+            "Moving into a dungeon room will cause its room ability to trigger.",
+            "Once you resolve the last room ability of a dungeon, that dungeon is now completed and is "
+            "removed from the game.",
+            "The player venturing into the dungeon chooses which dungeon they will venture into. They "
+            "may choose a dungeon that they have already completed this game.",
+            "To venture into the dungeon, a player moves their venture marker into the next room of the "
+            "dungeon they are currently in. If they aren't currently in a dungeon, that player instead "
+            "chooses a dungeon card from outside the game, puts it into the command zone, and moves "
+            "their venture marker onto the first room.",
+            "You can only move forward (well, downward) in a dungeon, never backwards or sideways.",
+        )
+        payload = {
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards,
+            "rulings": [{"oracle_id": bard_id, "source": "wotc", "published_at": "2021-07-23", "comment": comment}
+                        for comment in comments],
+        }
+        file.write_text(json.dumps(payload), encoding="utf-8")
+        witnesses = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("declared-attack-recipient-damage-cards.json", ["Dragon Hatchling"]),
+                ("limited-event-triggers.json", ["Pouncing Cheetah"]),
+                ("qualified-attack-cards.json", ["Swamp"]),
+                ("venture-dungeon-cards.json", ["Clattering Skeletons"]),
+            )
+        ]
+        db = root / "controlled-entry.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "dungeon-cards.json",
+                                file, *witnesses], db)
+        finish_bound_native_database(cls, db, deck_name="Controlled entry")
+
+    def test_controller_entry_phrases_preserve_count_and_trigger_timing(self):
+        from quorune.compiler.public_trigger_conditions import FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY
+        from quorune.dungeon_progress import DUNGEON_VENTURE_CAPABILITY
+        from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_OPERATION
+
+        for name, subject, card_type, amount, event in (
+            ("Wandering Troubadour", "a land", "land", 1, "step.begin"),
+            ("Park Heights Pegasus", "two or more creatures", "creature", 2, "damage.dealt"),
+        ):
+            with self.subTest(source=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = self.assert_shared_capability_required(card.oracle_id, PUBLIC_HISTORY_QUERY_CAPABILITY)
+                self.assertEqual((), ir.material_residuals)
+                trigger, = (n for n in ir.faces[0].nodes if n.event == event)
+                self.assertEqual(card.oracle_text.splitlines()[-1], card.oracle_text[trigger.span.start:trigger.span.end])
+                phrase = f"you had {subject} enter the battlefield under your control this turn"
+                condition = fixed_public_state_condition(phrase, source_name=name)
+                self.assertEqual("history_count_at_least", condition.kind.value)
+                self.assertEqual(amount, condition.amount)
+                query = condition.history_query
+                self.assertEqual(("permanent_entered", "controller", (card_type,)),
+                                 (query.event, query.relation, query.types_all))
+                self.assertIn(PUBLIC_HISTORY_QUERY_CAPABILITY, trigger.capability_dependencies)
+                if event == "step.begin":
+                    self.assertIn(FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY, trigger.capability_dependencies)
+                    self.assertIn(DUNGEON_VENTURE_CAPABILITY, trigger.capability_dependencies)
+                else:
+                    self.assertNotIn(FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY, trigger.capability_dependencies)
+                    self.assertIn(RESOLUTION_CONDITION_CAPABILITY, trigger.capability_dependencies)
+                    effect, = trigger.effects
+                    self.assertEqual(RESOLUTION_CONDITION_OPERATION, effect["op"])
+                    self.assertEqual(condition.to_dict(), effect["condition"])
+                    self.assertEqual([{"op": "draw", "player": "$controller", "count": 1, "private": True}],
+                                     effect["effects"])
+                for altered in (phrase.replace("this turn", "last turn"),
+                                phrase.replace("your control", "an opponent's control")):
+                    text = card.oracle_text.replace(phrase, altered)
+                    bad = compile_oracle_card(record(text, "Creature"), capability_registry=self.registry)
+                    self.assertNotEqual("exact", bad.status)
+                    self.assertTrue(bad.material_residuals)
+
+    def test_trample_draw_checks_the_second_entry_only_when_the_trigger_resolves(self):
+        for flash_seat in "AB":
+            with self.subTest(second_entry=flash_seat):
+                game = self.session(6034801 + int(flash_seat == "B"))
+                source = self.add(game.engine, "Park Heights Pegasus")
+                source.acquired_control_turn_count = -1
+                ground = self.add(game.engine, "Grizzly Bears", seat="B")
+                flyer = self.add(game.engine, "Dragon Hatchling", seat="B")
+                first = self.add(game.engine, "Young Wolf", zone="hand")
+                flash = self.add(game.engine, "Pouncing Cheetah", seat=flash_seat, zone="hand")
+                self.add(game.engine, "Forest")
+                for index in range(3):
+                    self.add(game.engine, "Forest", seat=flash_seat, ref=f"flash-land-{index}")
+                scenario.prepare_checkpoint(self, game, source)
+                self.cast(game, "A", first)
+                self.assertIsNone(self.resolve(game))
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                reject_unchanged(self, game, "pilot:B", {"action_id": "block", "blocks": {ground.ref: source.ref}})
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "block", "blocks": {flyer.ref: source.ref},
+                })
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.damage")
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "assign_damage", "assignments": [
+                    {"source": source.ref, "target": flyer.ref, "amount": 1},
+                    {"source": source.ref, "target": "B", "amount": 1},
+                ]})
+                self.until(game, lambda s: self.trigger_count(s, source) == 1)
+                self.assertEqual(39, game.state.players["B"].life)
+                self.assertEqual("graveyard", game.state.cards[flyer.object_id].zone)
+                self.cast(game, flash_seat, flash)
+                self.resolve_top(game)
+                self.assertEqual("battlefield", game.state.cards[flash.object_id].zone)
+                game = self.replay(game, load=True)
+                top = game.state.players["A"].zones["library"][-1]
+                hand = list(game.state.players["A"].zones["hand"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(hand + ([top] if flash_seat == "A" else []), game.state.players["A"].zones["hand"])
+                for seat in "BCD":
+                    self.assertNotIn(game.state.cards[top].ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+                self.replay(game, load=True)
+
+    def test_existing_land_without_a_current_entry_does_not_trigger(self):
+        game = self.session(6034803)
+        source = self.add(game.engine, "Wandering Troubadour")
+        self.add(game.engine, "Forest")
+        scenario.prepare_checkpoint(self, game, source)
+        self.until(game, lambda s: s.state.step == "end_step")
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertIsNone(game.state.players["A"].dungeon_journey)
+        self.replay(game, load=True)
+
+    def test_end_step_rechecks_history_and_ventures_through_one_dungeon(self):
+        from quorune.trigger_discovery import public_state_intervening_actual
+
+        game = self.session(6034804)
+        observers = [self.add(game.engine, "Wandering Troubadour", ref=f"bard-{n}") for n in range(4)]
+        land = self.add(game.engine, "Forest", zone="hand")
+        self.add(game.engine, "Swamp", ref="black-left")
+        self.add(game.engine, "Swamp", ref="black-right")
+        skeletons = self.add(game.engine, "Clattering Skeletons")
+        removal = self.add(game.engine, "Murder", zone="hand")
+        scenario.prepare_checkpoint(self, game, observers[0], skeletons, removal)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
+        self.until(game, lambda s: s.state.step == "end_step")
+        if game.state.pending_decision.kind == "trigger.order":
+            self._order_triggers(game, 4)
+        self.assertEqual([1] * 4, [self.trigger_count(game, source) for source in observers])
+        game = self.replay(game, load=True)
+        with patch("quorune.trigger_discovery.public_state_intervening_actual",
+                   wraps=public_state_intervening_actual) as recheck:
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            self.assertTrue(recheck.called)
+        starts = ("lost_mine:0", "mad_mage:0", "tomb:0")
+        self.assertEqual(starts, self._room_options(game))
+        for actor, room in (("B", "lost_mine:0"), ("A", "undercity:0"), ("A", "lost_mine:6")):
+            reject_unchanged(self, game, "pilot:" + actor, {"action_id": "choose", "choice": room})
+        self._choose(game, choice="lost_mine:0")
+        dungeon_card, = (c for c in game.state.cards.values() if c.object_kind == "dungeon")
+        self.assertEqual(("A", "command"), (dungeon_card.owner, dungeon_card.zone))
+        self.assertEqual("dungeon-room:lost_mine:0", game.state.stack[-1].semantic_key)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        private = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]["legal_refs"]
+        self.assertIsNone(game.packet("pilot:C", full=True)["decision"])
+        self._choose(game, cards={"top": private, "bottom": []})
+        for options, choice in ((("lost_mine:1", "lost_mine:2"), "lost_mine:1"),
+                                (("lost_mine:3", "lost_mine:4"), "lost_mine:4")):
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            self.assertEqual(options, self._room_options(game))
+            reject_unchanged(self, game, "pilot:A", {"action_id": "choose", "choice": "lost_mine:0"})
+            self._choose(game, choice=choice)
+            self.assertEqual(dungeon_card.object_id, game.state.stack[-1].source_object_id)
+            self.resolve_top(game)
+        self.resolve_top(game)
+        final = game.state.stack[-1]
+        self.assertEqual("dungeon-room:lost_mine:6", final.semantic_key)
+        self.assertEqual(0, game.state.players["A"].dungeon_journey.completed)
+        pending = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertNotIn(dungeon_card.object_id, game.state.cards)
+        self.assertEqual(1, game.state.players["A"].dungeon_journey.completed)
+        self.replay(game, load=True)
+
+        # A new venture before the last room resolves completes the old visit first.
+        self.cast(pending, "A", removal, [skeletons.ref])
+        self.assertEqual("semantic.choice", self.resolve(pending).kind)
+        self.assertEqual(starts, self._room_options(pending))
+        self.assertNotIn(dungeon_card.object_id, pending.state.cards)
+        self.assertTrue(any(item.ref == final.ref for item in pending.state.stack))
+        self._choose(pending, choice="mad_mage:0")
+        self.assertIsNone(self.resolve(pending))
+        self.assertEqual(1, pending.state.players["A"].dungeon_journey.completed)
+        self.replay(pending, load=True)
 
 
 if __name__ == '__main__':

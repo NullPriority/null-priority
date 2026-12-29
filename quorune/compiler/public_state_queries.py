@@ -1320,12 +1320,10 @@ def _source_history_public_state_condition(
 
 
 def _fixed_public_state_condition(
-    text: str,
+    normalized: str,
     *,
     source_name: str,
 ) -> FixedPublicStateConditionSpec | None:
-    from .public_condition_surfaces import normalize_public_condition_surface
-    normalized = normalize_public_condition_surface(text.strip().rstrip("."))
     from .public_zone_conditions import public_zone_condition
     zone_condition = public_zone_condition(normalized)
     if zone_condition is not None:
@@ -1425,18 +1423,20 @@ def fixed_public_state_condition(
         from .player_maximum_templates import player_maximum_condition,opponent_more_metric_condition
         maximum=player_maximum_condition(term) or opponent_more_metric_condition(term)
         if maximum is not None:return maximum
-        atomic=_fixed_public_state_condition(term,source_name=source_name)
+        from .public_condition_surfaces import normalize_public_condition_surface
+        normalized = normalize_public_condition_surface(term.strip().rstrip("."))
+        atomic = _fixed_public_state_condition(normalized, source_name=source_name)
         if atomic is not None:return atomic
         if term.casefold().startswith('you control no other '):
             other = _fixed_public_state_condition(
-                re.sub('no other ', 'no ', term, count=1, flags=re.I), source_name=source_name,
+                re.sub('no other ', 'no ', normalized, count=1, flags=re.I), source_name=source_name,
             )
             if other is not None and other.quantity is not None:
                 return replace(other, quantity=replace(other.quantity, exclude_source=True))
         from .public_characteristic_aggregates import public_creature_power_threshold
         from .public_history_conditions import fixed_public_history_condition
         return public_creature_power_threshold(term) or fixed_public_history_condition(
-            term, source_pattern=_condition_source_subject_pattern(source_name),
+            normalized, source_pattern=_condition_source_subject_pattern(source_name),
         )
     atomic=compile_atomic(text)
     return atomic if atomic is not None else compose_public_conditions(text,
