@@ -308,6 +308,20 @@ def fixed_effect_payment_with_mandatory_prefix(
     paid=fixed_effect_payment_template(match['payment'],compile_effect=compile_effect,
         source_is_permanent=source_is_permanent)
     if first[0] is None or len(first[1])!=1 or paid is None or first[2] is not None and paid[2] is not None:return None
+    if (source_is_permanent is False and first[0] == "damage-any-target-v1"
+            and paid[0] is not None and len(paid[1]) == 1 and first[2] is not None and paid[2] is None
+            and match["payment"].casefold() == "you may discard a card. if you do, draw a card."):
+        from .fixed_effect_clause_sequences import (
+            FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, FixedEffectClauseSequenceTemplate,
+        )
+
+        # Only damage owns a target. The payment and its conditional draw form one instruction.
+        return FixedEffectClauseSequenceTemplate(
+            component_template_ids=(first[0], paid[0]),
+            _effects=(first[1][0], paid[1][0]),
+            _target_schema=first[2],
+            mechanic_ids=tuple(dict.fromkeys((FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, *first[3], *paid[3]))),
+        ).compiled()
     from ..rules.fixed_effect_payment_shapes import FIXED_PAYMENT_MANDATORY_PREFIX_TEMPLATE
     identity = "fixed-effect-clause-sequence-v1" if energy_sequence else FIXED_PAYMENT_MANDATORY_PREFIX_TEMPLATE
     return (identity, (*first[1], *paid[1]), first[2] or paid[2],
