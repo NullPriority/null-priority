@@ -469,13 +469,55 @@ class SelfDeathExileReturnTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertIn("capability:undeclared_runtime_dependency:" + dependency, denied["blockers"])
                 self.assert_shared_capability_required(card.oracle_id, owner.RETURN_CAPABILITY)
 
+    def test_an_arbitrary_graveyard_payment_uses_its_own_reflexive_target(self):
+        from quorune.rules import self_death_exile_reflexive as owner
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        original = self.db.lookup("Doombot Harbinger", fuzzy=False)
+        text = original.oracle_text.replace("exile this card", "exile a card from your graveyard")
+        self.assertNotEqual(original.oracle_text, text)
+        self.assertFalse(owner.matches_return_clause(text.splitlines()[-1], card_name=original.name))
+        changed = replace(original, oracle_text=text)
+        ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        death, = (n for n in ir.faces[0].nodes if n.event == "creature.dies.self")
+        self.assertTrue(death.exact and death.lowerable)
+        self.assertNotIn(owner.RETURN_CAPABILITY, death.capability_dependencies)
+        price = "cost.exile.owned_graveyard_resolution"
+        self.assertIn(price, death.capability_dependencies)
+        self.assertIsNone(death.target_schema)
+        offer, = death.effects
+        self.assertEqual("offer_optional_mana_payment", offer["op"])
+        payment = offer["payment"]
+        self.assertEqual(("exile", 1), (payment["kind"], payment["amount"]))
+        self.assertEqual(["graveyard"], payment["predicate"]["zones"])
+        self.assertEqual("$controller", payment["predicate"]["owner"])
+        self.assertIsNone(payment["predicate"]["exclude_ref"])
+        child = offer["reflexive_program"]
+        self.assertEqual(["creature"], child["target_schema"]["types_any"])
+        self.assertEqual("you", child["target_schema"]["owner_relation"])
+        self.assertEqual([{"op": "return_graveyard_card_to_owner_hand", "card": "$target.0"}], child["effects"])
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        next(c for c in raw["capabilities"] if c["id"] == price).update(
+            status="blocked", blockers=["Withdraw the selected graveyard payment"],
+        )
+        blocked = CapabilityRegistry(raw)
+        blocked.mark_evidence_verified(self.registry.evidence_fingerprint)
+        denied = compile_oracle_card(changed, capability_registry=blocked, capability_profile=PROFILE)
+        self.assertNotEqual("exact", denied.status)
+        self.assertTrue(any(price in b for r in denied.material_residuals for b in r.blockers))
+        intact = compile_oracle_card(original, capability_registry=blocked, capability_profile=PROFILE)
+        self.assertEqual("exact", intact.status, intact.material_residuals)
+        self.assertIn(owner.RETURN_CAPABILITY, intact.faces[0].nodes[-1].capability_dependencies)
+
     def test_only_the_dying_source_and_exact_creature_return_are_accepted(self):
         from quorune.rules import self_death_exile_reflexive as owner
 
         card = self.db.lookup("Doombot Harbinger", fuzzy=False)
         for old, new in (
             ("this creature dies", "another creature dies"),
-            ("exile this card", "exile a card from your graveyard"),
+            ("exile this card", "exile another card from your graveyard"),
             ("exile this card", "exile target card"),
             ("When you do", "If you do"),
             ("target creature card", "target artifact card"),
