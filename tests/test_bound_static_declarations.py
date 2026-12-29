@@ -9,7 +9,7 @@ import json, unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from tests.engine_card_fixture_support import bind_witness_methods
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from test_qualified_zone_event_queries import query_record
 import test_enchanted_player_statics as native
@@ -361,12 +361,15 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
         giver=session.state.cards[giver.object_id];giver.phased_out=True;self.assertFalse(current_bound_declaration_rules(session.engine,body,error_type=ValueError));giver.phased_out=False;witness()
 
 
-class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase):
+@bind_witness_methods(
+    BoundStaticDeclarationNativeTests, "session", "add", "prepare", "cast_for", "action", "priority",
+    "checkpoint", "resolve", "replay", "assert_closed", "until", "stats",
+)
+class AttachedCreatureRestrictionTests(unittest.TestCase):
     """The Aura supplies the declaration rule, even when the creature loses its abilities."""
 
-    from test_attached_stat_activation_prohibition import AttachedStatActivationProhibitionTests as _actions
-    activation_offer = _actions.activation_offer
-    stats = _actions.stats
+    register_fixture_cards_on_add = True
+    tearDownClass = native_database_teardown()
 
     originals = (
         ("66bee79a-7e47-4fc4-ba07-323cd2de6261", "Fog on the Barrow-Downs", "{2}{W}", 3.0,
@@ -581,6 +584,8 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
                 self._reload(game)
 
     def test_no_block_is_independent_of_no_attack_and_losing_abilities(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+
         for index, (name, (_, _, _, prohibited)) in enumerate(self.results.items()):
             with self.subTest(name=name):
                 game, aura, host = self._scene(name, 611626010 + index)
@@ -590,7 +595,7 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
                 scenario.prepare_checkpoint(self, game, aura, host)
                 self._cast(game, aura, host)
                 self._check_recipient(game, aura, host)
-                self.attack(game, [(attacker, "B")])
+                InheritedNativeFixture.attack(self, game, [(attacker, "B")])
                 self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
                 legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
                 self.assertIn(attacker.ref, legal[other.ref])
@@ -605,6 +610,8 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
                 self._reload(game)
 
     def test_illegal_announcement_and_departed_target_cannot_install_a_rule(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+
         for index, name in enumerate(self.results):
             with self.subTest(name=name):
                 game, aura, host = self._scene(name, 611626020 + index)
@@ -621,7 +628,7 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
                 })
                 self.cast_for(game, "A", aura, [host.ref])
                 self.cast_for(game, "C", bounce, [host.ref])
-                self.resolve_top(game)
+                InheritedNativeFixture.resolve_top(self, game)
                 game = self._reload(game)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("hand", game.state.cards[host.object_id].zone)
@@ -677,6 +684,8 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
         self._reload(game)
 
     def test_stasis_blocks_mana_and_nonmana_activations_until_the_aura_leaves(self):
+        from test_attached_stat_activation_prohibition import AttachedStatActivationProhibitionTests as actions
+
         for index, name in enumerate(("Gold Myr", "Tormod's Crypt")):
             with self.subTest(name=name):
                 game = self.session(611626040 + index)
@@ -688,7 +697,7 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
                     card.acquired_control_turn_count = -1
                 self._land(game, "Plains", 4)
                 scenario.prepare_checkpoint(self, game, aura, remove, host, actor="B", active="A")
-                original = self.activation_offer(game, "B", host)
+                original = actions.activation_offer(self, game, "B", host)
                 self.assertIsNotNone(original)
                 command = {"action_id": original["id"], "pay": "auto"}
                 if name == "Gold Myr":
@@ -697,13 +706,13 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
                     command["targets"] = ["A"]
                 self._cast(game, aura, host)
                 self.assertEqual(host.object_id, game.state.cards[aura.object_id].attached_to)
-                self.assertIsNone(self.activation_offer(game, "B", host))
-                self.assertIsNotNone(self.activation_offer(game, "B", other))
+                self.assertIsNone(actions.activation_offer(self, game, "B", host))
+                self.assertIsNotNone(actions.activation_offer(self, game, "B", other))
                 assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 self.assertFalse(game.state.cards[host.object_id].tapped)
                 game = self._reload(game)
                 self._cast(game, remove, aura)
-                self.assertEqual(original["id"], self.activation_offer(game, "B", host)["id"])
+                self.assertEqual(original["id"], actions.activation_offer(self, game, "B", host)["id"])
                 scenario.accepted_action(self, game.act, "pilot:B", command)
                 if name == "Gold Myr":
                     self.assertEqual(1, game.state.players["B"].mana_pool["W"])
@@ -715,6 +724,8 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
                 self._reload(game)
 
     def test_de_evolve_checks_threshold_at_the_opponents_upkeep_and_again_on_resolution(self):
+        from test_attached_stat_activation_prohibition import AttachedStatActivationProhibitionTests as actions
+
         for index, (count, respond) in enumerate(((6, False), (7, False), (7, True))):
             with self.subTest(graveyard=count, respond=respond):
                 game, aura, host = self._scene("De-evolve", 611626050 + index)
@@ -725,15 +736,15 @@ class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase
                 self._cast(game, aura, host)
                 self._check_recipient(game, aura, host)
                 self.until(game, lambda current: current.state.active_player == "B" and current.state.step == "upkeep")
-                self.assertEqual(int(count >= 7), self.trigger_count(game, aura))
+                self.assertEqual(int(count >= 7), actions.trigger_count(self, game, aura))
                 if respond:
-                    action = self.activation_offer(game, "B", crypt)
+                    action = actions.activation_offer(self, game, "B", crypt)
                     scenario.accepted_action(self, game.act, "pilot:B", {
                         "action_id": action["id"], "targets": ["A"], "pay": "auto",
                     })
-                    self.resolve_top(game)
+                    actions.resolve_top(self, game)
                     self.assertFalse(game.state.players["A"].zones["graveyard"])
-                    self.assertEqual(1, self.trigger_count(game, aura))
+                    self.assertEqual(1, actions.trigger_count(self, game, aura))
                 game = self._reload(game)
                 self.assertIsNone(self.resolve(game))
                 if count == 7 and not respond:
