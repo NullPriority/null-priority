@@ -404,6 +404,7 @@ class SphinxOfForgottenLoreFlashbackTests(InheritedNativeFixture, unittest.TestC
         parts = []
         for filename, names in (
             ("flashback-cards.json", {"Think Twice"}),
+            ("graveyard-exile-replacement-cards.json", {"Island"}),
             ("targeted-graveyard-exile-cards.json", {"Sol Ring"}),
             ("bound-effect-program-cards.json", {"Generic Bound Commander", "Generic Bound Plains"}),
         ):
@@ -426,7 +427,10 @@ class SphinxOfForgottenLoreFlashbackTests(InheritedNativeFixture, unittest.TestC
         parts.append(sphinx_part)
         path = folder / "sphinx-flashback.sqlite3"
         build_fixture_database(parts, path)
-        native_fixture.finish_native_database(cls, path, deck_name="Sphinx Flashback", land="Generic Bound Plains")
+        native_fixture.finish_native_database(
+            cls, path, deck_name="Sphinx Flashback",
+            commander="Generic Bound Commander", land="Generic Bound Plains",
+        )
 
     def test_sphinx_of_forgotten_lore_compiles_exact_and_rejects_bad_attack_condition(self):
         card = self.db.lookup("Sphinx of Forgotten Lore", fuzzy=False)
@@ -448,13 +452,15 @@ class SphinxOfForgottenLoreFlashbackTests(InheritedNativeFixture, unittest.TestC
         target = self.add(game.engine, "Think Twice", zone="graveyard", ref="own-think-twice")
         nonspell = self.add(game.engine, "Sol Ring", zone="graveyard", ref="own-sol-ring")
         opp_spell = self.add(game.engine, "Think Twice", seat="B", zone="graveyard", ref="opp-think-twice")
+        for index in range(3):
+            self.add(game.engine, "Island", ref=f"sphinx-island-{index}")
         for card in (sphinx, target):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
+        scenario.prepare_checkpoint(self, game)
 
         # Declare Sphinx attacking opponent B -> triggers target graveyard instant/sorcery.
-        self.attack(game, [(sphinx, "B")], resolve=False)
+        self.attack(game, [(sphinx, "B")])
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
         self.assertIn(target.ref, legal)
