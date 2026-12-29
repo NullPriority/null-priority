@@ -170,7 +170,7 @@ def evaluate_self_target_reduction(
 
 
 def parse_opponent_counter_overload_face(
-    oracle_text: str,
+    printed_text: str,
     *,
     mana_cost: str,
     face_id: str = "front",
@@ -178,7 +178,7 @@ def parse_opponent_counter_overload_face(
     """Parse an opponent-counter + fixed Overload face with optional intrinsic uncounterable line."""
     if re.search(r"\{[XYZ]\}", mana_cost or "", re.IGNORECASE):
         return None
-    raw_lines = [_strip_reminder(line) for line in oracle_text.splitlines() if line.strip()]
+    raw_lines = [_strip_reminder(line) for line in printed_text.splitlines() if line.strip()]
     intrinsic_uncounterable = False
     other_lines: list[str] = []
     for line in raw_lines:

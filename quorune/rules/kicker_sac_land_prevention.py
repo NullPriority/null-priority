@@ -155,11 +155,11 @@ def _creature_source_predicate() -> dict[str, Any]:
     ).to_dict()
 
 
-def compile_kicker_sac_land_prevention(oracle_text: str) -> KickerSacLandPreventionSpec | None:
-    """Parse exact kicker-sacrifice-land prevention oracle text, or return None."""
-    if not isinstance(oracle_text, str):
+def compile_kicker_sac_land_prevention(printed_text: str) -> KickerSacLandPreventionSpec | None:
+    """Parse exact kicker-sacrifice-land prevention text, or return None."""
+    if not isinstance(printed_text, str):
         return None
-    lines = [" ".join(line.split()) for line in oracle_text.splitlines() if line.strip()]
+    lines = [" ".join(line.split()) for line in printed_text.splitlines() if line.strip()]
     if len(lines) != 2:
         return None
     if _KICKER_LINE_RE.fullmatch(lines[0]) is None:
