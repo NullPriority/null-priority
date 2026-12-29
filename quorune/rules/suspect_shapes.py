@@ -48,8 +48,39 @@ def suspect_descriptor_dependencies(effect):
     raise ValueError("Suspect requires a represented creature target, source or attached reference")
 
 
+def _reanimate_and_suspect_capabilities(effects, target_schema, mechanic_ids):
+    from .reanimation_capability_shapes import fixed_target_reanimation_node_capabilities
+
+    first, second = effects
+    if not isinstance(first, Mapping) or not isinstance(second, Mapping):
+        return ()
+    if dict(second) != {"op": SUSPECT_OPERATION, "card": "$target.0"}:
+        return ()
+    if not isinstance(target_schema, Mapping):
+        return ()
+    if target_schema.get("types_any") != ["creature"] and "creature" not in target_schema.get("types_all", ()):
+        return ()
+    if type(target_schema.get("count")) is not int or target_schema["count"] != 1:
+        return ()
+    reanimate_mechanics = tuple(m for m in mechanic_ids if m != SUSPECT_MECHANIC)
+    reanimate_caps = fixed_target_reanimation_node_capabilities(
+        effects=(first,), target_schema=target_schema, mechanic_ids=reanimate_mechanics,
+    )
+    if not reanimate_caps:
+        return ()
+    try:
+        suspect_caps = suspect_descriptor_dependencies(second)
+    except (TypeError, ValueError):
+        return ()
+    return tuple(dict.fromkeys((*reanimate_caps, *suspect_caps)))
+
+
 def suspect_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if SUSPECT_MECHANIC not in mechanic_ids or len(effects) != 1:
+    if SUSPECT_MECHANIC not in mechanic_ids:
+        return ()
+    if len(effects) == 2:
+        return _reanimate_and_suspect_capabilities(effects, target_schema, mechanic_ids)
+    if len(effects) != 1:
         return ()
     effect = effects[0]
     try:

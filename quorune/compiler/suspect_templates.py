@@ -7,10 +7,38 @@ from ..suspect_model import SUSPECT_MECHANIC, SUSPECT_OPERATION
 from .direct_target import direct_permanent_target_spec
 
 
+def _reanimate_and_suspect_template(text):
+    match = re.fullmatch(r"(?P<first>[^.]+)\.\s+Suspect it\.?", " ".join(text.split()), re.I)
+    if match is None:
+        return None
+    from .reanimation_templates import fixed_target_reanimation_effect_template
+
+    parsed = fixed_target_reanimation_effect_template(match["first"] + ".")
+    if parsed is None:
+        return None
+    _, effects, target_schema, mechanics = parsed.compiled()
+    if len(effects) != 1 or not isinstance(target_schema, dict):
+        return None
+    if target_schema.get("types_any") != ["creature"] and "creature" not in target_schema.get("types_all", ()):
+        return None
+    if type(target_schema.get("count")) is not int or target_schema["count"] != 1:
+        return None
+    suspect = {"op": SUSPECT_OPERATION, "card": "$target.0"}
+    return (
+        "reanimate-and-suspect-v1",
+        (*effects, suspect),
+        target_schema,
+        (*mechanics, SUSPECT_MECHANIC),
+    )
+
+
 def suspect_effect_template(text, *, source_is_permanent, source_attachment_relation):
     body = " ".join(text.casefold().split()).removesuffix(".")
     if body == "all suspected creatures are no longer suspected":
         return "clear-suspected-creatures-v1", ({"op": SUSPECT_OPERATION, "clear": "suspected_creatures"},), None, (SUSPECT_MECHANIC,)
+    reanimated = _reanimate_and_suspect_template(text)
+    if reanimated is not None:
+        return reanimated
     if not body.startswith("suspect "):
         return None
     subject = body.removeprefix("suspect ")
