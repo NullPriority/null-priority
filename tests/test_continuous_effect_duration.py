@@ -3179,6 +3179,7 @@ class OpponentCreatureSetNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
         from native_database_fixture import finish_bound_native_database
         from scripts.build_test_database import build_fixture_database
 
@@ -3187,7 +3188,7 @@ class OpponentCreatureSetNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ROOT / "tests" / "fixtures"
         shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
         support = ("Swamp", "Ashcoat Bear", "Gladecover Scout", "Runeclaw Bear", "Ivory Mask",
-                   "Raging Goblin", "Cremate", "Veil of Summer", "Counterspell")
+                   "Raging Goblin", "Cremate", "Counterspell")
         legalities = {
             "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
             "duel": "legal", "future": "legal", "gladiator": "legal", "historic": "legal",
@@ -3225,7 +3226,9 @@ class OpponentCreatureSetNativeTests(InheritedNativeFixture, unittest.TestCase):
             "rulings": [],
         }), encoding="utf-8")
         path = folder / "opponent-creature-sets.sqlite3"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixture], path)
+        # Veil's reviewed spell and its current generated program share both source pins.
+        veil = write_fixture_card_subset(fixtures, folder, "veil-color-spell-protection-cards.json", {"Veil of Summer"})
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixture, veil], path)
         finish_bound_native_database(cls, path, deck_name="Target opponent's creatures")
 
     def test_exact_opponent_only_scope_and_independent_followup_authority(self):
@@ -3406,11 +3409,17 @@ class OpponentCreatureSetNativeTests(InheritedNativeFixture, unittest.TestCase):
         game, spell, private = self._scene(6112303, "Neutralize the Guards")
         creature = self.add(game.engine, "Grizzly Bears", seat="B")
         veil = self.add(game.engine, "Veil of Summer", zone="hand", seat="B")
-        self.add(game.engine, "Forest", seat="B")
+        forest = self.add(game.engine, "Forest", seat="B")
+        self.assert_closed(game, veil)
         ref = self._cast_shrink(game, spell, modal=False)
         library = list(game.state.players["A"].zones["library"])
         self.cast_for(game, "B", veil)
         self.resolve_top(game)
+        self.assertTrue(game.state.cards[forest.object_id].tapped)
+        self.assertEqual("graveyard", game.state.cards[veil.object_id].zone)
+        self.assertTrue(any(e.code == "effect.temporary_spell_and_hexproof_permissions"
+                            and e.details["player"] == "B" and "B" in e.details["colors"]
+                            for e in game.state.events))
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(any(e.details.get("stack") == ref and e.details.get("reason") == "all targets illegal on resolution"
