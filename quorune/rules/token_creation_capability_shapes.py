@@ -1557,9 +1557,10 @@ def fixed_token_creation_covered_mechanics(
 
     from .fixed_basic_land_token import FIXED_BASIC_LAND_TOKEN_CAPABILITY, FIXED_BASIC_LAND_TOKEN_MECHANIC
     from .token_mill_repeat import TOKEN_MILL_REPEAT_CAPABILITY, TOKEN_MILL_REPEAT_MECHANIC
-    from . import source_counter_token_threshold
+    from . import attacker_declared_defender_token, source_counter_token_threshold
 
     covered_by_capability = (
+        (attacker_declared_defender_token.CAPABILITY, (attacker_declared_defender_token.MECHANIC,)),
         (source_counter_token_threshold.CAPABILITY, (source_counter_token_threshold.MECHANIC,)),
         (TOKEN_MILL_REPEAT_CAPABILITY, (TOKEN_MILL_REPEAT_MECHANIC,)),
         (FIXED_BASIC_LAND_TOKEN_CAPABILITY, (FIXED_BASIC_LAND_TOKEN_MECHANIC,)),

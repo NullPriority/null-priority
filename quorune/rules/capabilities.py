@@ -140,6 +140,7 @@ from .library_search_capability_shapes import (
     fixed_type_to_hand_search_node_capabilities, partner_with_search_node_capabilities,
 )
 from .fixed_effect_clause_shapes import (
+    FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
     FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC,
     fixed_effect_clause_sequence_node_capabilities,
     fixed_optional_mana_payment_node_capabilities,
@@ -965,7 +966,12 @@ def _compound_damage_or_destroy_capabilities(
         second = capability_dependencies_for_node(
             effects=(effects[1],), target_schema=None, mechanic_ids=mechanic_values,
         )
-        return tuple(sorted({*first, *second})) if first and second else None
+        if first and second:
+            pair = {*first, *second}
+            if FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC in mechanic_values:
+                pair.add(FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY)
+            return tuple(sorted(pair))
+        return None
     if (
         len(effects) == 2
         and effects[0].get("op") == "damage"

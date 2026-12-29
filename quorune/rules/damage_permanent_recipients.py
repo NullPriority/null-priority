@@ -192,6 +192,26 @@ def is_combat_damage_to_creature_by_subtype(condition):
     )
 
 
+def _damaged_creature_controller_dependencies(program, own_source):
+    """Keep a damaged creature's controller bound to the original damage event."""
+    from ..fixed_dual_damage_model import FIXED_DUAL_DAMAGE_FIELD
+    from .fixed_dual_damage import fixed_dual_damage_node_capabilities, fixed_dual_damage_spec
+
+    if not any(FIXED_DUAL_DAMAGE_FIELD in effect for effect in program.effects):
+        return ()
+    if (not own_source or len(program.effects) != 1 or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None or program.destination is not None
+            or not fixed_dual_damage_spec(program.effects[0]).damaged_creature_controller):
+        raise ValueError("Controller damage requires the original creature-damage event")
+    required = fixed_dual_damage_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if not required:
+        raise ValueError("Controller damage requires both shares of the fixed damage batch")
+    return tuple(sorted({*required, "trigger.event.normalized_damage",
+                         "trigger.effect.fixed_event", "trigger.placement.apnap"}))
+
+
 def damage_permanent_runtime_dependencies(program):
     filtered = FILTERED_DAMAGE_MECHANIC in program.coverage
     if not uses_damaged_permanent(program.effects) and not filtered:
@@ -228,6 +248,8 @@ def damage_permanent_runtime_dependencies(program):
             or not _guarantees(condition,{'field':'target_kind','op':'eq','value':'permanent'})
             or not _guarantees(condition,{'field':'target_types','op':'contains_any','value':['creature']})):
         raise ValueError('Damaged-creature result requires its closed source and permanent-recipient event predicates')
+    if dual := _damaged_creature_controller_dependencies(program, own_source):
+        return dual
     counter = damaged_creature_counter_dependencies(program.effects, program.target_schema, program.coverage)
     if counter:
         if (not is_source_combat_damage_to_creature(condition) or program.cost_schema is not None

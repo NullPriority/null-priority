@@ -267,6 +267,38 @@ _BELLOWING_FIEND_FIXTURE = {
 
 
 class BellowingFiendDualDamageTests(unittest.TestCase):
+    def test_damaged_controller_result_requires_a_real_source_and_both_shares(self):
+        from types import SimpleNamespace
+        from quorune.rules.damage_permanent_recipients import damage_permanent_runtime_dependencies
+
+        _, effects, target, mechanics = fixed_dual_damage_template(
+            "This creature deals 3 damage to that creature's controller and 3 damage to you.",
+            card_name="Damage source", source_is_permanent=True,
+        ).compiled()
+        conditions = [
+            {"field": "source", "op": "eq", "value": "$source.ref"},
+            {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+            {"field": "target_kind", "op": "eq", "value": "permanent"},
+            {"field": "target_types", "op": "contains_any", "value": ["creature"]},
+        ]
+        valid = dict(
+            effects=effects, coverage=mechanics, event="damage.dealt", active_zone="battlefield",
+            event_condition={"all": conditions}, handlers=(), cost_schema=None,
+            target_schema=target, trigger_limit=None, destination=None,
+        )
+        required = damage_permanent_runtime_dependencies(SimpleNamespace(**valid))
+        self.assertIn(CAPABILITY, required)
+        self.assertIn("trigger.event.damage_permanent_recipient", required)
+        for fields in (
+            {"event_condition": {"all": conditions[1:]}},
+            {"event_condition": {"all": conditions[:-1]}},
+            {"effects": (*effects, *effects)},
+            {"effects": ({**effects[0], "amount": 5},)},
+            {"target_schema": {"count": 1}},
+        ):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                damage_permanent_runtime_dependencies(SimpleNamespace(**{**valid, **fields}))
+
     def test_schema_v3_compiler_and_descriptor_validation(self):
         from quorune.damage_recipient_model import DAMAGE_PERMANENT_CAPABILITY, DAMAGE_PERMANENT_OBJECT
         template = fixed_dual_damage_template(
