@@ -1120,15 +1120,15 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
         from quorune.object_predicate import ObjectQuerySpec
 
         card = engine.state.cards[source.object_id]
-        engine.state.continuous_effect_clock += 1
+        ts = engine._next_zone_timestamp()
         engine.state.continuous_effects.append(
             ContinuousEffect(
-                effect_id=f"test:strip-enchantment:{source.object_id}:{engine.state.continuous_effect_clock}",
+                effect_id=f"test:strip-enchantment:{source.object_id}:{ts}",
                 source_id=source.object_id,
                 layer=Layer.TYPE,
                 sublayer="4",
-                timestamp=engine.state.continuous_effect_clock,
-                operations=(ContinuousOperation("set_types", ("Artifact",), field="types"),),
+                timestamp=ts,
+                operations=(ContinuousOperation("set_types", ("Artifact",), field="card_types"),),
                 origin=ContinuousEffectOrigin.RESOLUTION,
                 duration=ContinuousEffectDuration.ZONE_OBJECT,
                 applies=ObjectQuerySpec(zones=("battlefield",)),
