@@ -460,6 +460,82 @@ def _attacking_color_bonus_dependencies(program):
     return (*required, "trigger.event.normalized_self_attack", "trigger.effect.fixed_event", "trigger.placement.apnap")
 
 
+def _library_counter_result_dependencies(effect, coverage):
+    from ..replacement.immutable import immutable_fingerprint
+
+    if effect.get("op") == "place_counters_on_set":
+        from ..affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
+        from ..object_predicate import ObjectQuerySpec
+        from .public_event_counter_set_shapes import public_event_counter_set_node_capabilities
+
+        creatures = AffectedPermanentSetSpec(
+            ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)), PermanentControllerRelation.ACTOR,
+        )
+        if (effect.get("counter") != "+1/+1" or effect.get("amount") != 1
+                or immutable_fingerprint(effect.get("set")) != immutable_fingerprint(creatures.to_dict())):
+            return ()
+        return public_event_counter_set_node_capabilities(effects=(effect,), target_schema=None, mechanic_ids=coverage)
+
+    if (effect.get("op") != "offer_optional_mana_payment"
+            or not {"fixed-public-event-source-counter", "cr-121-drawing-a-card"} <= coverage):
+        return ()
+    from ..fixed_effect_payment import FixedEffectPaymentSpec
+    from ..util import normalize_mana_bundle
+    from .fixed_controller_effect_shapes import fixed_counter_controller_effect_sequence_node_capabilities
+    from .fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities
+
+    cost = {"GENERIC": 2, **normalize_mana_bundle(None)}
+    expected = {
+        "op": "offer_optional_mana_payment", "schema_version": 2, "player": "$controller", "cost": cost,
+        "payment": FixedEffectPaymentSpec("mana", requirements=FrozenMap(cost)).to_dict(),
+        "effects": [
+            {"op": "place_counters", "card": "$source.zone_object", "source": "$source",
+             "counter": "+1/+1", "amount": 1},
+            {"op": "draw", "player": "$controller", "count": 1, "private": True},
+        ],
+    }
+    if immutable_fingerprint(effect) != immutable_fingerprint(expected):
+        return ()
+    sequence = fixed_counter_controller_effect_sequence_node_capabilities(
+        effects=effect["effects"], target_schema=None, mechanic_ids=coverage,
+    )
+    payment = fixed_effect_payment_node_capabilities(effects=(effect,), target_schema=None, mechanic_ids=coverage)
+    return tuple(sorted({*sequence, *payment})) if sequence and payment else ()
+
+
+def _controller_library_counter_dependencies(program):
+    """Recognize both controller actions independently of the declared capabilities."""
+    events = ("player.scried", "player.surveilled")
+    multi = getattr(program, "provenance", {}).get("template_id") == "fixed-counter-public-multi-event-trigger-v1"
+    if not multi and program.event not in events:
+        return ()
+    subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
+    arms = subscriptions.subscriptions if subscriptions is not None else ()
+    observed = tuple(arm.event for arm in arms)
+    if program.event not in events and not set(events).intersection(observed):
+        return ()
+    # The same two actions also have an independent, draw-only subscription.
+    if not multi and not (observed == events and any(
+            effect.get("op") in {"place_counters_on_set", "offer_optional_mana_payment"} for effect in program.effects)):
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    coverage = set(program.coverage)
+    controller = {"field": "player", "op": "eq", "value": "$source.controller"}
+    if (not multi or (program.event, program.active_zone) != (events[0], "battlefield")
+            or observed != events or any(arm.condition != controller for arm in arms)
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or len(program.effects) != 1
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription",
+                    "fixed-counter-event-trigger", "trigger-event-normalized-public-action"} <= coverage):
+        raise ValueError("Library counters require both original controller actions on one untargeted trigger")
+    result = _library_counter_result_dependencies(program.effects[0], coverage)
+    if not result:
+        raise ValueError("Library counters require the controlled creature set or the paid source counter and draw")
+    return (*result, "trigger.subscription.fixed_multi_event", "trigger.event.normalized_public_action",
+            "counter.producer.fixed_event_trigger", "trigger.placement.apnap")
+
+
 def collect_occurrence_runtime_requirements(program, required: set[str], blockers: set[str]) -> None:
     """Collect independently validated event-result bindings and their exact diagnostics."""
     from .death_controller_opponents import death_opponents_program_dependencies
@@ -470,6 +546,7 @@ def collect_occurrence_runtime_requirements(program, required: set[str], blocker
 
     for resolve, label in (
         (_attacking_color_bonus_dependencies, "attacking_color_bonus"),
+        (_controller_library_counter_dependencies, "controller_library_counter"),
         (entrant_source_runtime_dependencies, "entrant_source_counters"),
         (entry_counter_draw_runtime_dependencies, "entry_counter_draw"),
         (occurrence_object_runtime_dependencies, "occurrence_object"),

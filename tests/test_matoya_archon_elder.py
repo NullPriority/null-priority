@@ -212,17 +212,77 @@ class ControllerLibraryCounterTests(InheritedNativeFixture, unittest.TestCase):
                                          set(trigger.capability_dependencies))
                 program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id)
                             if p.event == "player.scried")
-                capability = "trigger.subscription.fixed_multi_event"
-                self.assertIn(capability, program.capability_dependencies)
-                remaining = tuple(key for key in program.capability_dependencies if key != capability)
-                changed = replace(program, capability_dependencies=remaining,
-                                  capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
-                binding = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
-                self.assertFalse(binding["strict"])
-                self.assertIn("capability:undeclared_runtime_dependency:" + capability, binding["blockers"])
+                self._assert_independent_grants(program, name)
                 for before, after in ((original, unsupported), ("you scry or surveil", "a player scries or surveils")):
                     altered = replace(card, oracle_text=card.oracle_text.replace(before, after))
                     self.assertTrue(compile_oracle_card(altered, **options).material_residuals, altered.oracle_text)
+
+    def _binding(self, program):
+        return bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+
+    def _assert_independent_grants(self, program, name):
+        grants = {"trigger.subscription.fixed_multi_event", "trigger.event.normalized_public_action",
+                  "trigger.placement.apnap", "counter.producer.fixed_event_trigger"}
+        if name == DENZILORE:
+            grants.update(("counter.producer.fixed_public_set_event", "counter.producer.fixed_permanent_set_effect"))
+        else:
+            grants.update(("counter.producer.fixed_public_source_event", "counter.producer.fixed_effect",
+                           "effect.choice.optional_fixed_mana_payment", "resolution.effect_sequence.fixed_counter_controller",
+                           "zone.draw.library_to_hand"))
+        original = self._binding(program)
+        self.assertTrue(original["strict"], original["blockers"])
+        self.assertEqual(grants, set(program.capability_dependencies))
+        self.assertEqual(grants, set(original["required_registered_capabilities"]))
+        for capability in sorted(grants):
+            with self.subTest(missing=capability):
+                remaining = tuple(key for key in program.capability_dependencies if key != capability)
+                closure = self.registry.closure(remaining, profile="commander_review")
+                self.assertTrue(closure.trusted, closure.blockers)
+                changed = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict(),
+                                  provenance={**program.provenance, "capability_closure_fingerprint": closure.fingerprint})
+                binding = self._binding(changed)
+                self.assertFalse(binding["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + capability, binding["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", binding["blockers"])
+
+    def test_runtime_denies_a_changed_subscription_recipient_price_or_draw(self):
+        game = self.session(9173266)
+        for name in (DENZILORE, PROFT):
+            source = self.add(game.engine, name)
+            program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                        if p.event == "player.scried")
+            scry, surveil = FixedEventSubscriptionSet.from_condition(program.event_condition).subscriptions
+            foreign = replace(surveil, condition={**surveil.condition, "op": "ne"})
+            swapped = replace(surveil, event="card.drawn")
+            producer = "fixed-public-event-set-counter" if name == DENZILORE else "fixed-public-event-source-counter"
+            changed = {
+                "lost surveil": replace(program, event_condition=dict(scry.condition)),
+                "wrong action": replace(program, event_condition=FixedEventSubscriptionSet((scry, swapped)).to_condition()),
+                "other controller": replace(program, event_condition=FixedEventSubscriptionSet((scry, foreign)).to_condition()),
+                "lost result": replace(program, effects=[]),
+                "lost producer": replace(program, coverage=[k for k in program.coverage if k != producer]),
+            }
+            effect, = program.effects
+            if name == DENZILORE:
+                recipients = {**effect["set"], "exclude_source": True}
+                changed["other creatures"] = replace(program, effects=[{**effect, "set": recipients}])
+            else:
+                counter, draw = effect["effects"]
+                cheaper = {**effect["cost"], "GENERIC": 1}
+                payment = {**effect["payment"], "requirements": cheaper}
+                changed["price"] = replace(program, effects=[{**effect, "cost": cheaper, "payment": payment}])
+                for key, children in (
+                    ("new incarnation", [{**counter, "card": "$source"}, draw]),
+                    ("order", [draw, counter]), ("no draw", [counter]), ("no counter", [draw]),
+                    ("public draw", [counter, {**draw, "private": False}]),
+                ):
+                    changed[key] = replace(program, effects=[{**effect, "effects": children}])
+            for case, altered in changed.items():
+                with self.subTest(name=name, case=case):
+                    binding = self._binding(altered)
+                    self.assertFalse(binding["strict"])
+                    self.assertTrue(any(b.startswith("runtime_controller_library_counter:invalid:")
+                                        for b in binding["blockers"]), binding["blockers"])
 
     def _lands(self, game, seat, *names):
         return [self.add(game.engine, name, seat=seat, ref=f"{seat}-land-{i}") for i, name in enumerate(names)]
@@ -301,6 +361,7 @@ class ControllerLibraryCounterTests(InheritedNativeFixture, unittest.TestCase):
                 order = {"action_id": "order", "triggers": refs[::-1]}
                 reject(self, game, "pilot:B", order)
                 scenario.accepted_action(self, game.act, "pilot:A", order)
+                self.assertEqual(order["triggers"], [t.ref for t in game.state.stack])
                 self.assertCountEqual([sphinx.object_id, detective.object_id], [t.source_object_id for t in game.state.stack])
                 for trigger in game.state.stack:
                     self.assertEqual(("A", event, []), (trigger.controller, trigger.context["event"], trigger.targets))
