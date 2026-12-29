@@ -192,6 +192,12 @@ def is_nonexecuting_standalone_reminder(
     )
 
 
+_DAMAGE_THEN_OPTIONAL_COUNTER = re.compile(
+    r"(?P<damage>[^.:()]+ deals [1-9][0-9]* damage to target creature or planeswalker an opponent controls\.) "
+    r"(?P<counter>Put a \+1/\+1 counter on up to one target creature you control\.)"
+)
+
+
 def material_source_lines(
     text: str,
     *,
@@ -243,6 +249,14 @@ def material_source_lines(
             and _ORDINARY_SAGA_RULES_REMINDER.fullmatch(line) is not None
         ):
             continue
+        if type_line in {"Instant", "Sorcery"} and " on up to one target " in line:
+            # The damage leaf still checks the source name. Keep the independent
+            # target groups on their printed line so later activations retain their IDs.
+            if pair := _DAMAGE_THEN_OPTIONAL_COUNTER.fullmatch(line):
+                for role in ("damage", "counter"):
+                    start, end = pair.span(role)
+                    yield pair[role], pair[role], SourceSpan(span.start + start, span.start + end, span.line)
+                continue
         yield line, material_line, span
 
 
