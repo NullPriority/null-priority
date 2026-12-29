@@ -67,7 +67,8 @@ def mana_first_counter_cost_choice(ability):
 def blight_activation_cost_is_closed(ability):
     return (
         ability.zones in (("battlefield",), ("graveyard",))
-        and not (ability.mana_ability or ability.discard_source or ability.sacrifice_source
+        and (not ability.sacrifice_source or ability.zones == ("battlefield",))
+        and not (ability.mana_ability or ability.discard_source
                  or ability.exile_source or ability.untap_source or ability.random_discard_payment)
         and ability.waterbend is None
         and ability.crew_threshold is None
@@ -139,7 +140,7 @@ def counter_cost_candidates_with_mana(host, actor, source, ability, choice):
         str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
         activation_id=ability.ability_id, payer=actor,
     )
-    excluded = {source.object_id} if ability.tap_source else set()
+    excluded = {source.object_id} if (ability.tap_source or ability.sacrifice_source) else set()
     sacrificing_sources = sacrificing_mana_source_ids(
         host, actor, refs, spend_context=spend_context, exclude_sources=excluded,
     )
@@ -442,6 +443,10 @@ def selected_counter_runtime_dependencies(program):
         raise ValueError("A distributed counter payment cannot silently become a different cost")
     if selected[0].get("k") == DISTRIBUTED_PLUS_COUNTER_COST_KIND and getattr(program, "active_zone", None) != "battlefield":
         raise ValueError("A distributed counter payment requires a battlefield activation")
+    if (selected[0].get("k") == BLIGHT_ACTIVATION_COST_KIND
+            and schema.get("sacrifice_source") is True
+            and getattr(program, "active_zone", None) != "battlefield"):
+        raise ValueError("A Blight sacrifice-source payment requires a battlefield activation")
     if (len(selected) != 1 or len(choices) != 1
             or not _valid_compact_selected_counter_cost(selected[0])
             or getattr(program, "event", None) != "activate"):
