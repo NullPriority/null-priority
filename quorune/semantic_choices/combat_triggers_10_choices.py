@@ -25,6 +25,7 @@ from .model import (
     automatic_preparation,
     choice_source_binding,
     intent_completion,
+    reject_auto_continue_response,
     requested_preparation,
     shared_bind_continuation_source,
     shared_choice_source_binding_and_target,
@@ -1294,16 +1295,55 @@ class AgrusKosAttackPumpChoiceHandler:
     )
     capability_dependencies: tuple[str, ...] = (AGRUS_KOS_CAPABILITY,)
 
-    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
-        return build_auto_prepare_with_source(effect, item, reason="resolve_agrus_kos_attack_pump")
+    def prepare(
+        self, effect: Mapping[str, Any], context: Any, legacy_effect: Mapping[str, Any] | None = None,
+    ) -> SemanticChoicePreparation:
+        from ..entity_models import StackItem
+        from .context import SemanticChoiceContext
+        from .defaults import round_source
+
+        reason = "resolve_agrus_kos_attack_pump"
+        if legacy_effect is not None and isinstance(context, StackItem):
+            # Historical direct calls commit their one intent in complete().
+            return build_auto_prepare_with_source(legacy_effect, context, reason=reason)
+        if (legacy_effect is not None or not isinstance(context, SemanticChoiceContext)
+                or not isinstance(effect, Mapping)
+                or set(effect) != {"op", "p2_b7_39_version", "player", "controller", "source_ref", "source_object_id"}
+                or effect["op"] != self.operation or type(effect["p2_b7_39_version"]) is not int
+                or effect["p2_b7_39_version"] != self.schema_version):
+            raise SemanticChoiceError("Invalid automatic attack trigger descriptor")
+        actor = context.actor
+        origin = getattr(context.query, "resolution_source", None)
+        if (origin is None or type(actor) is not str or not actor or actor not in context.query.active_seats
+                or actor != context.stack_controller or effect["controller"] != actor or effect["player"] != actor
+                or not context.semantic_program_id or context.card_ref is not None
+                or origin.stack_ref != context.stack_ref or not origin.card_ref or origin.card_ref != context.source_ref
+                or not origin.object_id or origin.object_id != context.source_object_id
+                or effect["source_object_id"] != origin.object_id
+                or origin.logical_object_id != context.source_logical_object_id
+                # The historical binder defaults source_ref to the enclosing stack reference.
+                or effect["source_ref"] not in (origin.card_ref, origin.stack_ref)):
+            raise SemanticChoiceError("Automatic attack trigger lost its controller or source")
+        parent = round_source(context.query, context.stack_ref, actor, context.semantic_program_id)
+        if parent is None or parent.kind not in {"triggered_ability", "triggered_ability_copy"}:
+            raise SemanticChoiceError("Automatic attack trigger requires a resolving ability")
+        return automatic_preparation(
+            reason=reason, continuation_effect=effect,
+            intent=AgrusKosAttackPumpIntent(
+                controller=actor, stack_ref=origin.stack_ref, source_ref=origin.card_ref,
+                source_object_id=origin.object_id, source_logical_object_id=origin.logical_object_id,
+            ),
+        )
 
     def complete(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-        response: Any,
+        self, continuation: Any, response: Any, query: Any, legacy_response: Any = ...,
     ) -> SemanticChoiceCompletion:
+        from ..entity_models import StackItem
+
+        if (legacy_response is not None or not isinstance(response, StackItem)
+                or not isinstance(query, Mapping) or query.get("op") != self.operation):
+            reject_auto_continue_response("Automatic attack triggers have no interactive completion")
+        item, effect = response, query
         controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
