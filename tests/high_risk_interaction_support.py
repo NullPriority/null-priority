@@ -458,10 +458,10 @@ _WITNESSES = {
         toughness="3",
     ),
     "decode-transmissions": _Witness(
-        "Decode Transmissions",
+        "Generic Any Permanent Departure or Warp Boundary Fixture",
         "Sorcery",
         "You draw two cards and lose 2 life.\n"
-        "Void — If a nonland permanent left the battlefield this turn or a "
+        "Void — If a permanent left the battlefield this turn or a "
         "spell was warped this turn, instead you draw two cards and each "
         "opponent loses 2 life.",
         "{2}{B}",
