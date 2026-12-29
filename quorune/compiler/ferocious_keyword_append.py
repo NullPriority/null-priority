@@ -17,7 +17,8 @@ _KEYWORD_APPEND = re.compile(
 _SPELL_MASTERY_APPEND = re.compile(
     r"(?P<prefix>Creatures you control get \+[0-9]+/\+[0-9]+ until end of turn\.) "
     r"Spell mastery — If (?P<condition>there are two or more instant and/or sorcery cards in your graveyard), "
-    r"those creatures also (?P<child>gain vigilance until end of turn)\.",
+    r"those creatures also (?P<child>gain vigilance until end of turn)\."
+    r"(?: \(Attacking doesn['’]t cause them to tap\.\))?",
     re.I,
 )
 

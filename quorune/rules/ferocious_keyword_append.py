@@ -30,6 +30,7 @@ def spell_mastery_condition():
         quantity=CharacteristicQuantitySpec(
             scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
             query=ObjectQuerySpec(zones=("graveyard",), token=False, types_any=("instant", "sorcery")),
+            schema_version=2,
         ),
         schema_version=2,
     )
