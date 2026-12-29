@@ -58,48 +58,8 @@ def negative_source_combat_condition(text, *, source_name):
             state_predicate=PermanentStatePredicateSpec(attacking=False, blocking=False)), schema_version=2)
 
 
-def _qualified_keyword_grant(text):
-    """Narrow the receiver of a fixed grant without broadening general queries."""
-    from .continuous_templates import _TRAILING_REMINDER, fixed_query_keyword_grant_handler
-
-    line = _TRAILING_REMINDER.sub("", text.strip()).strip()
-    if not line.isascii():
-        return None
-    counter = re.fullmatch(
-        r"(?P<base>Each permanent) with a (?P<counter>divinity) counter on it (?P<grant>has indestructible\.)",
-        line, re.I,
-    )
-    match = counter or re.fullmatch(
-        r"(?P<base>Other creatures you control) with (?P<keyword>flanking) (?P<grant>have (?P=keyword)\.)",
-        line, re.I,
-    )
-    if match is None:
-        return None
-    compiled = fixed_query_keyword_grant_handler(f"{match['base']} {match['grant']}")
-    if compiled is None:
-        return None
-    template, handler, capabilities = compiled
-    condition = handler["condition"]
-    predicate = ObjectQuerySpec.from_dict(condition["predicate"])
-    if counter:
-        predicate = replace(predicate, state_predicate=PermanentStatePredicateSpec(
-            counter_name=counter["counter"], minimum_counter_count=1))
-    else:
-        # A single live presence test grants one trigger per source even
-        # when several other instances already qualify this creature.
-        predicate = replace(predicate, keywords_all=(match["keyword"].casefold(),))
-    qualified = {**handler, "condition": {**condition, "predicate": predicate.to_dict()}}
-    from ..semantic_runtime.continuous_components import FixedQueryKeywordGrantHandler
-
-    FixedQueryKeywordGrantHandler().validate(qualified)
-    return template, qualified, capabilities
-
-
 def recipient_qualified_static_handler(text):
     """A recipient condition narrows its live set, never the ability source."""
-    if (text.lstrip().casefold().startswith(("each permanent with ", "other creatures you control with "))
-            and (grant := _qualified_keyword_grant(text)) is not None):
-        return grant
     land = re.fullmatch(r"Each land gets (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) as long as it(?:'s|’s| is) a creature\.", text.strip(), re.I)
     idle = re.fullmatch(r"Each untapped creature you control gets (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) as long as it(?:'s|’s| is) not attacking\.", text.strip(), re.I)
     match = land or idle
