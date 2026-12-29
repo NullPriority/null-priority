@@ -51,6 +51,11 @@ def qualified_block_pair_spec(text):
         'creature.becomes_blocked_by':_source_condition(qualifier)}
     events=('creature.blocks','creature.becomes_blocked_by') if event=='blocks or becomes blocked by' else ('creature.blocks',) if event=='blocks' else ('creature.becomes_blocked_by',)
     condition=fixed_event_subscription_condition(tuple(FixedEventSubscription(name,conditions[name]) for name in events)) if len(events)>1 else conditions[events[0]]
-    return _spec(events[0],'source_block_pair_counterpart',match['body'],'fixed-source-block-pair-trigger-v1',
+    body = match["body"]
+    # In this head "it" is the attacker and "that creature" is the individual blocker.
+    if (event == "becomes blocked by" and match["other"].casefold() == "a creature"
+            and re.fullmatch(r"it deals [1-9][0-9]* damage to that creature\.", body, re.I)):
+        body = "this creature" + body[2:]
+    return _spec(events[0],'source_block_pair_counterpart',body,'fixed-source-block-pair-trigger-v1',
         'trigger-event-normalized-public-action',condition=condition,
         capabilities=(BLOCK_CHARACTERISTIC_CAPABILITY,'trigger.event.block_pair_counterpart',*(('trigger.subscription.fixed_multi_event',) if len(events)>1 else ())))
