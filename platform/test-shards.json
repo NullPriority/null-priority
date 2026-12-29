@@ -3304,6 +3304,7 @@
       "test_black_devotion_library_search",
       "test_blue_suns_twilight",
       "test_boast_restrictions",
+      "test_bounce_and_threshold_removal_e2e",
       "test_bulk_data",
       "test_card_program_trust",
       "test_card_type_receiver_unions",

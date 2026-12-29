@@ -1449,7 +1449,12 @@ def _zone_transition_and_target_capabilities(effects, target_schema, mechanics, 
                 effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
             )
         from .any_number_target_shapes import any_number_target_node_capabilities
-        return any_number_target_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
+        deps = any_number_target_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+        if not deps or cost_schema is None:
+            return deps
+        from .casting_additional_cost_groups import fixed_additional_cost_node_capabilities
+        cost_deps = fixed_additional_cost_node_capabilities(cost_schema=cost_schema)
+        return tuple(sorted({*deps, *cost_deps})) if cost_deps else deps
     if 'quantified-counter-target-set' in mechanics:
         from .counter_target_set_shapes import quantified_counter_target_capabilities
         return quantified_counter_target_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
