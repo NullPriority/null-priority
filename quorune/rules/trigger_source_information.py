@@ -161,6 +161,8 @@ def _collect_entry_and_death_source_information(
     result.update(capture_dies_distribute_source_counters_context(source, program, event, occurrence_context))
     from .etb_counter_on_convoke_payers import capture_etb_convoke_payers_context
     result.update(capture_etb_convoke_payers_context(source, program, event, occurrence_context))
+    from .dies_create_token_triggers import capture_dies_create_token_source_context
+    result.update(capture_dies_create_token_source_context(source, program, event, occurrence_context))
     result.update(end_step_source_owner_shuffle_context(source, program))
     result.update(entry_x_support_trigger_context(program, source, stack_context))
     result.update(enchanted_departure_observer_context(source, program, event, occurrence_context))

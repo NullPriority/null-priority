@@ -1960,4 +1960,13 @@ HANDLERS = {
     'put_counters_on_convoke_payers': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_counter_on_convoke_payers', fromlist=('execute_etb_counter_on_convoke_payers_effect',),
     ).execute_etb_counter_on_convoke_payers_effect(host, effect, actor=actor, operation=operation, reason=reason),
+    'dies_create_tokens_optional_aura_attach': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.dies_create_token_triggers', fromlist=('execute_dies_multi_token_aura_attach',),
+    ).execute_dies_multi_token_aura_attach(host, effect, actor=actor, operation=operation, reason=reason),
+    'dies_create_token_with_upkeep_return_named': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.dies_create_token_triggers', fromlist=('execute_dies_token_upkeep_return_named',),
+    ).execute_dies_token_upkeep_return_named(host, effect, actor=actor, operation=operation, reason=reason),
+    'upkeep_sacrifice_self_return_named_haste': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.dies_create_token_triggers', fromlist=('execute_upkeep_sacrifice_return_named_haste',),
+    ).execute_upkeep_sacrifice_return_named_haste(host, effect, actor=actor, operation=operation, reason=reason),
 }

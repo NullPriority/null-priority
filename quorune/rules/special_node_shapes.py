@@ -1278,6 +1278,11 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as ETB_CONVOKE_PAYERS_MECH,
         etb_counter_on_convoke_payers_node_capabilities,
     )
+    from .dies_create_token_triggers import (
+        MULTI_TOKEN_AURA_MECHANIC as DCT_MULTI_MECH,
+        TOKEN_UPKEEP_RETURN_NAMED_MECHANIC as DCT_UPKEEP_MECH,
+        dies_create_token_node_capabilities,
+    )
     from .opponent_choose_lone_blocker import (
         MECHANIC as OCLB_MECH,
         opponent_choose_lone_blocker_node_capabilities,
@@ -1403,6 +1408,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
     if ETB_CONVOKE_PAYERS_MECH in mechanics:
         return etb_counter_on_convoke_payers_node_capabilities(
             effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
+    if DCT_MULTI_MECH in mechanics or DCT_UPKEEP_MECH in mechanics:
+        return dies_create_token_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
         )
     if OCLB_MECH in mechanics:
         return opponent_choose_lone_blocker_node_capabilities(

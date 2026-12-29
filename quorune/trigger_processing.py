@@ -1049,9 +1049,14 @@ def _intrinsic_trigger_items(
         return ()
     from .suspend import suspend_upkeep_trigger_items
     from .initiative_runtime import initiative_upkeep_triggers
+    from .rules.dies_create_token_triggers import discover_token_upkeep_return_triggers
 
     player = str(context.get("player") or "")
-    return (*suspend_upkeep_trigger_items(host, active_player=player), *initiative_upkeep_triggers(host, player))
+    return (
+        *suspend_upkeep_trigger_items(host, active_player=player),
+        *initiative_upkeep_triggers(host, player),
+        *discover_token_upkeep_return_triggers(host, active_player=player),
+    )
 
 
 def collect_trigger_items(

@@ -792,6 +792,32 @@ def _domain_capabilities(operation):
             "trigger.placement.apnap",
             "life.change.effect",
         )
+    if operation == "dies_create_tokens_optional_aura_attach":
+        return (
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.composition.destination_result",
+            "attachment.action.controlled_aura_or_equipment",
+            "attachment.aura.simple_object",
+        )
+    if operation in {
+        "dies_create_token_with_upkeep_return_named",
+        "upkeep_sacrifice_self_return_named_haste",
+    }:
+        return (
+            "token.creation.fixed_definition",
+            "token.creation.typed_ability_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.composition.destination_result",
+            "combat.attack.haste",
+            "target.revalidate_resolution",
+        )
     if operation == "etb_damage_and_tap_matching_permanents":
         return (
             "damage.amount.positive",
@@ -935,5 +961,6 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "resolve_next_loyalty_ability_copy",
                          "return_linked_exile_to_owner_hand",
                          "verse_counter_sacrifice_resolve",
+                         "dies_create_tokens_optional_aura_attach",
                          "etb_if_madness_paid_return_gy"}
 )

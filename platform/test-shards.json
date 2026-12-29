@@ -1252,6 +1252,7 @@
       "test_wild_magic_surge",
       "test_yojimbo_chapters",
       "test_zack_fair_c10",
+      "tests.test_dies_create_token_triggers",
       "tests.test_dies_distribute_source_counters_e2e"
     ],
     "functional-02": [

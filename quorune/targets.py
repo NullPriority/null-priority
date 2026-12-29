@@ -511,10 +511,14 @@ class TargetGroup:
         if self.required_rules_name is not None and (
             type(self.required_rules_name) is not str or not self.required_rules_name
             or self.required_rules_name != self.required_rules_name.strip()
-            or (self.zones, self.categories, self.types_any, self.min_targets, self.max_targets)
-            != (("battlefield",), ("permanent",), ("creature",), 1, 1)
+            or (self.min_targets, self.max_targets) != (1, 1)
+            or (self.zones, self.categories, self.types_any) not in (
+                (("battlefield",), ("permanent",), ("creature",)),
+                (("graveyard",), ("card",), ()),
+            )
+            or (self.zones == ("graveyard",) and self.owner_relation != "you")
         ):
-            raise ValueError("A named target requires one battlefield creature and an exact rules name")
+            raise ValueError("A named target requires one battlefield creature or one owned graveyard card and an exact rules name")
         if type(self.unique_controlled_rules_name) is not bool or self.unique_controlled_rules_name and (
             (self.zones, self.categories, self.types_any, self.controller_relation,
              self.min_targets, self.max_targets) != (("battlefield",), ("permanent",), ("enchantment",), "you", 1, 1)

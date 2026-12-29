@@ -194,6 +194,12 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .dies_distribute_source_counters import DEPENDENCIES as DDSC_DEPS, MECHANIC as DDSC_MECH
     from .etb_counter_on_convoke_payers import DEPENDENCIES as ECP_DEPS, MECHANIC as ECP_MECH
     from .etb_if_madness_paid_return_gy import DEPENDENCIES as ETB_MADNESS_GY_DEPS, MECHANIC as ETB_MADNESS_GY_MECH
+    from .dies_create_token_triggers import (
+        MULTI_TOKEN_AURA_DEPENDENCIES as DCT_MULTI_DEPS,
+        MULTI_TOKEN_AURA_MECHANIC as DCT_MULTI_MECH,
+        TOKEN_UPKEEP_RETURN_NAMED_DEPENDENCIES as DCT_UPKEEP_DEPS,
+        TOKEN_UPKEEP_RETURN_NAMED_MECHANIC as DCT_UPKEEP_MECH,
+    )
     from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
     from .search_opp_lib_onto_bf import DEPENDENCIES as SOLB_DEPS, MECHANIC as SOLB_MECH
     from .search_lib_any_number_exile import DEPENDENCIES as SLNE_DEPS, MECHANIC as SLNE_MECH
@@ -226,6 +232,8 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (DDSC_DEPS, DDSC_MECH),
         (ECP_DEPS, ECP_MECH),
         (ETB_MADNESS_GY_DEPS, ETB_MADNESS_GY_MECH),
+        (DCT_MULTI_DEPS, DCT_MULTI_MECH),
+        (DCT_UPKEEP_DEPS, DCT_UPKEEP_MECH),
         (OCLB_DEPS, OCLB_MECH),
         (SOLB_DEPS, SOLB_MECH),
         (SLNE_DEPS, SLNE_MECH),

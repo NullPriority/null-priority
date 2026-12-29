@@ -1261,6 +1261,16 @@ def _early_trigger_node(*, material_line, **kwargs):
             **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "card_name", "capability_registry", "capability_profile", "residuals"}},
         ):
             return node
+    if "when this creature dies, create " in folded and (
+        "you may put an aura card from your hand and/or graveyard onto the battlefield attached to it" in folded
+        or "at the beginning of your upkeep, sacrifice this token and return target card named " in folded
+    ):
+        from .dies_create_token_triggers_templates import dies_create_token_triggers_node
+        if node := dies_create_token_triggers_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "card_name", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
     if "in your graveyard" in folded and "roll a " in folded and "die" in folded:
         from .graveyard_upkeep_die_roll_templates import graveyard_upkeep_die_roll_node
         if node := graveyard_upkeep_die_roll_node(material_line=material_line, **kwargs):
