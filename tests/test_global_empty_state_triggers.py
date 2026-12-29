@@ -276,3 +276,369 @@ class GlobalEmptyStateNativeTests(InheritedNativeFixture,unittest.TestCase):
         result=s.act('pilot:B',command);self.assertTrue(result.ok,result.summary)
         self.assertIsNone(self.resolve(s));self.assertEqual('graveyard',s.state.cards[foreign.object_id].zone)
         self.assertEqual('graveyard',s.state.cards[source.object_id].zone);self.finish(s,private)
+
+
+_SUBTYPE_ABSENCE_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "42e041c0-ffbc-4bf8-a5aa-f0d14aad7112",
+            "name": "Spirit Mirror",
+            "mana_cost": "{2}{W}{W}",
+            "type_line": "Enchantment",
+            "oracle_text": (
+                "At the beginning of your upkeep, if there are no Reflection tokens on the battlefield, "
+                "create a 2/2 white Reflection creature token.\n{0}: Destroy target Reflection."
+            ),
+            "power": None,
+            "toughness": None,
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2015-05-06",
+            "colors": ["W"],
+            "color_identity": ["W"],
+            "keywords": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "not_legal", "vintage": "legal",
+            },
+            "faces": [],
+            "cmc": 4.0,
+        },
+        {
+            "oracle_id": "bd1e93da-7524-4bdd-9738-accd76bda7f7",
+            "name": "Sarcomancy",
+            "mana_cost": "{B}",
+            "type_line": "Enchantment",
+            "oracle_text": (
+                "When this enchantment enters, create a 2/2 black Zombie creature token.\nAt the "
+                "beginning of your upkeep, if there are no Zombies on the battlefield, this enchantment "
+                "deals 1 damage to you."
+            ),
+            "power": None,
+            "toughness": None,
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2015-05-06",
+            "colors": ["B"],
+            "color_identity": ["B"],
+            "keywords": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "legal", "vintage": "legal",
+            },
+            "faces": [],
+            "cmc": 1.0,
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "42e041c0-ffbc-4bf8-a5aa-f0d14aad7112",
+            "published_at": "2004-10-04",
+            "source": "wotc",
+            "comment": (
+                "It checks if there are any Reflection tokens on the battlefield at the beginning of "
+                "upkeep, and if there are it will not trigger at all. It will check again on resolution "
+                "and will do nothing if a Reflection is on the battlefield at that time."
+            ),
+        },
+    ],
+}
+
+
+class GlobalSubtypeUpkeepTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 603.4. Check the same public battlefield at upkeep and resolution."""
+
+    from test_scheduled_player_triggers import ScheduledPlayerTriggerRuntimeTests as _Scheduled
+    enter_upkeep = _Scheduled.enter_upkeep_from_untap
+    reject = GlobalEmptyStateNativeTests.reject
+    finish = GlobalEmptyStateNativeTests.finish
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from native_database_fixture import finish_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        pool = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        names = ("Isamaru, Hound of Konda", "Plains", "Island", "Swamp", "Walking Corpse",
+                 "Universal Automaton", "Grizzly Bears", "Crib Swap", "Unsummon", "Counterspell")
+        extras = json.loads((fixtures / "conditional-exile-cards.json").read_bytes())["cards"]
+        kindred, = [row for row in extras if row.get("name") == "Generic Kindred Zombie Enchantment"]
+        cards = [*_SUBTYPE_ABSENCE_FIXTURE["cards"], kindred, *(pool[name] for name in names)]
+        fixture = directory / "subtype-upkeep.json"
+        fixture.write_text(json.dumps({**_SUBTYPE_ABSENCE_FIXTURE, "cards": cards}), encoding="utf-8")
+        path = directory / "subtype-upkeep.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_native_database(cls, path, deck_name="Global subtype upkeep")
+
+    def board(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="private-upkeep-card")
+        return game, private
+
+    def tokens(self, game):
+        return [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token]
+
+    def assert_token(self, game, subtype, color):
+        token, = self.tokens(game)
+        row = game.engine._public_object_query_result(token)
+        self.assertEqual(("A", subtype + " Token"), (token.controller, token.printed_name))
+        self.assertIn("creature", row.types)
+        self.assertEqual((subtype.casefold(),), row.subtypes)
+        self.assertEqual((color,), row.colors)
+        self.assertEqual([2, 2], [game.engine._numeric_stat(token.object_id, key) for key in ("power", "toughness")])
+        return token
+
+    def test_originals_require_a_global_subtype_count_and_an_intervening_upkeep(self):
+        from dataclasses import asdict
+        from functools import cache
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+        from quorune.oracle_ir import compile_oracle_card
+        from scripts.build_test_database import _card_payload
+        from test_controller_creature_keyword_absence import register_card
+
+        profile = "commander_review"
+        capability = "trigger.condition.fixed_public_state"
+        withdraw = cache(self.verified_dependency_withdrawal())
+        for expected, subtype, token in zip(_SUBTYPE_ABSENCE_FIXTURE["cards"], ("reflection", "zombie"),
+                                             (True, None), strict=True):
+            with self.subTest(name=expected["name"]):
+                card = self.db.lookup(expected["name"], fuzzy=False)
+                self.assertEqual(expected, {**_card_payload(card), "faces": list(card.faces)})
+                self.assertCountEqual([row for row in _SUBTYPE_ABSENCE_FIXTURE["rulings"]
+                                       if row["oracle_id"] == card.oracle_id], [asdict(r) for r in self.db.rulings(card)])
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                for node in ir.faces[0].nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                report, semantics = register_card(self.db, self.registry, card.name)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+                self.assertEqual("capability_closed", report["trust_basis"])
+                programs = semantics.programs_for_oracle(card.oracle_id)
+                trigger, = [p for p in programs if p.event == "step.begin"]
+                self.assertIn("intervening_condition", trigger.coverage)
+                self.assertIn(capability, trigger.capability_dependencies)
+                schedule, gate = trigger.event_condition["all"]
+                self.assertEqual({"all": [
+                    {"field": "player", "op": "eq", "value": "$source.controller"},
+                    {"field": "step", "op": "eq", "value": "upkeep"},
+                ]}, schedule)
+                condition = FixedPublicStateConditionSpec.from_dict(gate["condition"])
+                self.assertEqual((FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST, 0),
+                                 (condition.kind, condition.amount))
+                self.assertIs(CharacteristicQuantityScope.ALL_ZONES, condition.quantity.scope)
+                self.assertEqual(ObjectQuerySpec(zones=("battlefield",), subtypes_all=(subtype,), token=token),
+                                 condition.quantity.query)
+                self.assertTrue(any(p.event == ("activate" if token else "permanent.enter.self") for p in programs))
+                for owner in (capability, "state_query.permanent.public_state_predicate"):
+                    self.assert_shared_capability_required(card.oracle_id, owner, withdraw=withdraw)
+                    denied = bind_semantic_program_runtime(trigger, capability_registry=withdraw(owner), profile=profile)
+                    self.assertFalse(denied["strict"])
+                    self.assertIn("capability:closure_untrusted", denied["blockers"])
+
+    def test_unsupported_nouns_controllers_and_other_zones_stay_closed(self):
+        from quorune.compiler.public_state_fact_queries import fixed_public_condition_query_extension
+
+        for text in (
+            "there are no Imaginary tokens on the battlefield",
+            "there are no Reflection tokens you control on the battlefield",
+            "there are no Zombies or Spirits on the battlefield",
+            "there are no Zombies in your graveyard",
+            "there are no Zombie on the battlefield",
+            "there are no Zombies tokens on the battlefield",
+            "there are no other Zombies on the battlefield",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(fixed_public_condition_query_extension(text))
+        # CR 603.8 has a separate restricted state-trigger subscription.
+        for noun in ("Zombies", "Reflection tokens"):
+            gate = _state_condition(f"there are no {noun} on the battlefield", "Boundary")
+            with self.assertRaises(ValueError):
+                PublicStateTriggerSpec(gate, schema_version=2)
+
+    def test_mirror_ignores_a_nontoken_changeling_but_can_destroy_it_or_the_new_token_for_zero(self):
+        game, private = self.board(1116301)
+        mirror = self.add(game.engine, "Spirit Mirror", zone="hand")
+        changeling = self.add(game.engine, "Universal Automaton", seat="B")
+        other = self.add(game.engine, "Grizzly Bears", seat="B")
+        lands = [self.add(game.engine, "Plains", ref=f"mirror-land-{i}") for i in range(4)]
+        scenario.prepare_checkpoint(self, game, mirror, changeling)
+        self.cast(game, "A", mirror)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertFalse(self.tokens(game))
+        game = self.replay(game, load=True)
+        self.enter_upkeep(game, "B")
+        self.assertEqual(0, self.trigger_count(game, mirror))
+        self.enter_upkeep(game, "A")
+        self.assertEqual(1, self.trigger_count(game, mirror))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        token = self.assert_token(game, "Reflection", "W")
+        for target, zone in ((changeling, "graveyard"), (token, "outside")):
+            self.priority(game, "A")
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            ability, = [row for row in actions if row["id"].startswith("activate:" + mirror.ref + ":")]
+            self.assertIn(target.ref, ability["target_schema"]["legal_refs"])
+            self.assertNotIn(other.ref, ability["target_schema"]["legal_refs"])
+            command = {"action_id": ability["id"], "targets": [target.ref], "pay": "auto"}
+            self.reject(game, "B", command)
+            self.reject(game, "A", {**command, "targets": [other.ref]})
+            scenario.accepted_action(self, game.act, "pilot:A", command)
+            self.assertFalse(game.state.cards[mirror.object_id].tapped)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(zone, game.state.cards[target.object_id].zone)
+        self.assertFalse(self.tokens(game))
+        self.assertEqual(0, self.trigger_count(game, mirror))
+        self.finish(game, private)
+
+    def test_sarcomancy_entry_makes_one_zombie_then_damage_waits_for_a_later_empty_upkeep(self):
+        game, private = self.board(1116302)
+        source = self.add(game.engine, "Sarcomancy", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Swamp")
+        self.add(game.engine, "Island", seat="B")
+        scenario.prepare_checkpoint(self, game, source, bounce)
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertFalse(self.tokens(game))
+        self.assertIsNone(self.resolve(game))
+        zombie = self.assert_token(game, "Zombie", "B")
+        game = self.replay(game, load=True)
+        self.enter_upkeep(game, "A")
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.cast(game, "B", bounce, [zombie.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self.tokens(game))
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertEqual(40, game.state.players["A"].life)
+        game = self.replay(game, load=True)
+        self.enter_upkeep(game, "A")
+        self.assertEqual(1, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([39, 40, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+        hits = [event for event in game.state.events
+                if event.code == "effect.damage" and event.details.get("source") == source.ref]
+        self.assertEqual(1, len(hits))
+        self.assertEqual(("A", 1), (hits[0].details["target"], hits[0].details["amount"]))
+        self.finish(game, private)
+
+    def test_opposing_reflection_token_prevents_placement_until_the_next_upkeep(self):
+        game, private = self.board(1116303)
+        source = self.add(game.engine, "Spirit Mirror")
+        self.assert_closed(game, source)
+        game.engine.create_token("B", name="Reflection Token", reason="Opposing Reflection", characteristics={
+            "type_line": "Token Creature — Reflection", "power": "2", "toughness": "2", "colors": ["W"],
+        })
+        token, = self.tokens(game)
+        self.enter_upkeep(game, "A")
+        self.assertEqual(0, self.trigger_count(game, source))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = [row for row in actions if row["id"].startswith("activate:" + source.ref + ":")]
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": ability["id"], "targets": [token.ref], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self.tokens(game))
+        self.assertEqual(0, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        self.enter_upkeep(game, "A")
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assert_token(game, "Reflection", "W")
+        self.finish(game, private)
+
+    def test_opposing_kindred_and_changeling_prevent_sarcomancy_but_phased_out_zombies_do_not(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.phasing import phase_out_permanent
+
+        for name, phased in (("Generic Kindred Zombie Enchantment", False), ("Universal Automaton", False),
+                             ("Walking Corpse", False), ("Walking Corpse", True)):
+            with self.subTest(name=name, phased=phased):
+                game, private = self.board(1116304)
+                source = self.add(game.engine, "Sarcomancy")
+                other = self.add(game.engine, name, seat="B")
+                self.assert_closed(game, source)
+                row = game.engine._public_object_query_result(other)
+                self.assertIn("zombie", row.subtypes)
+                if name == "Generic Kindred Zombie Enchantment":
+                    self.assertNotIn("creature", row.types)
+                if phased:
+                    phase_out_permanent(game.engine, ContinuousObjectIdentity(other.object_id, other.logical_object_id),
+                                        actor="B", reason="Phased before opposing upkeep")
+                self.enter_upkeep(game, "A")
+                self.assertEqual(phased, game.state.cards[other.object_id].phased_out)
+                self.assertEqual(int(phased), self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(39 if phased else 40, game.state.players["A"].life)
+                self.finish(game, private)
+
+    def test_both_upkeep_triggers_recheck_a_changeling_token_after_responses_and_reload(self):
+        for name in ("Spirit Mirror", "Sarcomancy"):
+            game, private = self.board(1116305)
+            source = self.add(game.engine, name)
+            target = self.add(game.engine, "Grizzly Bears", seat="B")
+            swap = self.add(game.engine, "Crib Swap", seat="B", zone="hand")
+            bounce = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+            for i in range(3):
+                self.add(game.engine, "Plains", seat="B", ref=f"swap-land-{i}")
+            self.add(game.engine, "Island", seat="D")
+            for card in (source, swap, bounce):
+                self.assert_closed(game, card)
+            self.enter_upkeep(game, "A")
+            trigger, = game.state.stack
+            self.assertEqual((source.object_id, "A", "upkeep"),
+                             (trigger.source_object_id, trigger.controller, trigger.context["step"]))
+            self.priority(game, "B")
+            self.reject(game, "B", {"action_id": "cast:" + swap.ref, "targets": [source.ref], "pay": "auto"})
+            self.cast(game, "B", swap, [target.ref])
+            self.resolve_top(game)
+            token, = self.tokens(game)
+            self.assertEqual("B", token.controller)
+            self.assertTrue({"reflection", "zombie"} <= set(game.engine._public_object_query_result(token).subtypes))
+            for remove in (False, True):
+                with self.subTest(name=name, remove=remove):
+                    resumed = self.replay(game, load=True)
+                    if remove:
+                        self.cast(resumed, "D", bounce, [token.ref])
+                        self.resolve_top(resumed)
+                        self.assertFalse(self.tokens(resumed))
+                        resumed = self.replay(resumed, load=True)
+                    self.assertEqual([trigger.ref], [item.ref for item in resumed.state.stack])
+                    self.assertIsNone(self.resolve(resumed))
+                    if not remove:
+                        self.assertEqual([token.object_id], [c.object_id for c in self.tokens(resumed)])
+                    elif name == "Spirit Mirror":
+                        self.assert_token(resumed, "Reflection", "W")
+                    else:
+                        self.assertFalse(self.tokens(resumed))
+                    self.assertEqual(39 if remove and name == "Sarcomancy" else 40, resumed.state.players["A"].life)
+                    self.finish(resumed, private)
