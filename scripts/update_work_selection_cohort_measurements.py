@@ -741,12 +741,16 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--signed-delivery-correction", action="store_true",
+                      help="Verify and report the signed counts from the recorded delivery cohort.")
     parser.add_argument("--db", type=Path)
     parser.add_argument("--base-bundle", type=Path,
                         help="Exact generated reports ZIP for HARVEST_HISTORY_BASE_SHA on artifact-only branches")
     args = parser.parse_args()
-    if args.base_bundle is not None and not args.write:
-        parser.error("--base-bundle requires --write")
+    if args.base_bundle is not None and not (args.write or args.signed_delivery_correction):
+        parser.error("--base-bundle requires --write or --signed-delivery-correction")
+    if args.signed_delivery_correction and args.db is not None:
+        parser.error("--signed-delivery-correction uses the verified rebound cohort artifact")
     if args.write:
         if args.db is None:
             parser.error("--write requires --db")
@@ -768,6 +772,25 @@ def main() -> int:
         coverage=_coverage,
     )
     _validate_transition_binding(value)
+    if args.signed_delivery_correction:
+        from scripts.batched_support_measurement import signed_census_delivery_measurement, verify_signed_delivery_correction
+
+        receipt, = value["transition_measurements"]
+        transition_id = receipt["transition_id"]
+        catalog = read_json(POLICY)
+        corrections = [
+            row for row in catalog["work_selection"].get("forecast_corrections", ())
+            if row.get("transition_id") == transition_id
+        ]
+        if len(corrections) != 1:
+            raise ValueError("Signed delivery requires one declared correction for its transition")
+        baseline = _source_checkpoint_frontier(transition_id, base_bundle=args.base_bundle)
+        measured = signed_census_delivery_measurement(
+            frontier=baseline, current=frontier, cohort_artifact=value, transition_receipt=receipt,
+        )
+        verify_signed_delivery_correction(corrections[0], measured)
+        print(stable_json(measured))
+        return 0
     if args.db is not None and value != _build(args.db):
         raise ValueError(
             "Work-selection cohort measurements do not match the pinned database"

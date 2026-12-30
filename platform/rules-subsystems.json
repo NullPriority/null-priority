@@ -12220,6 +12220,15 @@
     },
     "forecast_corrections": [
       {
+        "transition_id": "oracle-ir-v1306-commander-exact-support",
+        "original_expected_complete_card_gain": 631,
+        "certified_complete_card_lower_bound": 631,
+        "certified_exact_ability_lower_bound": 514,
+        "certified_material_residual_reduction_lower_bound": 735,
+        "measurement_probe_id": "batched-card-support-signed-cohort-v3",
+        "reason": "The v2 probe measured 532 positive exact nodes among 631 strictly rebound promotions. The signed v3 probe nets 18 retired structural carriers for a 514-node lower bound and retains the 631-card and 735-residual bounds."
+      },
+      {
         "transition_id": "oracle-ir-v134-fixed-spell-cast-characteristic-triggers",
         "original_expected_complete_card_gain": 71,
         "certified_complete_card_lower_bound": 64,

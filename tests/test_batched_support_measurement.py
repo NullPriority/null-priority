@@ -11,7 +11,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
-from scripts.batched_support_measurement import PROBE_ID
+from scripts.batched_support_measurement import (
+    PROBE_ID, SIGNED_PROBE_ID, signed_census_delivery_measurement, verify_signed_delivery_correction,
+)
 from scripts.work_selection_cohort_measurements import _measurement
 from native_database_fixture import native_database_teardown
 
@@ -108,6 +110,61 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
         base['cards'][0]['card_program_trust_basis']='capability_closed'
         self.assertEqual(2,self.run_probe(base,current,records)['complete_card_gain'])
 
+    def test_signed_delivery_probe_nets_retired_nodes_on_the_same_rebound_cohort(self):
+        snapshot = {"oracle_source_sha256": "pinned"}
+        base = {
+            "fingerprint": "base",
+            "card_data_snapshot": snapshot,
+            "commander_legal_only": True,
+            "cards": [
+                {"oracle_id": "new", "card_program_trust_basis": "unresolved",
+                 "abilities": [{"status": "unresolved", "residuals": ["one", "two"]}]},
+                {"oracle_id": "combined", "card_program_trust_basis": "unresolved",
+                 "abilities": [{"status": "exact"}, {"status": "exact"}]},
+            ],
+        }
+        current = {
+            **base,
+            "fingerprint": "head",
+            "cards": [
+                {"oracle_id": "new", "card_program_trust_basis": "capability_closed",
+                 "abilities": [{"status": "exact"}, {"status": "exact"}]},
+                {"oracle_id": "combined", "card_program_trust_basis": "capability_closed",
+                 "abilities": [{"status": "exact", "residuals": ["one"]}]},
+            ],
+        }
+        receipt = {
+            "transition_id": "delivery",
+            "frontier_fingerprint": "base",
+            "receipt_fingerprint": "receipt",
+            "measurement": {"probe_id": PROBE_ID, "affected_commander_cards": 2,
+                            "complete_card_gain": 2, "exact_ability_gain": 2,
+                            "material_residual_reduction": 2},
+        }
+        expected = {"frontier_fingerprint": "head"}
+        args = dict(frontier=base, current=current, cohort_artifact=expected, transition_receipt=receipt)
+        corrected = signed_census_delivery_measurement(**args)
+        self.assertEqual(SIGNED_PROBE_ID, corrected["probe_id"])
+        self.assertEqual(2, corrected["complete_card_gain"])
+        self.assertEqual(2, corrected["original_exact_ability_gain"])
+        self.assertEqual(1, corrected["exact_ability_gain"])
+        self.assertEqual(1, corrected["material_residual_reduction"])
+
+        for changed in (
+            {"frontier": {**base, "cards": base["cards"] + base["cards"][:1]}},
+            {"current": {**current, "cards": current["cards"] + current["cards"][:1]}},
+            {"current": {**current, "cards": current["cards"][:1]}},
+            {"current": {**current, "cards": [{**current["cards"][0], "oracle_id": "stale"}, current["cards"][1]]}},
+            {"current": {**current, "card_data_snapshot": {"oracle_source_sha256": "other"}}},
+            {"frontier": {**base, "fingerprint": "stale"}},
+            {"cohort_artifact": {"frontier_fingerprint": "stale"}},
+            {"transition_receipt": {**receipt, "measurement": {**receipt["measurement"], "complete_card_gain": 1}}},
+            {"transition_receipt": {**receipt, "measurement": {**receipt["measurement"], "exact_ability_gain": 3}}},
+        ):
+            with self.subTest(changed=changed):
+                with self.assertRaises(ValueError):
+                    signed_census_delivery_measurement(**{**args, **changed})
+
     def test_stale_snapshot_and_untrusted_candidate_never_become_a_positive_hand_count(self):
         base,current,records=self.fixture()
         stale=deepcopy(current);stale['card_data_snapshot']={'pinned_fixture':'different'}
@@ -124,3 +181,33 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
             measured=self.run_probe(base,current,records)
             self.assertEqual(0,measured['complete_card_gain'])
             self.assertEqual('retired_below_harvest_floor',measured['decision'])
+
+    def test_signed_delivery_rejects_forecasts_that_differ_from_verified_counts(self):
+        measured = {
+            "transition_id": "delivery",
+            "probe_id": SIGNED_PROBE_ID,
+            "complete_card_gain": 4,
+            "exact_ability_gain": 3,
+            "material_residual_reduction": 2,
+        }
+        correction = {
+            "transition_id": "delivery",
+            "measurement_probe_id": SIGNED_PROBE_ID,
+            "original_expected_complete_card_gain": 4,
+            "certified_complete_card_lower_bound": 4,
+            "certified_exact_ability_lower_bound": 3,
+            "certified_material_residual_reduction_lower_bound": 2,
+            "reason": "The signed measurement preserves actual counts over the promoted cohort.",
+        }
+        verify_signed_delivery_correction(correction, measured)
+        for field, value in (
+            ("transition_id", "another-delivery"),
+            ("measurement_probe_id", PROBE_ID),
+            ("original_expected_complete_card_gain", 5),
+            ("certified_complete_card_lower_bound", 3),
+            ("certified_exact_ability_lower_bound", 2),
+            ("certified_material_residual_reduction_lower_bound", 1),
+        ):
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, "differs from its verified cohort"):
+                    verify_signed_delivery_correction({**correction, field: value}, measured)
