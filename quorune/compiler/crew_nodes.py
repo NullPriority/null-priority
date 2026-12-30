@@ -15,7 +15,7 @@ from ..crew import (
 )
 from ..rules.capabilities import CapabilityRegistry
 from .activated_costs import activated_ability_cost
-from .dependency_gate import explicit_capability_gate
+from .dependency_gate import explicit_capabilities_gate, explicit_capability_gate
 from .descriptor_template_common import descriptor_envelope
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 
@@ -253,8 +253,12 @@ def ordinary_crew_keyword_node(
             mechanics=mechanics,
             residual_ids=(residual_id,),
         )
-    gate = explicit_capability_gate(
-        CREW_CAPABILITY_ID,
+    req_caps = (CREW_CAPABILITY_ID,)
+    if spec.once_each_turn:
+        from ..activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY
+        req_caps = (CREW_CAPABILITY_ID, ACTIVATION_ONCE_PER_TURN_CAPABILITY)
+    gate = explicit_capabilities_gate(
+        req_caps,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )

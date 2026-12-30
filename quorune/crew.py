@@ -42,6 +42,10 @@ _ORDINARY_CREW = re.compile(
     r"^Crew\s+(?P<threshold>0|[1-9]\d*)\.?$",
     re.IGNORECASE,
 )
+_ORDINARY_CREW_ONCE = re.compile(
+    r"^Crew\s+(?P<threshold>0|[1-9]\d*)\.\s+Activate only once each turn\.?$",
+    re.IGNORECASE,
+)
 
 
 class CrewAbilityError(ValueError):
@@ -69,6 +73,7 @@ class OrdinaryCrewAbilitySpec:
     line_index: int
     oracle_line: str
     threshold: int
+    once_each_turn: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -86,23 +91,31 @@ class OrdinaryCrewAbilitySpec:
             raise CrewAbilityError(
                 "Crew threshold must be an exact nonnegative integer"
             )
+        if type(self.once_each_turn) is not bool:
+            raise CrewAbilityError("Crew once_each_turn must be a boolean")
 
     @property
     def cost_text(self) -> str:
         return f"Crew {self.threshold}"
 
     def to_dict(self) -> dict[str, Any]:
-        return _value_record_to_dict(self, __class__)
+        payload = _value_record_to_dict(self, __class__)
+        if not self.once_each_turn:
+            payload.pop("once_each_turn", None)
+        return payload
 
     @classmethod
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "OrdinaryCrewAbilitySpec":
-        _exact_fields(
-            value,
-            {"ability_id", "line_index", "oracle_line", "threshold"},
-            field="ordinary Crew ability",
-        )
+        allowed = {"ability_id", "line_index", "oracle_line", "threshold", "once_each_turn"}
+        required = {"ability_id", "line_index", "oracle_line", "threshold"}
+        missing = sorted(required - set(value))
+        unknown = sorted(set(value) - allowed)
+        if missing:
+            raise CrewAbilityError(f"ordinary Crew ability is missing required fields: {', '.join(missing)}")
+        if unknown:
+            raise CrewAbilityError(f"ordinary Crew ability has unknown fields: {', '.join(unknown)}")
         if not isinstance(value["ability_id"], str) or not isinstance(
             value["oracle_line"], str
         ):
@@ -112,10 +125,12 @@ class OrdinaryCrewAbilitySpec:
             line_index=value["line_index"],
             oracle_line=value["oracle_line"],
             threshold=value["threshold"],
+            once_each_turn=value.get("once_each_turn", False),
         )
 
     def to_activated_ability(self) -> Any:
         from .abilities import ActivatedAbility
+        from .activation_usage import ActivationLimit
 
         return ActivatedAbility(
             ability_id=self.ability_id,
@@ -128,6 +143,7 @@ class OrdinaryCrewAbilitySpec:
             zones=("battlefield",),
             mana=normalize_mana_bundle(None),
             crew_threshold=self.threshold,
+            activation_limit=(ActivationLimit.ONCE_PER_TURN if self.once_each_turn else None),
         )
 
 
@@ -139,7 +155,12 @@ def compile_ordinary_crew_ability(
 ) -> OrdinaryCrewAbilitySpec | None:
     """Compile one closed printed Crew line or return ``None``."""
 
-    match = _ORDINARY_CREW.fullmatch(material_line.strip())
+    stripped = material_line.strip()
+    match = _ORDINARY_CREW.fullmatch(stripped)
+    once_each_turn = False
+    if match is None:
+        match = _ORDINARY_CREW_ONCE.fullmatch(stripped)
+        once_each_turn = match is not None
     if match is None:
         return None
     return OrdinaryCrewAbilitySpec(
@@ -147,6 +168,7 @@ def compile_ordinary_crew_ability(
         line_index=line_index,
         oracle_line=oracle_line,
         threshold=int(match.group("threshold")),
+        once_each_turn=once_each_turn,
     )
 
 

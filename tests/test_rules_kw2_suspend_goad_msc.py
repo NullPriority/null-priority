@@ -267,7 +267,6 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
 
             # Crew / Storm / Goad stragglers lower cleanly with staged caps.
             for name, expected_prefix, expected_cap in (
-                ("Luxurious Locomotive", "kw2-crew-", CAP_CREW_ONCE_EACH_TURN),
                 ("Prismari, the Inspiration", "kw2-storm-", CAP_STORM_GRANTED),
                 ("Storm, Force of Nature", "kw2-storm-", CAP_STORM_GRANTED),
                 ("Sifa Grent", "kw2-goad-", CAP_GOAD_MULTI_TARGET_UP_TO),

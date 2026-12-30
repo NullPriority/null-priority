@@ -199,6 +199,10 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .adjust_time_counters import DEPENDENCIES as ATC_DEPS, MECHANIC as ATC_MECH
     from .return_nonland_or_suspended import DEPENDENCIES as RNOS_DEPS, MECHANIC as RNOS_MECH
     from .combat_damage_remove_time_counters import DEPENDENCIES as CDRTC_DEPS, MECHANIC as CDRTC_MECH
+    from .vehicle_crew_attack_tokens import (
+        VEHICLE_ATTACK_CREW_TREASURE_DEPS as VACT_DEPS,
+        VEHICLE_ATTACK_CREW_TREASURE_MECHANIC as VACT_MECH,
+    )
     from .etb_if_madness_paid_return_gy import DEPENDENCIES as ETB_MADNESS_GY_DEPS, MECHANIC as ETB_MADNESS_GY_MECH
     from .variable_kicker_effects import (
         ETB_COUNTER_DEPENDENCIES as VK_ETB_CTR_DEPS,
@@ -229,6 +233,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     )
     for deps, mech in (
         (RH_DRAW_DEPS, RH_DRAW_MECH),
+        (VACT_DEPS, VACT_MECH),
         (PAD_DEPS, PAD_MECH),
         (MAL_DEPS, MAL_MECH),
         (EPD_DEPS, EPD_MECH),

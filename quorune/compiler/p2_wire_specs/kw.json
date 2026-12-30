@@ -162,45 +162,6 @@
       ]
     },
     {
-      "handler_id": "kw2-msc-luxurious-locomotive",
-      "source": "p2_wire_kw2_msc",
-      "card_name": "Luxurious Locomotive",
-      "face_name": "Luxurious Locomotive",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Crew 1. Activate only once each turn."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": "activate",
-          "template_id": "kw2-crew-once-each-turn-v1",
-          "effects": [
-            {
-              "op": "crew",
-              "threshold": 1,
-              "once_each_turn": true
-            }
-          ],
-          "mechanics": [
-            "crew"
-          ],
-          "capability_deps": [
-            "activation.crew.once_each_turn",
-            "activation.crew.fixed_power"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "Execution unavailable. Unsupported semantic effect operation 'crew'.",
-          "runtime_coverage": [
-            "requires_effect_lowering"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-msc-prismari-the-inspiration",
       "source": "p2_wire_kw2_msc",
       "card_name": "Prismari, the Inspiration",

@@ -90,6 +90,18 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
 
     if rotation := flying_attack_rotation_result(binding, body):
         return rotation
+    from .vehicle_crew_attack_tokens_templates import vehicle_attack_crew_treasure_template
+    from ..rules.vehicle_crew_attack_tokens import vehicle_attack_crew_treasure_condition
+    if (
+        binding.event.value == "creature.attacks"
+        and binding.active_zone == "battlefield"
+        and binding.variant == "public_attack_this_vehicle"
+        and binding.event_condition == vehicle_attack_crew_treasure_condition()
+        and getattr(binding, "public_state_condition", None) is None
+        and body == binding.body
+    ):
+        if vact := vehicle_attack_crew_treasure_template(f"Whenever this Vehicle attacks, {body}"):
+            return vact, False
 
     from .scheduled_turn_skip_templates import opponent_upkeep_skip_result
 

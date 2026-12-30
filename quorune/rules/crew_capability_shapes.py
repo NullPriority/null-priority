@@ -315,9 +315,15 @@ def ordinary_crew_node_capabilities(
 
 def _fixed_power_tap_cost(cost_schema: Mapping[str, Any] | None, kind: str) -> bool:
     fields = (_COST_FIELDS - {"crew"}) | {kind}
-    if not isinstance(cost_schema, Mapping) or (frozenset(cost_schema) != fields
-        and not (kind == "saddle" and frozenset(cost_schema) == fields | {"source_counter_removal_cost"}
-            and cost_schema["source_counter_removal_cost"] is None)):
+    if not isinstance(cost_schema, Mapping):
+        return False
+    actual = frozenset(cost_schema)
+    valid_fields = (
+        actual == fields
+        or (kind == "crew" and actual == fields | {"activation_limit"} and cost_schema.get("activation_limit") == "once_per_turn")
+        or (kind == "saddle" and actual == fields | {"source_counter_removal_cost"} and cost_schema["source_counter_removal_cost"] is None)
+    )
+    if not valid_fields:
         return False
     threshold = cost_schema.get(kind)
     if type(threshold) is not int or threshold < 0 or cost_schema.get("text") != f"{kind.title()} {threshold}":

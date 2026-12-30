@@ -526,15 +526,32 @@ def _apply_create_treasure(
     reason: str,
 ) -> Any:
     from ..fixed_token_production import treasure_token_identity
+    from ..rules.vehicle_crew_attack_tokens import (
+        VEHICLE_ATTACK_CREW_TREASURE_FIELD,
+        count_creatures_that_crewed_source_this_turn,
+    )
     from ..token_copy_value_model import predefined_token_name_mode
 
+    count = 1
+    if VEHICLE_ATTACK_CREW_TREASURE_FIELD in effect:
+        src_id = effect.get("source_logical_object_id")
+        if not src_id:
+            src_card = host.state.cards.get(effect.get("source_object_id"))
+            src_id = getattr(src_card, "logical_object_id", "")
+        count = count_creatures_that_crewed_source_this_turn(
+            host.state, source_logical_object_id=str(src_id or ""),
+        )
     name, characteristics = treasure_token_identity(legacy_name=predefined_token_name_mode(host) is None)
-    return host.create_token(
-        str(effect.get("controller") or actor),
-        name=name,
-        characteristics=characteristics,
-        reason=reason,
-    )
+    controller = str(effect.get("controller") or actor)
+    result = None
+    for _ in range(count):
+        result = host.create_token(
+            controller,
+            name=name,
+            characteristics=characteristics,
+            reason=reason,
+        )
+    return result
 
 
 

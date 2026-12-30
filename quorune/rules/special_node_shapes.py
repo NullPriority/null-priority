@@ -1316,6 +1316,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as CDRTC_MECH,
         combat_damage_remove_time_counters_node_capabilities,
     )
+    from .vehicle_crew_attack_tokens import (
+        VEHICLE_ATTACK_CREW_TREASURE_MECHANIC as VACT_MECH,
+        vehicle_attack_crew_treasure_node_capabilities,
+    )
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1480,6 +1484,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
     if CDRTC_MECH in mechanics:
         return combat_damage_remove_time_counters_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if VACT_MECH in mechanics:
+        return vehicle_attack_crew_treasure_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):
         return kicked_divided_prevention_node_capabilities(

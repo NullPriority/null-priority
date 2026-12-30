@@ -1079,6 +1079,15 @@ def _bind_scoped_event_results(
         return None
     if SADDLED_TOP_HAND_BRANCH_FIELD in raw_effect:
         raw_effect = _bind_saddled_top_hand_branch(host, scoped_item, raw_effect)
+    if "vehicle_attack_treasure_per_crew" in raw_effect:
+        src_id = (scoped_item.context or {}).get("source_logical_object_id")
+        if not src_id and scoped_item.source_object_id:
+            src_card = host.state.cards.get(scoped_item.source_object_id)
+            src_id = getattr(src_card, "logical_object_id", "")
+        raw_effect = {
+            **raw_effect,
+            "source_logical_object_id": str(src_id or ""),
+        }
     return raw_effect
 
 
