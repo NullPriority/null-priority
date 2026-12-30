@@ -1,0 +1,361 @@
+//! Parallel strict single-card lowering projection and JSONL capture loader.
+
+use super::input::{CardProgram, CardRecord};
+use super::{AbilityFinding, CardProjection, CardStatus, lower_card_record};
+use crate::game::artifacts::{CapabilityProfile, CardDefinition, Catalog, TokenDefinition};
+use ring::digest::{SHA256, digest};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+
+/// One card record paired with its captured CardProgram V2 payload.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ProjectionInput {
+    pub record: CardRecord,
+    pub program: CardProgram,
+}
+
+/// Execution parameters for parallel strict card projection.
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectionOptions {
+    pub schema_version: u16,
+    pub profile: CapabilityProfile,
+    pub threads: usize,
+}
+
+/// Projected outcome for a single Oracle card after optional strict validation.
+#[derive(Clone, Debug, Serialize)]
+pub struct ProjectedCardRow {
+    pub oracle_id: String,
+    pub name: String,
+    pub commander_legal: bool,
+    pub status: CardStatus,
+    pub card_issue: Option<String>,
+    pub findings: Vec<AbilityFinding>,
+    pub strict_issues: Vec<String>,
+    pub definition_sha256: Option<String>,
+    pub derivative_count: usize,
+}
+
+/// Canonical, deterministically ordered summary of a projection run.
+#[derive(Clone, Debug, Serialize)]
+pub struct ProjectionSummary {
+    pub schema_version: u16,
+    pub profile: String,
+    pub cards_total: usize,
+    pub lowered: usize,
+    pub blocked_native: usize,
+    pub blocked_upstream: usize,
+    pub strict_validation_failed: usize,
+    pub sha256: String,
+    pub cards: Vec<ProjectedCardRow>,
+}
+
+/// Lower all cards in parallel using `std::thread::scope`, validate every
+/// `CardStatus::Lowered` result via `artifacts::validation::visit_issues`,
+/// sort rows deterministically by `oracle_id`, and attach a canonical SHA-256.
+pub fn project_cards_parallel(
+    inputs: &[ProjectionInput],
+    options: &ProjectionOptions,
+) -> ProjectionSummary {
+    let worker_count = options.threads.max(1).min(inputs.len().max(1));
+    let mut cards = if inputs.is_empty() {
+        Vec::new()
+    } else if worker_count == 1 {
+        inputs
+            .iter()
+            .map(|input| project_one(input, options))
+            .collect()
+    } else {
+        let chunk_size = inputs.len().div_ceil(worker_count);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = inputs
+                .chunks(chunk_size)
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        chunk
+                            .iter()
+                            .map(|input| project_one(input, options))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            let mut out = Vec::with_capacity(inputs.len());
+            for handle in handles {
+                let part = handle.join().expect("projection worker thread panicked");
+                out.extend(part);
+            }
+            out
+        })
+    };
+
+    cards.sort_by(|left, right| left.oracle_id.cmp(&right.oracle_id));
+
+    let mut lowered = 0usize;
+    let mut blocked_native = 0usize;
+    let mut blocked_upstream = 0usize;
+    let mut strict_validation_failed = 0usize;
+
+    for row in &cards {
+        if !row.strict_issues.is_empty() {
+            strict_validation_failed += 1;
+        }
+        match row.status {
+            CardStatus::Lowered => lowered += 1,
+            CardStatus::BlockedNative => blocked_native += 1,
+            CardStatus::BlockedUpstream => blocked_upstream += 1,
+        }
+    }
+
+    let mut summary = ProjectionSummary {
+        schema_version: options.schema_version,
+        profile: options.profile.name().to_owned(),
+        cards_total: cards.len(),
+        lowered,
+        blocked_native,
+        blocked_upstream,
+        strict_validation_failed,
+        sha256: String::new(),
+        cards,
+    };
+    summary.sha256 = compute_summary_sha256(&summary);
+    summary
+}
+
+/// Stream a JSONL capture file line-by-line into `ProjectionInput` items.
+///
+/// Accepts either direct `{"record": ..., "program": ...}` lines or captured
+/// corpus lines that carry top-level `CardRecord` fields alongside `program`.
+pub fn load_capture_jsonl(path: &Path) -> Result<Vec<ProjectionInput>, String> {
+    let file = File::open(path)
+        .map_err(|error| format!("failed to open capture JSONL {}: {error}", path.display()))?;
+    let reader = BufReader::new(file);
+    let mut inputs = Vec::new();
+
+    for (index, line_result) in reader.lines().enumerate() {
+        let line_number = index + 1;
+        let line = line_result.map_err(|error| {
+            format!(
+                "failed to read line {line_number} of {}: {error}",
+                path.display()
+            )
+        })?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let value: Value = serde_json::from_str(trimmed).map_err(|error| {
+            format!(
+                "invalid JSON on line {line_number} of {}: {error}",
+                path.display()
+            )
+        })?;
+        let input = decode_capture_line(value, path, line_number)?;
+        inputs.push(input);
+    }
+
+    Ok(inputs)
+}
+
+fn decode_capture_line(
+    value: Value,
+    path: &Path,
+    line_number: usize,
+) -> Result<ProjectionInput, String> {
+    let Some(object) = value.as_object() else {
+        return Err(format!(
+            "line {line_number} of {} must be a JSON object",
+            path.display()
+        ));
+    };
+
+    if object.contains_key("record") && object.contains_key("program") {
+        return serde_json::from_value(value).map_err(|error| {
+            format!(
+                "invalid ProjectionInput on line {line_number} of {}: {error}",
+                path.display()
+            )
+        });
+    }
+
+    let Some(program_value) = object.get("program").cloned() else {
+        let oracle_id = object
+            .get("oracle_id")
+            .and_then(Value::as_str)
+            .unwrap_or("<unknown>");
+        return Err(format!(
+            "line {line_number} of {} (oracle_id={oracle_id}) is missing a `program` object",
+            path.display()
+        ));
+    };
+
+    let program: CardProgram = serde_json::from_value(program_value).map_err(|error| {
+        format!(
+            "invalid CardProgram on line {line_number} of {}: {error}",
+            path.display()
+        )
+    })?;
+    let mut record_map = object.clone();
+    record_map.remove("program");
+    let record: CardRecord = serde_json::from_value(Value::Object(record_map)).map_err(|error| {
+        format!(
+            "invalid CardRecord on line {line_number} of {}: {error}",
+            path.display()
+        )
+    })?;
+
+    Ok(ProjectionInput { record, program })
+}
+
+fn project_one(input: &ProjectionInput, options: &ProjectionOptions) -> ProjectedCardRow {
+    let projection: CardProjection =
+        lower_card_record(&input.record, &input.program, options.schema_version);
+    let mut status = projection.status;
+    let mut card_issue = projection.card_issue;
+    let mut strict_issues = Vec::new();
+    let mut definition_sha256 = None;
+    let derivative_count = projection.derivatives.len();
+
+    if status == CardStatus::Lowered {
+        match projection.card.as_ref() {
+            Some(card) => {
+                let issues =
+                    validate_lowered_card(card, &projection.derivatives, options);
+                if issues.is_empty() {
+                    definition_sha256 = compute_definition_sha256(card);
+                    if definition_sha256.is_none() {
+                        strict_issues.push(
+                            "failed to serialize lowered CardDefinition for canonical SHA-256"
+                                .to_owned(),
+                        );
+                    }
+                } else {
+                    strict_issues = issues;
+                }
+            }
+            None => {
+                strict_issues
+                    .push("lowered card projection is missing its CardDefinition".to_owned());
+            }
+        }
+
+        if !strict_issues.is_empty() {
+            status = CardStatus::BlockedNative;
+            if card_issue.is_none() {
+                card_issue = strict_issues.first().cloned();
+            }
+        }
+    }
+
+    ProjectedCardRow {
+        oracle_id: input.record.oracle_id.clone(),
+        name: input.record.name.clone(),
+        commander_legal: input.record.commander_legal,
+        status,
+        card_issue,
+        findings: projection.findings,
+        strict_issues,
+        definition_sha256,
+        derivative_count,
+    }
+}
+
+/// Strict single-card validation using `crate::game::artifacts::validation::visit_issues`
+/// as the sole source of truth (zero duplicated mirror validators).
+fn validate_lowered_card(
+    card: &CardDefinition,
+    derivatives: &[TokenDefinition],
+    options: &ProjectionOptions,
+) -> Vec<String> {
+    let mut issues = Vec::new();
+    let catalog = match Catalog::from_lowered_card(
+        card.clone(),
+        derivatives.to_vec(),
+        options.schema_version,
+        options.profile,
+    ) {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            issues.push(error.to_string());
+            return issues;
+        }
+    };
+
+    if let Err(error) = crate::game::artifacts::validation::visit_issues(
+        &catalog,
+        |issue| {
+            issues.push(issue.detail);
+            Ok(())
+        },
+        |_, _, _, _| {},
+    ) {
+        issues.push(error.to_string());
+    }
+
+    issues
+}
+
+fn compute_definition_sha256(card: &CardDefinition) -> Option<String> {
+    serde_json::to_value(card)
+        .ok()
+        .map(|value| canonical_sha256_hex(&value))
+}
+
+pub(crate) fn compute_summary_sha256(summary: &ProjectionSummary) -> String {
+    let mut payload =
+        serde_json::to_value(summary).expect("ProjectionSummary serializes cleanly to JSON");
+    if let Some(object) = payload.as_object_mut() {
+        object.remove("sha256");
+    }
+    canonical_sha256_hex(&payload)
+}
+
+pub(crate) fn canonical_sha256_hex(value: &Value) -> String {
+    let mut canonical = Vec::new();
+    write_canonical_json(value, &mut canonical)
+        .expect("writing canonical JSON into a Vec<u8> succeeds");
+    sha256_hex(&canonical)
+}
+
+fn write_canonical_json(value: &Value, bytes: &mut Vec<u8>) -> serde_json::Result<()> {
+    match value {
+        Value::Object(map) => {
+            bytes.push(b'{');
+            let mut fields: Vec<_> = map.iter().collect();
+            fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+            for (index, (key, entry)) in fields.into_iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                serde_json::to_writer(&mut *bytes, key)?;
+                bytes.push(b':');
+                write_canonical_json(entry, bytes)?;
+            }
+            bytes.push(b'}');
+            Ok(())
+        }
+        Value::Array(items) => {
+            bytes.push(b'[');
+            for (index, item) in items.iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                write_canonical_json(item, bytes)?;
+            }
+            bytes.push(b']');
+            Ok(())
+        }
+        _ => serde_json::to_writer(bytes, value),
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(64);
+    for byte in digest(&SHA256, bytes).as_ref() {
+        write!(hex, "{byte:02x}").expect("writing hex bytes into a String succeeds");
+    }
+    hex
+}
