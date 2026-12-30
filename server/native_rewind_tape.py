@@ -134,7 +134,10 @@ class NativeRewindTape:
         raw = stream.readline(head.extent - offset)
         if not raw.endswith(b"\n"):
             raise ValueError("Incomplete committed native rewind receipt")
-        value = json.loads(raw, parse_constant=_reject_json_constant, object_pairs_hook=_strict_object)
+        try:
+            value = json.loads(raw, parse_constant=_reject_json_constant, object_pairs_hook=_strict_object)
+        except json.JSONDecodeError as exc:
+            raise ValueError("The committed native rewind tape head changed") from exc
         if (not isinstance(value, dict) or set(value) != {"version", "timeline", "ordinal", "previous", "receipt"}
                 or type(value["version"]) is not int or value["version"] != 1 or value["timeline"] != self.timeline
                 or type(value["ordinal"]) is not int or value["ordinal"] != expected_ordinal

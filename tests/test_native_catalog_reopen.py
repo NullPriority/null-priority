@@ -80,6 +80,25 @@ class _StubDatabase:
         self._oracle_sha = oracle_sha
         self._rulings_sha = rulings_sha
 
+    def lookup(self, name: str) -> object | None:
+        if name == "Mountain":
+            return SimpleNamespace(
+                name="Mountain",
+                type_line="Basic Land — Mountain",
+                oracle_text="{T}: Add {R}.",
+                faces=(),
+                layout="normal",
+                set_code="lea",
+                collector_number="291",
+                oracle_id="00000000-0000-0000-0000-000000000001",
+                color_identity=("R",),
+                legalities={"commander": "legal"},
+                is_basic_land=True,
+                is_commander=False,
+                mana_cost="",
+            )
+        return None
+
     def metadata(self) -> dict[str, str]:
         return {
             "oracle_source_sha256": self._oracle_sha,
@@ -309,7 +328,9 @@ class NativeCatalogReopenSecurityTests(unittest.TestCase):
                     DeckDefinition("Paired", [], ["Krenko, Mob Boss"], commander_pairing="partner"),
                 )
             with self.assertRaisesRegex(StoreConflict, "single registered commander"):
-                games._setup_seat("A", DeckDefinition("MissingCommander", [], []))
+                games._setup_seat("A", DeckDefinition("MissingCommander", [DeckEntry("Mountain", 10)], []))
+            with self.assertRaisesRegex(StoreConflict, "single registered commander"):
+                games._setup_seat("A", DeckDefinition("EmptyMissingCommander", [], []))
 
             catalog = _StubCatalog(_catalog_identity(3), create_error=RuntimeError("incomplete deck"))
             spec = RoomStartSpec(
