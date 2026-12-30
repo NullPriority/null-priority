@@ -110,6 +110,16 @@ pub(super) fn decision_for(
             frame.validate(catalog, state, seat)?;
             vec![frame.offer()?]
         }
+        PendingKind::WardPayment(request) => {
+            let entry = stack(state)
+                .last()
+                .ok_or_else(|| invalid_state("Ward payment has no resolving trigger"))?;
+            if !entry.targets_checked || request.payer != seat || request.resolving != entry.id {
+                return Err(invalid_state("Ward payment changed its resolving trigger or payer"));
+            }
+            let offered = actions::open_ward_payment(state, catalog, (**request).clone())?;
+            vec![offer(0, Action::Choose, offered.slots)]
+        }
         PendingKind::CommanderZone { request, .. } => vec![commander_offer(request.object)],
         PendingKind::StateBased { continuation, .. } => match sba::choice(continuation) {
             SbaChoice::Commander(request) => vec![commander_offer(request.object)],

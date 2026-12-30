@@ -461,6 +461,7 @@ pub(crate) enum PendingKind {
     CombatReplacement(Box<DamageContinuation>),
     Effect(Box<EffectContinuation>),
     Entry(Box<super::entry::EntryFrame>),
+    WardPayment(Box<crate::game::actions::WardPaymentRequest>),
     StateBased {
         continuation: Box<SbaContinuation>,
         resume: AfterChecks,
@@ -510,6 +511,7 @@ impl PendingKind {
             | Self::CombatReplacement(_)
             | Self::Effect(_)
             | Self::Entry(_)
+            | Self::WardPayment(_)
             | Self::StateBased { .. }
             | Self::StateBasedDestruction { .. }
             | Self::TriggerTarget { .. }

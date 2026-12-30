@@ -440,6 +440,7 @@ impl From<WardCost> for WardPaymentCost {
             WardCost::Mana(mana) => Self::Mana { mana, snow: 0 },
             WardCost::PayLife(amount) => Self::PayLife { amount },
             WardCost::Discard(count) => Self::Discard { count },
+            WardCost::SacrificePermanent => Self::SacrificePermanent,
         }
     }
 }
@@ -456,6 +457,7 @@ pub(crate) struct WardPaymentRequest {
 }
 
 #[allow(dead_code)]
+#[derive(Debug)]
 pub(crate) enum WardPaymentAnswer {
     Declined,
     PaidMana(ManaPool),
@@ -821,6 +823,9 @@ pub(crate) fn commit_ward_payment(
                     return Err(invalid("Ward snow payment requires schema version 6"));
                 }
                 let plan = ward_mana_window(state, catalog, request, &mana, snow, |payment| {
+                    if !payment.payable() {
+                        return Err(invalid("The Ward mana cost cannot be paid now"));
+                    }
                     payment.plan(selection)
                 })?;
                 state.clear_mana_reversibility(request.payer)?;
@@ -923,5 +928,378 @@ pub(crate) fn commit_ward_payment(
             }
         },
         None => Err(invalid("Choose whether to pay the Ward cost")),
+    }
+}
+
+/// Result of opening a CR 702.21a Ward payment prompt for `scheduler/`.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct WardPaymentOffer {
+    pub(crate) request: WardPaymentRequest,
+    pub(crate) slots: Vec<ChoiceSlot>,
+}
+
+/// Typed outcome returned by `submit_ward_payment` so `scheduler/` can either
+/// finish resolving the Ward trigger or counter the targeted spell (CR 702.21a).
+#[allow(dead_code)]
+#[derive(Debug)]
+pub(crate) enum WardResolutionOutcome {
+    Paid(WardPaymentAnswer),
+    CounterSpell { target_spell: StackId },
+}
+
+/// Open a CR 702.21a Ward payment choice for the current top-of-stack trigger.
+#[allow(dead_code)]
+pub(crate) fn open_ward_payment(
+    state: &State,
+    catalog: &Catalog,
+    request: WardPaymentRequest,
+) -> Result<WardPaymentOffer, Error> {
+    let slots = ward_payment_slots(state, catalog, &request)?;
+    Ok(WardPaymentOffer { request, slots })
+}
+
+/// Quote a partial or complete Ward payment selection without mutating `state`.
+#[allow(dead_code)]
+pub(crate) fn quote_ward_payment(
+    state: &State,
+    catalog: &Catalog,
+    request: &WardPaymentRequest,
+    prefix: &Selection,
+) -> Result<PaymentQuote, Error> {
+    ward_payment_quote(state, catalog, request, prefix)
+}
+
+/// Commit a Ward payment selection and return whether the cost was paid or the
+/// targeted spell must be countered (CR 702.21a).
+///
+/// Request validation and payment planning run before any mutation, so illegal
+/// or underpaid selections leave `state` unchanged.
+#[allow(dead_code)]
+pub(crate) fn submit_ward_payment(
+    state: &mut State,
+    catalog: &Catalog,
+    request: &WardPaymentRequest,
+    selection: &Selection,
+) -> Result<WardResolutionOutcome, Error> {
+    match commit_ward_payment(state, catalog, request, selection)? {
+        WardPaymentAnswer::Declined => Ok(WardResolutionOutcome::CounterSpell {
+            target_spell: request.target_spell,
+        }),
+        paid => Ok(WardResolutionOutcome::Paid(paid)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::targets::{WardCost, WardTriggerCandidate, ward_trigger_candidates};
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, fixture_ability,
+        fixture_catalog_v6,
+    };
+    use crate::game::events::TriggerContext;
+    use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+    use crate::game::state::{FaceDownForm, Fixture, FixtureCard, FixturePlayer, GameConfig};
+    use crate::game::wire::ChoiceInput;
+
+    const CREATURE_ID: &str = "40000000-0000-0000-0000-000000000001";
+    const SPELL_ID: &str = "40000000-0000-0000-0000-000000000002";
+
+    fn ward_fixture_card(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition {
+        let pin = "2".repeat(64);
+        let is_creature = card_types.contains(&CardType::Creature);
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: is_creature.then_some(2),
+            toughness: is_creature.then_some(2),
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                if is_creature {
+                    Vec::new()
+                } else {
+                    vec![Operation::GainLife { amount: 1 }]
+                },
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn setup_disguise_ward_state(
+        mana_for_caster: ManaPool,
+    ) -> (Catalog, State, ObjectRef, WardPaymentRequest) {
+        let catalog = fixture_catalog_v6(vec![
+            ward_fixture_card(CREATURE_ID, "Disguised", vec![CardType::Creature]),
+            ward_fixture_card(SPELL_ID, "Bolt", vec![CardType::Instant]),
+        ])
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "ward-facade".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: SPELL_ID.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let ward_hand_id = state.objects_in(SeatId(1), Zone::Hand)[0];
+        let ward_hand_ref = state.card(ward_hand_id).unwrap().reference();
+        let ward_ref = state
+            .move_object(ward_hand_ref, Zone::Battlefield, Some(SeatId(1)))
+            .unwrap();
+        let ward_two = ManaCost {
+            generic: 2,
+            colored: [0; 6],
+        };
+        state
+            .install_face_down_form(&catalog, ward_ref, FaceDownForm::Disguise, Some(ward_two))
+            .unwrap();
+        let spell_hand_id = state.objects_in(SeatId(0), Zone::Hand)[0];
+        let spell_hand_ref = state.card(spell_hand_id).unwrap().reference();
+        let spell_ref = state
+            .move_object(spell_hand_ref, Zone::Stack, Some(SeatId(0)))
+            .unwrap();
+        state.scheduler.stack.push(StackEntry {
+            id: StackId(1),
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: None,
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            object: StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: Some(spell_ref),
+                program: ProgramRef {
+                    card: SPELL_ID.into(),
+                    ability: Some(format!("{SPELL_ID}:spell")),
+                },
+                targets: vec![Target::Object { object: ward_ref }],
+            },
+            instruction: 0,
+            targets_checked: false,
+        });
+        state.scheduler.stack.push(StackEntry {
+            id: StackId(2),
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: None,
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            object: StackObject {
+                controller: SeatId(1),
+                kind: StackKind::TriggeredAbility,
+                source: Some(ward_ref),
+                program: ProgramRef {
+                    card: CREATURE_ID.into(),
+                    ability: Some(format!("{CREATURE_ID}:ward")),
+                },
+                targets: vec![Target::Stack { stack: StackId(1) }],
+            },
+            instruction: 0,
+            targets_checked: true,
+        });
+        state.set_mana(SeatId(0), mana_for_caster).unwrap();
+
+        let candidates = ward_trigger_candidates(
+            &state,
+            &catalog,
+            SeatId(0),
+            &[Target::Object { object: ward_ref }],
+        );
+        assert_eq!(
+            candidates,
+            vec![WardTriggerCandidate {
+                permanent: ward_ref,
+                controller: SeatId(1),
+                cost: WardCost::Mana(ward_two),
+            }]
+        );
+        let request = WardPaymentRequest {
+            resolving: StackId(2),
+            target_spell: StackId(1),
+            payer: SeatId(0),
+            ward_source: ward_ref,
+            cost: candidates[0].cost.into(),
+        };
+        (catalog, state, ward_ref, request)
+    }
+
+    fn answer_selection(answer: &str) -> Selection {
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: WARD_ANSWER.into(),
+                values: vec![ChoiceValue::Option { id: answer.into() }],
+            }],
+        }
+    }
+
+    #[test]
+    fn ward_facade_pays_two_quotes_and_rejects_extra_slots_on_decline() {
+        let (catalog, mut state, _ward_ref, request) =
+            setup_disguise_ward_state([0, 0, 0, 0, 0, 2]);
+        let offer = open_ward_payment(&state, &catalog, request.clone()).unwrap();
+        let answer_slot = offer
+            .slots
+            .iter()
+            .find(|slot| slot.id == WARD_ANSWER)
+            .expect("ward_payment slot offered");
+        assert!(answer_slot.options.contains(&ChoiceValue::Option {
+            id: DECLINE.into(),
+        }));
+        assert!(answer_slot.options.contains(&ChoiceValue::Option {
+            id: PAY.into(),
+        }));
+
+        let empty = Selection {
+            choices: Vec::new(),
+        };
+        let initial_quote = quote_ward_payment(&state, &catalog, &request, &empty).unwrap();
+        assert!(!initial_quote.can_finish);
+        assert_eq!(initial_quote.next.len(), 1);
+        assert_eq!(initial_quote.next[0].id, WARD_ANSWER);
+
+        let pay_quote =
+            quote_ward_payment(&state, &catalog, &request, &answer_selection(PAY)).unwrap();
+        assert!(pay_quote.can_finish);
+
+        // Illegal extra slot alongside decline fails without mutating state.
+        let before = serde_json::to_vec(&state).unwrap();
+        let bad_decline = Selection {
+            choices: vec![
+                ChoiceInput {
+                    slot: WARD_ANSWER.into(),
+                    values: vec![ChoiceValue::Option { id: DECLINE.into() }],
+                },
+                ChoiceInput {
+                    slot: "payment".into(),
+                    values: vec![ChoiceValue::Option { id: "auto".into() }],
+                },
+            ],
+        };
+        assert_eq!(
+            submit_ward_payment(&mut state, &catalog, &request, &bad_decline)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(serde_json::to_vec(&state).unwrap(), before);
+
+        // Paying {2} spends the pool and returns PaidMana([0, 0, 0, 0, 0, 2]).
+        match submit_ward_payment(&mut state, &catalog, &request, &answer_selection(PAY)).unwrap() {
+            WardResolutionOutcome::Paid(WardPaymentAnswer::PaidMana(spent)) => {
+                assert_eq!(spent, [0, 0, 0, 0, 0, 2]);
+            }
+            _ => panic!("expected WardResolutionOutcome::Paid(PaidMana)"),
+        }
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0; 6]);
+    }
+
+    #[test]
+    fn ward_facade_rejects_underpaid_and_counters_on_decline_without_mutating_state() {
+        let (catalog, mut state, _ward_ref, request) =
+            setup_disguise_ward_state([0, 0, 0, 0, 0, 1]);
+        let slots = ward_payment_slots(&state, &catalog, &request).unwrap();
+        assert_eq!(slots.len(), 1);
+        assert_eq!(
+            slots[0].options,
+            vec![ChoiceValue::Option { id: DECLINE.into() }]
+        );
+
+        let before = serde_json::to_vec(&state).unwrap();
+        assert_eq!(
+            quote_ward_payment(&state, &catalog, &request, &answer_selection(PAY))
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(
+            submit_ward_payment(&mut state, &catalog, &request, &answer_selection(PAY))
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(serde_json::to_vec(&state).unwrap(), before);
+
+        let decline_quote =
+            quote_ward_payment(&state, &catalog, &request, &answer_selection(DECLINE)).unwrap();
+        assert!(decline_quote.can_finish);
+        assert!(decline_quote.next.is_empty());
+
+        match submit_ward_payment(&mut state, &catalog, &request, &answer_selection(DECLINE))
+            .unwrap()
+        {
+            WardResolutionOutcome::CounterSpell { target_spell } => {
+                assert_eq!(target_spell, StackId(1));
+            }
+            WardResolutionOutcome::Paid(_) => {
+                panic!("expected WardResolutionOutcome::CounterSpell")
+            }
+        }
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 0, 0, 0, 0, 1]);
     }
 }

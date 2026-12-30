@@ -15,7 +15,7 @@ use crate::game::events::{
     self, EventKind, Trigger, TriggerContext, TriggerId, TriggerOrder, TriggerProgress,
     TriggerReceiptId,
 };
-use crate::game::state::{SeatId, StackId, State, Zone};
+use crate::game::state::{ObjectKind, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 use std::collections::BTreeSet;
 
@@ -458,6 +458,80 @@ pub(super) fn publish_action(
         }
         let cause = if placed_before_payment { announced } else { None };
         report_stack_added(state, stacked, cause, public_activation)?;
+        place_storm_copies(catalog, state, stacked.0)?;
+    }
+    Ok(())
+}
+
+/// CR 702.40: Place real `ObjectKind::Copy` stack spell copies for each
+/// Storm instance and earlier committed `SpellCast` this turn. Copies carry
+/// `action_announcement: None` so they never increment storm count or trigger
+/// Storm recursively, and inherit the original spell's `program` and `targets`.
+fn place_storm_copies(
+    catalog: &Catalog,
+    state: &mut State,
+    original_id: StackId,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let (hooks, controller, source, program, targets) = {
+        let Some(entry) = stack(state).last().filter(|entry| entry.id == original_id) else {
+            return Ok(());
+        };
+        let hooks = pending_stack_placement_hooks(catalog, state, entry);
+        if entry.object.kind != StackKind::Spell
+            || hooks.storm_instances == 0
+            || hooks.storm_copies_per_trigger == 0
+        {
+            return Ok(());
+        }
+        let Some(source) = entry.object.source else {
+            return Ok(());
+        };
+        (
+            hooks,
+            entry.object.controller,
+            source,
+            entry.object.program.clone(),
+            entry.object.targets.clone(),
+        )
+    };
+    let total_copies = hooks
+        .storm_instances
+        .saturating_mul(hooks.storm_copies_per_trigger);
+    if total_copies == 0 {
+        return Ok(());
+    }
+    let eligible = state
+        .object(source)
+        .is_ok_and(|card| !card.face_down && card.zone != Zone::Outside)
+        && catalog.card(&program.card).is_some_and(|card| !card.token);
+    if !eligible {
+        return Ok(());
+    }
+    for _ in 0..total_copies {
+        let copy_ref = state.create_copy_of_object(
+            catalog,
+            controller,
+            controller,
+            source,
+            Zone::Stack,
+            false,
+            None,
+        )?;
+        let copy_object = StackObject {
+            controller,
+            kind: StackKind::Spell,
+            source: Some(copy_ref),
+            program: program.clone(),
+            targets: targets.clone(),
+        };
+        let copy_stack =
+            insert_stack(state, copy_object, TriggerContext::None, None, None, None)?;
+        // Copies are not cast (`action_announcement: None`), so
+        // `verified_public_announcement` requires `event.cause == None`.
+        report_stack_added(state, copy_stack, None, None)?;
     }
     Ok(())
 }
@@ -467,12 +541,28 @@ pub(super) fn validate_cast_placement(catalog: &Catalog, state: &State, entry: &
         event.kind, EventKind::Scheduler(SchedulerEvent::SpellPlaced { stack, .. }) if stack == entry.id
     ));
     let receipt = placements.next();
+    let is_copy_spell = entry.object.kind == StackKind::Spell
+        && entry.object.source.is_some_and(|source| {
+            state
+                .object(source)
+                .is_ok_and(|card| card.kind == ObjectKind::Copy)
+        });
     if catalog.schema_version() < 6
         || !actions::uses_native_prepayment_placement(state)
         || entry.object.kind != StackKind::Spell
     {
         return if receipt.is_none() { Ok(()) } else {
             Err(invalid_state("A noncurrent spell carried an unadmitted placement receipt"))
+        };
+    }
+    if is_copy_spell {
+        return if receipt.is_none()
+            && entry.action_announcement.is_none()
+            && entry.paid_cost.is_none()
+        {
+            Ok(())
+        } else {
+            Err(invalid_state("A copied stack spell carried a cast receipt"))
         };
     }
     let source = entry.object.source.ok_or_else(|| invalid_state("Placed spell has no physical object"))?;

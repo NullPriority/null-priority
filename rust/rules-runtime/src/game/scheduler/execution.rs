@@ -160,6 +160,22 @@ pub(super) fn run_response(
             finish_instruction(catalog, state, &entry, progress)
         }
         PendingKind::Entry(frame) => resume_entry(catalog, state, actor, *frame, selection),
+        PendingKind::WardPayment(request) => {
+            let entry = stack(state)
+                .last()
+                .cloned()
+                .ok_or_else(|| invalid_state("Ward payment has no resolving trigger"))?;
+            if !entry.targets_checked || request.payer != actor || request.resolving != entry.id {
+                return Err(invalid_state("Ward payment changed its resolving trigger or payer"));
+            }
+            match actions::submit_ward_payment(state, catalog, &request, selection)? {
+                actions::WardResolutionOutcome::Paid(_) => {}
+                actions::WardResolutionOutcome::CounterSpell { target_spell } => {
+                    let _ = counter_stack(catalog, state, &entry, target_spell)?;
+                }
+            }
+            retire_resolved_stack(catalog, state, &entry, None, true)
+        }
         PendingKind::CommanderZone { request, resume } => {
             let order = apnap_order(state);
             let committed = sba::complete_commander_zone(
@@ -1093,9 +1109,34 @@ fn finish_resolution(
                     });
                 }
             }
-        } else {
-            let arrival = move_spell_card(catalog, state, entry, destination, controller)?;
-            if rebound_exile && arrival.destination == Zone::Exile {
+        } else if rebound_exile {
+            let proposal = spell_proposal(state, entry, destination, controller)?;
+            let source = proposal.object;
+            let cause = if catalog.schema_version() >= 5 {
+                entry.action_announcement
+            } else {
+                None
+            };
+            let ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+                state,
+                catalog,
+                vec![proposal],
+                events::ZoneOptions {
+                    cause,
+                    ..events::ZoneOptions::default()
+                },
+            )?
+            else {
+                return Err(invalid_state(
+                    "Rebound exile encountered an unresolved zone replacement choice",
+                ));
+            };
+            let demands =
+                std::collections::BTreeMap::from([(source, events::DepartureDemand::default())]);
+            let arrival = events::commit_zone_change_with_demands(state, catalog, draft, demands)?
+                .pop()
+                .ok_or_else(|| invalid_state("Rebound exile has no committed arrival"))?;
+            if arrival.destination == Zone::Exile {
                 let mark = state.object(arrival.object).ok().and_then(|card| {
                     (card.kind == crate::game::state::ObjectKind::Card
                         && !card.face_down
@@ -1109,9 +1150,22 @@ fn finish_resolution(
                         arrival.object,
                         crate::game::state::ExileDesignationKind::Rebound,
                     )?;
+                    let proof = events::publish_face_up_exile_with_duration(
+                        state,
+                        owner,
+                        std::slice::from_ref(&arrival),
+                        entry.action_announcement,
+                        crate::game::state::PermittedPlayPrice::PrintedOrWithoutBaseManaCost,
+                        crate::game::state::PlayPermissionDuration::ReboundNextUpkeep,
+                    )?;
+                    if !proof.arrivals().is_empty() {
+                        state.bank_play_permissions(&proof)?;
+                    }
                 }
             }
             arrival
+        } else {
+            move_spell_card(catalog, state, entry, destination, controller)?
         };
         Some(arrival)
     } else {

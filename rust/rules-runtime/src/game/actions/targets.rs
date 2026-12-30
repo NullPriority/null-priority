@@ -2,13 +2,15 @@
 
 use super::choice_values;
 use super::payment::invalid_selection;
-use crate::game::artifacts::continuous::HexproofQuality;
+use crate::game::artifacts::continuous::{
+    GrantedAbility, HexproofQuality, QualifiedContinuousModifier, RecipientBinding,
+};
 use crate::game::artifacts::protection::{
     ProtectionQuality, ProtectionSubject, matches_hexproof_quality,
 };
 use crate::game::artifacts::{
-    AbilityDefinition, CardType, Catalog, Keyword, ManaColor, ManaCost, ObjectPredicate,
-    TargetRequirement,
+    AbilityDefinition, AbilityKind, CardType, Catalog, Keyword, ManaColor, ManaCost,
+    ObjectPredicate, TargetRequirement,
 };
 use crate::game::combat::mentor_eligible_target;
 use crate::game::combat::protection::{ProtectionSource, hexproof_from_blocks, protected_from};
@@ -435,6 +437,7 @@ pub(crate) enum WardCost {
     Mana(ManaCost),
     PayLife(u32),
     Discard(u16),
+    SacrificePermanent,
 }
 
 #[allow(dead_code)]
@@ -445,19 +448,60 @@ pub(crate) struct WardTriggerCandidate {
     pub cost: WardCost,
 }
 
+fn ward_cost_from_grant(granted: &GrantedAbility) -> Option<WardCost> {
+    match granted {
+        GrantedAbility::WardGeneric { mana_cost } => u16::try_from(*mana_cost).ok().map(|generic| {
+            WardCost::Mana(ManaCost {
+                generic,
+                colored: [0; 6],
+            })
+        }),
+        GrantedAbility::WardLife { life } => Some(WardCost::PayLife(*life)),
+        GrantedAbility::WardSacrificePermanent => Some(WardCost::SacrificePermanent),
+        _ => None,
+    }
+}
+
+fn push_authored_ward_costs(
+    modifier: &QualifiedContinuousModifier,
+    permanent: ObjectRef,
+    controller: SeatId,
+    out: &mut Vec<WardTriggerCandidate>,
+) {
+    if modifier.condition.is_some()
+        || !matches!(modifier.base.recipients, RecipientBinding::SourceObject { .. })
+    {
+        return;
+    }
+    for granted in &modifier.granted_abilities {
+        if let Some(cost) = ward_cost_from_grant(granted) {
+            out.push(WardTriggerCandidate {
+                permanent,
+                controller,
+                cost,
+            });
+        }
+    }
+}
+
 /// Inspect committed targets on the battlefield for opposing permanents with
-/// Ward (CR 702.21a). Currently covers Disguise/Cloak Ward `{2}` via
-/// `FaceDownForm::grants_ward_two`; add authored Ward ability matching here once
-/// Ward metadata lands on `AbilityKind` / `CharacteristicFacts`.
+/// Ward (CR 702.21a). Covers:
+/// - Face-down Disguise/Cloak permanents via `FaceDownForm::grants_ward_two`
+///   (never leaking printed face-up abilities on face-down permanents).
+/// - Face-up permanents that currently retain `Keyword::Ward` and carry
+///   authored unconditional `RecipientBinding::SourceObject` Ward grants
+///   (`GrantedAbility::WardGeneric` / `WardLife` / `WardSacrificePermanent`).
+/// Bare `Keyword::Ward` without an authored cost emits no trigger.
 #[allow(dead_code)]
 pub(crate) fn ward_trigger_candidates(
     state: &State,
-    _catalog: &Catalog,
+    catalog: &Catalog,
     actor: SeatId,
     targets: &[Target],
 ) -> Vec<WardTriggerCandidate> {
     let mut seen = BTreeSet::new();
     let mut triggered = Vec::new();
+    let frame = CharacteristicRead::new(state, catalog);
     for target in targets {
         let Target::Object { object } = *target else {
             continue;
@@ -471,18 +515,43 @@ pub(crate) fn ward_trigger_candidates(
         if card.zone != Zone::Battlefield || card.phased_out || card.controller == actor {
             continue;
         }
-        if state
-            .face_down_form(object)
-            .is_some_and(FaceDownForm::grants_ward_two)
-        {
-            triggered.push(WardTriggerCandidate {
-                permanent: object,
-                controller: card.controller,
-                cost: WardCost::Mana(ManaCost {
-                    generic: 2,
-                    colored: [0; 6],
-                }),
-            });
+        if card.face_down {
+            if state
+                .face_down_form(object)
+                .is_some_and(FaceDownForm::grants_ward_two)
+            {
+                triggered.push(WardTriggerCandidate {
+                    permanent: object,
+                    controller: card.controller,
+                    cost: WardCost::Mana(ManaCost {
+                        generic: 2,
+                        colored: [0; 6],
+                    }),
+                });
+            }
+            continue;
+        }
+        let Ok(Some(facts)) = frame.current(object) else {
+            continue;
+        };
+        if !facts.has_keyword(Keyword::Ward) {
+            continue;
+        }
+        let Some(definition) = catalog.card(&card.definition) else {
+            continue;
+        };
+        for ability in &definition.abilities {
+            match &ability.kind {
+                AbilityKind::QualifiedContinuous { modifier } => {
+                    push_authored_ward_costs(modifier, object, card.controller, &mut triggered);
+                }
+                AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                    for modifier in modifiers {
+                        push_authored_ward_costs(modifier, object, card.controller, &mut triggered);
+                    }
+                }
+                _ => {}
+            }
         }
     }
     triggered
@@ -987,22 +1056,69 @@ mod tests {
 
     #[test]
     fn ward_trigger_candidates_emit_once_only_for_opposing_ward_permanents() {
-        let catalog = fixture_catalog_v6(vec![fixture_creature(
-            CREATURE,
-            "Vanilla",
-            1,
+        use crate::game::artifacts::continuous::ContinuousModifier;
+        use crate::game::layers::Modifier;
+
+        const WARD_BARE: &str = "30000000-0000-0000-0000-000000000020";
+        const WARD_AUTHORED: &str = "30000000-0000-0000-0000-000000000021";
+
+        let mut authored = fixture_creature(WARD_AUTHORED, "AuthoredWard", 2, vec![Keyword::Ward]);
+        authored.abilities.push(fixture_ability(
+            format!("{WARD_AUTHORED}:ward"),
+            AbilityKind::QualifiedContinuous {
+                modifier: QualifiedContinuousModifier {
+                    base: ContinuousModifier {
+                        recipients: RecipientBinding::SourceObject {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        modifier: Modifier {
+                            power: 0,
+                            toughness: 0,
+                            keywords: Vec::new(),
+                        },
+                    },
+                    condition: None,
+                    quantity: None,
+                    exclude_recipient_from_quantity: false,
+                    recipient_quantity: None,
+                    protection: Vec::new(),
+                    declaration_rules: Vec::new(),
+                    form: None,
+                    form_changes: Vec::new(),
+                    hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(),
+                    granted_abilities: vec![
+                        GrantedAbility::WardGeneric { mana_cost: 3 },
+                        GrantedAbility::WardLife { life: 2 },
+                        GrantedAbility::WardSacrificePermanent,
+                    ],
+                    all_creature_types: false,
+                    leveler_bands: None,
+                },
+            },
             Vec::new(),
-        )])
+            Vec::new(),
+        ));
+
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Vanilla", 1, Vec::new()),
+            fixture_creature(WARD_BARE, "BareWard", 1, vec![Keyword::Ward]),
+            authored,
+        ])
         .unwrap();
-        let make = |owner: SeatId, zone: Zone| FixtureCard {
-            definition: CREATURE.into(),
+        let make = |def: &str, owner: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
             owner,
             controller: owner,
             zone,
             tapped: false,
             commander: false,
         };
-        let state = State::from_fixture(
+        let mut state = State::from_fixture(
             &catalog,
             Fixture {
                 game_id: "ward-hook".into(),
@@ -1019,28 +1135,153 @@ mod tests {
                         life: 40,
                     },
                 ],
-                cards: vec![make(SeatId(1), Zone::Battlefield)],
+                cards: vec![
+                    make(CREATURE, SeatId(1), Zone::Battlefield),
+                    make(CREATURE, SeatId(1), Zone::Hand),
+                    make(CREATURE, SeatId(1), Zone::Hand),
+                    make(WARD_BARE, SeatId(1), Zone::Battlefield),
+                    make(WARD_AUTHORED, SeatId(1), Zone::Battlefield),
+                    make(WARD_AUTHORED, SeatId(1), Zone::Hand),
+                ],
             },
         )
         .unwrap();
-        let opp_id = state.objects_in(SeatId(1), Zone::Battlefield)[0];
-        let opp_ref = state.card(opp_id).unwrap().reference();
-        // Plain face-up creature without authored Ward produces no trigger.
+        let opp_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [vanilla, bare_ward, authored_up] = opp_bf.as_slice() else {
+            panic!("expected three face-up opposing battlefield cards");
+        };
+        let opp_hand: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Hand)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [disguised_h, cloaked_h, morphed_authored_h] = opp_hand.as_slice() else {
+            panic!("expected three cards to enter face down");
+        };
+        let disguised = &state
+            .move_object(*disguised_h, Zone::Battlefield, Some(SeatId(1)))
+            .unwrap();
+        let cloaked = &state
+            .move_object(*cloaked_h, Zone::Battlefield, Some(SeatId(1)))
+            .unwrap();
+        let morphed_authored = &state
+            .move_object(*morphed_authored_h, Zone::Battlefield, Some(SeatId(1)))
+            .unwrap();
+        let ward_two_cost = ManaCost {
+            generic: 2,
+            colored: [0; 6],
+        };
+        state
+            .install_face_down_form(&catalog, *disguised, FaceDownForm::Disguise, Some(ward_two_cost))
+            .unwrap();
+        state
+            .install_face_down_form(&catalog, *cloaked, FaceDownForm::Cloak, None)
+            .unwrap();
+        state
+            .install_face_down_form(
+                &catalog,
+                *morphed_authored,
+                FaceDownForm::Morph,
+                Some(ward_two_cost),
+            )
+            .unwrap();
+
+        // Plain face-up creature and bare Keyword::Ward without authored cost emit no trigger.
         assert!(ward_trigger_candidates(
             &state,
             &catalog,
             SeatId(0),
-            &[Target::Object { object: opp_ref }],
+            &[
+                Target::Object { object: *vanilla },
+                Target::Object { object: *bare_ward },
+                Target::Object {
+                    object: *morphed_authored,
+                },
+            ],
         )
         .is_empty());
-        // Own creature never triggers Ward.
+
+        // Own Disguise/Cloak/authored permanents never trigger Ward.
         assert!(ward_trigger_candidates(
             &state,
             &catalog,
             SeatId(1),
-            &[Target::Object { object: opp_ref }],
+            &[
+                Target::Object { object: *disguised },
+                Target::Object { object: *cloaked },
+                Target::Object {
+                    object: *authored_up,
+                },
+            ],
         )
         .is_empty());
+
+        // Disguise and Cloak emit Ward {2} once per targeted permanent even when duplicated.
+        assert_eq!(
+            ward_trigger_candidates(
+                &state,
+                &catalog,
+                SeatId(0),
+                &[
+                    Target::Object { object: *disguised },
+                    Target::Object { object: *disguised },
+                    Target::Object { object: *cloaked },
+                ],
+            ),
+            vec![
+                WardTriggerCandidate {
+                    permanent: *disguised,
+                    controller: SeatId(1),
+                    cost: WardCost::Mana(ward_two_cost),
+                },
+                WardTriggerCandidate {
+                    permanent: *cloaked,
+                    controller: SeatId(1),
+                    cost: WardCost::Mana(ward_two_cost),
+                },
+            ]
+        );
+
+        // Authored unconditional SourceObject Ward grants emit exact typed costs.
+        assert_eq!(
+            ward_trigger_candidates(
+                &state,
+                &catalog,
+                SeatId(0),
+                &[
+                    Target::Object {
+                        object: *authored_up,
+                    },
+                    Target::Object {
+                        object: *authored_up,
+                    },
+                ],
+            ),
+            vec![
+                WardTriggerCandidate {
+                    permanent: *authored_up,
+                    controller: SeatId(1),
+                    cost: WardCost::Mana(ManaCost {
+                        generic: 3,
+                        colored: [0; 6],
+                    }),
+                },
+                WardTriggerCandidate {
+                    permanent: *authored_up,
+                    controller: SeatId(1),
+                    cost: WardCost::PayLife(2),
+                },
+                WardTriggerCandidate {
+                    permanent: *authored_up,
+                    controller: SeatId(1),
+                    cost: WardCost::SacrificePermanent,
+                },
+            ]
+        );
     }
 
     fn fixture_card_of_type(

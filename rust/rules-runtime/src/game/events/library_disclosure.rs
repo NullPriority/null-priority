@@ -380,6 +380,11 @@ pub fn publish_face_up_exile_with_duration(
         cause,
         "face-up exile lacks its authorized actor or cause",
     )?;
+    let expected_origin = if duration == PlayPermissionDuration::ReboundNextUpkeep {
+        Zone::Stack
+    } else {
+        Zone::Library
+    };
     let mut contents = Vec::new();
     let mut seen = BTreeSet::new();
     for arrival in arrivals {
@@ -387,7 +392,7 @@ pub fn publish_face_up_exile_with_duration(
             state,
             arrival,
             actor,
-            Zone::Library,
+            expected_origin,
             "face-up exile lacks an ordinary retained departure",
             "face-up exile differs from the authorized exact arrival",
         )?;

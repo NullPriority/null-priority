@@ -798,7 +798,11 @@ pub(super) fn source_paths<'a>(
         && !card.face_down
         && hooks.madness_exile_designation
         && permissions().any(|permission| matches!(permission, CastPermission::Madness { .. }));
-    if !allow_ordinary_timing && !can_cast_madness_now {
+    let can_cast_rebound_now = card.zone == Zone::Exile
+        && card.owner == player.id
+        && !card.face_down
+        && state.has_live_rebound(player.id, card.reference());
+    if !allow_ordinary_timing && !can_cast_madness_now && !can_cast_rebound_now {
         return Ok(Vec::new());
     }
 
@@ -916,10 +920,15 @@ pub(super) fn source_paths<'a>(
         }
     }
 
-    if allow_ordinary_timing && card.zone == Zone::Exile && !card.face_down {
+    if (allow_ordinary_timing || can_cast_rebound_now)
+        && card.zone == Zone::Exile
+        && !card.face_down
+    {
         if let Some(grant) = state.play_permission(player.id, card.reference()) {
             let authority = OriginAuthority::GrantedExile(grant.id);
-            paths.push(printed(authority));
+            if !can_cast_rebound_now {
+                paths.push(printed(authority));
+            }
             if grant.price == PermittedPlayPrice::PrintedOrWithoutBaseManaCost {
                 paths.push(CastPath {
                     method: CastMethod::WithoutManaCost,

@@ -3367,7 +3367,9 @@ mod v6_interaction_witnesses {
         resolve_stack(&mut game);
         resolve_stack(&mut reopened);
         assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(&game));
-        assert_eq!(game.trusted_state().player(B).unwrap().life, 37);
+        // Storm (CR 702.40) copies SYNTH_RUNE_BOLT once (1 prior SpellCast),
+        // dealing 2 extra damage to Seat B (37 without Storm -> 35 with copy).
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 35);
         assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().library_count, 0);
         assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, 2);
         // Rebound (CR 702.88) exiles the hand-cast spell with ExileDesignationKind::Rebound on resolution.
@@ -3386,6 +3388,190 @@ mod v6_interaction_witnesses {
             state_json["play_permissions"]["exile_designations"]
         );
         assert_privacy_sentinel(&game, None, SYNTH_SENTINEL_NAME);
+    }
+
+    #[test]
+    fn synthetic_rebound_casts_free_on_next_upkeep_and_resolves_to_graveyard() {
+        use _np_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
+        use _np_rules_native::game::artifacts::CastPermission;
+
+        const SYNTH_REBOUND_SORCERY: &str = "62000000-0000-0000-0000-000000000021";
+        let rebound_sorcery = instant_or_sorcery_def(
+            SYNTH_REBOUND_SORCERY,
+            "Synthetic Rebound Pulse",
+            CardType::Sorcery,
+            ManaColor::Blue,
+            vec![Keyword::Rebound],
+            vec![TargetRequirement::Player],
+            vec![Operation::Damage {
+                amount: 2,
+                target: 0,
+            }],
+            None,
+            vec![AbilityDefinition {
+                id: format!("{SYNTH_REBOUND_SORCERY}:rebound"),
+                kind: AbilityKind::CastPermission {
+                    permission: CastPermission::Rebound,
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            rebound_sorcery,
+            basic_land_def(ISLAND, "Island", ManaColor::Blue),
+            sentinel_def(SYNTH_SENTINEL),
+            sentinel_def(SYNTH_SENTINEL_TWO),
+        ]);
+        let mut game = game_with(
+            Arc::clone(&catalog),
+            vec![
+                fixture_card(SYNTH_REBOUND_SORCERY, A, Zone::Hand),
+                fixture_card(ISLAND, A, Zone::Battlefield),
+                fixture_card(SYNTH_SENTINEL, A, Zone::Library),
+                fixture_card(SYNTH_SENTINEL_TWO, A, Zone::Library),
+                fixture_card(SYNTH_SENTINEL, B, Zone::Library),
+                fixture_card(SYNTH_SENTINEL_TWO, B, Zone::Library),
+            ],
+        );
+
+        // Turn 1: Cast Rebound sorcery from hand; resolves into Exile with designation + permission.
+        let island = find_ref(&game, A, Zone::Battlefield, ISLAND);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == island),
+            Vec::new(),
+        );
+        let hand_ref = find_ref(&game, A, Zone::Hand, SYNTH_REBOUND_SORCERY);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == hand_ref),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 38);
+
+        let exiled_ref = find_ref(&game, A, Zone::Exile, SYNTH_REBOUND_SORCERY);
+        let state_json = serde_json::to_value(game.trusted_state()).unwrap();
+        let id_key = exiled_ref.id.0.to_string();
+        assert_eq!(
+            state_json["play_permissions"]["exile_designations"][&id_key]["kind"].as_str(),
+            Some("rebound"),
+        );
+        let has_rebound_grant = state_json["play_permissions"]["active"]
+            .as_object()
+            .is_some_and(|active| {
+                active.values().any(|grant| {
+                    grant["duration"].as_str() == Some("rebound_next_upkeep")
+                        && grant["price"].as_str() == Some("printed_or_without_base_mana_cost")
+                })
+            });
+        assert!(has_rebound_grant, "expected banked ReboundNextUpkeep grant");
+        let turn1_offers = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+        assert!(
+            !turn1_offers
+                .iter()
+                .any(|offer| matches!(offer.action, Action::Cast { source, .. } if source == exiled_ref)),
+            "Rebound spell must not be castable on the turn it was exiled"
+        );
+        let _ = assert_cold_reopen_equiv(&catalog, &game);
+
+        // Turn 2 (opponent): permission stays inactive; advance to Turn 3 (A's Upkeep).
+        let mut saw_opponent_turn = false;
+        for _ in 0..64 {
+            let turn_num = game.trusted_state().turn_sequence();
+            let active = game.trusted_state().active_player();
+            let step = scheduler::turn(game.trusted_state()).step;
+            if active == B {
+                saw_opponent_turn = true;
+                if game.decision_owner() == Some(A) {
+                    let opp_offers = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+                    assert!(
+                        !opp_offers.iter().any(|offer| matches!(
+                            offer.action,
+                            Action::Cast { source, .. } if source == exiled_ref
+                        )),
+                        "Rebound spell must not be castable during opponent turn {turn_num} {step:?}"
+                    );
+                }
+            }
+            if turn_num == 3 && active == A && step == Step::Upkeep {
+                break;
+            }
+            pass(&mut game);
+        }
+        assert!(saw_opponent_turn);
+        assert_eq!(game.trusted_state().turn_sequence(), 3);
+        assert_eq!(game.trusted_state().active_player(), A);
+        assert_eq!(scheduler::turn(game.trusted_state()).step, Step::Upkeep);
+        assert_eq!(game.decision_owner(), Some(A));
+
+        // Turn 3 Upkeep: free cast from Exile is offered even for a Sorcery with 0 mana spent.
+        let mut reopened = assert_cold_reopen_equiv(&catalog, &game);
+        let upkeep_offers = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+        let rebound_offer = upkeep_offers
+            .iter()
+            .find(|offer| matches!(offer.action, Action::Cast { source, .. } if source == exiled_ref))
+            .expect("expected Rebound free-cast offer during owner's next upkeep");
+        assert_eq!(
+            offered_cast_route(rebound_offer),
+            Some(OfferedCastRoute::WithoutManaCost)
+        );
+        let target_choice = vec![ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Player { seat: B },
+            }],
+        }];
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == exiled_ref),
+            target_choice.clone(),
+        );
+        submit_matching(
+            &mut reopened,
+            |action| matches!(action, Action::Cast { source, .. } if *source == exiled_ref),
+            target_choice,
+        );
+        assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(&game));
+        let _ = assert_cold_reopen_equiv(&catalog, &game);
+
+        // Resolving the Exile-cast Rebound spell sends it to Graveyard (NOT Exile again).
+        resolve_stack(&mut game);
+        resolve_stack(&mut reopened);
+        assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(&game));
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 36);
+        assert!(
+            game.trusted_state()
+                .cards()
+                .any(|card| card.definition == SYNTH_REBOUND_SORCERY && card.zone == Zone::Graveyard)
+        );
+        assert!(
+            !game.trusted_state()
+                .cards()
+                .any(|card| card.definition == SYNTH_REBOUND_SORCERY && card.zone == Zone::Exile)
+        );
+        let after_json = serde_json::to_value(game.trusted_state()).unwrap();
+        assert!(
+            after_json["play_permissions"]["exile_designations"]
+                .as_object()
+                .is_none_or(|map| map.is_empty())
+        );
+        assert!(
+            after_json["play_permissions"]["active"]
+                .as_object()
+                .is_none_or(|map| map.is_empty())
+        );
+        let _ = assert_cold_reopen_equiv(&catalog, &game);
     }
 
     #[test]

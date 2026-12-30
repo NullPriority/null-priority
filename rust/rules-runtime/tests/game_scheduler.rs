@@ -3144,17 +3144,18 @@ mod v6_scheduler_witnesses {
     use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
         ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog,
-        ManaColor, ManaCost, ManaOutput, Operation, TargetRequirement, TokenDefinition,
+        Keyword, ManaColor, ManaCost, ManaOutput, Operation, TargetRequirement, TokenDefinition,
     };
     use _np_rules_native::game::events::{self, EventId, EventKind};
     use _np_rules_native::game::layers::{self, Modifier};
+    use _np_rules_native::game::sba::SbaEvent;
     use _np_rules_native::game::scheduler::{
         self, BoundarySkipQueue, Direction, MulliganStatus, OpeningDecisionKind, PhaseBoundary,
         SchedulerEvent, SkippableBoundary, Step, TurnGrantSource, TurnSkipResumeKind,
     };
     use _np_rules_native::game::state::{
-        DeckSetup, Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, ObjectRef,
-        PlayPermissionDuration, PlayerSetup, SeatId, Snapshot, StackId, Zone,
+        DeckSetup, Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, ObjectKind,
+        ObjectRef, PlayPermissionDuration, PlayerSetup, SeatId, Snapshot, StackId, Zone,
     };
     use _np_rules_native::game::wire::{
         Action, ChoiceInput, ChoiceValue, Command, ErrorCode, Selection, Target, Transition,
@@ -3280,7 +3281,11 @@ mod v6_scheduler_witnesses {
                     "source_line": null,
                     "representation": {
                         "kind": "ability",
-                        "keywords": [],
+                        "keywords": if matches!(ability.kind, AbilityKind::Spell) {
+                            raw_card["keywords"].clone()
+                        } else {
+                            json!([])
+                        },
                         "equip": false,
                         "scry": false,
                         "cycling": false,
@@ -4978,5 +4983,172 @@ mod v6_scheduler_witnesses {
                 Some(false)
             );
         }
+    }
+
+    #[test]
+    fn storm_spell_places_copy_on_stack_validates_restore_and_ceases_without_rebound() {
+        const STORM_SPARK: &str = "64000000-0000-0000-0000-000000000099";
+
+        let storm_spark = CardDefinition {
+            id: STORM_SPARK.into(),
+            name: "Storm Spark".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: vec![Keyword::Storm, Keyword::Rebound],
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![spell_ability(
+                STORM_SPARK,
+                vec![TargetRequirement::Player],
+                vec![Operation::Damage {
+                    amount: 2,
+                    target: 0,
+                }],
+            )],
+            source: provenance(),
+        };
+        let catalog = fixture_catalog_v6(vec![mountain_def(), spark_def(), storm_spark]);
+        let mut game = game_with(
+            catalog.clone(),
+            2,
+            vec![
+                card(MOUNTAIN, A, Zone::Battlefield, false),
+                card(MOUNTAIN, A, Zone::Battlefield, false),
+                card(SPARK, A, Zone::Hand, false),
+                card(STORM_SPARK, A, Zone::Hand, false),
+            ],
+        );
+
+        let tap_next_mountain = |game: &mut Game| {
+            let land = game
+                .trusted_state()
+                .cards()
+                .find(|c| c.owner == A && c.zone == Zone::Battlefield && !c.tapped)
+                .unwrap()
+                .reference();
+            submit_matching(
+                game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == land),
+                Vec::new(),
+            );
+        };
+
+        // 1. Cast and resolve 1 ordinary spell so storm count for this turn is 1.
+        tap_next_mountain(&mut game);
+        let first_spell = find_ref(&game, A, Zone::Hand, SPARK);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == first_spell),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        pass_round(&mut game, &[A, B]);
+        assert_eq!(game.observe(Viewer::Spectator).unwrap().player(B).unwrap().life, 38);
+        assert_eq!(game.trusted_state().objects_in(A, Zone::Graveyard).len(), 1);
+
+        // 2. Cast the Storm+Rebound spell: 1 real ObjectKind::Copy must appear on top of the stack.
+        tap_next_mountain(&mut game);
+        let storm_hand = find_ref(&game, A, Zone::Hand, STORM_SPARK);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == storm_hand),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+
+        let stack_now = scheduler::stack(game.trusted_state());
+        assert_eq!(stack_now.len(), 2);
+        let original_ref = stack_now[0].object.source.unwrap();
+        let copy_ref = stack_now[1].object.source.unwrap();
+        assert_eq!(
+            game.trusted_state().object(original_ref).unwrap().kind,
+            ObjectKind::Card
+        );
+        assert_eq!(
+            game.trusted_state().object(copy_ref).unwrap().kind,
+            ObjectKind::Copy
+        );
+        assert_eq!(
+            stack_now[1].object.targets,
+            vec![Target::Player { seat: B }]
+        );
+        assert!(stack_now[1].action_announcement.is_none());
+        assert!(stack_now[1].paid_cost.is_none());
+
+        // 3. Cold save / reopen validates ObjectKind::Copy on the stack cleanly.
+        let held = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut restored =
+            Game::restore(catalog.clone(), serde_json::from_slice(&held).unwrap()).unwrap();
+        assert_eq!(scheduler::stack(restored.trusted_state()).len(), 2);
+        assert_eq!(
+            restored.trusted_state().object(copy_ref).unwrap().kind,
+            ObjectKind::Copy
+        );
+
+        // 4. Resolve Storm copy first: deals 2 damage, ceases, and does NOT stay in graveyard or rebound.
+        let copy_resolved = pass_round(&mut restored, &[A, B]);
+        assert_eq!(
+            restored
+                .observe(Viewer::Spectator)
+                .unwrap()
+                .player(B)
+                .unwrap()
+                .life,
+            36
+        );
+        assert!(copy_resolved.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::StateBased(SbaEvent::ObjectCeased { object, origin: Zone::Graveyard, owner })
+                if object.id == copy_ref.id && owner == A
+        )));
+        assert!(restored.trusted_state().card(copy_ref.id).is_none());
+        assert_eq!(restored.trusted_state().objects_in(A, Zone::Graveyard).len(), 1);
+        assert!(restored.trusted_state().objects_in(A, Zone::Exile).is_empty());
+        assert_eq!(scheduler::stack(restored.trusted_state()).len(), 1);
+
+        // 5. Resolve original spell: deals 2 more damage (4 total = 2x) and only the physical card rebounds to exile.
+        pass_round(&mut restored, &[A, B]);
+        assert_eq!(
+            restored
+                .observe(Viewer::Spectator)
+                .unwrap()
+                .player(B)
+                .unwrap()
+                .life,
+            34
+        );
+        assert!(scheduler::stack(restored.trusted_state()).is_empty());
+        assert_eq!(restored.trusted_state().objects_in(A, Zone::Graveyard).len(), 1);
+        let exiled = restored.trusted_state().objects_in(A, Zone::Exile);
+        assert_eq!(exiled.len(), 1);
+        let exiled_card = restored.trusted_state().card(exiled[0]).unwrap();
+        assert_eq!(exiled_card.kind, ObjectKind::Card);
+        assert_eq!(exiled_card.definition, STORM_SPARK);
+
+        // 6. Final cold save / reopen after the Storm copy has ceased validates cleanly.
+        let final_snap = serde_json::to_vec(&restored.snapshot()).unwrap();
+        let reopened =
+            Game::restore(catalog, serde_json::from_slice(&final_snap).unwrap()).unwrap();
+        assert!(reopened.trusted_state().card(copy_ref.id).is_none());
     }
 }

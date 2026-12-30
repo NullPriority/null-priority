@@ -36,6 +36,11 @@ pub(crate) use resolution_payment::{
     ResolutionManaRequest, ResolutionPaymentAnswer, commit_resolution_mana, resolution_mana_quote,
     resolution_mana_slots,
 };
+#[allow(unused_imports)]
+pub(crate) use resolution_payment::{
+    WardPaymentAnswer, WardPaymentCost, WardPaymentOffer, WardPaymentRequest,
+    WardResolutionOutcome, open_ward_payment, quote_ward_payment, submit_ward_payment,
+};
 pub use rules::{ActionRuleModes, AnnouncementTiming, CastSourcePlacement, LegendarySorceryRule};
 pub use targets::{TargetContext, target_index, target_is_legal};
 pub(crate) use targets::{announced_targets, count_legal_targets, trigger_target_slots};

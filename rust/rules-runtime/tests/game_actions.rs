@@ -5688,4 +5688,37 @@ mod v6_actions_tests {
         assert_eq!(game.snapshot().state().player(A).unwrap().life, 43);
         restore_eq(catalog, &game);
     }
+
+    #[test]
+    fn v6_ward_does_not_block_targeting_and_face_down_ward_forms_match_cr() {
+        use _np_rules_native::game::actions::{TargetContext, target_is_legal};
+        use _np_rules_native::game::artifacts::Keyword;
+        use _np_rules_native::game::state::FaceDownForm;
+
+        let mut warded = creature_def(990, "Warded Bear", 2, 2);
+        warded.keywords.push(Keyword::Ward);
+        let catalog = build_v6_catalog(&[warded.clone()]);
+        let game = start_game(catalog.clone(), "v6-ward-target", vec![fc(&warded, B, Zone::Battlefield)]);
+        let warded_ref = source(&game, &warded.id);
+        let ctx = TargetContext {
+            actor: A,
+            source: None,
+            source_stack: None,
+        };
+        assert!(
+            target_is_legal(
+                game.trusted_state(),
+                &catalog,
+                ctx,
+                &TargetRequirement::Creature,
+                &Target::Object { object: warded_ref },
+            )
+            .unwrap()
+        );
+        assert!(FaceDownForm::Disguise.grants_ward_two());
+        assert!(FaceDownForm::Cloak.grants_ward_two());
+        assert!(!FaceDownForm::Morph.grants_ward_two());
+        assert!(!FaceDownForm::Manifest.grants_ward_two());
+        assert!(!FaceDownForm::Megamorph.grants_ward_two());
+    }
 }

@@ -69,7 +69,10 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
     }
     validate_pending_header(state, pending)?;
     if stack(state).iter().any(|entry| entry.targets_checked)
-        && (!matches!(pending.kind, PendingKind::Effect(_) | PendingKind::Entry(_))
+        && (!matches!(
+            pending.kind,
+            PendingKind::Effect(_) | PendingKind::Entry(_) | PendingKind::WardPayment(_)
+        )
             || stack(state)
                 .iter()
                 .rev()
@@ -122,6 +125,18 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             effects::validate_continuation(state, catalog, entry, continuation)?;
         }
         PendingKind::Entry(frame) => frame.validate(catalog, state, pending.actor)?,
+        PendingKind::WardPayment(request) => {
+            let entry = stack(state)
+                .last()
+                .ok_or_else(|| invalid_state("Ward payment has no resolving trigger"))?;
+            if !entry.targets_checked
+                || request.payer != pending.actor
+                || request.resolving != entry.id
+            {
+                return Err(invalid_state("Ward payment request changed"));
+            }
+            crate::game::actions::open_ward_payment(state, catalog, (**request).clone())?;
+        }
         PendingKind::CommanderZone { request, resume } => {
             validate_check_resume(state, resume)?;
             let card = state.object(request.object)?;
@@ -405,7 +420,16 @@ fn validate_paid_action(
         _ => None,
     };
     let cycling = source_cost == Some((Zone::Hand, PaidDepartureKind::Discard));
+    let is_copy_spell = entry.object.kind == StackKind::Spell
+        && entry.object.source.is_some_and(|source| {
+            state
+                .object(source)
+                .is_ok_and(|card| card.kind == crate::game::state::ObjectKind::Copy)
+        });
     let Some(paid) = &entry.paid_cost else {
+        if is_copy_spell {
+            return Ok(());
+        }
         if activated_damage
             || cycling
             || ability.costs.is_some()
