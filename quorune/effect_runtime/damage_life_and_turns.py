@@ -1989,10 +1989,6 @@ HANDLERS = {
     'put_counters_on_grouped_targets': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_grouped_target_counters', fromlist=('execute_etb_grouped_target_counters_effect',),
     ).execute_etb_grouped_target_counters_effect(host, effect, actor=actor, operation=operation, reason=reason),
-    'etb_divided_damage_per_controller_power': lambda host, effect, *, actor, operation, reason: __import__(
-        'quorune.rules.etb_divided_damage_per_controller_power',
-        fromlist=('execute_etb_divided_damage_per_controller_power_effect',),
-    ).execute_etb_divided_damage_per_controller_power_effect(host, effect, actor=actor, operation=operation, reason=reason),
     'adjust_time_counter_choice': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.adjust_time_counter_choice', fromlist=('resolve_adjust_time_counter_choice',),
     ).resolve_adjust_time_counter_choice(
@@ -2008,4 +2004,12 @@ HANDLERS = {
         reason=reason,
         replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
     ),
+    'etb_divided_damage_per_controller_power': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_divided_damage_per_controller_power',
+        fromlist=('execute_etb_divided_damage_per_controller_power_effect',),
+    ).execute_etb_divided_damage_per_controller_power_effect(host, effect, actor=actor, operation=operation, reason=reason),
+    'counter_opponent_spells': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.stack_counter',
+        fromlist=('apply_counter_opponent_spells',),
+    ).apply_counter_opponent_spells(host, effect, actor=actor, operation=operation, reason=reason),
 }

@@ -33,17 +33,32 @@ def _self_reduction_target_schema(subject):
         return {**direct.to_target_schema(),'zones':['graveyard'],'categories':['card']} if direct is not None else None
     if subject.casefold()=='creature spell':return stack_target_schema(categories=('spell',),types_any=('creature',))
     if subject.casefold()=='blue spell':return stack_target_schema(categories=('spell',),colors_any=('U',))
+    if subject.casefold()=='instant or sorcery spell':return stack_target_schema(categories=('spell',),types_any=('instant','sorcery'))
     return None
 
 
 def self_target_reduction_template(text):
-    match=re.fullmatch(r'This spell costs \{(?P<amount>[1-9]\d*)\} less to cast if it targets (?P<subject>.+?)\.?',text.strip(),re.I)
+    match=re.fullmatch(r'This spell costs (?P<cost>(?:\{(?:[1-9]\d*|[WUBRGC])\})+) less to cast if it targets (?P<subject>.+?)\.?',text.strip(),re.I)
     if match is None:return None
     subject=re.sub(r'^(?:a|an) ','',match['subject'],flags=re.I)
     schema=_self_reduction_target_schema(subject)
     if schema is None:return None
-    spec=TargetedSpellCostSpec(TargetedCostSubject.SPELL_TARGET,-int(match['amount']),2,FrozenMap(schema))
-    return 'self-target-fixed-generic-reduction-v2',descriptor_envelope(
+    cost_text=match['cost'].upper()
+    if re.fullmatch(r'\{[1-9]\d*\}',cost_text):
+        spec=TargetedSpellCostSpec(TargetedCostSubject.SPELL_TARGET,-int(cost_text[1:-1]),2,FrozenMap(schema))
+        return 'self-target-fixed-generic-reduction-v2',descriptor_envelope(
+            TARGETED_SPELL_COST_HANDLER,
+            TARGETED_SPELL_COST_EVENT,
+            modifier=spec.to_dict(),
+        ),(TARGETED_SPELL_COST_CAPABILITY,SELF_TARGET_REDUCTION_CAPABILITY)
+    from ..util import mana_cost_to_vector
+    from ..replacement.immutable import FrozenMap as _FM
+    vec, complex_syms = mana_cost_to_vector(cost_text)
+    if complex_syms:return None
+    nonzero = {k: v for k, v in vec.items() if v > 0}
+    if not nonzero:return None
+    spec=TargetedSpellCostSpec(TargetedCostSubject.SPELL_TARGET,0,7,FrozenMap(schema),mana_reduction=_FM(nonzero))
+    return 'self-target-fixed-colored-reduction-v1',descriptor_envelope(
         TARGETED_SPELL_COST_HANDLER,
         TARGETED_SPELL_COST_EVENT,
         modifier=spec.to_dict(),

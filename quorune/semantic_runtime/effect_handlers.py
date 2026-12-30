@@ -835,6 +835,8 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.exile.linked_ability_pair",
         )
+    if operation == "counter_opponent_spells":
+        return ("stack.counter.effect",)
     if operation == "adjust_time_counter_choice":
         return (
             "counter.placement.quantity_replacement",

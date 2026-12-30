@@ -654,6 +654,16 @@ def targeted_counter_node_capabilities(
         from .stack_controller_payment_shapes import stack_controller_payment_node_capabilities
         return stack_controller_payment_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
 
+    if (
+        len(effects) == 1
+        and target_schema is None
+        and isinstance(effects[0], dict)
+        and effects[0].get("op") == "counter_opponent_spells"
+        and set(effects[0]) == {"op", "schema_version", "player"}
+        and effects[0].get("schema_version") == 1
+        and effects[0].get("player") == "$controller"
+    ):
+        return ("stack.counter.effect",)
     mechanics = _mechanic_set(mechanic_ids)
     if not {"counter", "cr-115-targets"}.issubset(mechanics) or len(effects) != 1:
         return ()
@@ -665,8 +675,13 @@ def targeted_counter_node_capabilities(
             return CURRENT_TARGET_COUNTER_CAPABILITIES if effects[0] == CURRENT_TARGET_COUNTER else ()
     except (TypeError, ValueError):
         return ()
-    from ..stack_counter import other_controller_ability_counter_capabilities
+    from ..stack_counter import (
+        other_controller_ability_counter_capabilities,
+        other_controller_spell_counter_capabilities,
+    )
     if qualified := other_controller_ability_counter_capabilities(effects[0], target_schema):
+        return qualified
+    if qualified := other_controller_spell_counter_capabilities(effects[0], target_schema):
         return qualified
     if not fixed_stack_counter_target_schema_is_closed(target_schema):
         return ()

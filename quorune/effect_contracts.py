@@ -192,6 +192,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "search_opp_lib_onto_bf",
                 "search_lib_any_number_exile",
                 "counter_opponent_abilities",
+                "counter_opponent_spells",
                 "counter_or_destroy_blue",
                 "counter_stack",
                 "create_emblem",

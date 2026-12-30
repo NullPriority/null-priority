@@ -39,10 +39,16 @@ class TargetedSpellCostSpec:
     spell_predicate: ObjectQuerySpec | None=None
     counted_targets: str | None=None
     life: int = 0
+    mana_reduction: FrozenMap | None = None
 
     def __post_init__(self):
         if not isinstance(self.subject,TargetedCostSubject):raise ValueError('Target-dependent spell cost subject must be typed')
         if type(self.generic) is not int or type(self.schema_version) is not int:raise ValueError('Target-dependent cost requires exact integers')
+        if self.schema_version == 7:
+            _validate_colored_self_target_reduction(self)
+            return
+        if self.mana_reduction is not None:
+            raise ValueError('Historical target cost schemas reserve mana_reduction')
         if self.schema_version == 6:
             if (self.subject is not TargetedCostSubject.SOURCE or self.generic != 0
                     or type(self.life) is not int or self.life != 3
@@ -100,6 +106,10 @@ class TargetedSpellCostSpec:
             raise ValueError('Historical target-dependent cost requires a positive fixed generic increase')
 
     def to_dict(self):
+        if self.schema_version == 7:
+            return {'schema_version': 7, 'subject': self.subject.value,
+                'target_schema': thaw_value(self.target_schema),
+                'mana_reduction': thaw_value(self.mana_reduction)}
         if self.schema_version == 6:
             return {"schema_version": 6, "subject": self.subject.value, "life": self.life}
         if self.schema_version == 5:
@@ -117,6 +127,14 @@ class TargetedSpellCostSpec:
     @classmethod
     def from_dict(cls,value):
         if not isinstance(value,Mapping):raise ValueError('Target-dependent spell cost requires an object')
+        if type(value.get('schema_version')) is int and value['schema_version'] == 7:
+            if set(value) != {'schema_version', 'subject', 'target_schema', 'mana_reduction'}:
+                raise ValueError('Colored self-target reductions have a closed schema')
+            if not isinstance(value['target_schema'], Mapping) or not isinstance(value['mana_reduction'], Mapping):
+                raise ValueError('Colored self-target reduction requires closed mappings')
+            return cls(TargetedCostSubject(value['subject']), 0, 7,
+                target_schema=FrozenMap(value['target_schema']),
+                mana_reduction=FrozenMap(value['mana_reduction']))
         if type(value.get("schema_version")) is int and value["schema_version"] == 6:
             if set(value) != {"schema_version", "subject", "life"}:
                 raise ValueError("Targeted life costs have a closed schema")
@@ -139,6 +157,22 @@ class TargetedSpellCostSpec:
         return cls(TargetedCostSubject(value['subject']),value['generic'],version,
             FrozenMap(value['target_schema']) if version in {2,3} and value['target_schema'] is not None else None,
             value['caster_relation'] if version==3 else None)
+
+
+def _validate_colored_self_target_reduction(spec):
+    if (spec.subject is not TargetedCostSubject.SPELL_TARGET or spec.generic != 0 or spec.life != 0
+            or spec.caster_relation is not None or spec.target_subject is not None
+            or spec.spell_predicate is not None or spec.counted_targets is not None
+            or not isinstance(spec.target_schema, FrozenMap)
+            or not isinstance(spec.mana_reduction, FrozenMap) or not spec.mana_reduction):
+        raise ValueError('Colored self-target reduction requires exact target_schema and mana_reduction')
+    allowed_symbols = {'GENERIC', 'W', 'U', 'B', 'R', 'G', 'C'}
+    for k, v in spec.mana_reduction.items():
+        if k not in allowed_symbols or type(v) is not int or v < 1:
+            raise ValueError('Colored self-target reduction map must use positive mana counts')
+    schema = thaw_value(spec.target_schema)
+    if (schema.get('zones'), schema.get('categories')) != (['stack'], ['spell']) or schema.get('count') != 1:
+        raise ValueError('Colored self-target reduction requires one stack spell predicate')
 
 
 def _validate_public_target_cost(spec):
@@ -196,42 +230,64 @@ class TargetedSpellCostSource:
     def life_payment(self, targets):
         return self.spec.life if self.source_ref in targets else 0
 
-    def applies(self,targets):return bool(self.adjustment(targets) or self.life_payment(targets))
+    def applies(self,targets):
+        if self.spec.schema_version == 7:
+            return any(self.matches_target(ref) for ref in set(targets))
+        return bool(self.adjustment(targets) or self.life_payment(targets))
+
+    def mana_reduction_map(self, targets):
+        if self.spec.schema_version == 7 and self.applies(targets):
+            return dict(thaw_value(self.spec.mana_reduction))
+        return {}
 
 
 def validate_targeted_spell_cost_fact(value):
     if not isinstance(value,Mapping):raise ValueError('Target-dependent spell cost fact requires an object')
     version=value.get('schema_version')
     expected = {'schema_version', 'generic', 'sources'}
-    if version in (2, 3, 4):
+    if version in (2, 3, 4, 5):
         expected.add('generic_reduction')
     if version == 4:
         expected.add('life')
-    if (set(value)!=expected or type(version) is not int or version not in (1,2,3,4)
+    if version == 5:
+        expected.add('mana_reduction')
+    if (set(value)!=expected or type(version) is not int or version not in (1,2,3,4,5)
             or type(value['generic']) is not int or value['generic']<0 or not isinstance(value['sources'],(list,tuple))):
         raise ValueError('Target-dependent spell cost fact fields are closed')
-    if version in {2,3,4} and (type(value['generic_reduction']) is not int or value['generic_reduction']<0):raise ValueError('Target-dependent reduction must be nonnegative')
+    if version in {2,3,4,5} and (type(value['generic_reduction']) is not int or value['generic_reduction']<0):raise ValueError('Target-dependent reduction must be nonnegative')
     if version == 4 and (type(value["life"]) is not int or value["life"] <= 0):
         raise ValueError("Target-dependent life payment requires a positive integral cost")
     components=set();total=0;reduction=0
     life = 0
+    mana_total: dict[str, int] = {}
     row_fields = {'component_id', 'source_ref', 'source_identity', 'controller', 'generic'}
     if version == 4:
         row_fields.add('life')
+    if version == 5:
+        row_fields.add('mana_reduction')
     for source in value['sources']:
         if (not isinstance(source,Mapping) or set(source)!=row_fields
                 or any(type(source[key]) is not str or not source[key] for key in ('component_id','source_ref','source_identity','controller'))
                 or type(source['generic']) is not int or source['component_id'] in components
-                or (source['generic'] < 1 if version == 1 else version != 4 and source['generic'] == 0)):
+                or (source['generic'] < 1 if version == 1 else version not in {4, 5} and source['generic'] == 0)):
             raise ValueError('Target-dependent spell cost repeats or loses its captured source')
         if version == 4:
             cost = source["life"]
             if type(cost) is not int or cost not in (0, 3) or bool(cost) == bool(source["generic"]):
                 raise ValueError("A targeted source must contribute its exact mana or life price")
             life += cost
+        if version == 5:
+            mr = source['mana_reduction']
+            if not isinstance(mr, Mapping):
+                raise ValueError('Target-dependent mana_reduction must be a mapping')
+            for mk, mv in mr.items():
+                if mk not in {'GENERIC', 'W', 'U', 'B', 'R', 'G', 'C'} or type(mv) is not int or mv < 1:
+                    raise ValueError('Target-dependent mana_reduction has invalid entry')
+                mana_total[mk] = mana_total.get(mk, 0) + mv
         components.add(source['component_id']);total+=max(0,source['generic']);reduction+=max(0,-source['generic'])
-    if (value['generic'] != total or version in {2, 3, 4} and value['generic_reduction'] != reduction
-            or version == 4 and value['life'] != life):
+    if (value['generic'] != total or version in {2, 3, 4, 5} and value['generic_reduction'] != reduction
+            or version == 4 and value['life'] != life
+            or version == 5 and dict(value['mana_reduction']) != mana_total):
         raise ValueError('Target-dependent spell cost differs from its source total')
     return total
 

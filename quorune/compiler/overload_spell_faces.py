@@ -33,9 +33,21 @@ def residual_overload_keyword_node(*, node_id, line, span, residuals, **unused):
 
 def compile_fixed_overload_face(*, record, face_id, face_name, oracle_text, material_rows,
         effect_template, trusted_mechanics, capability_registry, capability_profile, residuals):
-    if record.layout != 'normal' or record.faces or len(material_rows) != 2:
+    if record.layout != 'normal' or record.faces:
         return None
-    costs = [row for row in material_rows if _COST.fullmatch(row[1]) is not None]
+    from .counter_templates import is_intrinsically_uncounterable_spell
+    uncounterable_rows = [row for row in material_rows if is_intrinsically_uncounterable_spell(row[1])]
+    if len(uncounterable_rows) > 1:
+        return None
+    if uncounterable_rows:
+        if uncounterable_rows[0] is not material_rows[0]:
+            return None
+        pair_rows = material_rows[1:]
+    else:
+        pair_rows = material_rows
+    if len(pair_rows) != 2:
+        return None
+    costs = [row for row in pair_rows if _COST.fullmatch(row[1]) is not None]
     if len(costs) != 1:
         return None
     match = _COST.fullmatch(costs[0][1])
@@ -44,7 +56,7 @@ def compile_fixed_overload_face(*, record, face_id, face_name, oracle_text, mate
     price, complex_symbols = mana_cost_to_vector(match['cost'].upper())
     if complex_symbols:
         return None
-    body = next(row[1] for row in material_rows if row is not costs[0])
+    body = next(row[1] for row in pair_rows if row is not costs[0])
     each_body = overloaded_rules_text(body)
     if each_body == body:
         return None
@@ -64,7 +76,20 @@ def compile_fixed_overload_face(*, record, face_id, face_name, oracle_text, mate
     spec = FixedManaOverloadSpec(f'{face_id}:overload:line:{costs[0][2].line}', price,
         overload_body_fingerprint(variants[0][1], variants[0][2]),
         overload_body_fingerprint(variants[1][1], variants[1][2]))
-    return paired_spell_face(kind=SpellTextVariantKind.OVERLOAD, face_id=face_id, face_name=face_name,
-        oracle_text=oracle_text, material_rows=material_rows, variants=variants, spec=spec,
+    face = paired_spell_face(kind=SpellTextVariantKind.OVERLOAD, face_id=face_id, face_name=face_name,
+        oracle_text=oracle_text, material_rows=pair_rows, variants=variants, spec=spec,
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, residuals=residuals)
+    if face is None or not uncounterable_rows:
+        return face
+    from dataclasses import replace
+    from .intrinsic_counter_nodes import intrinsic_counter_prohibition_node
+    raw_line, mat_line, u_span = uncounterable_rows[0]
+    u_node = intrinsic_counter_prohibition_node(
+        node_id=f'{face_id}:n{u_span.line}', line=raw_line, material_line=mat_line, span=u_span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if u_node is None:
+        return None
+    return replace(face, nodes=(u_node, *face.nodes))

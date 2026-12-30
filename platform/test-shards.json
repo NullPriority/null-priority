@@ -4491,7 +4491,8 @@
       "test_wild_ricochet",
       "test_windswift_slice",
       "test_wizard_conditional_cast_modes",
-      "test_zone_general_rules"
+      "test_zone_general_rules",
+      "tests.test_counter_spell_variants_e2e"
     ],
     "functional-10": [
       "test_a290_2_test_battlefield_departure_phase_hold",

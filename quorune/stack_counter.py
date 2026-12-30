@@ -113,6 +113,59 @@ def other_controller_ability_counter_runtime_dependencies(program):
     raise ValueError("The other-controller ability counter requires one exact target and mandatory result")
 
 
+_OTHER_CONTROLLER_SPELL_SCHEMA = {
+    "zones": ["stack"], "categories": ["spell"], "count": 1,
+    "source_exclusion": True, "controller_relation": "opponent",
+}
+COUNTER_OPPONENT_SPELLS_OPERATION = "counter_opponent_spells"
+
+
+def other_controller_spell_counter_schema():
+    return dict(_OTHER_CONTROLLER_SPELL_SCHEMA)
+
+
+def other_controller_spell_counter_capabilities(effect, target_schema):
+    if (not isinstance(target_schema, Mapping) or target_schema.get("controller_relation") != "opponent"
+            or type(target_schema.get("count")) is not int or target_schema.get("source_exclusion") is not True
+            or thaw_value(FrozenMap(target_schema)) != _OTHER_CONTROLLER_SPELL_SCHEMA
+            or not isinstance(effect, Mapping) or dict(effect) != _OTHER_CONTROLLER_ABILITY_COUNTER):
+        return ()
+    return _OTHER_CONTROLLER_ABILITY_CAPABILITIES
+
+
+def other_controller_spell_counter_runtime_dependencies(program):
+    schema = program.target_schema
+    if (not isinstance(schema, Mapping) or schema.get("categories") != ["spell"]
+            or schema.get("controller_relation") != "opponent"
+            or not any(effect.get("op") in _OTHER_CONTROLLER_COUNTER_OPERATIONS for effect in program.effects)):
+        return ()
+    if len(program.effects) == 1:
+        required = other_controller_spell_counter_capabilities(program.effects[0], schema)
+        if required:
+            return required
+    raise ValueError("The other-controller spell counter requires one exact target and mandatory result")
+
+
+def apply_counter_opponent_spells(host, effect, *, actor, operation, reason):
+    """Counter every live spell/spell_copy on the stack not controlled by ``actor``."""
+    del effect, operation
+    countered = []
+    for item in list(getattr(host.state, "stack", ())):
+        if getattr(item, "kind", None) not in {"spell", "spell_copy"}:
+            continue
+        if (getattr(item, "context", None) or {}).get("currently_resolving") is True:
+            continue
+        if getattr(item, "controller", None) == actor:
+            continue
+        if stack_item_can_be_countered(host, item):
+            counter_stack_item(host, item.ref, reason=reason, source_controller=actor)
+            countered.append(item.ref)
+        else:
+            host._log(actor, "stack.counter.failed", f"{item.ref} cannot be countered.",
+                      {"stack_ref": item.ref, "reason": reason}, importance=1)
+    return countered
+
+
 def _validate_no_mana_spent_counter(effect):
     if (
         not isinstance(effect, Mapping) or effect != _NO_MANA_SPENT_COUNTER

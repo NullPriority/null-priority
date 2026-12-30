@@ -217,6 +217,38 @@ def _budgeted_hand_graveyard_cast(text):
     return "two-spell-six-value-hand-graveyard-cast-v1", (effect(),), None, (MECHANIC,)
 
 
+def _other_controller_spell_counter_effect_template(text, *, source_is_permanent=None):
+    from types import SimpleNamespace
+    from . import regex_working_set as re
+    from ..stack_counter import other_controller_spell_counter_schema
+    del source_is_permanent
+    if re.fullmatch(r"Counter target spell you don['\u2019]t control\.?", text.strip(), re.I) is None:
+        return None
+    result = (
+        "counter-target-opponent-spell-v1",
+        ({"op": "counter_stack_target", "stack": "$target.0"},),
+        other_controller_spell_counter_schema(),
+        ("counter", "cr-115-targets"),
+    )
+    return SimpleNamespace(compiled=lambda: result)
+
+
+def _counter_opponent_spells_effect_template(text, *, source_is_permanent=None):
+    from types import SimpleNamespace
+    from . import regex_working_set as re
+    from ..stack_counter import COUNTER_OPPONENT_SPELLS_OPERATION
+    del source_is_permanent
+    if re.fullmatch(r"Counter each spell you don['\u2019]t control\.?", text.strip(), re.I) is None:
+        return None
+    result = (
+        "counter-each-opponent-spell-v1",
+        ({"op": COUNTER_OPPONENT_SPELLS_OPERATION, "schema_version": 1, "player": "$controller"},),
+        None,
+        ("counter",),
+    )
+    return SimpleNamespace(compiled=lambda: result)
+
+
 _DIRECT_RESOLUTION_EFFECT_COMPILERS = (
     fixed_draw_hand_putback_template,
     hand_library_redraw_template,
@@ -231,6 +263,8 @@ _DIRECT_RESOLUTION_EFFECT_COMPILERS = (
     targeted_own_graveyard_return_to_hand_effect_template,
     targeted_public_graveyard_return_to_hand_effect_template,
     other_controller_ability_counter_effect_template,
+    _other_controller_spell_counter_effect_template,
+    _counter_opponent_spells_effect_template,
     targeted_counter_effect_template,
     spell_targeting_counter_effect_template,
     targeted_controller_payment_template,

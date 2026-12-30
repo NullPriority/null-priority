@@ -332,6 +332,7 @@ def _zone_move_counter_and_return_resolvers():
         announced_x_counter_runtime_dependencies, controller_poisoned_counter_runtime_dependencies,
         creature_count_counter_runtime_dependencies, greatest_permanent_mv_counter_runtime_dependencies,
         no_mana_spent_counter_runtime_dependencies, other_controller_ability_counter_runtime_dependencies,
+        other_controller_spell_counter_runtime_dependencies,
         shared_creature_color_counter_runtime_dependencies,
     )
     from ..rules.aggregated_arrival_counters import matching_arrival_counter_program_dependencies
@@ -436,6 +437,7 @@ def _zone_move_counter_and_return_resolvers():
         (event_counter_threshold_program_dependencies, 'event_counter_threshold'),
         (matching_arrival_counter_program_dependencies, 'matching_arrival_counter'),
         (other_controller_ability_counter_runtime_dependencies, 'other_controller_ability_counter'),
+        (other_controller_spell_counter_runtime_dependencies, 'other_controller_spell_counter'),
         (no_mana_spent_counter_runtime_dependencies, 'no_mana_spent_counter'),
         (announced_x_counter_runtime_dependencies, 'announced_x_counter'),
         (creature_count_counter_runtime_dependencies, 'creature_count_counter'),

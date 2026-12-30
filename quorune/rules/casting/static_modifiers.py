@@ -124,6 +124,16 @@ def apply_static_reductions(
             applied=min(option['requirements']['GENERIC'],reduction)
             option['requirements']['GENERIC']-=applied
             option.setdefault('cost_reductions',[]).append({'kind':'self_target','count':applied})
+        applied_target_mana: dict[str, int] = {}
+        for key, amount in sorted(target_cost.get('mana_reduction', {}).items()):
+            applied = min(int(option['requirements'].get(key, 0)), amount)
+            if applied:
+                option['requirements'][key] -= applied
+                applied_target_mana[key] = applied
+        if applied_target_mana:
+            option.setdefault('cost_reductions', []).append(
+                {'kind': 'self_target', 'reduction': applied_target_mana}
+            )
     if fixed_reduction:
         applied = min(
             int(option["requirements"]["GENERIC"]),
