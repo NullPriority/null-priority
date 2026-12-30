@@ -156,7 +156,7 @@ impl AcceptedReplacementChoices {
         for selected in &self.0 {
             require_nonzero_event(
                 selected.application.event.root,
-                "replacement history repeats an exact application",
+                "replacement history contains a zero event ID",
             )?;
             if !applied.insert(selected.application.clone()) {
                 return Err(EventError::Invalid(
@@ -285,55 +285,88 @@ pub fn next_offer(
     Ok(Some(ReplacementOffer { actor, choices }))
 }
 
-/// Typed resume tags for non-damage/non-zone `replacement.order` continuations.
-/// Keeps APNAP and CR 616 ordering uniform across every blocked resume family
-/// with explicit validation instead of silent fallbacks.
+/// Typed resume tags for all `replacement.order` continuations.
+/// Mirrors `quorune/replacement/replay.py` so APNAP and CR 616.1 ordering
+/// stay uniform across every blocked resume shape with fail-closed validation.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplacementResumeKind {
+    CombatDamage,
     CombatTokenAftermath,
     ConditionalReturn,
     DrawDiscardOrMill,
     DrawDredgeMill,
     DrawLibraryChoiceMove,
     FaceUpCopy,
+    LandEntry,
+    ManaPayment,
     OpeningHandEntry,
     PriorityActionCost,
+    ResolvingEntry,
     ScheduledDrawResult,
+    Semantic,
+    SemanticCounterCompletion,
+    SemanticIntentCompletion,
+    SemanticPreparation,
     SpecialDiscard,
+    StateBasedDestruction,
+    StateBasedZoneChange,
     TurnBoundarySkip,
+    TurnCounterAction,
     TurnStartSkip,
 }
 
 impl ReplacementResumeKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 23] = [
+        Self::CombatDamage,
         Self::CombatTokenAftermath,
         Self::ConditionalReturn,
         Self::DrawDiscardOrMill,
         Self::DrawDredgeMill,
         Self::DrawLibraryChoiceMove,
         Self::FaceUpCopy,
+        Self::LandEntry,
+        Self::ManaPayment,
         Self::OpeningHandEntry,
         Self::PriorityActionCost,
+        Self::ResolvingEntry,
         Self::ScheduledDrawResult,
+        Self::Semantic,
+        Self::SemanticCounterCompletion,
+        Self::SemanticIntentCompletion,
+        Self::SemanticPreparation,
         Self::SpecialDiscard,
+        Self::StateBasedDestruction,
+        Self::StateBasedZoneChange,
         Self::TurnBoundarySkip,
+        Self::TurnCounterAction,
         Self::TurnStartSkip,
     ];
 
     pub fn tag(self) -> &'static str {
         match self {
+            Self::CombatDamage => "combat_damage",
             Self::CombatTokenAftermath => "combat_token_aftermath",
             Self::ConditionalReturn => "conditional_return",
             Self::DrawDiscardOrMill => "draw_discard_or_mill",
             Self::DrawDredgeMill => "draw_dredge_mill",
             Self::DrawLibraryChoiceMove => "draw_library_choice_move",
             Self::FaceUpCopy => "face_up_copy",
+            Self::LandEntry => "land_entry",
+            Self::ManaPayment => "mana_payment",
             Self::OpeningHandEntry => "opening_hand_entry",
             Self::PriorityActionCost => "priority_action_cost",
+            Self::ResolvingEntry => "resolving_entry",
             Self::ScheduledDrawResult => "scheduled_draw_result",
+            Self::Semantic => "semantic",
+            Self::SemanticCounterCompletion => "semantic_counter_completion",
+            Self::SemanticIntentCompletion => "semantic_intent_completion",
+            Self::SemanticPreparation => "semantic_preparation",
             Self::SpecialDiscard => "special_discard",
+            Self::StateBasedDestruction => "state_based_destruction",
+            Self::StateBasedZoneChange => "state_based_zone_change",
             Self::TurnBoundarySkip => "turn_boundary_skip",
+            Self::TurnCounterAction => "turn_counter_action",
             Self::TurnStartSkip => "turn_start_skip",
         }
     }
@@ -361,6 +394,57 @@ impl ReplacementResumeKind {
         matches!(self, Self::TurnBoundarySkip | Self::TurnStartSkip)
     }
 
+    pub fn is_entry_resume(self) -> bool {
+        matches!(
+            self,
+            Self::CombatTokenAftermath
+                | Self::ConditionalReturn
+                | Self::FaceUpCopy
+                | Self::LandEntry
+                | Self::OpeningHandEntry
+                | Self::ResolvingEntry
+                | Self::Semantic
+                | Self::SemanticIntentCompletion
+                | Self::SemanticPreparation
+                | Self::StateBasedZoneChange
+        )
+    }
+
+    pub fn is_semantic_resume(self) -> bool {
+        matches!(
+            self,
+            Self::Semantic
+                | Self::SemanticCounterCompletion
+                | Self::SemanticIntentCompletion
+                | Self::SemanticPreparation
+        )
+    }
+
+    pub fn is_state_based_resume(self) -> bool {
+        matches!(
+            self,
+            Self::StateBasedDestruction | Self::StateBasedZoneChange
+        )
+    }
+
+    pub fn is_damage_resume(self) -> bool {
+        matches!(self, Self::CombatDamage | Self::CombatTokenAftermath)
+    }
+
+    pub fn allows_damage_proposal_ids(self) -> bool {
+        matches!(
+            self,
+            Self::Semantic | Self::CombatDamage | Self::ManaPayment
+        )
+    }
+
+    pub fn allows_completed_choice(self) -> bool {
+        matches!(
+            self,
+            Self::SemanticIntentCompletion | Self::ConditionalReturn
+        )
+    }
+
     /// CR 616 classes allowed for this resume kind. Entry-specific classes
     /// (`EntersControl`, `EntersCopy`, `EntersBackFace`) are rejected on
     /// non-entry events so ordering never silently falls back.
@@ -376,19 +460,10 @@ impl ReplacementResumeKind {
             ReplacementClass::SelfReplacement,
             ReplacementClass::Other,
         ];
-        match self {
-            Self::CombatTokenAftermath
-            | Self::ConditionalReturn
-            | Self::FaceUpCopy
-            | Self::OpeningHandEntry => ENTRY_CLASSES,
-            Self::DrawDiscardOrMill
-            | Self::DrawDredgeMill
-            | Self::DrawLibraryChoiceMove
-            | Self::PriorityActionCost
-            | Self::ScheduledDrawResult
-            | Self::SpecialDiscard
-            | Self::TurnBoundarySkip
-            | Self::TurnStartSkip => GENERAL_CLASSES,
+        if self.is_entry_resume() {
+            ENTRY_CLASSES
+        } else {
+            GENERAL_CLASSES
         }
     }
 }
@@ -428,6 +503,13 @@ impl ReplacementResumeTarget {
         apnap: &[SeatId],
     ) -> Result<Option<ReplacementOffer>, EventError> {
         validate_resume_candidates(self.kind, self.root_event, candidates)?;
+        for selected in self.accepted.selections() {
+            if selected.application.event.root != self.root_event {
+                return Err(EventError::Invalid(
+                    "replacement resume history belongs to another root event",
+                ));
+            }
+        }
         let applied = self.accepted.applied()?;
         let offer = next_offer(candidates.iter().cloned(), apnap, &applied)?;
         if let Some(current) = &offer
@@ -440,18 +522,65 @@ impl ReplacementResumeTarget {
         Ok(offer)
     }
 
+    pub fn validate_selection(&self, selection: &Selection) -> Result<(), EventError> {
+        if selection.actor != self.actor
+            || selection.application.event.root != self.root_event
+        {
+            return Err(EventError::Invalid(
+                "replacement resume selection belongs to another root event or actor",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn accept_and_advance(
         &mut self,
         offer: &ReplacementOffer,
         selected: Selection,
     ) -> Result<(), EventError> {
-        if offer.actor != self.actor || selected.application.event.root != self.root_event {
+        if offer.actor != self.actor {
             return Err(EventError::Invalid(
                 "replacement resume selection belongs to another root event or actor",
             ));
         }
+        self.validate_selection(&selected)?;
         self.accepted.accept(offer, selected)
     }
+}
+
+/// Orders distinct applicable events by affected-player APNAP order (CR 616.1),
+/// breaking ties by exact `EventPath`. Rejects conflicting affected seats on
+/// the same rewritten event.
+pub fn order_affected_events(
+    candidates: impl IntoIterator<Item = Candidate>,
+    apnap: &[SeatId],
+) -> Result<Vec<EventPath>, EventError> {
+    let ranks = apnap_ranks(apnap, "replacement APNAP order repeats a seat")?;
+    let mut actors = BTreeMap::<EventPath, SeatId>::new();
+    for candidate in candidates {
+        require_nonzero_event(
+            candidate.application.event.root,
+            "replacement has no live affected event or seat",
+        )?;
+        if !ranks.contains_key(&candidate.affected) {
+            return Err(EventError::Invalid(
+                "replacement has no live affected event or seat",
+            ));
+        }
+        if let Some(&prior) = actors.get(&candidate.application.event)
+            && prior != candidate.affected
+        {
+            return Err(EventError::Invalid(
+                "one rewritten event has conflicting affected seats",
+            ));
+        }
+        actors.insert(candidate.application.event, candidate.affected);
+    }
+    let mut ordered: Vec<_> = actors.into_iter().collect();
+    ordered.sort_by(|(left_path, left_actor), (right_path, right_actor)| {
+        (ranks[left_actor], left_path).cmp(&(ranks[right_actor], right_path))
+    });
+    Ok(ordered.into_iter().map(|(path, _)| path).collect())
 }
 
 /// Rejects candidates targeting a different root event or using a CR 616 class
@@ -518,13 +647,33 @@ mod tests {
 
     #[test]
     fn resume_kind_tags_roundtrip_and_reject_unknown() {
+        let mut seen = BTreeSet::new();
         for kind in ReplacementResumeKind::ALL {
+            assert!(seen.insert(kind.tag()));
             assert_eq!(ReplacementResumeKind::from_tag(kind.tag()).unwrap(), kind);
         }
+        assert_eq!(seen.len(), ReplacementResumeKind::ALL.len());
         assert!(ReplacementResumeKind::from_tag("unregistered_resume").is_err());
         assert!(ReplacementResumeKind::DrawDredgeMill.is_draw_resume());
         assert!(ReplacementResumeKind::TurnStartSkip.is_turn_skip_resume());
+        assert!(ReplacementResumeKind::StateBasedZoneChange.is_state_based_resume());
+        assert!(ReplacementResumeKind::StateBasedZoneChange.is_entry_resume());
+        assert!(!ReplacementResumeKind::StateBasedDestruction.is_entry_resume());
+        assert!(ReplacementResumeKind::SemanticIntentCompletion.allows_completed_choice());
+        assert!(ReplacementResumeKind::ManaPayment.allows_damage_proposal_ids());
+        assert!(ReplacementResumeKind::CombatDamage.is_damage_resume());
         assert!(!ReplacementResumeKind::FaceUpCopy.is_draw_resume());
+        assert_eq!(
+            order_affected_events(
+                [candidate(50, vec![], SeatId(1), 1), candidate(51, vec![], SeatId(0), 2)],
+                &[SeatId(0), SeatId(1)],
+            )
+            .unwrap(),
+            vec![
+                EventPath { root: EventId(51), members: vec![] },
+                EventPath { root: EventId(50), members: vec![] },
+            ]
+        );
     }
 
     #[test]
@@ -685,5 +834,40 @@ mod tests {
             earlier.forced().unwrap().application,
             self_replacement.application
         );
+    }
+
+    #[test]
+    fn cr616_classes_order_strictly_before_apnap_and_rule_tiebreaks() {
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let ordered_classes = [
+            ReplacementClass::SelfReplacement,
+            ReplacementClass::EntersControl,
+            ReplacementClass::EntersCopy,
+            ReplacementClass::EntersBackFace,
+            ReplacementClass::Other,
+        ];
+        for pair in ordered_classes.windows(2) {
+            let earlier = Candidate {
+                class: pair[0],
+                ..candidate(30, vec![], a, 99)
+            };
+            let later = Candidate {
+                class: pair[1],
+                ..candidate(30, vec![], a, 1)
+            };
+            let offer = next_offer([later, earlier.clone()], &[a, b], &BTreeSet::new())
+                .unwrap()
+                .unwrap();
+            assert_eq!(offer.forced().unwrap().application, earlier.application);
+        }
+
+        // Across distinct events in the same class, APNAP decides who chooses first.
+        let seat_b = candidate(40, vec![], b, 1);
+        let seat_a = candidate(41, vec![], a, 2);
+        let offer = next_offer([seat_b, seat_a.clone()], &[a, b], &BTreeSet::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(offer.actor, a);
+        assert_eq!(offer.forced().unwrap().application, seat_a.application);
     }
 }

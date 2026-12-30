@@ -507,6 +507,37 @@ impl Policy {
                 Action::Choose if slot.id == "battle_protector" => {
                     self.battle_protector(view, slot)
                 }
+                Action::Choose if slot.id == "soulbond_partner" => {
+                    self.soulbond_partner(view, slot)
+                }
+                Action::Choose if slot.id == "selection_cards" => {
+                    selection_cards_fallback(view, self.seat, slot)
+                }
+                Action::Choose if slot.id == "entry_color" || slot.id == "effect_mana_color" => {
+                    continuations::entry_color(view, self.seat, slot)
+                        .or_else(|| slot.options.first().cloned())
+                        .into_iter()
+                        .collect()
+                }
+                Action::Choose if slot.id == "entry_life" => option(slot, "enter_tapped")
+                    .or_else(|| forced_value(slot))
+                    .or_else(|| slot.options.first().cloned())
+                    .into_iter()
+                    .collect(),
+                Action::Choose if slot.id == "resolution_payment" => option(slot, "decline")
+                    .or_else(|| forced_value(slot))
+                    .into_iter()
+                    .collect(),
+                _ if slot.id == "mode" => slot
+                    .options
+                    .iter()
+                    .take(usize::from(slot.min))
+                    .cloned()
+                    .collect(),
+                Action::Activate { .. } if slot.id == "price_option" => forced_value(slot)
+                    .or_else(|| slot.options.first().cloned())
+                    .into_iter()
+                    .collect(),
                 Action::Choose if self.version != PolicyVersion::V1 && slot.id == "replacement" => {
                     vec![replacement_choice(slot)?]
                 }
@@ -521,6 +552,12 @@ impl Policy {
                         self.needs_factorized_advice(),
                     )?
                 }
+                Action::ChooseTriggerTargets { .. }
+                    if self.needs_action_advice()
+                        && choices::is_grouped_or_modal_target_slot(slot) =>
+                {
+                    choices::distinct_target_options(slot, usize::from(slot.min), &BTreeSet::new())
+                }
                 _ if self.needs_action_advice() && choices::is_mana_output(slot) => {
                     choices::mana_output(view, self.seat, slot)
                 }
@@ -530,10 +567,12 @@ impl Policy {
                 Action::Choose if self.needs_action_advice() && slot.id == "trigger_order" => {
                     choices::trigger_order(slot)?
                 }
-                Action::Choose if self.needs_tactical_advice() && slot.id == "optional_effect" => {
+                Action::Choose
+                    if self.version != PolicyVersion::V1 && slot.id == "optional_effect" =>
+                {
                     vec![choices::optional_effect(view, self.seat, offer, slot)?]
                 }
-                _ if self.needs_tactical_advice() && choices::is_cost_object(slot) => {
+                _ if slot.id.starts_with("cost_") || choices::is_cost_object(slot) => {
                     choices::cost_objects(view, self.seat, slot)?
                 }
                 Action::Cast { .. } if slot.id.starts_with("target_") => slot
@@ -552,14 +591,16 @@ impl Policy {
                     }
                 }
                 Action::Keep | Action::Choose
-                    if matches!(slot.id.as_str(), "bottom" | "discard" | "order") =>
+                    if matches!(slot.id.as_str(), "bottom" | "discard") =>
                 {
-                    slot.options
-                        .iter()
-                        .take(usize::from(slot.min))
-                        .cloned()
-                        .collect()
+                    lowest_value_options(view, self.seat, slot, usize::from(slot.min))
                 }
+                Action::Keep | Action::Choose if slot.id == "order" => slot
+                    .options
+                    .iter()
+                    .take(usize::from(slot.min))
+                    .cloned()
+                    .collect(),
                 _ if slot.min == 0 => Vec::new(),
                 _ => forced_value(slot).into_iter().collect(),
             };
@@ -611,24 +652,84 @@ impl Policy {
             })
             .min_by_key(|(key, _)| *key)
             .map(|(_, choice)| choice.clone())
+            .or_else(|| {
+                slot.options
+                    .iter()
+                    .find(|option| choice_player(option).is_some_and(|seat| seat != self.seat))
+                    .cloned()
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn soulbond_partner(&self, view: &Observation, slot: &ChoiceSlot) -> Vec<ChoiceValue> {
+        if slot.min != 1 || slot.max != 1 {
+            return Vec::new();
+        }
+        slot.options
+            .iter()
+            .filter_map(|value| {
+                let object = choice_object(value)?;
+                let card = battlefield_card(view, object)
+                    .filter(|card| card.controller == self.seat)?;
+                Some(((priority::card_value(card), !card.tapped), value))
+            })
+            .max_by_key(|(score, _)| *score)
+            .map(|(_, choice)| choice.clone())
+            .or_else(|| option(slot, "decline"))
+            .or_else(|| forced_value(slot))
             .into_iter()
             .collect()
     }
 
     fn attack(&self, view: &Observation, slot: &ChoiceSlot) -> Vec<ChoiceValue> {
         let source = declaration_source(view, self.seat, slot);
-        if source.is_some_and(|card| card.power.unwrap_or(0) <= 0) {
+        if slot.min == 0 && source.is_some_and(|card| card.power.unwrap_or(0) <= 0) {
             return Vec::new();
         }
         // Prefer a thinner public defense. An aggressive baseline attacks with each
         // creature when possible, so mirror matches do not depend on a wall clock.
-        slot.options
+        let player_aim = slot
+            .options
             .iter()
             .filter_map(|option| {
                 let seat = choice_player(option)?;
                 Some((opponent_defense_key(view, seat)?, option))
             })
             .min_by_key(|(score, _)| *score)
+            .map(|(_, choice)| choice.clone());
+        if let Some(choice) = player_aim {
+            return vec![choice];
+        }
+        if slot.min == 0 {
+            return Vec::new();
+        }
+        // Mandatory attack whose only legal aims are battles, planeswalkers, or
+        // dual-role `aim:<id>:<incarnation>:<role>` options.
+        slot.options
+            .iter()
+            .filter_map(|option| {
+                let (object, is_battle) = match option {
+                    ChoiceValue::Option { id } => {
+                        let (object, kind) = super::combat::parse_attack_aim_option_id(id)?;
+                        (
+                            object,
+                            matches!(kind, super::combat::AttackedPermanentKind::Battle),
+                        )
+                    }
+                    ChoiceValue::Target {
+                        target: Target::Object { object },
+                    } => {
+                        let is_battle = battlefield_card(view, *object)
+                            .is_some_and(|card| card.card_types.contains(&CardType::Battle));
+                        (*object, is_battle)
+                    }
+                    _ => return None,
+                };
+                let value = battlefield_card(view, object).map_or(0, priority::card_value);
+                Some(((i32::from(is_battle), value), option))
+            })
+            .max_by_key(|(score, _)| *score)
             .map(|(_, choice)| choice.clone())
             .into_iter()
             .collect()
@@ -808,6 +909,75 @@ fn replacement_choice(slot: &ChoiceSlot) -> Option<ChoiceValue> {
         .flatten()
 }
 
+fn selection_cards_fallback(view: &Observation, seat: SeatId, slot: &ChoiceSlot) -> Vec<ChoiceValue> {
+    let min = usize::from(slot.min);
+    if min == 0 {
+        // Optional `selection_cards` without private advice covers controlled
+        // attachment moves (e.g. Ardenn). Leaving attachments in place avoids
+        // shifting equipment/auras onto an uninspected recipient.
+        return Vec::new();
+    }
+    let mut ranked: Vec<_> = slot
+        .options
+        .iter()
+        .map(|value| {
+            let score = choice_object(value)
+                .and_then(|object| view.visible_card(object))
+                .map_or(0, |card| {
+                    if card.controller == seat {
+                        priority::card_value(card)
+                    } else {
+                        -priority::card_value(card)
+                    }
+                });
+            (score, value)
+        })
+        .collect();
+    ranked.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    let mut distinct = BTreeSet::new();
+    ranked
+        .into_iter()
+        .filter(|(_, value)| {
+            choice_object(value).map_or(true, |object| distinct.insert(object))
+        })
+        .take(min)
+        .map(|(_, value)| value.clone())
+        .collect()
+}
+
+fn lowest_value_options(
+    view: &Observation,
+    seat: SeatId,
+    slot: &ChoiceSlot,
+    count: usize,
+) -> Vec<ChoiceValue> {
+    let board_lands = view
+        .player(seat)
+        .map_or(0, |player| land_count(&player.battlefield));
+    let mut ranked: Vec<_> = slot
+        .options
+        .iter()
+        .map(|value| {
+            let score = choice_object(value)
+                .and_then(|object| view.visible_card(object))
+                .map_or(0, |card| {
+                    if card.card_types.contains(&CardType::Land) {
+                        if board_lands >= 4 { -5 } else { 10 }
+                    } else {
+                        priority::card_value(card)
+                    }
+                });
+            (score, value)
+        })
+        .collect();
+    ranked.sort_by_key(|(score, _)| *score);
+    ranked
+        .into_iter()
+        .take(count)
+        .map(|(_, value)| value.clone())
+        .collect()
+}
+
 fn battlefield_card(view: &Observation, object: ObjectRef) -> Option<&CardView> {
     view.players
         .iter()
@@ -972,6 +1142,409 @@ mod tests {
         assert_eq!(
             Policy::new(opponent, 17).choose(&before),
             Err(PolicyStop::WrongViewer)
+        );
+    }
+
+    #[test]
+    fn handles_soulbond_selection_cards_entry_payment_modal_cost_discard_and_aim() {
+        let seat = SeatId(0);
+        let opponent = SeatId(1);
+        let plains = fixture_land(0, "Plains", ManaColor::White);
+        let forest = fixture_land(1, "Forest", ManaColor::Green);
+        let fixture = Fixture {
+            game_id: "policy-decision-shapes".into(),
+            seed: 23,
+            first_player: seat,
+            config: GameConfig::default(),
+            players: ["first", "second"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 20,
+                })
+                .collect(),
+            cards: vec![
+                FixtureCard {
+                    definition: plains.id.clone(),
+                    owner: seat,
+                    controller: seat,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: forest.id.clone(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        };
+        let catalog = Arc::new(fixture_catalog(vec![plains, forest]).unwrap());
+        let game = Game::from_checked_fixture(catalog, fixture).unwrap();
+        let mut view = game.observe(Viewer::Seat(seat)).unwrap();
+        let template = view.players[0].hand[0].clone();
+
+        let make_card = |id: u64, controller: SeatId, power: i32, toughness: i32, tapped: bool, card_types: Vec<CardType>| {
+            let mut card = template.clone();
+            card.reference = ObjectRef {
+                id: crate::game::state::ObjectId(id),
+                incarnation: 1,
+            };
+            card.owner = controller;
+            card.controller = controller;
+            card.power = Some(power);
+            card.toughness = Some(toughness);
+            card.tapped = tapped;
+            card.card_types = card_types;
+            card.keywords = Vec::new();
+            card.colors = vec![ManaColor::White];
+            card
+        };
+
+        let weak = make_card(10, seat, 1, 1, false, vec![CardType::Creature]);
+        let strong = make_card(11, seat, 4, 4, false, vec![CardType::Creature]);
+        let battle = make_card(12, opponent, 0, 3, false, vec![CardType::Battle]);
+        view.players[0].battlefield = vec![weak.clone(), strong.clone()];
+        view.players[1].battlefield = vec![battle.clone()];
+        view.players[0].hand = vec![weak.clone(), strong.clone()];
+
+        let policy = Policy::with_version(seat, 23, PolicyVersion::V6);
+
+        // Soulbond prefers highest-value friendly creature, then declines if none.
+        let soulbond_slot = ChoiceSlot {
+            id: "soulbond_partner".into(),
+            min: 1,
+            max: 1,
+            options: vec![
+                ChoiceValue::Target {
+                    target: Target::Object {
+                        object: weak.reference,
+                    },
+                },
+                ChoiceValue::Target {
+                    target: Target::Object {
+                        object: strong.reference,
+                    },
+                },
+                ChoiceValue::Option {
+                    id: "decline".into(),
+                },
+            ],
+        };
+        assert_eq!(
+            policy.soulbond_partner(&view, &soulbond_slot),
+            vec![soulbond_slot.options[1].clone()]
+        );
+        let decline_only = ChoiceSlot {
+            id: "soulbond_partner".into(),
+            min: 1,
+            max: 1,
+            options: vec![ChoiceValue::Option {
+                id: "decline".into(),
+            }],
+        };
+        assert_eq!(
+            policy.soulbond_partner(&view, &decline_only),
+            vec![ChoiceValue::Option {
+                id: "decline".into(),
+            }]
+        );
+
+        // Controlled attachment set (min=0) leaves attachments untouched;
+        // mandatory selection_cards (min=1) chooses the highest-value friendly target.
+        let optional_attach = ChoiceSlot {
+            id: "selection_cards".into(),
+            min: 0,
+            max: 2,
+            options: vec![ChoiceValue::Target {
+                target: Target::Object {
+                    object: weak.reference,
+                },
+            }],
+        };
+        assert!(selection_cards_fallback(&view, seat, &optional_attach).is_empty());
+        let mandatory_aura = ChoiceSlot {
+            id: "selection_cards".into(),
+            min: 1,
+            max: 1,
+            options: vec![
+                ChoiceValue::Target {
+                    target: Target::Object {
+                        object: weak.reference,
+                    },
+                },
+                ChoiceValue::Target {
+                    target: Target::Object {
+                        object: strong.reference,
+                    },
+                },
+            ],
+        };
+        assert_eq!(
+            selection_cards_fallback(&view, seat, &mandatory_aura),
+            vec![mandatory_aura.options[1].clone()]
+        );
+
+        // Discard/bottom choose the lowest-value visible card.
+        let discard_slot = ChoiceSlot {
+            id: "discard".into(),
+            min: 1,
+            max: 1,
+            options: vec![
+                ChoiceValue::Target {
+                    target: Target::Object {
+                        object: strong.reference,
+                    },
+                },
+                ChoiceValue::Target {
+                    target: Target::Object {
+                        object: weak.reference,
+                    },
+                },
+            ],
+        };
+        assert_eq!(
+            lowest_value_options(&view, seat, &discard_slot, 1),
+            vec![discard_slot.options[1].clone()]
+        );
+
+        // Mandatory dual-role attack aim selects the battle role instead of stalling.
+        let aim_pw = super::super::combat::attack_aim_option_id(
+            battle.reference,
+            super::super::combat::AttackedPermanentKind::Planeswalker,
+        );
+        let aim_battle = super::super::combat::attack_aim_option_id(
+            battle.reference,
+            super::super::combat::AttackedPermanentKind::Battle,
+        );
+        let attack_slot = ChoiceSlot {
+            id: super::super::combat::declaration_slot_id(weak.reference),
+            min: 1,
+            max: 1,
+            options: vec![
+                ChoiceValue::Option { id: aim_pw },
+                ChoiceValue::Option {
+                    id: aim_battle.clone(),
+                },
+            ],
+        };
+        assert_eq!(
+            policy.attack(&view, &attack_slot),
+            vec![ChoiceValue::Option { id: aim_battle }]
+        );
+
+        // Entry color, entry life, resolution_payment, mode_count > 1, and cost_<k>
+        // all resolve deterministically via Policy::selection.
+        let v1_1 = Policy::with_version(seat, 23, PolicyVersion::V1_1);
+        let choose_offer = |id: u32, slot: ChoiceSlot| Offer {
+            id: super::super::wire::OfferId(id),
+            action: Action::Choose,
+            choices: vec![slot],
+        };
+        let entry_color_offer = choose_offer(
+            1,
+            ChoiceSlot {
+                id: "entry_color".into(),
+                min: 1,
+                max: 1,
+                options: vec![
+                    ChoiceValue::Option { id: "U".into() },
+                    ChoiceValue::Option { id: "W".into() },
+                ],
+            },
+        );
+        assert_eq!(
+            v1_1.selection(&view, &entry_color_offer)
+                .unwrap()
+                .choices[0]
+                .values,
+            vec![ChoiceValue::Option { id: "W".into() }]
+        );
+        let entry_life_offer = choose_offer(
+            2,
+            ChoiceSlot {
+                id: "entry_life".into(),
+                min: 1,
+                max: 1,
+                options: vec![
+                    ChoiceValue::Option {
+                        id: "pay_life".into(),
+                    },
+                    ChoiceValue::Option {
+                        id: "enter_tapped".into(),
+                    },
+                ],
+            },
+        );
+        assert_eq!(
+            v1_1.selection(&view, &entry_life_offer)
+                .unwrap()
+                .choices[0]
+                .values,
+            vec![ChoiceValue::Option {
+                id: "enter_tapped".into(),
+            }]
+        );
+        let payment_offer = choose_offer(
+            3,
+            ChoiceSlot {
+                id: "resolution_payment".into(),
+                min: 1,
+                max: 1,
+                options: vec![
+                    ChoiceValue::Option { id: "pay".into() },
+                    ChoiceValue::Option {
+                        id: "decline".into(),
+                    },
+                ],
+            },
+        );
+        assert_eq!(
+            v1_1.selection(&view, &payment_offer)
+                .unwrap()
+                .choices[0]
+                .values,
+            vec![ChoiceValue::Option {
+                id: "decline".into(),
+            }]
+        );
+        let modal_offer = choose_offer(
+            4,
+            ChoiceSlot {
+                id: "mode".into(),
+                min: 2,
+                max: 2,
+                options: vec![
+                    ChoiceValue::Option {
+                        id: "mode_0".into(),
+                    },
+                    ChoiceValue::Option {
+                        id: "mode_1".into(),
+                    },
+                    ChoiceValue::Option {
+                        id: "mode_2".into(),
+                    },
+                ],
+            },
+        );
+        assert_eq!(
+            v1_1.selection(&view, &modal_offer).unwrap().choices[0]
+                .values
+                .len(),
+            2
+        );
+        let cost_offer = Offer {
+            id: super::super::wire::OfferId(5),
+            action: Action::Cast {
+                source: strong.reference,
+                ability: "escape".into(),
+            },
+            choices: vec![ChoiceSlot {
+                id: "cost_0".into(),
+                min: 2,
+                max: 2,
+                options: vec![
+                    ChoiceValue::CostObject {
+                        object: strong.reference,
+                    },
+                    ChoiceValue::CostObject {
+                        object: weak.reference,
+                    },
+                ],
+            }],
+        };
+        assert_eq!(
+            v1_1.selection(&view, &cost_offer).unwrap().choices[0].values,
+            vec![
+                ChoiceValue::CostObject {
+                    object: weak.reference,
+                },
+                ChoiceValue::CostObject {
+                    object: strong.reference,
+                },
+            ]
+        );
+        let effect_mana_offer = choose_offer(
+            6,
+            ChoiceSlot {
+                id: "effect_mana_color".into(),
+                min: 1,
+                max: 1,
+                options: vec![
+                    ChoiceValue::Option { id: "U".into() },
+                    ChoiceValue::Option { id: "W".into() },
+                ],
+            },
+        );
+        assert_eq!(
+            v1_1.selection(&view, &effect_mana_offer)
+                .unwrap()
+                .choices[0]
+                .values,
+            vec![ChoiceValue::Option { id: "W".into() }]
+        );
+        let price_option_offer = Offer {
+            id: super::super::wire::OfferId(7),
+            action: Action::Activate {
+                source: strong.reference,
+                ability: "alt_price".into(),
+            },
+            choices: vec![ChoiceSlot {
+                id: "price_option".into(),
+                min: 1,
+                max: 1,
+                options: vec![
+                    ChoiceValue::Option {
+                        id: "price_0".into(),
+                    },
+                    ChoiceValue::Option {
+                        id: "price_1".into(),
+                    },
+                ],
+            }],
+        };
+        assert_eq!(
+            v1_1.selection(&view, &price_option_offer)
+                .unwrap()
+                .choices[0]
+                .values,
+            vec![ChoiceValue::Option {
+                id: "price_0".into(),
+            }]
+        );
+        let modal_cast_offer = Offer {
+            id: super::super::wire::OfferId(8),
+            action: Action::Cast {
+                source: strong.reference,
+                ability: "modal_spell".into(),
+            },
+            choices: vec![ChoiceSlot {
+                id: "mode".into(),
+                min: 2,
+                max: 3,
+                options: vec![
+                    ChoiceValue::Option {
+                        id: "mode_0".into(),
+                    },
+                    ChoiceValue::Option {
+                        id: "mode_1".into(),
+                    },
+                    ChoiceValue::Option {
+                        id: "mode_2".into(),
+                    },
+                ],
+            }],
+        };
+        assert_eq!(
+            v1_1.selection(&view, &modal_cast_offer)
+                .unwrap()
+                .choices[0]
+                .values
+                .len(),
+            2
         );
     }
 

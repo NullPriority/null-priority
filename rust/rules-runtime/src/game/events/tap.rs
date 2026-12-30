@@ -1,10 +1,10 @@
 //! Actual tap and untap receipts. Entering tapped does not use this path.
 
-use super::counters::{CounterDirection, ResolvedCounterLeg, commit_counters, prepare_resolved_counters};
+use super::counters::{commit_counters_with_catalog, prepare_resolved_counters, stun_removal_leg};
 use super::occurrences::publish_timing_subscribers;
 use super::subscriptions::{Observer, Timing};
 use super::{EventError, EventId, EventKind, TriggerContext, emit, tail};
-use crate::game::artifacts::{AbilityId, Catalog, CounterKind, cost::CostSlotId};
+use crate::game::artifacts::{AbilityId, Catalog, cost::CostSlotId};
 use crate::game::layers::{CharacteristicFacts, MatchContext, current_characteristics, matches};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
@@ -198,7 +198,7 @@ pub(super) fn has_tap_observers(
     plan: &TapPlan,
     cause: CommittedTapCause,
 ) -> Result<bool, EventError> {
-    use crate::game::artifacts::{AbilityKind, TriggerEvent};
+    use crate::game::artifacts::AbilityKind;
     for seat in state.live_seats() {
         for &id in state.objects_in(seat, Zone::Battlefield) {
             let card = state
@@ -217,9 +217,22 @@ pub(super) fn has_tap_observers(
                 zone: Zone::Battlefield,
             };
             if definition.abilities.iter().any(|ability| {
-                matches!(&ability.kind, AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) }
-                    if matches_tap(&subscription.timing, observer, &plan.subject, plan.tapped, cause))
-            }) { return Ok(true); }
+                matches!(
+                    &ability.kind,
+                    AbilityKind::Triggered { event }
+                        if event.subscriptions().iter().any(|subscription| {
+                            matches_tap(
+                                &subscription.timing,
+                                observer,
+                                &plan.subject,
+                                plan.tapped,
+                                cause,
+                            )
+                        })
+                )
+            }) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -309,14 +322,8 @@ pub fn commit_ordinary_taps(
         };
         // CR 122.1d: if a tapped permanent with a stun counter would become
         // untapped, instead remove a stun counter from it.
-        if !tapped && state.has_stun_counter(object) {
-            stun_legs.push(ResolvedCounterLeg {
-                object,
-                counter: CounterKind::Stun,
-                direction: CounterDirection::Remove,
-                amount: 1,
-                cause: None,
-            });
+        if should_replace_untap_with_stun(tapped, state.has_stun_counter(object)) {
+            stun_legs.push(stun_removal_leg(object));
         } else {
             plans.push(plan);
         }
@@ -339,7 +346,7 @@ pub fn commit_ordinary_taps(
         state.set_tapped(plan.subject.reference, tapped)?;
     }
     let mut events = if let Some(prepared) = prepared_stun {
-        commit_counters(state, prepared)?
+        commit_counters_with_catalog(state, catalog, prepared)?
             .into_iter()
             .map(|receipt| receipt.event)
             .collect()
@@ -398,9 +405,21 @@ pub(super) fn validate_tap_subscription(
     )
 }
 
+fn should_replace_untap_with_stun(becomes_tapped: bool, has_stun_counter: bool) -> bool {
+    !becomes_tapped && has_stun_counter
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stun_counter_only_replaces_untap_transitions() {
+        assert!(should_replace_untap_with_stun(false, true));
+        assert!(!should_replace_untap_with_stun(false, false));
+        assert!(!should_replace_untap_with_stun(true, true));
+        assert!(!should_replace_untap_with_stun(true, false));
+    }
 
     #[test]
     fn general_tap_paid_tap_and_positive_paid_tap_are_distinct() {

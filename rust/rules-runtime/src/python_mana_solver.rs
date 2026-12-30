@@ -8,7 +8,9 @@ use pyo3::types::{PyDict, PyList, PyTuple};
 
 use crate::mana_search::Pool;
 use crate::mana_solver::{
-    self, FollowupDemand, PlanScore, SolverDemand, SolverMode, SolverOutcome, SolverSource,
+    self, ComplexManaCost, ComplexManaReport, CostAssistKind, CostAssistSource, FollowupDemand,
+    ManaPip, PlanScore, SolverDemand, SolverMode, SolverReport, SolverSolution, SolverSource,
+    SolverStatus,
 };
 
 fn extract_pool(value: &Bound<'_, PyAny>) -> PyResult<Pool> {
@@ -194,9 +196,137 @@ fn extract_followups(items: Option<&Bound<'_, PyList>>) -> PyResult<Vec<Followup
     Ok(out)
 }
 
+fn extract_pip(value: &Bound<'_, PyAny>) -> PyResult<ManaPip> {
+    let text = value.extract::<String>()?;
+    ManaPip::parse(&text).ok_or_else(|| {
+        pyo3::exceptions::PyValueError::new_err(format!("invalid mana pip: {text:?}"))
+    })
+}
+
+fn extract_complex_cost(dict: &Bound<'_, PyDict>) -> PyResult<ComplexManaCost> {
+    let fixed = match dict.get_item("fixed")? {
+        Some(v) => extract_pool(&v)?,
+        None => [0; 6],
+    };
+    let generic = match dict.get_item("generic")? {
+        Some(v) => v.extract::<i64>()?,
+        None => 0,
+    };
+    let snow = match dict.get_item("snow")? {
+        Some(v) => v.extract::<i64>()?,
+        None => 0,
+    };
+    let reserve = match dict.get_item("reserve")? {
+        Some(v) => extract_pool(&v)?,
+        None => [0; 6],
+    };
+    let pips = match dict.get_item("pips")? {
+        Some(v) if !v.is_none() => {
+            let list = v.cast::<PyList>()?;
+            let mut out = Vec::with_capacity(list.len());
+            for item in list.iter() {
+                out.push(extract_pip(&item)?);
+            }
+            out
+        }
+        _ => Vec::new(),
+    };
+    let allow_convoke = dict
+        .get_item("allow_convoke")?
+        .map(|v| v.extract::<bool>())
+        .transpose()?
+        .unwrap_or(false);
+    let allow_delve = dict
+        .get_item("allow_delve")?
+        .map(|v| v.extract::<bool>())
+        .transpose()?
+        .unwrap_or(false);
+    let allow_improvise = dict
+        .get_item("allow_improvise")?
+        .map(|v| v.extract::<bool>())
+        .transpose()?
+        .unwrap_or(false);
+    Ok(ComplexManaCost {
+        fixed,
+        generic,
+        snow,
+        reserve,
+        pips,
+        allow_convoke,
+        allow_delve,
+        allow_improvise,
+    })
+}
+
+fn extract_assists(items: Option<&Bound<'_, PyList>>) -> PyResult<Vec<CostAssistSource>> {
+    let Some(list) = items else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::with_capacity(list.len());
+    for entry in list.iter() {
+        let d = entry.cast::<PyDict>()?;
+        let id = d
+            .get_item("id")?
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("assist missing id"))?
+            .extract::<u16>()?;
+        let kind_str = d
+            .get_item("kind")?
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("assist missing kind"))?
+            .extract::<String>()?;
+        let kind = match kind_str.as_str() {
+            "convoke" => CostAssistKind::Convoke,
+            "delve" => CostAssistKind::Delve,
+            "improvise" => CostAssistKind::Improvise,
+            other => {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "unknown cost assist kind: {other:?}"
+                )));
+            }
+        };
+        let color_mask = d
+            .get_item("color_mask")?
+            .map(|v| v.extract::<u8>())
+            .transpose()?
+            .unwrap_or(0);
+        if (color_mask & !0b0001_1111) != 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "assist color_mask must only set WUBRG bits 0..=4",
+            ));
+        }
+        let penalty = d
+            .get_item("penalty")?
+            .map(|v| v.extract::<u32>())
+            .transpose()?
+            .unwrap_or(0);
+        out.push(CostAssistSource {
+            id,
+            kind,
+            color_mask,
+            penalty,
+        });
+    }
+    Ok(out)
+}
+
+fn status_str(status: SolverStatus) -> &'static str {
+    match status {
+        SolverStatus::Optimal => "optimal",
+        SolverStatus::BoundedIncumbent => "bounded_incumbent",
+        SolverStatus::Unpayable => "unpayable",
+        SolverStatus::BudgetExceeded => "budget_exceeded",
+    }
+}
+
+fn assist_kind_str(kind: CostAssistKind) -> &'static str {
+    match kind {
+        CostAssistKind::Convoke => "convoke",
+        CostAssistKind::Delve => "delve",
+        CostAssistKind::Improvise => "improvise",
+    }
+}
+
 fn score_to_dict<'py>(py: Python<'py>, score: PlanScore) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
-    d.set_item("missed_followup_weight", score.missed_followup_weight)?;
     d.set_item("missed_followup_weight", score.missed_followup_weight)?;
     d.set_item("total_life_loss", score.total_life_loss)?;
     d.set_item("followup_life_loss", score.followup_life_loss)?;
@@ -209,35 +339,81 @@ fn score_to_dict<'py>(py: Python<'py>, score: PlanScore) -> PyResult<Bound<'py, 
     Ok(d)
 }
 
-fn outcome_to_dict<'py>(py: Python<'py>, outcome: SolverOutcome) -> PyResult<Bound<'py, PyDict>> {
+fn populate_solution_dict<'py>(
+    py: Python<'py>,
+    result: &Bound<'py, PyDict>,
+    sol: SolverSolution,
+) -> PyResult<()> {
+    let steps = PyList::empty(py);
+    for step in sol.steps {
+        let sd = PyDict::new(py);
+        sd.set_item("source_id", step.source_id)?;
+        sd.set_item("mode_index", step.mode_index)?;
+        sd.set_item("payment", step.payment)?;
+        steps.append(sd)?;
+    }
+    result.set_item("steps", steps)?;
+    result.set_item("final_pool", sol.final_pool)?;
+    result.set_item("score", score_to_dict(py, sol.score)?)?;
+    Ok(())
+}
+
+fn report_to_dict<'py>(py: Python<'py>, report: SolverReport) -> PyResult<Bound<'py, PyDict>> {
     let result = PyDict::new(py);
-    match outcome {
-        SolverOutcome::Optimal(sol) => {
-            result.set_item("status", "optimal")?;
-            let steps = PyList::empty(py);
-            for step in sol.steps {
-                let sd = PyDict::new(py);
-                sd.set_item("source_id", step.source_id)?;
-                sd.set_item("mode_index", step.mode_index)?;
-                sd.set_item("payment", step.payment)?;
-                steps.append(sd)?;
-            }
-            result.set_item("steps", steps)?;
-            result.set_item("final_pool", sol.final_pool)?;
-            result.set_item("score", score_to_dict(py, sol.score)?)?;
+    result.set_item("status", status_str(report.status))?;
+    result.set_item(
+        "bounded_incumbent",
+        report.status == SolverStatus::BoundedIncumbent,
+    )?;
+    result.set_item(
+        "optimality_proven",
+        matches!(report.status, SolverStatus::Optimal | SolverStatus::Unpayable),
+    )?;
+    result.set_item("visits", report.visits)?;
+    result.set_item("budget_exceeded", report.budget_exceeded)?;
+    if let Some(sol) = report.solution {
+        populate_solution_dict(py, &result, sol)?;
+    }
+    Ok(result)
+}
+
+fn complex_report_to_dict<'py>(
+    py: Python<'py>,
+    report: ComplexManaReport,
+) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    result.set_item("status", status_str(report.status))?;
+    result.set_item(
+        "bounded_incumbent",
+        report.status == SolverStatus::BoundedIncumbent,
+    )?;
+    result.set_item(
+        "optimality_proven",
+        matches!(report.status, SolverStatus::Optimal | SolverStatus::Unpayable),
+    )?;
+    result.set_item("visits", report.visits)?;
+    result.set_item("branches_explored", report.branches_explored)?;
+    result.set_item("budget_exceeded", report.budget_exceeded)?;
+    if let Some(sol) = report.solution {
+        populate_solution_dict(py, &result, sol.solver)?;
+        let assists = PyList::empty(py);
+        for step in sol.assists {
+            let ad = PyDict::new(py);
+            ad.set_item("source_id", step.source_id)?;
+            ad.set_item("kind", assist_kind_str(step.kind))?;
+            ad.set_item("paid_color", step.paid_color)?;
+            assists.append(ad)?;
         }
-        SolverOutcome::Unpayable => {
-            result.set_item("status", "unpayable")?;
-        }
-        SolverOutcome::BudgetExceeded => {
-            result.set_item("status", "budget_exceeded")?;
-        }
+        result.set_item("assists", assists)?;
+        result.set_item("phyrexian_life", sol.phyrexian_life)?;
+        result.set_item("assist_penalty", sol.assist_penalty)?;
     }
     Ok(result)
 }
 
 #[pyfunction]
-#[pyo3(signature = (pool, sources, primary, followups=None, scarcity=None, life_budget=None, max_life_loss=None))]
+#[pyo3(signature = (pool, sources, primary, followups=None, scarcity=None, life_budget=None, max_life_loss=None, visit_limit=None))]
+#[allow(clippy::too_many_arguments)]
 pub fn solve_mana_plan<'py>(
     py: Python<'py>,
     pool: &Bound<'py, PyAny>,
@@ -247,6 +423,7 @@ pub fn solve_mana_plan<'py>(
     scarcity: Option<&Bound<'py, PyAny>>,
     life_budget: Option<i64>,
     max_life_loss: Option<i64>,
+    visit_limit: Option<usize>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let pool = extract_pool(pool)?;
     let sources = extract_sources(sources)?;
@@ -256,8 +433,9 @@ pub fn solve_mana_plan<'py>(
         Some(v) => extract_scarcity(v)?,
         None => [1, 1, 1, 1, 1, 0],
     };
-    let outcome = py.detach(|| {
-        mana_solver::solve_mana_plan(
+    let visit_limit = visit_limit.unwrap_or(mana_solver::VISIT_LIMIT);
+    let report = py.detach(|| {
+        mana_solver::solve_mana_plan_with_visit_limit(
             pool,
             &sources,
             primary,
@@ -265,9 +443,54 @@ pub fn solve_mana_plan<'py>(
             scarcity,
             life_budget,
             max_life_loss,
+            visit_limit,
         )
     });
-    outcome_to_dict(py, outcome)
+    report_to_dict(py, report)
+}
+
+#[pyfunction]
+#[pyo3(signature = (pool, initial_snow, sources, cost, assists=None, followups=None, scarcity=None, life_budget=None, max_life_loss=None, visit_limit=None))]
+#[allow(clippy::too_many_arguments)]
+pub fn solve_complex_mana_plan_with_visit_limit<'py>(
+    py: Python<'py>,
+    pool: &Bound<'py, PyAny>,
+    initial_snow: &Bound<'py, PyAny>,
+    sources: &Bound<'py, PyList>,
+    cost: &Bound<'py, PyDict>,
+    assists: Option<&Bound<'py, PyList>>,
+    followups: Option<&Bound<'py, PyList>>,
+    scarcity: Option<&Bound<'py, PyAny>>,
+    life_budget: Option<i64>,
+    max_life_loss: Option<i64>,
+    visit_limit: Option<usize>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let pool = extract_pool(pool)?;
+    let initial_snow = extract_pool(initial_snow)?;
+    let sources = extract_sources(sources)?;
+    let cost = extract_complex_cost(cost)?;
+    let assists = extract_assists(assists)?;
+    let followups = extract_followups(followups)?;
+    let scarcity = match scarcity {
+        Some(v) => extract_scarcity(v)?,
+        None => [1, 1, 1, 1, 1, 0],
+    };
+    let visit_limit = visit_limit.unwrap_or(mana_solver::VISIT_LIMIT);
+    let report = py.detach(|| {
+        mana_solver::solve_complex_mana_plan_with_visit_limit(
+            pool,
+            initial_snow,
+            &sources,
+            &cost,
+            &assists,
+            &followups,
+            scarcity,
+            life_budget,
+            max_life_loss,
+            visit_limit,
+        )
+    });
+    complex_report_to_dict(py, report)
 }
 
 type QuoteKey = (Pool, i64, Pool, Pool, Vec<u16>, Option<i64>);
@@ -340,8 +563,8 @@ impl PreparedManaSolverQuote {
                 .cloned()
                 .collect()
         };
-        let outcome = py.detach(|| {
-            mana_solver::solve_mana_plan(
+        let report = py.detach(|| {
+            mana_solver::solve_mana_plan_with_report(
                 pool,
                 &filtered,
                 demand,
@@ -351,10 +574,11 @@ impl PreparedManaSolverQuote {
                 None,
             )
         });
-        let result = match outcome {
-            SolverOutcome::Optimal(_) => Some(true),
-            SolverOutcome::Unpayable => Some(false),
-            SolverOutcome::BudgetExceeded => None,
+        // A bounded incumbent still proves a legal payment exists.
+        let result = match report.status {
+            SolverStatus::Optimal | SolverStatus::BoundedIncumbent => Some(true),
+            SolverStatus::Unpayable => Some(false),
+            SolverStatus::BudgetExceeded => None,
         };
         if let Ok(mut guard) = self.memo.lock() {
             if guard.len() < 4096 {
@@ -367,7 +591,12 @@ impl PreparedManaSolverQuote {
 
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("MANA_SOLVER_ABI", mana_solver::MANA_SOLVER_ABI)?;
+    module.add("MANA_SOLVER_STATUS_BOUNDED_INCUMBENT", "bounded_incumbent")?;
     module.add_function(wrap_pyfunction!(solve_mana_plan, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        solve_complex_mana_plan_with_visit_limit,
+        module
+    )?)?;
     module.add_class::<PreparedManaSolverQuote>()?;
     Ok(())
 }

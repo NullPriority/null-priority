@@ -3,15 +3,26 @@
 use super::activation::commit_payment;
 use super::funding;
 use super::payment::{PaymentQuote, PaymentWindow, Price, invalid_selection};
-use super::resources::SpendScope;
-use super::{choice_values, live_player};
-use crate::game::artifacts::{Catalog, ManaCost};
-use crate::game::scheduler::stack;
-use crate::game::state::{ManaPool, SeatId, StackId, State};
-use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, Selection};
+use super::resources::{SpendContext, SpendScope};
+use super::targets::WardCost;
+use super::{bound_ability_body, bound_group, bound_mode_parts, choice_values, live_player};
+use crate::game::artifacts::action_targets::TargetGroupId;
+use crate::game::artifacts::cost::CostSlotId;
+use crate::game::artifacts::{Catalog, ManaCost, Operation, RecipientRef};
+use crate::game::events::{
+    DepartureCause, DepartureDemand, EventId, PaidDepartureKind, ZoneProposal, can_pay_life,
+    damage_source_for_object, departure, move_zones_for_cost, pay_life_with_event,
+};
+use crate::game::scheduler::{StackEntry, stack};
+use crate::game::state::{ManaPool, ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 const ANSWER: &str = "resolution_payment";
+const WARD_ANSWER: &str = "ward_payment";
+const WARD_DISCARD: &str = "ward_discard";
+const WARD_SACRIFICE: &str = "ward_sacrifice";
 const DECLINE: &str = "decline";
 const PAY: &str = "pay";
 
@@ -58,7 +69,7 @@ pub(crate) fn resolution_mana_slots(
     catalog: &Catalog,
     request: &ResolutionManaRequest,
 ) -> Result<Vec<ChoiceSlot>, Error> {
-    validate_resolving(state, request)?;
+    validate_resolving(state, catalog, request)?;
     with_window(state, catalog, request, |payment| {
         let payable = payment.payable();
         let mut slots = vec![answer_slot(payable)];
@@ -75,7 +86,7 @@ pub(crate) fn resolution_mana_quote(
     request: &ResolutionManaRequest,
     prefix: &Selection,
 ) -> Result<PaymentQuote, Error> {
-    validate_resolving(state, request)?;
+    validate_resolving(state, catalog, request)?;
     match answer(prefix)? {
         Some(Answer::Decline) => {
             ensure_only_answer_slot(prefix, "Declining cannot submit a mana payment")?;
@@ -113,7 +124,7 @@ pub(crate) fn commit_resolution_mana(
     request: &ResolutionManaRequest,
     selection: &Selection,
 ) -> Result<ResolutionPaymentAnswer, Error> {
-    validate_resolving(state, request)?;
+    validate_resolving(state, catalog, request)?;
     match answer(selection)? {
         Some(Answer::Decline) => {
             ensure_only_answer_slot(selection, "Declining cannot submit a mana payment")?;
@@ -148,7 +159,7 @@ fn with_window<R>(
         state,
         player,
         catalog,
-        SpendScope::Other,
+        SpendScope::Context(SpendContext::RESOLUTION),
         Price::new(&request.price, 0),
         &sources,
         None,
@@ -166,7 +177,11 @@ fn answer(selection: &Selection) -> Result<Option<Answer>, Error> {
     }
 }
 
-fn validate_resolving(state: &State, request: &ResolutionManaRequest) -> Result<(), Error> {
+fn validate_resolving(
+    state: &State,
+    catalog: &Catalog,
+    request: &ResolutionManaRequest,
+) -> Result<(), Error> {
     let Some((top, lower)) = stack(state)
         .split_last()
         .filter(|(entry, _)| entry.id == request.resolving)
@@ -188,8 +203,12 @@ fn validate_resolving(state: &State, request: &ResolutionManaRequest) -> Result<
                     && matches!(entry.object.kind, crate::game::scheduler::StackKind::Spell)
             })
             .map(|entry| entry.object.controller)
-    } else {
+    } else if top.object.controller == request.payer {
         Some(top.object.controller)
+    } else if authenticated_optional_mana_payer(state, catalog, top, request)? {
+        Some(request.payer)
+    } else {
+        None
     };
     if payer != Some(request.payer) {
         return Err(invalid(
@@ -199,6 +218,710 @@ fn validate_resolving(state: &State, request: &ResolutionManaRequest) -> Result<
     Ok(())
 }
 
+fn authenticated_optional_mana_payer(
+    state: &State,
+    catalog: &Catalog,
+    top: &StackEntry,
+    request: &ResolutionManaRequest,
+) -> Result<bool, Error> {
+    if !top.targets_checked
+        || catalog.schema_version() < 6
+        || (request.price.generic == 0 && request.price.colored == [0; 6])
+        || !state.player(request.payer).is_ok_and(|player| player.in_game)
+    {
+        return Ok(false);
+    }
+    let Some(card) = catalog.card(&top.object.program.card) else {
+        return Ok(false);
+    };
+    let Some(ability_id) = top.object.program.ability.as_ref() else {
+        return Ok(false);
+    };
+    let Some(ability) = card.abilities.iter().find(|item| &item.id == ability_id) else {
+        return Ok(false);
+    };
+    if !top.triggered_modes.is_empty()
+        && top
+            .paid_cost
+            .as_ref()
+            .is_some_and(|paid| !paid.declaration.modes().is_empty())
+    {
+        return Ok(false);
+    }
+    let selected_modes = if !top.triggered_modes.is_empty() {
+        top.triggered_modes.as_slice()
+    } else {
+        top.paid_cost
+            .as_ref()
+            .map_or(&[][..], |paid| paid.declaration.modes())
+    };
+    let bodies = if selected_modes.len() <= 1 && top.triggered_modes.is_empty() {
+        vec![bound_ability_body(ability, top.paid_cost.as_ref())?]
+    } else {
+        bound_mode_parts(ability, selected_modes)?
+    };
+    let mut cursor = top.instruction;
+    let mut root = None;
+    for body in &bodies {
+        if cursor < body.instructions.len() {
+            root = Some(&body.instructions[cursor]);
+            break;
+        }
+        cursor -= body.instructions.len();
+    }
+    let Some(operation) = root else {
+        return Ok(false);
+    };
+    operation_matches_optional_mana(state, top, operation, request)
+}
+
+fn operation_matches_optional_mana(
+    state: &State,
+    top: &StackEntry,
+    operation: &Operation,
+    request: &ResolutionManaRequest,
+) -> Result<bool, Error> {
+    match operation {
+        Operation::OfferOptionalManaPayment {
+            payer,
+            price,
+            then_body,
+            else_body,
+        } => {
+            if price == &request.price
+                && optional_mana_payer_matches(state, top, payer, request.payer)?
+            {
+                return Ok(true);
+            }
+            for child in then_body.iter().chain(else_body.iter()) {
+                if operation_matches_optional_mana(state, top, child, request)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Operation::Sequence { body } => {
+            for child in body {
+                if operation_matches_optional_mana(state, top, child, request)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Operation::Conditional {
+            then_body,
+            else_body,
+            ..
+        } => {
+            for child in then_body.iter().chain(else_body.iter()) {
+                if operation_matches_optional_mana(state, top, child, request)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Operation::OptionalControlled { optional } => {
+            for child in &optional.body {
+                if operation_matches_optional_mana(state, top, child, request)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        _ => Ok(false),
+    }
+}
+
+fn object_controller_is(state: &State, object: ObjectRef, payer: SeatId) -> bool {
+    match state.object(object) {
+        Ok(card) if card.zone == Zone::Battlefield && !card.phased_out => card.controller == payer,
+        _ => departure(state, object).is_some_and(|receipt| {
+            receipt.before.object == object
+                && receipt.before.origin == Zone::Battlefield
+                && receipt.before.controller == payer
+        }),
+    }
+}
+
+fn optional_mana_payer_matches(
+    state: &State,
+    top: &StackEntry,
+    payer_ref: &RecipientRef,
+    payer: SeatId,
+) -> Result<bool, Error> {
+    match payer_ref {
+        RecipientRef::Controller => Ok(top.object.controller == payer),
+        RecipientRef::AnnouncedTarget { slot } => Ok(matches!(
+            top.object.targets.get(usize::from(*slot)),
+            Some(Target::Player { seat }) if *seat == payer
+        )),
+        RecipientRef::TargetController { slot } => Ok(matches!(
+            top.object.targets.get(usize::from(*slot)),
+            Some(Target::Object { object }) if object_controller_is(state, *object, payer)
+        )),
+        RecipientRef::TargetOwner { slot } => Ok(matches!(
+            top.object.targets.get(usize::from(*slot)),
+            Some(Target::Object { object })
+                if departure(state, *object).is_some_and(|receipt| {
+                    receipt.before.object == *object && receipt.before.owner == payer
+                })
+        )),
+        RecipientRef::Opponents => Ok(payer != top.object.controller),
+        RecipientRef::AllPlayers => Ok(true),
+        RecipientRef::AnnouncedPlayerSet { group }
+        | RecipientRef::OpponentGroup { group }
+        | RecipientRef::TargetControllers { group } => {
+            if !top.triggered_target_groups.is_empty()
+                && top
+                    .paid_cost
+                    .as_ref()
+                    .is_some_and(|paid| !paid.declaration.target_groups.is_empty())
+            {
+                return Ok(false);
+            }
+            let declared_groups = if !top.triggered_target_groups.is_empty() {
+                top.triggered_target_groups.as_slice()
+            } else {
+                top.paid_cost
+                    .as_ref()
+                    .map_or(&[][..], |paid| paid.declaration.target_groups.as_slice())
+            };
+            let targets = bound_group(declared_groups, &top.object.targets, TargetGroupId(*group))?;
+            Ok(match payer_ref {
+                RecipientRef::AnnouncedPlayerSet { .. } => targets
+                    .iter()
+                    .any(|target| matches!(target, Target::Player { seat } if *seat == payer)),
+                RecipientRef::OpponentGroup { .. } => {
+                    payer != top.object.controller
+                        && targets.iter().any(
+                            |target| matches!(target, Target::Player { seat } if *seat == payer),
+                        )
+                }
+                RecipientRef::TargetControllers { .. } => targets.iter().any(|target| {
+                    matches!(
+                        target,
+                        Target::Object { object } if object_controller_is(state, *object, payer)
+                    )
+                }),
+                _ => false,
+            })
+        }
+        _ => Ok(false),
+    }
+}
+
 fn invalid(detail: &str) -> Error {
     invalid_selection(detail)
+}
+
+/// Closed CR 702.21a Ward payment cost payload covering mana (including snow),
+/// life payment, card discard, and permanent sacrifice.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum WardPaymentCost {
+    Mana {
+        mana: ManaCost,
+        #[serde(default)]
+        snow: u16,
+    },
+    PayLife {
+        amount: u32,
+    },
+    Discard {
+        count: u16,
+    },
+    SacrificePermanent,
+}
+
+impl From<WardCost> for WardPaymentCost {
+    fn from(cost: WardCost) -> Self {
+        match cost {
+            WardCost::Mana(mana) => Self::Mana { mana, snow: 0 },
+            WardCost::PayLife(amount) => Self::PayLife { amount },
+            WardCost::Discard(count) => Self::Discard { count },
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WardPaymentRequest {
+    pub(crate) resolving: StackId,
+    pub(crate) target_spell: StackId,
+    pub(crate) payer: SeatId,
+    pub(crate) ward_source: ObjectRef,
+    pub(crate) cost: WardPaymentCost,
+}
+
+#[allow(dead_code)]
+pub(crate) enum WardPaymentAnswer {
+    Declined,
+    PaidMana(ManaPool),
+    PaidLife { amount: u32, event: Option<EventId> },
+    Discarded { events: Vec<EventId> },
+    Sacrificed { event: EventId },
+}
+
+fn ward_answer_slot(payable: bool) -> ChoiceSlot {
+    let named = |id: &str| ChoiceValue::Option { id: id.into() };
+    let mut options = vec![named(DECLINE)];
+    if payable {
+        options.push(named(PAY));
+    }
+    ChoiceSlot {
+        id: WARD_ANSWER.into(),
+        options,
+        min: 1,
+        max: 1,
+    }
+}
+
+fn ward_answer(selection: &Selection) -> Result<Option<Answer>, Error> {
+    match choice_values(selection, WARD_ANSWER) {
+        [] => Ok(None),
+        [ChoiceValue::Option { id }] if id == PAY => Ok(Some(Answer::Pay)),
+        [ChoiceValue::Option { id }] if id == DECLINE => Ok(Some(Answer::Decline)),
+        _ => Err(invalid("Ward accepts one offered payment answer")),
+    }
+}
+
+fn ensure_only_ward_answer_slot(selection: &Selection, detail: &str) -> Result<(), Error> {
+    if selection.choices.iter().any(|input| input.slot != WARD_ANSWER) {
+        return Err(invalid(detail));
+    }
+    Ok(())
+}
+
+fn validate_ward_request(
+    state: &State,
+    request: &WardPaymentRequest,
+) -> Result<(Option<String>, Option<EventId>), Error> {
+    let Some((top, lower)) = stack(state)
+        .split_last()
+        .filter(|(entry, _)| entry.id == request.resolving)
+    else {
+        return Err(invalid("Ward payment lost its exact resolving trigger"));
+    };
+    if top.object.source != Some(request.ward_source) {
+        return Err(invalid("Ward payment names a different ward source"));
+    }
+    if !top
+        .object
+        .targets
+        .contains(&Target::Stack { stack: request.target_spell })
+    {
+        return Err(invalid("Ward payment names a different target stack item"));
+    }
+    let Some(target) = lower.iter().find(|entry| entry.id == request.target_spell) else {
+        return Err(invalid("Ward target stack item is no longer on the stack"));
+    };
+    if target.object.controller != request.payer {
+        return Err(invalid("Ward payment belongs to a different live payer"));
+    }
+    live_player(state, request.payer)?;
+    match request.cost {
+        WardPaymentCost::PayLife { amount } if amount == 0 || amount > i32::MAX as u32 => {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Ward life cost requires a positive bounded life amount",
+            ));
+        }
+        WardPaymentCost::Discard { count } if count == 0 => {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Ward discard count must be positive",
+            ));
+        }
+        _ => {}
+    }
+    Ok((top.object.program.ability.clone(), top.action_announcement))
+}
+
+fn ward_mana_window<R>(
+    state: &State,
+    catalog: &Catalog,
+    request: &WardPaymentRequest,
+    mana: &ManaCost,
+    snow: u16,
+    read: impl FnOnce(PaymentWindow<'_>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    let player = live_player(state, request.payer)?;
+    let sources = funding::discover(state, catalog, player)?;
+    let payment = PaymentWindow::for_player(
+        state,
+        player,
+        catalog,
+        SpendScope::Context(SpendContext::RESOLUTION),
+        Price::new(mana, 0).with_snow(snow),
+        &sources,
+        None,
+        false,
+    )?;
+    read(payment)
+}
+
+fn ward_discard_candidates(state: &State, payer: SeatId) -> Vec<ObjectRef> {
+    state
+        .objects_in(payer, Zone::Hand)
+        .iter()
+        .filter_map(|&id| {
+            let card = state.card(id)?;
+            (card.zone == Zone::Hand && card.owner == payer && card.known_to.contains(&payer))
+                .then_some(card.reference())
+        })
+        .collect()
+}
+
+fn ward_sacrifice_candidates(state: &State, payer: SeatId) -> Vec<ObjectRef> {
+    state
+        .objects_in(payer, Zone::Battlefield)
+        .iter()
+        .filter_map(|&id| {
+            let card = state.card(id)?;
+            (card.zone == Zone::Battlefield && card.controller == payer && !card.phased_out)
+                .then_some(card.reference())
+        })
+        .collect()
+}
+
+fn read_ward_objects(
+    selection: &Selection,
+    slot_id: &str,
+    expected_count: usize,
+    candidates: &[ObjectRef],
+    detail: &str,
+) -> Result<Vec<ObjectRef>, Error> {
+    let values = choice_values(selection, slot_id);
+    if values.len() != expected_count {
+        return Err(invalid(detail));
+    }
+    let mut seen = BTreeSet::new();
+    let mut chosen = Vec::with_capacity(expected_count);
+    for value in values {
+        let ChoiceValue::CostObject { object } = value else {
+            return Err(invalid(detail));
+        };
+        if !seen.insert(object.id) || !candidates.contains(object) {
+            return Err(invalid(detail));
+        }
+        chosen.push(*object);
+    }
+    Ok(chosen)
+}
+
+#[allow(dead_code)]
+pub(crate) fn ward_payment_slots(
+    state: &State,
+    catalog: &Catalog,
+    request: &WardPaymentRequest,
+) -> Result<Vec<ChoiceSlot>, Error> {
+    validate_ward_request(state, request)?;
+    match request.cost {
+        WardPaymentCost::Mana { mana, snow } => {
+            if snow > 0 && catalog.schema_version() < 6 {
+                return Ok(vec![ward_answer_slot(false)]);
+            }
+            ward_mana_window(state, catalog, request, &mana, snow, |payment| {
+                let payable = payment.payable();
+                let mut slots = vec![ward_answer_slot(payable)];
+                if payable {
+                    slots.extend(payment.slots()?);
+                }
+                Ok(slots)
+            })
+        }
+        WardPaymentCost::PayLife { amount } => {
+            let payable = can_pay_life(state, request.payer, amount).map_err(Error::from)?;
+            Ok(vec![ward_answer_slot(payable)])
+        }
+        WardPaymentCost::Discard { count } => {
+            let candidates = ward_discard_candidates(state, request.payer);
+            let payable = candidates.len() >= usize::from(count);
+            let mut slots = vec![ward_answer_slot(payable)];
+            if payable {
+                slots.push(ChoiceSlot {
+                    id: WARD_DISCARD.into(),
+                    min: count,
+                    max: count,
+                    options: candidates
+                        .into_iter()
+                        .map(|object| ChoiceValue::CostObject { object })
+                        .collect(),
+                });
+            }
+            Ok(slots)
+        }
+        WardPaymentCost::SacrificePermanent => {
+            let candidates = ward_sacrifice_candidates(state, request.payer);
+            let payable = !candidates.is_empty();
+            let mut slots = vec![ward_answer_slot(payable)];
+            if payable {
+                slots.push(ChoiceSlot {
+                    id: WARD_SACRIFICE.into(),
+                    min: 1,
+                    max: 1,
+                    options: candidates
+                        .into_iter()
+                        .map(|object| ChoiceValue::CostObject { object })
+                        .collect(),
+                });
+            }
+            Ok(slots)
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn ward_payment_quote(
+    state: &State,
+    catalog: &Catalog,
+    request: &WardPaymentRequest,
+    prefix: &Selection,
+) -> Result<PaymentQuote, Error> {
+    validate_ward_request(state, request)?;
+    let slots = ward_payment_slots(state, catalog, request)?;
+    match ward_answer(prefix)? {
+        Some(Answer::Decline) => {
+            ensure_only_ward_answer_slot(prefix, "Declining Ward cannot submit a payment")?;
+            Ok(PaymentQuote {
+                updates: Vec::new(),
+                next: Vec::new(),
+                can_finish: true,
+                price: None,
+            })
+        }
+        Some(Answer::Pay) => match request.cost {
+            WardPaymentCost::Mana { mana, snow } => {
+                if snow > 0 && catalog.schema_version() < 6 {
+                    return Err(invalid("Ward snow payment requires schema version 6"));
+                }
+                ward_mana_window(state, catalog, request, &mana, snow, |payment| {
+                    if !payment.payable() {
+                        return Err(invalid("The Ward mana cost cannot be paid now"));
+                    }
+                    payment.quote(prefix, &payment.slots()?, Vec::new(), true)
+                })
+            }
+            WardPaymentCost::PayLife { amount } => {
+                ensure_only_ward_answer_slot(
+                    prefix,
+                    "Ward life payment does not accept extra choices",
+                )?;
+                if !can_pay_life(state, request.payer, amount).map_err(Error::from)? {
+                    return Err(invalid("Insufficient life to pay the Ward cost"));
+                }
+                Ok(PaymentQuote {
+                    updates: Vec::new(),
+                    next: Vec::new(),
+                    can_finish: true,
+                    price: None,
+                })
+            }
+            WardPaymentCost::Discard { count } => {
+                let candidates = ward_discard_candidates(state, request.payer);
+                if candidates.len() < usize::from(count) {
+                    return Err(invalid("Insufficient cards in hand to pay the Ward discard cost"));
+                }
+                let chosen = choice_values(prefix, WARD_DISCARD);
+                if chosen.len() == usize::from(count) {
+                    read_ward_objects(
+                        prefix,
+                        WARD_DISCARD,
+                        usize::from(count),
+                        &candidates,
+                        "Select distinct cards from hand to discard for Ward",
+                    )?;
+                    Ok(PaymentQuote {
+                        updates: Vec::new(),
+                        next: Vec::new(),
+                        can_finish: true,
+                        price: None,
+                    })
+                } else {
+                    Ok(PaymentQuote {
+                        updates: Vec::new(),
+                        next: slots
+                            .into_iter()
+                            .filter(|slot| slot.id == WARD_DISCARD)
+                            .collect(),
+                        can_finish: false,
+                        price: None,
+                    })
+                }
+            }
+            WardPaymentCost::SacrificePermanent => {
+                let candidates = ward_sacrifice_candidates(state, request.payer);
+                if candidates.is_empty() {
+                    return Err(invalid("No permanent available to sacrifice for Ward"));
+                }
+                let chosen = choice_values(prefix, WARD_SACRIFICE);
+                if chosen.len() == 1 {
+                    read_ward_objects(
+                        prefix,
+                        WARD_SACRIFICE,
+                        1,
+                        &candidates,
+                        "Select one controlled permanent to sacrifice for Ward",
+                    )?;
+                    Ok(PaymentQuote {
+                        updates: Vec::new(),
+                        next: Vec::new(),
+                        can_finish: true,
+                        price: None,
+                    })
+                } else {
+                    Ok(PaymentQuote {
+                        updates: Vec::new(),
+                        next: slots
+                            .into_iter()
+                            .filter(|slot| slot.id == WARD_SACRIFICE)
+                            .collect(),
+                        can_finish: false,
+                        price: None,
+                    })
+                }
+            }
+        },
+        None => {
+            if !prefix.choices.is_empty() {
+                return Err(invalid("Choose whether to pay Ward before selecting payment"));
+            }
+            let answer = slots
+                .into_iter()
+                .filter(|slot| slot.id == WARD_ANSWER)
+                .collect();
+            Ok(PaymentQuote {
+                updates: Vec::new(),
+                next: answer,
+                can_finish: false,
+                price: None,
+            })
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn commit_ward_payment(
+    state: &mut State,
+    catalog: &Catalog,
+    request: &WardPaymentRequest,
+    selection: &Selection,
+) -> Result<WardPaymentAnswer, Error> {
+    let (ability_opt, cause) = validate_ward_request(state, request)?;
+    match ward_answer(selection)? {
+        Some(Answer::Decline) => {
+            ensure_only_ward_answer_slot(selection, "Declining Ward cannot submit a payment")?;
+            Ok(WardPaymentAnswer::Declined)
+        }
+        Some(Answer::Pay) => match request.cost {
+            WardPaymentCost::Mana { mana, snow } => {
+                if snow > 0 && catalog.schema_version() < 6 {
+                    return Err(invalid("Ward snow payment requires schema version 6"));
+                }
+                let plan = ward_mana_window(state, catalog, request, &mana, snow, |payment| {
+                    payment.plan(selection)
+                })?;
+                state.clear_mana_reversibility(request.payer)?;
+                let spent = commit_payment(state, catalog, request.payer, plan)?;
+                Ok(WardPaymentAnswer::PaidMana(spent))
+            }
+            WardPaymentCost::PayLife { amount } => {
+                ensure_only_ward_answer_slot(
+                    selection,
+                    "Ward life payment does not accept extra choices",
+                )?;
+                if !can_pay_life(state, request.payer, amount).map_err(Error::from)? {
+                    return Err(invalid("Insufficient life to pay the Ward cost"));
+                }
+                let source = damage_source_for_object(state, catalog, request.ward_source)
+                    .map_err(Error::from)?;
+                let event =
+                    pay_life_with_event(state, catalog, request.payer, amount, source, cause)
+                        .map_err(Error::from)?;
+                Ok(WardPaymentAnswer::PaidLife { amount, event })
+            }
+            WardPaymentCost::Discard { count } => {
+                let ability = ability_opt
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| invalid("Ward discard trigger lacks an ability identifier"))?;
+                let candidates = ward_discard_candidates(state, request.payer);
+                let chosen = read_ward_objects(
+                    selection,
+                    WARD_DISCARD,
+                    usize::from(count),
+                    &candidates,
+                    "Select distinct cards from hand to discard for Ward",
+                )?;
+                let mut proposals = Vec::with_capacity(chosen.len());
+                for object in chosen {
+                    let movement = ZoneProposal::for_object(state, object, Zone::Graveyard, None)
+                        .map_err(Error::from)?;
+                    proposals.push((
+                        movement,
+                        DepartureCause::PaidCost {
+                            payer: request.payer,
+                            ability: ability.clone(),
+                            cost_slot: CostSlotId::SOURCE,
+                            operation: PaidDepartureKind::Discard,
+                        },
+                        DepartureDemand::default(),
+                    ));
+                }
+                let arrivals =
+                    move_zones_for_cost(state, catalog, proposals).map_err(Error::from)?;
+                if arrivals.len() != usize::from(count) {
+                    return Err(invalid(
+                        "Ward discard did not retain each discarded card",
+                    ));
+                }
+                Ok(WardPaymentAnswer::Discarded {
+                    events: arrivals.into_iter().map(|arrival| arrival.event).collect(),
+                })
+            }
+            WardPaymentCost::SacrificePermanent => {
+                let ability = ability_opt
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| invalid("Ward sacrifice trigger lacks an ability identifier"))?;
+                let candidates = ward_sacrifice_candidates(state, request.payer);
+                let chosen = read_ward_objects(
+                    selection,
+                    WARD_SACRIFICE,
+                    1,
+                    &candidates,
+                    "Select one controlled permanent to sacrifice for Ward",
+                )?;
+                let [object] = chosen.as_slice() else {
+                    return Err(invalid("Select one controlled permanent to sacrifice for Ward"));
+                };
+                let movement = ZoneProposal::for_object(state, *object, Zone::Graveyard, None)
+                    .map_err(Error::from)?;
+                let arrivals = move_zones_for_cost(
+                    state,
+                    catalog,
+                    vec![(
+                        movement,
+                        DepartureCause::PaidCost {
+                            payer: request.payer,
+                            ability,
+                            cost_slot: CostSlotId::SOURCE,
+                            operation: PaidDepartureKind::Sacrifice,
+                        },
+                        DepartureDemand::default(),
+                    )],
+                )
+                .map_err(Error::from)?;
+                let [arrival] = arrivals.as_slice() else {
+                    return Err(invalid(
+                        "Ward sacrifice did not retain its exact departure receipt",
+                    ));
+                };
+                Ok(WardPaymentAnswer::Sacrificed {
+                    event: arrival.event,
+                })
+            }
+        },
+        None => Err(invalid("Choose whether to pay the Ward cost")),
+    }
 }

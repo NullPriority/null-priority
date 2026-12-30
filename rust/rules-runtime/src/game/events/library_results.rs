@@ -82,6 +82,20 @@ impl LibraryActionKind {
         }
         Ok(())
     }
+
+    #[allow(dead_code)]
+    pub fn is_empty_action(self) -> bool {
+        match self {
+            Self::Scry { looked, .. } | Self::Surveil { looked, .. } => looked == 0,
+            Self::Search {
+                searched,
+                moved,
+                shuffled,
+            } => !searched && moved == 0 && !shuffled,
+            Self::Mill { milled, .. } => milled == 0,
+            Self::Explore { .. } => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -93,6 +107,30 @@ pub struct CommittedLibraryAction {
     pub cause: Option<EventId>,
 }
 
+impl CommittedLibraryAction {
+    pub fn validate_committed(&self, state: &State) -> Result<(), EventError> {
+        self.kind.validate()?;
+        if let LibraryActionKind::Explore { subject, .. } = self.kind
+            && !state.recognized_incarnation(subject)
+        {
+            return Err(EventError::Invalid(
+                "explore event names an unrecognized subject",
+            ));
+        }
+        require_live_seat(
+            state,
+            self.actor,
+            "library event has an inactive authorized participant",
+        )?;
+        require_live_seat(
+            state,
+            self.library_owner,
+            "library event has an inactive authorized participant",
+        )?;
+        require_optional_cause(state, self.cause, "library event cause is unavailable")
+    }
+}
+
 /// Call once after the actual authorized partition or search+shuffle batch.
 /// The active effect retains any permitted private selection separately.
 pub fn publish_library_result(
@@ -100,25 +138,8 @@ pub fn publish_library_result(
     catalog: &Catalog,
     result: CommittedLibraryAction,
 ) -> Result<EventId, EventError> {
-    result.kind.validate()?;
-    if let LibraryActionKind::Explore { subject, .. } = result.kind
-        && !state.recognized_incarnation(subject)
-    {
-        return Err(EventError::Invalid(
-            "explore event names an unrecognized subject",
-        ));
-    }
-    require_live_seat(
-        state,
-        result.actor,
-        "library event has an inactive authorized participant",
-    )?;
-    require_live_seat(
-        state,
-        result.library_owner,
-        "library event has an inactive authorized participant",
-    )?;
-    require_optional_cause(state, result.cause, "library event cause is unavailable")?;
+    result.validate_committed(state)?;
+    super::history::reserve_event_ids(state, 1, "event ID exhausted")?;
     let kind = EventKind::LibraryAction {
         actor: result.actor,
         owner: result.library_owner,

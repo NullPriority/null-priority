@@ -22,6 +22,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
     super::phase_insertion::validate_restored_beginning(catalog, state)?;
     events::validate_waiting_trigger_receipts(state, catalog)?;
     let scheduler = &state.scheduler;
+    state.scheduler.validate(|seat| state.player(seat).is_ok())?;
     let turn = turn(state);
     state.player(turn.active)?;
     if !scheduler.initialized || (turn.number == 0) != (turn.step == Step::Opening) {
@@ -167,7 +168,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             events::validate_damage_continuation_with_catalog(state, catalog, continuation)?;
         }
         PendingKind::TriggerOrder { request, resume } => {
-            if request.actor != pending.actor {
+            if request.actor != pending.actor || !live(state, pending.actor) {
                 return Err(invalid_state("Trigger order decision changed"));
             }
             validate_check_resume(state, resume)?;
@@ -225,6 +226,34 @@ fn validate_check_resume(state: &State, resume: &AfterChecks) -> Result<(), Erro
             "Suspended mandatory work changed its turn boundary",
         )),
     }
+}
+
+/// Validates a persisted `replacement.order` resume header across all 23
+/// `ReplacementResumeKind` variants before restoring or accepting a reply.
+pub(crate) fn validate_replacement_resume_target(
+    state: &State,
+    target: &events::ReplacementResumeTarget,
+    expected_actor: SeatId,
+) -> Result<(), Error> {
+    if target.actor != expected_actor || !live(state, target.actor) {
+        return Err(invalid_state(
+            "Replacement resume target changed its live responding actor",
+        ));
+    }
+    if target.root_event.0 == 0 || events::event_at(state, target.root_event).is_none() {
+        return Err(invalid_state(
+            "Replacement resume target lost its committed root event",
+        ));
+    }
+    for selected in target.accepted.selections() {
+        if selected.application.event.root != target.root_event {
+            return Err(invalid_state(
+                "Replacement resume history belongs to another root event",
+            ));
+        }
+    }
+    target.accepted.applied()?;
+    Ok(())
 }
 
 fn validate_priority(state: &State, actor: SeatId) -> Result<(), Error> {
@@ -523,7 +552,16 @@ fn validate_paid_action(
                     PaidDepartureKind::Sacrifice,
                 )?
             }
-            Some(ObjectCost::Selected { term }) => {
+            Some(
+                cost @ (ObjectCost::Selected { .. }
+                | ObjectCost::TapOther { .. }
+                | ObjectCost::TapMultiple { .. }
+                | ObjectCost::ExileFromGraveyard { .. }
+                | ObjectCost::DiscardMultiple { .. }),
+            ) => {
+                let term = cost.to_selected_cost().ok_or_else(|| {
+                    invalid_state("Object cost could not be normalized to a selected cost")
+                })?;
                 term.validate()
                     .map_err(|_| invalid_state("Selected cost term is invalid"))?;
                 if term.source_relation == SourceRelation::Another
@@ -601,6 +639,11 @@ fn validate_paid_action(
                     ));
                 }
                 receipt
+            }
+            Some(ObjectCost::LifePayment { .. }) => {
+                return Err(invalid_state(
+                    "Life payment cost cannot be paid with an object departure",
+                ));
             }
             None if paid.declaration.cast_method == CastMethod::Escape => {
                 let escape_term = catalog

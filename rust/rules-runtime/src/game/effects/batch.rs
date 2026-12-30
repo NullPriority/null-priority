@@ -6,14 +6,16 @@ pub(super) mod canonical;
 use super::{amounts, bindings, effect_error, invalid_state};
 use crate::game::artifacts::effect_operands::Magnitude;
 use crate::game::artifacts::recipient::{DestructionBatch, RecipientRef};
-use crate::game::artifacts::{CardType, Catalog, Keyword};
+use crate::game::artifacts::{CardType, Catalog, CounterKind, Keyword};
+use crate::game::combat::creature_damage::{CreatureDamageMode, prepare_creature_damage};
 use crate::game::events::{
     self, DamageProposal, DamageSource, DamageTarget, EventId, ZoneProposal,
 };
-use crate::game::layers::{self, MatchContext};
+use crate::game::layers::{self, CharacteristicFacts, MatchContext};
 use crate::game::scheduler::{self, StackEntry};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, Target};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Recipient {
@@ -64,6 +66,303 @@ pub(super) fn uniform_damage_proposals(
     amount: u32,
 ) -> Vec<DamageProposal> {
     damage_proposals_from_targets(source, targets.into_iter().map(|target| (target, amount)))
+}
+
+/// Checked total across a simultaneous damage proposal batch (CR 120.3).
+pub(super) fn checked_damage_total(proposals: &[DamageProposal]) -> Result<u32, Error> {
+    proposals.iter().try_fold(0u32, |acc, proposal| {
+        acc.checked_add(proposal.amount)
+            .ok_or_else(|| invalid_state("damage batch total overflowed"))
+    })
+}
+
+/// CR 120.1a: creatures, planeswalkers, and battles are the damageable permanent types.
+pub(super) fn is_damageable_facts(facts: &CharacteristicFacts) -> bool {
+    facts.has_type(CardType::Creature)
+        || facts.has_type(CardType::Planeswalker)
+        || facts.has_type(CardType::Battle)
+}
+
+/// Verify a bound damage recipient is either an in-game player or a live,
+/// phased-in battlefield creature, planeswalker, or battle.
+pub(super) fn validate_damageable_target(
+    state: &State,
+    catalog: &Catalog,
+    target: DamageTarget,
+) -> Result<(), Error> {
+    match target {
+        DamageTarget::Player(seat) => {
+            if !state.player(seat).map_err(invalid_state)?.in_game {
+                return Err(invalid_state(
+                    "damage target player is no longer in the game",
+                ));
+            }
+            Ok(())
+        }
+        DamageTarget::Object(object) => {
+            let card = state.object(object).map_err(invalid_state)?;
+            if card.zone != Zone::Battlefield || card.phased_out {
+                return Err(invalid_state(
+                    "damage target object is no longer a live permanent",
+                ));
+            }
+            let facts = layers::current_characteristics(state, catalog, object)?
+                .ok_or_else(|| invalid_state("damage target lacks current facts"))?;
+            if !is_damageable_facts(&facts) {
+                return Err(invalid_state("damage target object cannot receive damage"));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Grouped two-role native damage modes across creatures, planeswalkers,
+/// battles, and players.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[allow(dead_code)]
+pub(super) enum GroupedDamageKind {
+    /// First role (live battlefield creature) deals its power to the second role
+    /// (creature, planeswalker, battle, or player).
+    Bite,
+    /// Both roles (live battlefield creatures) deal power damage simultaneously.
+    /// Self-fight deals twice power once (CR 701.14c).
+    Fight,
+    /// First role (creature) deals lethal threshold to the second role
+    /// (creature, planeswalker, or battle) and any excess to `excess_target`.
+    Excess {
+        excess_target: DamageTarget,
+        require_trample: bool,
+    },
+    /// Split exact `total` across two distinct damageable roles with strict
+    /// conservation (`primary_amount + secondary_amount == total`).
+    Split {
+        total: u32,
+        primary_amount: u32,
+        secondary_amount: u32,
+    },
+}
+
+fn live_battlefield_facts(
+    state: &State,
+    catalog: &Catalog,
+    object: ObjectRef,
+) -> Result<Option<CharacteristicFacts>, Error> {
+    let Ok(card) = state.object(object) else {
+        return Ok(None);
+    };
+    if card.zone != Zone::Battlefield || card.phased_out {
+        return Ok(None);
+    }
+    layers::current_characteristics(state, catalog, object)
+}
+
+fn nonnegative_power(facts: &CharacteristicFacts) -> Result<u32, Error> {
+    facts
+        .power
+        .map(|power| power.max(0) as u32)
+        .ok_or_else(|| invalid_state("a living creature has no effective power"))
+}
+
+/// Matches CR 702.2b / CR 702.12b creature lethal threshold used by combat trample.
+fn remaining_creature_lethal(toughness: i32, marked: u32, deathtouch: bool) -> u32 {
+    let remaining = (toughness.max(0) as u32).saturating_sub(marked);
+    if deathtouch {
+        remaining.min(1)
+    } else {
+        remaining
+    }
+}
+
+fn grouped_excess_threshold(
+    state: &State,
+    recipient: &CharacteristicFacts,
+    deathtouch: bool,
+) -> Result<u32, Error> {
+    let card = state.object(recipient.reference).map_err(invalid_state)?;
+    let mut threshold: Option<u32> = None;
+    if recipient.has_type(CardType::Creature) {
+        let toughness = recipient
+            .toughness
+            .ok_or_else(|| invalid_state("excess damage requires current creature toughness"))?;
+        let lethal = remaining_creature_lethal(toughness, card.marked_damage, deathtouch);
+        threshold = Some(threshold.map_or(lethal, |current| current.min(lethal)));
+    }
+    if recipient.has_type(CardType::Planeswalker) {
+        let loyalty = card
+            .counters
+            .get(CounterKind::Loyalty.name())
+            .copied()
+            .unwrap_or_default();
+        threshold = Some(threshold.map_or(loyalty, |current| current.min(loyalty)));
+    }
+    if recipient.has_type(CardType::Battle) {
+        let defense = card
+            .counters
+            .get(CounterKind::Defense.name())
+            .copied()
+            .unwrap_or_default();
+        threshold = Some(threshold.map_or(defense, |current| current.min(defense)));
+    }
+    threshold.ok_or_else(|| invalid_state("excess damage recipient cannot receive damage"))
+}
+
+fn object_damage_source(
+    state: &State,
+    catalog: &Catalog,
+    facts: &CharacteristicFacts,
+) -> Result<DamageSource, Error> {
+    let commander = state.object(facts.reference).map_err(invalid_state)?.commander;
+    Ok(DamageSource::from_facts_for_catalog(
+        facts, commander, catalog,
+    ))
+}
+
+fn validated_two_role_split(
+    total: u32,
+    primary_amount: u32,
+    secondary_amount: u32,
+) -> Result<(), Error> {
+    if total == 0 || primary_amount == 0 || secondary_amount == 0 {
+        return Err(invalid_state(
+            "grouped split damage amounts must be positive",
+        ));
+    }
+    let sum = primary_amount
+        .checked_add(secondary_amount)
+        .ok_or_else(|| invalid_state("grouped split damage sum overflowed"))?;
+    if sum != total {
+        return Err(invalid_state(
+            "grouped split damage shares do not match declared total",
+        ));
+    }
+    Ok(())
+}
+
+/// Prepare grouped two-role native damage across creatures, planeswalkers,
+/// battles, and players with exact conservation and live-role checks.
+pub(super) fn prepare_grouped_two_role_damage(
+    state: &State,
+    catalog: &Catalog,
+    source: Option<DamageSource>,
+    primary: Option<DamageTarget>,
+    secondary: Option<DamageTarget>,
+    kind: GroupedDamageKind,
+) -> Result<Vec<DamageProposal>, Error> {
+    match kind {
+        GroupedDamageKind::Fight => {
+            let striker = match primary {
+                Some(DamageTarget::Object(object)) => Some(object),
+                Some(DamageTarget::Player(_)) => {
+                    return Err(invalid_state("fight damage requires creature roles"));
+                }
+                None => None,
+            };
+            let other = match secondary {
+                Some(DamageTarget::Object(object)) => Some(object),
+                Some(DamageTarget::Player(_)) => {
+                    return Err(invalid_state("fight damage requires creature roles"));
+                }
+                None => None,
+            };
+            prepare_creature_damage(state, catalog, striker, other, CreatureDamageMode::Fight)
+        }
+        GroupedDamageKind::Bite => {
+            let (Some(primary), Some(secondary)) = (primary, secondary) else {
+                return Ok(Vec::new());
+            };
+            let DamageTarget::Object(striker) = primary else {
+                return Err(invalid_state("bite damage requires a creature source role"));
+            };
+            let Some(first) = live_battlefield_facts(state, catalog, striker)?
+                .filter(|facts| facts.has_type(CardType::Creature))
+            else {
+                return Ok(Vec::new());
+            };
+            let recipient_live = match secondary {
+                DamageTarget::Player(seat) => state.player(seat).map_err(invalid_state)?.in_game,
+                DamageTarget::Object(object) => live_battlefield_facts(state, catalog, object)?
+                    .is_some_and(|facts| is_damageable_facts(&facts)),
+            };
+            if !recipient_live {
+                return Ok(Vec::new());
+            }
+            let power = nonnegative_power(&first)?;
+            let damage_source = object_damage_source(state, catalog, &first)?;
+            Ok(damage_proposals_from_targets(
+                damage_source,
+                [(secondary, power)],
+            ))
+        }
+        GroupedDamageKind::Excess {
+            excess_target,
+            require_trample,
+        } => {
+            let (Some(primary), Some(secondary)) = (primary, secondary) else {
+                return Ok(Vec::new());
+            };
+            let (DamageTarget::Object(striker), DamageTarget::Object(defender)) =
+                (primary, secondary)
+            else {
+                return Err(invalid_state(
+                    "excess damage requires creature/permanent primary and secondary roles",
+                ));
+            };
+            let Some(first) = live_battlefield_facts(state, catalog, striker)?
+                .filter(|facts| facts.has_type(CardType::Creature))
+            else {
+                return Ok(Vec::new());
+            };
+            let Some(second) = live_battlefield_facts(state, catalog, defender)?
+                .filter(|facts| is_damageable_facts(&facts))
+            else {
+                return Ok(Vec::new());
+            };
+            if first.controller == second.controller {
+                return Ok(Vec::new());
+            }
+            let power = nonnegative_power(&first)?;
+            let damage_source = object_damage_source(state, catalog, &first)?;
+            let to_defender = if !require_trample || first.has_keyword(Keyword::Trample) {
+                power.min(grouped_excess_threshold(
+                    state,
+                    &second,
+                    first.has_keyword(Keyword::Deathtouch),
+                )?)
+            } else {
+                power
+            };
+            let excess = power - to_defender;
+            let mut pairs = Vec::with_capacity(2);
+            pairs.push((DamageTarget::Object(defender), to_defender));
+            if excess > 0 {
+                validate_damageable_target(state, catalog, excess_target)?;
+                pairs.push((excess_target, excess));
+            }
+            Ok(damage_proposals_from_targets(damage_source, pairs))
+        }
+        GroupedDamageKind::Split {
+            total,
+            primary_amount,
+            secondary_amount,
+        } => {
+            validated_two_role_split(total, primary_amount, secondary_amount)?;
+            if primary.is_some() && primary == secondary {
+                return Err(invalid_state(
+                    "grouped split damage requires two distinct targets",
+                ));
+            }
+            let damage_source =
+                source.ok_or_else(|| invalid_state("grouped split damage lacks source facts"))?;
+            let mut pairs = Vec::with_capacity(2);
+            for (slot, amount) in [(primary, primary_amount), (secondary, secondary_amount)] {
+                if let Some(target) = slot {
+                    validate_damageable_target(state, catalog, target)?;
+                    pairs.push((target, amount));
+                }
+            }
+            Ok(damage_proposals_from_targets(damage_source, pairs))
+        }
+    }
 }
 
 pub(super) fn damage_source_or(
@@ -176,6 +475,21 @@ impl<'a> Binding<'a> {
                     .map(Recipient::Player)
                     .collect())
             }
+            RecipientRef::AllPlayers => {
+                self.state.player(actor).map_err(invalid_state)?;
+                Ok(scheduler::apnap_order(self.state)
+                    .into_iter()
+                    .map(Recipient::Player)
+                    .collect())
+            }
+            RecipientRef::AnnouncedPlayerSet { .. }
+            | RecipientRef::OpponentGroup { .. }
+            | RecipientRef::TargetControllers { .. }
+            | RecipientRef::HandOfTarget { .. }
+            | RecipientRef::SharedTargetSet { .. } => Err(self.unsupported(
+                "resolution.recipient.binding",
+                "recipient binding variant is not yet wired in the executor",
+            )),
             RecipientRef::Battlefield { predicate } => {
                 if predicate.zones != [Zone::Battlefield] {
                     return Err(invalid_state(
@@ -239,13 +553,14 @@ impl<'a> Binding<'a> {
                                 .ok_or_else(|| {
                                     invalid_state("normalized damage target lacks current facts")
                                 })?;
-                        // Multitype permanents that include Creature use marked damage.
-                        // Noncreature damage (planeswalker loyalty / battle defense)
-                        // awaits result support in events::damage.
-                        if !facts.has_type(CardType::Creature) {
+                        // CR 120.1a / 120.3c / 120.3h: events::damage handles
+                        // creatures (marked damage / -1/-1 counters),
+                        // planeswalkers (loyalty counters), and battles
+                        // (defense counters).
+                        if !is_damageable_facts(&facts) {
                             return Err(self.unsupported(
                                 "damage.result.noncreature",
-                                "the declared recipient requires an unsupported damage result",
+                                "the declared recipient cannot receive damage",
                             ));
                         }
                         DamageTarget::Object(object)
@@ -295,7 +610,19 @@ pub(super) fn destruction_proposals(
     let objects = Binding::new(state, catalog, entry)
         .bind_objects(&batch.recipients, "destruction cannot move a player")?;
     let mut moves = Vec::new();
+    let mut seen = BTreeSet::new();
     for object in objects {
+        if !seen.insert(object) {
+            return Err(invalid_state(
+                "destruction batch contains duplicate permanent",
+            ));
+        }
+        let card = state.object(object).map_err(invalid_state)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(invalid_state(
+                "destruction recipient is no longer a permanent",
+            ));
+        }
         let facts = layers::current_characteristics(state, catalog, object)?
             .ok_or_else(|| invalid_state("destruction recipient lacks current characteristics"))?;
         if facts.zone != Zone::Battlefield {

@@ -22,12 +22,34 @@ pub fn menace_satisfied(attacker: &CharacteristicFacts, blocker_count: usize) ->
     !attacker.has_keyword(Keyword::Menace) || blocker_count == 0 || blocker_count >= MENACE_MIN_BLOCKERS
 }
 
+/// Tightest positive blocker cap granted on `attacker` (e.g. "can't be blocked by more than one creature").
+pub fn blocker_count_cap(attacker: &CharacteristicFacts) -> Option<u16> {
+    attacker
+        .declaration_rules
+        .iter()
+        .filter_map(|rule| match rule {
+            DeclarationRestriction::BlockCap { maximum } => Some(*maximum),
+            _ => None,
+        })
+        .min()
+}
+
+/// Whether the assigned blocker count satisfies both menace and any block cap for `attacker`.
+pub fn blocker_count_satisfied(attacker: &CharacteristicFacts, blocker_count: usize) -> bool {
+    menace_satisfied(attacker, blocker_count)
+        && blocker_count_cap(attacker)
+            .is_none_or(|maximum| blocker_count <= usize::from(maximum))
+}
+
 /// Specific reason a candidate blocker cannot legally block an attacker.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BlockRejection {
     CantBlock,
+    BlockOnly,
     CantBeBlocked,
     CantBeBlockedExcept,
+    CantBeBlockedByColor(ManaColor),
+    CantBeBlockedExceptArtifactOrColor(ManaColor),
     CantBeBlockedByPowerAtMost(i32),
     Flying,
     Shadow,
@@ -53,9 +75,18 @@ pub struct BlockPairInput<'a> {
 pub enum DeclarationRestriction {
     CantAttack,
     CantBlock,
+    BlockOnly {
+        allow: ObjectPredicate,
+    },
     CantBeBlocked,
     CantBeBlockedExcept {
         allow: ObjectPredicate,
+    },
+    CantBeBlockedByColor {
+        color: ManaColor,
+    },
+    CantBeBlockedExceptArtifactOrColor {
+        color: ManaColor,
     },
     CantBeBlockedByPowerAtMost {
         maximum: i32,
@@ -109,6 +140,27 @@ impl DeclarationRestriction {
                 if schema_version < 6 {
                     return Err(invalid_rule(
                         "Power-bound block evasion requires schema version 6",
+                    ));
+                }
+                Ok(())
+            }
+            Self::CantBeBlockedByColor { color }
+            | Self::CantBeBlockedExceptArtifactOrColor { color } => {
+                if schema_version < 6 || *color == ManaColor::Colorless {
+                    return Err(invalid_rule(
+                        "Color-qualified block evasion requires schema version 6 and a non-colorless color",
+                    ));
+                }
+                Ok(())
+            }
+            Self::BlockOnly { allow } => {
+                allow.validate()?;
+                if schema_version < 6
+                    || allow.zones != [Zone::Battlefield]
+                    || !allow.types_all.contains(&CardType::Creature)
+                {
+                    return Err(invalid_rule(
+                        "Block-only restriction requires schema version 6 and a battlefield creature predicate",
                     ));
                 }
                 Ok(())
@@ -229,9 +281,10 @@ pub(super) fn attacker_allows_own_declaration(
     read: &CharacteristicRead<'_>,
     creature: &CharacteristicFacts,
 ) -> Result<bool, Error> {
-    if creature
-        .declaration_rules
-        .contains(&DeclarationRestriction::CantAttack)
+    if creature.has_keyword(Keyword::Defender)
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::CantAttack)
     {
         return Ok(false);
     }
@@ -260,7 +313,7 @@ pub(super) fn requires_another_attacker(creature: &CharacteristicFacts) -> bool 
 }
 
 /// Collect lowercase subtypes of all unphased battlefield lands controlled by `defender`.
-pub fn defender_land_subtypes(
+pub(crate) fn defender_land_subtypes(
     read: &CharacteristicRead<'_>,
     defender: SeatId,
 ) -> Result<BTreeSet<String>, Error> {
@@ -289,18 +342,86 @@ pub fn has_flying(creature: &CharacteristicFacts) -> bool {
             .contains(&DeclarationRestriction::Flying)
 }
 
+/// Basic landwalk keyword mappings (CR 702.14).
+const BASIC_LANDWALK_KEYWORDS: [(Keyword, &str, &str); 5] = [
+    (Keyword::Plainswalk, "plains", "Plains"),
+    (Keyword::Islandwalk, "island", "Island"),
+    (Keyword::Swampwalk, "swamp", "Swamp"),
+    (Keyword::Mountainwalk, "mountain", "Mountain"),
+    (Keyword::Forestwalk, "forest", "Forest"),
+];
+
+/// Return the canonical basic land subtype name for a basic landwalk keyword.
+pub const fn basic_landwalk_type(keyword: Keyword) -> Option<&'static str> {
+    match keyword {
+        Keyword::Plainswalk => Some("Plains"),
+        Keyword::Islandwalk => Some("Island"),
+        Keyword::Swampwalk => Some("Swamp"),
+        Keyword::Mountainwalk => Some("Mountain"),
+        Keyword::Forestwalk => Some("Forest"),
+        _ => None,
+    }
+}
+
 /// Returns whether a creature currently has shadow (CR 702.28).
 pub fn has_shadow(creature: &CharacteristicFacts) -> bool {
-    creature
-        .declaration_rules
-        .contains(&DeclarationRestriction::Shadow)
+    creature.has_keyword(Keyword::Shadow)
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::Shadow)
 }
 
 /// Returns whether a creature currently has horsemanship (CR 702.31).
 pub fn has_horsemanship(creature: &CharacteristicFacts) -> bool {
-    creature
-        .declaration_rules
-        .contains(&DeclarationRestriction::Horsemanship)
+    creature.has_keyword(Keyword::Horsemanship)
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::Horsemanship)
+}
+
+/// Returns whether a creature currently has fear (CR 702.36).
+pub fn has_fear(creature: &CharacteristicFacts) -> bool {
+    creature.has_keyword(Keyword::Fear)
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::Fear)
+}
+
+/// Returns whether a creature currently has intimidate (CR 702.13).
+pub fn has_intimidate(creature: &CharacteristicFacts) -> bool {
+    creature.has_keyword(Keyword::Intimidate)
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::Intimidate)
+}
+
+/// Returns whether a creature currently has skulk (CR 702.118).
+pub fn has_skulk(creature: &CharacteristicFacts) -> bool {
+    creature.has_keyword(Keyword::Skulk)
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::Skulk)
+}
+
+/// Returns whether a creature currently has flanking (CR 702.25).
+pub fn has_flanking(creature: &CharacteristicFacts) -> bool {
+    creature.has_keyword(Keyword::Flanking)
+}
+
+/// Count how many instances of flanking on `attacker` trigger against `blocker`
+/// (CR 702.25a-b). Returns `0` when `blocker` also has flanking.
+pub fn flanking_trigger_count(
+    attacker: &CharacteristicFacts,
+    blocker: &CharacteristicFacts,
+) -> usize {
+    if has_flanking(blocker) {
+        return 0;
+    }
+    attacker
+        .keywords
+        .iter()
+        .filter(|&&keyword| keyword == Keyword::Flanking)
+        .count()
 }
 
 /// Returns whether a creature currently shares a non-colorless color with `other`.
@@ -338,6 +459,20 @@ pub fn block_evasion_rejection(
     {
         return Some(BlockRejection::CantBlock);
     }
+    for rule in &blocker.declaration_rules {
+        if let DeclarationRestriction::BlockOnly { allow } = rule
+            && !matches(
+                attacker,
+                allow,
+                MatchContext {
+                    controller: blocker.controller,
+                    source: Some(blocker.reference),
+                },
+            )
+        {
+            return Some(BlockRejection::BlockOnly);
+        }
+    }
     if has_flying(attacker) && !(has_flying(blocker) || blocker.has_keyword(Keyword::Reach)) {
         return Some(BlockRejection::Flying);
     }
@@ -347,10 +482,34 @@ pub fn block_evasion_rejection(
     if has_horsemanship(attacker) && !has_horsemanship(blocker) {
         return Some(BlockRejection::Horsemanship);
     }
+    if has_fear(attacker)
+        && !blocker.has_type(CardType::Artifact)
+        && !blocker.colors.contains(&ManaColor::Black)
+    {
+        return Some(BlockRejection::Fear);
+    }
+    if has_intimidate(attacker)
+        && !blocker.has_type(CardType::Artifact)
+        && !shares_color(attacker, blocker)
+    {
+        return Some(BlockRejection::Intimidate);
+    }
+    if has_skulk(attacker)
+        && let (Some(attacker_power), Some(blocker_power)) = (attacker.power, blocker.power)
+        && blocker_power > attacker_power
+    {
+        return Some(BlockRejection::Skulk);
+    }
+    for &(keyword, subtype, label) in &BASIC_LANDWALK_KEYWORDS {
+        if attacker.has_keyword(keyword) && defender_land_subtypes.contains(subtype) {
+            return Some(BlockRejection::Landwalk(label.to_owned()));
+        }
+    }
     for rule in &attacker.declaration_rules {
         match rule {
             DeclarationRestriction::CantAttack
             | DeclarationRestriction::CantBlock
+            | DeclarationRestriction::BlockOnly { .. }
             | DeclarationRestriction::CantAttackOrBlockUnless { .. }
             | DeclarationRestriction::Flying
             | DeclarationRestriction::Shadow
@@ -358,6 +517,16 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::BlockCap { .. }
             | DeclarationRestriction::RequiresAnotherAttacker => {}
             DeclarationRestriction::CantBeBlocked => return Some(BlockRejection::CantBeBlocked),
+            DeclarationRestriction::CantBeBlockedByColor { color } => {
+                if blocker.colors.contains(color) {
+                    return Some(BlockRejection::CantBeBlockedByColor(*color));
+                }
+            }
+            DeclarationRestriction::CantBeBlockedExceptArtifactOrColor { color } => {
+                if !blocker.has_type(CardType::Artifact) && !blocker.colors.contains(color) {
+                    return Some(BlockRejection::CantBeBlockedExceptArtifactOrColor(*color));
+                }
+            }
             DeclarationRestriction::CantBeBlockedExcept { allow } => {
                 if !matches(
                     blocker,
@@ -509,6 +678,7 @@ mod tests {
             subtypes: Vec::new(),
             legendary: false,
             snow: false,
+            world: false,
             colors,
             mana_value: None,
             power: Some(power),
@@ -516,6 +686,8 @@ mod tests {
             keywords,
             protection: Vec::new(),
             hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            toxic_value: 0,
             declaration_rules,
             band_qualities: Vec::new(),
         }
@@ -633,6 +805,236 @@ mod tests {
         assert!(menace_satisfied(&menace, 0));
         assert!(!menace_satisfied(&menace, 1));
         assert!(menace_satisfied(&menace, 2));
+
+        let cant_block = test_creature(
+            20, 1, 2, vec![], vec![CardType::Creature], vec![], vec![DeclarationRestriction::CantBlock],
+        );
+        assert_eq!(block_evasion_rejection(&ground, &cant_block, &no_lands), Some(BlockRejection::CantBlock));
+
+        let unblockable = test_creature(
+            21, 0, 2, vec![], vec![CardType::Creature], vec![], vec![DeclarationRestriction::CantBeBlocked],
+        );
+        assert_eq!(block_evasion_rejection(&unblockable, &ground, &no_lands), Some(BlockRejection::CantBeBlocked));
+
+        let no_green = test_creature(
+            22, 0, 2, vec![ManaColor::Black], vec![CardType::Creature], vec![],
+            vec![DeclarationRestriction::CantBeBlockedByColor { color: ManaColor::Green }],
+        );
+        assert_eq!(
+            block_evasion_rejection(&no_green, &ground, &no_lands),
+            Some(BlockRejection::CantBeBlockedByColor(ManaColor::Green))
+        );
+        assert_eq!(block_evasion_rejection(&no_green, &black, &no_lands), None);
+
+        let only_artifact_or_red = test_creature(
+            23, 0, 2, vec![ManaColor::Red], vec![CardType::Creature], vec![],
+            vec![DeclarationRestriction::CantBeBlockedExceptArtifactOrColor { color: ManaColor::Red }],
+        );
+        assert_eq!(
+            block_evasion_rejection(&only_artifact_or_red, &black, &no_lands),
+            Some(BlockRejection::CantBeBlockedExceptArtifactOrColor(ManaColor::Red))
+        );
+        assert_eq!(block_evasion_rejection(&only_artifact_or_red, &red, &no_lands), None);
+        assert_eq!(block_evasion_rejection(&only_artifact_or_red, &artifact, &no_lands), None);
+
+        let block_flyers_only = test_creature(
+            24, 1, 2, vec![ManaColor::Blue], vec![CardType::Creature], vec![Keyword::Reach],
+            vec![DeclarationRestriction::BlockOnly {
+                allow: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            }],
+        );
+        assert_eq!(
+            block_evasion_rejection(&ground, &block_flyers_only, &no_lands),
+            Some(BlockRejection::BlockOnly)
+        );
+        assert_eq!(block_evasion_rejection(&flyer, &block_flyers_only, &no_lands), None);
+
+        let power_greater = test_creature(
+            25, 0, 2, vec![], vec![CardType::Creature], vec![],
+            vec![DeclarationRestriction::CantBeBlockedByPowerGreater],
+        );
+        assert_eq!(block_evasion_rejection(&power_greater, &big, &no_lands), Some(BlockRejection::Skulk));
+        assert_eq!(block_evasion_rejection(&power_greater, &ground, &no_lands), None);
+
+        let capped_menace = test_creature(
+            26, 0, 3, vec![], vec![CardType::Creature], vec![Keyword::Menace],
+            vec![DeclarationRestriction::BlockCap { maximum: 1 }],
+        );
+        assert_eq!(blocker_count_cap(&capped_menace), Some(1));
+        assert!(blocker_count_satisfied(&capped_menace, 0));
+        assert!(!blocker_count_satisfied(&capped_menace, 1));
+        assert!(!blocker_count_satisfied(&capped_menace, 2));
+
+        let capped_only = test_creature(
+            27, 0, 3, vec![], vec![CardType::Creature], vec![],
+            vec![
+                DeclarationRestriction::BlockCap { maximum: 2 },
+                DeclarationRestriction::BlockCap { maximum: 1 },
+            ],
+        );
+        assert_eq!(blocker_count_cap(&capped_only), Some(1));
+        assert!(blocker_count_satisfied(&capped_only, 1));
+        assert!(!blocker_count_satisfied(&capped_only, 2));
+    }
+
+    #[test]
+    fn extended_declaration_restrictions_validate_schema_and_colorless() {
+        let color_excl = DeclarationRestriction::CantBeBlockedByColor {
+            color: ManaColor::Green,
+        };
+        assert!(color_excl.validate(6).is_ok());
+        assert!(color_excl.validate(5).is_err());
+        assert!(
+            DeclarationRestriction::CantBeBlockedByColor {
+                color: ManaColor::Colorless,
+            }
+            .validate(6)
+            .is_err()
+        );
+
+        let art_or_color = DeclarationRestriction::CantBeBlockedExceptArtifactOrColor {
+            color: ManaColor::Black,
+        };
+        assert!(art_or_color.validate(6).is_ok());
+        assert!(art_or_color.validate(5).is_err());
+        assert!(
+            DeclarationRestriction::CantBeBlockedExceptArtifactOrColor {
+                color: ManaColor::Colorless,
+            }
+            .validate(6)
+            .is_err()
+        );
+
+        let block_only = DeclarationRestriction::BlockOnly {
+            allow: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                keywords_all: vec![Keyword::Flying],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(block_only.validate(6).is_ok());
+        assert!(block_only.validate(5).is_err());
+        assert!(
+            DeclarationRestriction::BlockOnly {
+                allow: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            }
+            .validate(6)
+            .is_err()
+        );
+        assert!(
+            DeclarationRestriction::BlockOnly {
+                allow: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+            }
+            .validate(6)
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn keyword_evasion_landwalk_and_flanking_execute_live() {
+        let no_lands = BTreeSet::new();
+        let ground = test_creature(
+            1, 1, 2, vec![ManaColor::Green], vec![CardType::Creature], vec![], vec![],
+        );
+        let black = test_creature(
+            2, 1, 2, vec![ManaColor::Black], vec![CardType::Creature], vec![], vec![],
+        );
+        let red = test_creature(
+            3, 1, 2, vec![ManaColor::Red], vec![CardType::Creature], vec![], vec![],
+        );
+        let big = test_creature(
+            4, 1, 3, vec![ManaColor::Green], vec![CardType::Creature], vec![], vec![],
+        );
+        let artifact = test_creature(
+            5, 1, 2, vec![], vec![CardType::Artifact, CardType::Creature], vec![], vec![],
+        );
+
+        let shadow_kw = test_creature(
+            10, 0, 2, vec![], vec![CardType::Creature], vec![Keyword::Shadow], vec![],
+        );
+        let shadow_blocker = test_creature(
+            11, 1, 2, vec![], vec![CardType::Creature], vec![Keyword::Shadow], vec![],
+        );
+        assert_eq!(block_evasion_rejection(&shadow_kw, &ground, &no_lands), Some(BlockRejection::Shadow));
+        assert_eq!(block_evasion_rejection(&ground, &shadow_blocker, &no_lands), Some(BlockRejection::Shadow));
+        assert_eq!(block_evasion_rejection(&shadow_kw, &shadow_blocker, &no_lands), None);
+
+        let horse_kw = test_creature(
+            12, 0, 2, vec![], vec![CardType::Creature], vec![Keyword::Horsemanship], vec![],
+        );
+        let horse_blocker = test_creature(
+            13, 1, 2, vec![], vec![CardType::Creature], vec![Keyword::Horsemanship], vec![],
+        );
+        assert_eq!(block_evasion_rejection(&horse_kw, &ground, &no_lands), Some(BlockRejection::Horsemanship));
+        assert_eq!(block_evasion_rejection(&horse_kw, &horse_blocker, &no_lands), None);
+        assert_eq!(block_evasion_rejection(&ground, &horse_blocker, &no_lands), None);
+
+        let fear_kw = test_creature(
+            14, 0, 2, vec![ManaColor::Black], vec![CardType::Creature], vec![Keyword::Fear], vec![],
+        );
+        assert_eq!(block_evasion_rejection(&fear_kw, &ground, &no_lands), Some(BlockRejection::Fear));
+        assert_eq!(block_evasion_rejection(&fear_kw, &black, &no_lands), None);
+        assert_eq!(block_evasion_rejection(&fear_kw, &artifact, &no_lands), None);
+
+        let intimidate_kw = test_creature(
+            15, 0, 2, vec![ManaColor::Red], vec![CardType::Creature], vec![Keyword::Intimidate], vec![],
+        );
+        assert_eq!(block_evasion_rejection(&intimidate_kw, &black, &no_lands), Some(BlockRejection::Intimidate));
+        assert_eq!(block_evasion_rejection(&intimidate_kw, &red, &no_lands), None);
+        assert_eq!(block_evasion_rejection(&intimidate_kw, &artifact, &no_lands), None);
+
+        let skulk_kw = test_creature(
+            16, 0, 2, vec![ManaColor::Blue], vec![CardType::Creature], vec![Keyword::Skulk], vec![],
+        );
+        assert_eq!(block_evasion_rejection(&skulk_kw, &big, &no_lands), Some(BlockRejection::Skulk));
+        assert_eq!(block_evasion_rejection(&skulk_kw, &ground, &no_lands), None);
+
+        for (keyword, subtype, label) in BASIC_LANDWALK_KEYWORDS {
+            let walker = test_creature(
+                20, 0, 2, vec![], vec![CardType::Creature], vec![keyword], vec![],
+            );
+            let lands = BTreeSet::from([subtype.to_owned()]);
+            assert_eq!(
+                block_evasion_rejection(&walker, &ground, &lands),
+                Some(BlockRejection::Landwalk(label.to_owned()))
+            );
+            assert_eq!(block_evasion_rejection(&walker, &ground, &no_lands), None);
+        }
+
+        let flanker = test_creature(
+            30, 0, 2, vec![ManaColor::White], vec![CardType::Creature], vec![Keyword::Flanking], vec![],
+        );
+        let double_flanker = test_creature(
+            31,
+            0,
+            2,
+            vec![ManaColor::White],
+            vec![CardType::Creature],
+            vec![Keyword::Flanking, Keyword::Flanking],
+            vec![],
+        );
+        let flank_blocker = test_creature(
+            32, 1, 2, vec![ManaColor::White], vec![CardType::Creature], vec![Keyword::Flanking], vec![],
+        );
+        assert_eq!(flanking_trigger_count(&flanker, &ground), 1);
+        assert_eq!(flanking_trigger_count(&double_flanker, &ground), 2);
+        assert_eq!(flanking_trigger_count(&flanker, &flank_blocker), 0);
+        assert_eq!(flanking_trigger_count(&double_flanker, &flank_blocker), 0);
+        assert_eq!(block_evasion_rejection(&flanker, &ground, &no_lands), None);
     }
 }
 

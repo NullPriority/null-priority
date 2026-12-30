@@ -22,6 +22,41 @@ pub(crate) struct AdmittedInstruction<'a> {
     pub(crate) body: &'a [Operation],
 }
 
+/// Inclusive mode cardinality bounds (`min_modes`..=`max_modes`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ModeRange {
+    pub(crate) min: usize,
+    pub(crate) max: usize,
+}
+
+impl ModeRange {
+    pub(crate) fn exact(count: usize) -> Result<Self, Error> {
+        Self::new(count, count)
+    }
+
+    pub(crate) fn new(min: usize, max: usize) -> Result<Self, Error> {
+        if min == 0 || min > max {
+            return Err(invalid_state(
+                "modal cardinality range requires 1 <= min_modes <= max_modes",
+            ));
+        }
+        Ok(Self { min, max })
+    }
+
+    pub(crate) fn validate_against(self, available: usize) -> Result<(), Error> {
+        if self.min == 0 || self.min > self.max || self.max > available {
+            return Err(invalid_state(
+                "modal cardinality range exceeds the available authored modes",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) const fn contains(self, count: usize) -> bool {
+        count >= self.min && count <= self.max
+    }
+}
+
 pub(crate) fn validate_unique_modes(bodies: &[AdmittedModeBody<'_>]) -> Result<(), Error> {
     let mut seen = BTreeSet::new();
     for body in bodies {
@@ -42,28 +77,24 @@ pub(crate) fn validate_unique_modes(bodies: &[AdmittedModeBody<'_>]) -> Result<(
     Ok(())
 }
 
-/// Select the exact chosen mode bodies in printed order, failing closed on
-/// wrong cardinality, duplicate modes, unknown/out-of-range modes, or
-/// out-of-order declarations.
-#[allow(dead_code)]
-pub(crate) fn select_bodies<'a>(
+/// Select the exact chosen mode bodies in printed order within `range`,
+/// failing closed on out-of-range cardinality, duplicate modes, unknown modes,
+/// or out-of-order declarations.
+pub(crate) fn select_bodies_in_range<'a>(
     all: &[AdmittedModeBody<'a>],
     chosen: &[ModeId],
-    expected_count: usize,
+    range: ModeRange,
 ) -> Result<Vec<AdmittedModeBody<'a>>, Error> {
     validate_unique_modes(all)?;
     if all.is_empty() {
-        return if expected_count == 0 && chosen.is_empty() {
-            Ok(Vec::new())
-        } else {
-            Err(invalid_state(
-                "non-modal body cannot satisfy a modal selection",
-            ))
-        };
-    }
-    if expected_count == 0 || expected_count > all.len() || chosen.len() != expected_count {
         return Err(invalid_state(
-            "chosen mode count does not match the required cardinality",
+            "non-modal body cannot satisfy a modal selection",
+        ));
+    }
+    range.validate_against(all.len())?;
+    if !range.contains(chosen.len()) {
+        return Err(invalid_state(
+            "chosen mode count is outside the required min_modes/max_modes range",
         ));
     }
     let mut seen = BTreeSet::new();
@@ -97,12 +128,69 @@ pub(crate) fn select_bodies<'a>(
     Ok(selected)
 }
 
+/// Select chosen mode bodies for an ability specifying either an inclusive
+/// `(min_modes, max_modes)` range or an exact `mode_count`.
+#[allow(dead_code)]
+pub(crate) fn select_bodies_for_ability<'a>(
+    all: &[AdmittedModeBody<'a>],
+    chosen: &[ModeId],
+    min_modes: Option<u16>,
+    max_modes: Option<u16>,
+    exact_count: Option<u16>,
+) -> Result<Vec<AdmittedModeBody<'a>>, Error> {
+    let range = match (min_modes, max_modes, exact_count) {
+        (Some(min), Some(max), None) => ModeRange::new(usize::from(min), usize::from(max))?,
+        (Some(min), Some(max), Some(exact)) => {
+            if min != exact || max != exact {
+                return Err(invalid_state(
+                    "conflicting min_modes/max_modes and exact mode_count bounds",
+                ));
+            }
+            ModeRange::exact(usize::from(exact))?
+        }
+        (None, None, Some(exact)) => ModeRange::exact(usize::from(exact))?,
+        (None, None, None) => {
+            if all.is_empty() && chosen.is_empty() {
+                return Ok(Vec::new());
+            }
+            ModeRange::exact(1)?
+        }
+        (Some(_), None, _) | (None, Some(_), _) => {
+            return Err(invalid_state(
+                "incomplete min_modes/max_modes specification",
+            ));
+        }
+    };
+    select_bodies_in_range(all, chosen, range)
+}
+
+/// Select the exact chosen mode bodies in printed order, failing closed on
+/// wrong cardinality, duplicate modes, unknown/out-of-range modes, or
+/// out-of-order declarations.
+#[allow(dead_code)]
+pub(crate) fn select_bodies<'a>(
+    all: &[AdmittedModeBody<'a>],
+    chosen: &[ModeId],
+    expected_count: usize,
+) -> Result<Vec<AdmittedModeBody<'a>>, Error> {
+    if all.is_empty() {
+        return if expected_count == 0 && chosen.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Err(invalid_state(
+                "non-modal body cannot satisfy a modal selection",
+            ))
+        };
+    }
+    select_bodies_in_range(all, chosen, ModeRange::exact(expected_count)?)
+}
+
 #[allow(dead_code)]
 pub(crate) fn total_instructions(bodies: &[AdmittedModeBody<'_>]) -> Result<usize, Error> {
     bodies.iter().try_fold(0usize, |total, body| {
-        total.checked_add(body.instructions.len()).ok_or_else(|| {
-            invalid_state("selected mode instruction count overflow")
-        })
+        total
+            .checked_add(body.instructions.len())
+            .ok_or_else(|| invalid_state("selected mode instruction count overflow"))
     })
 }
 
@@ -133,10 +221,24 @@ pub(crate) fn matching_instructions<'body>(
     Ok(matched)
 }
 
+/// Resolve `stack_instruction` across a printed-order multi-mode selection
+/// validated against `range`.
+#[allow(dead_code)]
+pub(crate) fn at_in_range<'body>(
+    all: &[AdmittedModeBody<'body>],
+    chosen: &[ModeId],
+    range: ModeRange,
+    stack_instruction: usize,
+) -> Result<Option<AdmittedInstruction<'body>>, Error> {
+    let selected = select_bodies_in_range(all, chosen, range)?;
+    at(&selected, stack_instruction)
+}
+
 pub(crate) fn at<'body>(
     bodies: &[AdmittedModeBody<'body>],
     stack_instruction: usize,
 ) -> Result<Option<AdmittedInstruction<'body>>, Error> {
+    validate_unique_modes(bodies)?;
     let mut root = stack_instruction;
     for body in bodies {
         if let Some(operation) = body.instructions.get(root) {
@@ -239,6 +341,7 @@ mod tests {
             },
         ];
         assert!(select_bodies(&dup, &[ModeId(0)], 1).is_err());
+        assert!(at(&dup, 0).is_err());
 
         let draws = matching_instructions(&picked, |op| matches!(op, Operation::Draw { .. })).unwrap();
         assert!(draws.is_empty());
@@ -249,5 +352,55 @@ mod tests {
         assert_eq!(gains[0].path.root(), 0);
         assert_eq!(gains[1].mode, Some(ModeId(3)));
         assert_eq!(gains[1].path.root(), 0);
+    }
+
+    #[test]
+    fn select_bodies_in_range_and_ability_bounds_enforce_min_max_order() {
+        let m0 = [Operation::Draw { amount: 1 }];
+        let m1 = [Operation::GainLife { amount: 2 }];
+        let m2 = [Operation::Draw { amount: 3 }];
+        let all = [
+            AdmittedModeBody {
+                mode: Some(ModeId(0)),
+                instructions: &m0,
+            },
+            AdmittedModeBody {
+                mode: Some(ModeId(1)),
+                instructions: &m1,
+            },
+            AdmittedModeBody {
+                mode: Some(ModeId(2)),
+                instructions: &m2,
+            },
+        ];
+        let range = ModeRange::new(1, 2).unwrap();
+        assert_eq!(select_bodies_in_range(&all, &[ModeId(2)], range).unwrap().len(), 1);
+        assert_eq!(
+            select_bodies_in_range(&all, &[ModeId(0), ModeId(2)], range)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(select_bodies_in_range(&all, &[], range).is_err());
+        assert!(select_bodies_in_range(&all, &[ModeId(0), ModeId(1), ModeId(2)], range).is_err());
+        assert!(select_bodies_in_range(&all, &[ModeId(2), ModeId(0)], range).is_err());
+        assert!(ModeRange::new(0, 2).is_err());
+        assert!(ModeRange::new(3, 2).is_err());
+        assert!(select_bodies_in_range(&all, &[ModeId(0)], ModeRange::new(1, 4).unwrap()).is_err());
+
+        let picked = select_bodies_for_ability(&all, &[ModeId(0), ModeId(2)], Some(1), Some(2), None)
+            .unwrap();
+        assert_eq!(picked.len(), 2);
+        assert!(
+            select_bodies_for_ability(&all, &[ModeId(0)], Some(1), Some(2), Some(2)).is_err()
+        );
+        assert!(select_bodies_for_ability(&all, &[ModeId(0)], Some(1), None, None).is_err());
+        assert!(select_bodies_for_ability(&all, &[ModeId(0)], None, Some(2), None).is_err());
+
+        let second = at_in_range(&all, &[ModeId(0), ModeId(2)], range, 1)
+            .unwrap()
+            .unwrap();
+        assert_eq!(second.mode, Some(ModeId(2)));
+        assert_eq!(second.operation, &Operation::Draw { amount: 3 });
     }
 }

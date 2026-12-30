@@ -6,8 +6,8 @@ use crate::game::wire::{Error, ErrorCode};
 use crate::mana_search::Pool;
 use crate::mana_solver::SolverDemand;
 
-/// Compact `u8` bit for a `CardType` (8 closed variants).
-pub(super) const fn card_type_bit(kind: CardType) -> u8 {
+/// Compact `u16` bit for a `CardType` (9 closed variants including `Kindred`).
+pub(super) const fn card_type_bit(kind: CardType) -> u16 {
     match kind {
         CardType::Land => 1 << 0,
         CardType::Creature => 1 << 1,
@@ -17,6 +17,7 @@ pub(super) const fn card_type_bit(kind: CardType) -> u8 {
         CardType::Sorcery => 1 << 5,
         CardType::Planeswalker => 1 << 6,
         CardType::Battle => 1 << 7,
+        CardType::Kindred => 1 << 8,
     }
 }
 
@@ -58,7 +59,7 @@ pub(super) enum SpendPurpose {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) struct SpendContext {
     pub purpose: SpendPurpose,
-    pub card_types: u8,
+    pub card_types: u16,
     pub colors: u8,
     pub origin_zone: Option<u8>,
     pub requires_snow: bool,
@@ -95,7 +96,7 @@ impl SpendContext {
         origin: Zone,
         requires_snow: bool,
     ) -> Self {
-        let card_types = types.into_iter().fold(0u8, |acc, kind| acc | card_type_bit(kind));
+        let card_types = types.into_iter().fold(0u16, |acc, kind| acc | card_type_bit(kind));
         let colors = colors.into_iter().fold(0u8, |acc, color| acc | mana_color_bit(color));
         Self {
             purpose: SpendPurpose::Spell,
@@ -136,7 +137,7 @@ impl SpendContext {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) enum ManaSpendRule {
     CreatureSpellOnly,
-    SpellTypesAny(u8),
+    SpellTypesAny(u16),
     SpellColorsAny(u8),
     CastFromZonesAny(u8),
     ActivatedAbilityOnly,
@@ -255,6 +256,24 @@ impl Funds {
         std::array::from_fn(|c| self.snow_unrestricted[c] + self.snow_creature_only[c])
     }
 
+    pub(super) fn snow_spendable(self, scope: SpendScope, reserve: Pool) -> Option<Pool> {
+        let allow_restricted = scope.allows_restricted();
+        let mut spendable = [0; 6];
+        for (color, amount) in spendable.iter_mut().enumerate() {
+            let reserve = reserve[color];
+            if reserve < 0 || self.total[color] < reserve {
+                return None;
+            }
+            let eligible = if allow_restricted {
+                self.snow_unrestricted[color] + self.snow_creature_only[color]
+            } else {
+                self.snow_unrestricted[color]
+            };
+            *amount = eligible.min(self.total[color] - reserve);
+        }
+        Some(spendable)
+    }
+
     fn unrestricted(self, color: usize) -> i64 {
         self.total[color] - self.creature_only[color]
     }
@@ -361,6 +380,106 @@ impl Funds {
             }
             .satisfied_by(pool)
         })
+    }
+
+    pub(super) fn satisfies_with_snow(
+        self,
+        scope: SpendScope,
+        demand: SolverDemand,
+        snow_required: i64,
+    ) -> bool {
+        if snow_required < 0 {
+            return false;
+        }
+        if snow_required == 0 {
+            return self.satisfies(scope, demand);
+        }
+        let Some(pool) = self.spendable(scope, demand.reserve) else {
+            return false;
+        };
+        let Some(snow_pool) = self.snow_spendable(scope, demand.reserve) else {
+            return false;
+        };
+        SolverDemand {
+            reserve: [0; 6],
+            ..demand
+        }
+        .satisfied_by_with_snow(pool, snow_pool, snow_required)
+    }
+
+    /// Allocate exact authenticated snow units from the surplus above `fixed`
+    /// colored requirements without stealing from fixed colored pips.
+    pub(super) fn allocate_snow(
+        self,
+        scope: SpendScope,
+        spent: Pool,
+        reserve: Pool,
+        chosen: [Option<u32>; 6],
+        fixed: Pool,
+        snow_required: i64,
+    ) -> Option<(ScopedSpend, ManaBundle, ManaBundle)> {
+        if snow_required < 0 {
+            return None;
+        }
+        let allocation = self.allocate(scope, spent, reserve, chosen)?;
+        if scope.context().requires_snow {
+            let total_spent: i128 = allocation.total.into_iter().map(i128::from).sum();
+            if total_spent < i128::from(snow_required) {
+                return None;
+            }
+            let snow_restricted = allocation.creature_only;
+            let snow_ordinary = std::array::from_fn(|c| {
+                allocation.total[c].saturating_sub(snow_restricted[c])
+            });
+            return Some((allocation, snow_ordinary, snow_restricted));
+        }
+        if snow_required == 0 {
+            return Some((allocation, [0; 6], [0; 6]));
+        }
+        let mut extra_rem = [0i64; 6];
+        for color in 0..6 {
+            let extra = spent[color].checked_sub(fixed[color])?;
+            if extra < 0 {
+                return None;
+            }
+            extra_rem[color] = extra;
+        }
+        let mut remaining = snow_required;
+        let mut snow_ordinary = [0u32; 6];
+        let mut snow_restricted = [0u32; 6];
+        // Prefer drawing snow units from unrestricted spent surplus first,
+        // preserving restricted snow provenance when feasible.
+        for color in [5, 0, 1, 2, 3, 4] {
+            if remaining == 0 {
+                break;
+            }
+            let ord_spent =
+                i64::from(allocation.total[color].saturating_sub(allocation.creature_only[color]));
+            let cap = ord_spent
+                .min(self.snow_unrestricted[color])
+                .min(extra_rem[color]);
+            let take = remaining.min(cap);
+            snow_ordinary[color] = u32::try_from(take).ok()?;
+            extra_rem[color] -= take;
+            remaining -= take;
+        }
+        for color in [5, 0, 1, 2, 3, 4] {
+            if remaining == 0 {
+                break;
+            }
+            let res_spent = i64::from(allocation.creature_only[color]);
+            let cap = res_spent
+                .min(self.snow_creature_only[color])
+                .min(extra_rem[color]);
+            let take = remaining.min(cap);
+            snow_restricted[color] = u32::try_from(take).ok()?;
+            extra_rem[color] -= take;
+            remaining -= take;
+        }
+        if remaining != 0 {
+            return None;
+        }
+        Some((allocation, snow_ordinary, snow_restricted))
     }
 
     pub(super) fn restricted_range(

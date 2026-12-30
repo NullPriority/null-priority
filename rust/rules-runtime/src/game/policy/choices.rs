@@ -2,11 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use super::super::actions::target_index;
+use super::super::actions::{mode_target_index, target_index};
+use super::super::artifacts::instruction::RecipientRef;
 use super::super::artifacts::{CardType, Operation};
 use super::super::state::SeatId;
 use super::super::view::Observation;
-use super::super::wire::{Action, ChoiceSlot, ChoiceValue, ManaModeId, Offer};
+use super::super::wire::{Action, ChoiceSlot, ChoiceValue, ManaModeId, Offer, Target};
 use super::{MAX_ADVICE_OPERATIONS, priority};
 
 pub(super) fn is_target_slot(action: &Action, slot: &ChoiceSlot) -> bool {
@@ -14,6 +15,54 @@ pub(super) fn is_target_slot(action: &Action, slot: &ChoiceSlot) -> bool {
         action,
         Action::Cast { .. } | Action::Activate { .. } | Action::ChooseTriggerTargets { .. }
     ) && target_index(&slot.id).is_some()
+}
+
+pub(super) fn is_grouped_or_modal_target_slot(slot: &ChoiceSlot) -> bool {
+    use super::super::actions::{DeclarationSlot, declaration_slot};
+
+    if matches!(
+        declaration_slot(&slot.id),
+        Some(DeclarationSlot::TargetGroup(_))
+    ) || mode_target_index(&slot.id).is_some()
+    {
+        return true;
+    }
+    if let Some((mode, rest)) = slot.id.strip_prefix("mode_").and_then(|s| s.split_once('_'))
+        && let Ok(parsed) = mode.parse::<u16>()
+        && mode == parsed.to_string()
+    {
+        return matches!(
+            declaration_slot(rest),
+            Some(DeclarationSlot::TargetGroup(_))
+        );
+    }
+    false
+}
+
+pub(super) fn distinct_target_options(
+    slot: &ChoiceSlot,
+    count: usize,
+    excluded: &BTreeSet<Target>,
+) -> Vec<ChoiceValue> {
+    let mut seen = BTreeSet::new();
+    let mut preferred = Vec::new();
+    let mut fallback = Vec::new();
+    for value in &slot.options {
+        let ChoiceValue::Target { target } = value else {
+            continue;
+        };
+        if !seen.insert(*target) {
+            continue;
+        }
+        if excluded.contains(target) {
+            fallback.push(value.clone());
+        } else {
+            preferred.push(value.clone());
+        }
+    }
+    preferred.extend(fallback);
+    preferred.truncate(count);
+    preferred
 }
 
 pub(super) fn targets(
@@ -162,15 +211,49 @@ pub(super) fn optional_effect(
     }
     let mut draw = 0u64;
     let mut gain = 0u64;
+    let mut benefit = false;
     for effect in effects {
         match effect {
             Operation::Draw { amount } => draw = draw.saturating_add(u64::from(*amount)),
+            Operation::DrawFor {
+                amount,
+                recipient: RecipientRef::Controller,
+            } => draw = draw.saturating_add(u64::from(*amount)),
+            Operation::DrawEachPlayer { amount } => {
+                draw = draw.saturating_add(u64::from(*amount));
+            }
             Operation::GainLife { amount } => gain = gain.saturating_add(u64::from(*amount)),
+            Operation::GainLifeAmount {
+                recipient: RecipientRef::Controller,
+                ..
+            } => benefit = true,
+            Operation::AdditionalLandPlay => {
+                if view.turn.active == seat && super::land_count(&player.hand) > 0 {
+                    benefit = true;
+                } else {
+                    return Some(decline);
+                }
+            }
+            Operation::AddOneMana | Operation::UntapSource | Operation::ReanimateSourceTapped => {
+                benefit = true;
+            }
+            Operation::CreateToken {
+                count,
+                recipient: None | Some(RecipientRef::Controller),
+                ..
+            } if *count > 0 => benefit = true,
+            Operation::CreateTokenAmount {
+                recipient: None | Some(RecipientRef::Controller),
+                ..
+            }
+            | Operation::CreateTokenAttackThisCombat { .. }
+            | Operation::CreateTokenThenAttachSource { .. }
+            | Operation::CreateTokenFightOpponents { .. } => benefit = true,
             _ => return Some(decline),
         }
     }
     Some(
-        if (draw > 0 || gain > 0) && draw <= player.library_count as u64 {
+        if (draw > 0 || gain > 0 || benefit) && draw <= player.library_count as u64 {
             apply
         } else {
             decline

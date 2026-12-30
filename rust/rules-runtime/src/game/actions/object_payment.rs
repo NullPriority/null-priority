@@ -3,22 +3,32 @@
 use std::collections::BTreeSet;
 
 use crate::game::artifacts::cost::{
-    CostDeclaration, CostSlotId, CostSpec, ObjectCost, ObjectCostChoice, PaidObjectCost,
+    CostDeclaration, CostPaymentModifier, CostSlotId, CostSpec, ObjectCost, ObjectCostChoice,
+    PaidObjectCost,
 };
 use crate::game::artifacts::quantity::EffectiveStat;
 use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
-use crate::game::artifacts::{AbilityDefinition, CardType, ObjectPredicate};
+use crate::game::artifacts::{AbilityDefinition, CardType, Catalog, ManaColor, ObjectPredicate};
 use crate::game::events::{
-    DepartureCause, DepartureDemand, PaidDepartureKind, QuantityDemand, ZoneProposal,
-    move_zones_for_cost, pay_selected_tap,
+    DepartureCause, DepartureDemand, EventId, PaidDepartureKind, QuantityDemand, ZoneProposal,
+    can_pay_life, move_zones_for_cost, pay_activation_life, pay_selected_tap,
 };
 use crate::game::layers::{CharacteristicRead, MatchContext, matches};
-use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{Card, ObjectId, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Selection};
 
+use super::cast_paths::AdditionalCastDiscount;
 use super::{choice_values, reject};
 
 const PREFIX: &str = "cost_";
+pub(super) const CONVOKE_SLOT: &str = "convoke_tap";
+pub(super) const DELVE_SLOT: &str = "delve_exile";
+pub(super) const IMPROVISE_SLOT: &str = "improvise_tap";
+
+#[allow(dead_code)]
+pub(super) fn is_modifier_slot(id: &str) -> bool {
+    matches!(id, CONVOKE_SLOT | DELVE_SLOT | IMPROVISE_SLOT)
+}
 
 fn slot_name(slot: CostSlotId) -> String {
     format!("{PREFIX}{}", slot.0)
@@ -32,9 +42,13 @@ pub(super) fn is_slot(id: &str) -> bool {
 
 fn origin(cost: &ObjectCost) -> Zone {
     match cost {
-        ObjectCost::Sacrifice { .. } => Zone::Battlefield,
-        ObjectCost::Discard => Zone::Hand,
+        ObjectCost::Sacrifice { .. }
+        | ObjectCost::TapOther { .. }
+        | ObjectCost::TapMultiple { .. } => Zone::Battlefield,
+        ObjectCost::Discard | ObjectCost::DiscardMultiple { .. } => Zone::Hand,
+        ObjectCost::ExileFromGraveyard { .. } => Zone::Graveyard,
         ObjectCost::Selected { term } => term.access.zone(),
+        ObjectCost::LifePayment { .. } => Zone::Battlefield,
     }
 }
 
@@ -94,7 +108,14 @@ fn available(
             }
             matches_object_predicate(frame, actor, source, chosen, predicate)
         }
-        ObjectCost::Selected { term } => {
+        ObjectCost::Selected { .. }
+        | ObjectCost::TapOther { .. }
+        | ObjectCost::TapMultiple { .. }
+        | ObjectCost::ExileFromGraveyard { .. }
+        | ObjectCost::DiscardMultiple { .. } => {
+            let Some(term) = cost.to_selected_cost() else {
+                return Ok(false);
+            };
             term.validate()?;
             if !payer_access_ok(card, actor, term.access)
                 || (term.source_relation == SourceRelation::Another
@@ -110,6 +131,7 @@ fn available(
                 None => Ok(true),
             }
         }
+        ObjectCost::LifePayment { .. } => Ok(false),
     }
 }
 
@@ -142,6 +164,12 @@ pub(super) fn validate_crew_tap(
     required_power: u32,
     creatures: &[ObjectRef],
 ) -> Result<i64, Error> {
+    if required_power == 0 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Crew power requirement must be positive",
+        ));
+    }
     let mut seen = BTreeSet::new();
     let mut total_power = 0i64;
     for &chosen in creatures {
@@ -192,14 +220,45 @@ fn index(value: usize) -> Result<CostSlotId, Error> {
     })
 }
 
+fn can_pay_object_life_cost(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    total_life: u32,
+) -> Result<bool, Error> {
+    if frame.catalog().schema_version() < 6 {
+        return Ok(false);
+    }
+    let Ok(card) = frame.state().object(source) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield || card.controller != actor {
+        return Ok(false);
+    }
+    can_pay_life(frame.state(), actor, total_life).map_err(Error::from)
+}
+
 pub(super) fn offer_slots(
     frame: &CharacteristicRead<'_>,
     actor: SeatId,
     source: ObjectRef,
     spec: &CostSpec,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    let life_total = spec.checked_life_payment_total()?;
+    if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, life_total)? {
+        return Ok(None);
+    }
     let mut slots = Vec::with_capacity(spec.objects.len());
     for (position, cost) in spec.objects.iter().enumerate() {
+        if let ObjectCost::LifePayment { amount } = cost {
+            if *amount == 0 || *amount > i32::MAX as u32 {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "LifePayment cost requires a positive bounded life amount",
+                ));
+            }
+            continue;
+        }
         let id = index(position)?;
         let mut options = Vec::new();
         for &object in frame.state().objects_in(actor, origin(cost)) {
@@ -242,9 +301,28 @@ pub(super) fn declare(
         ..CostDeclaration::default()
     };
     if let Some(spec) = spec {
+        let life_total = spec.checked_life_payment_total()?;
+        if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, life_total)? {
+            return Err(reject("Insufficient life to pay the additional cost"));
+        }
         for (position, cost) in spec.objects.iter().enumerate() {
             let slot = index(position)?;
             let values = choice_values(selection, &slot_name(slot));
+            if let ObjectCost::LifePayment { amount } = cost {
+                if *amount == 0 || *amount > i32::MAX as u32 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "LifePayment cost requires a positive bounded life amount",
+                    ));
+                }
+                if !values.is_empty() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Life payment additional cost does not accept object choices",
+                    ));
+                }
+                continue;
+            }
             if values.len() != usize::from(cost.count()) {
                 return Err(Error::new(
                     ErrorCode::InvalidSelection,
@@ -273,6 +351,54 @@ pub(super) fn declare(
     }
     declaration.validate_for(spec)?;
     Ok(declaration)
+}
+
+pub(super) fn commit_life_payments(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    ability: &AbilityDefinition,
+) -> Result<Vec<EventId>, Error> {
+    let Some(spec) = ability.costs.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let total = spec.checked_life_payment_total()?;
+    if total == 0 {
+        return Ok(Vec::new());
+    }
+    if catalog.schema_version() < 6 {
+        return Err(reject(
+            "Life payment additional cost requires schema version 6",
+        ));
+    }
+    let card = state
+        .object(source)
+        .map_err(|_| reject("Life payment source is stale"))?;
+    if card.zone != Zone::Battlefield || card.controller != actor {
+        return Err(reject(
+            "Life payment additional cost requires a live battlefield source controlled by the payer",
+        ));
+    }
+    if !can_pay_life(state, actor, total).map_err(Error::from)? {
+        return Err(reject("Insufficient life to pay the additional cost"));
+    }
+    let mut events = Vec::new();
+    for cost in &spec.objects {
+        if let ObjectCost::LifePayment { amount } = cost {
+            if *amount == 0 || *amount > i32::MAX as u32 {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "LifePayment cost requires a positive bounded life amount",
+                ));
+            }
+            events.push(
+                pay_activation_life(state, catalog, actor, source, &ability.id, *amount)
+                    .map_err(Error::from)?,
+            );
+        }
+    }
+    Ok(events)
 }
 
 pub(super) fn commit(
@@ -318,32 +444,44 @@ pub(super) fn commit(
                 PaidDepartureKind::Sacrifice
             }
             ObjectCost::Discard => PaidDepartureKind::Discard,
-            ObjectCost::Selected { term } => {
+            ObjectCost::Selected { .. }
+            | ObjectCost::TapOther { .. }
+            | ObjectCost::TapMultiple { .. }
+            | ObjectCost::ExileFromGraveyard { .. }
+            | ObjectCost::DiscardMultiple { .. } => {
+                let term = cost
+                    .to_selected_cost()
+                    .ok_or_else(|| reject("Unsupported additional object cost"))?;
                 term.validate()?;
                 match term.operation {
-                SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
-                SelectedOperation::Discard => PaidDepartureKind::Discard,
-                SelectedOperation::Exile => PaidDepartureKind::Exile,
-                SelectedOperation::Tap => {
-                    let event = pay_selected_tap(
-                        state,
-                        catalog,
-                        selected.object,
-                        actor,
-                        &ability.id,
-                        selected.slot,
-                        selected.occurrence,
-                    )?;
-                    objects.push(PaidObjectCost {
-                        slot: selected.slot,
-                        occurrence: selected.occurrence,
-                        object: selected.object,
-                        departure_event: event,
-                        tap_paid: true,
-                    });
-                    continue;
+                    SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
+                    SelectedOperation::Discard => PaidDepartureKind::Discard,
+                    SelectedOperation::Exile => PaidDepartureKind::Exile,
+                    SelectedOperation::Tap => {
+                        let event = pay_selected_tap(
+                            state,
+                            catalog,
+                            selected.object,
+                            actor,
+                            &ability.id,
+                            selected.slot,
+                            selected.occurrence,
+                        )?;
+                        objects.push(PaidObjectCost {
+                            slot: selected.slot,
+                            occurrence: selected.occurrence,
+                            object: selected.object,
+                            departure_event: event,
+                            tap_paid: true,
+                        });
+                        continue;
+                    }
                 }
-                }
+            }
+            ObjectCost::LifePayment { .. } => {
+                return Err(reject(
+                    "Life payment additional costs are not executed here",
+                ));
             }
         };
         let context = |error: crate::game::events::EventError| {
@@ -361,7 +499,14 @@ pub(super) fn commit(
         };
         let movement =
             ZoneProposal::for_object(state, selected.object, destination, None).map_err(context)?;
-        let cause = if matches!(cost, ObjectCost::Selected { .. }) {
+        let cause = if matches!(
+            cost,
+            ObjectCost::Selected { .. }
+                | ObjectCost::TapOther { .. }
+                | ObjectCost::TapMultiple { .. }
+                | ObjectCost::ExileFromGraveyard { .. }
+                | ObjectCost::DiscardMultiple { .. }
+        ) {
             DepartureCause::SelectedPaidCost {
                 payer: actor,
                 ability: ability.id.clone(),
@@ -402,4 +547,324 @@ pub(super) fn commit(
     }
     objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
     Ok(objects)
+}
+
+/// Validated object payment choices for CR 702.51 (Convoke), CR 702.66 (Delve),
+/// and CR 702.126 (Improvise).
+#[allow(dead_code)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct ModifierPaymentDeclaration {
+    pub convoke: Vec<(ObjectRef, Option<ManaColor>)>,
+    pub delve: Vec<ObjectRef>,
+    pub improvise: Vec<ObjectRef>,
+    pub discount: AdditionalCastDiscount,
+}
+
+#[allow(dead_code)]
+pub(super) fn offer_modifier_slots(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    modifiers: &[CostPaymentModifier],
+) -> Result<Vec<ChoiceSlot>, Error> {
+    let mut slots = Vec::new();
+    let has_convoke = modifiers
+        .iter()
+        .any(|m| matches!(m, CostPaymentModifier::Convoke));
+    let has_delve = modifiers
+        .iter()
+        .any(|m| matches!(m, CostPaymentModifier::Delve));
+    let has_improvise = modifiers
+        .iter()
+        .any(|m| matches!(m, CostPaymentModifier::Improvise));
+
+    let collect_battlefield = |required_type: CardType| -> Result<Vec<ChoiceValue>, Error> {
+        let mut options = Vec::new();
+        for &id in frame.state().objects_in(actor, Zone::Battlefield) {
+            if id == source.id {
+                continue;
+            }
+            let Some(card) = frame.state().card(id) else {
+                continue;
+            };
+            if card.zone != Zone::Battlefield
+                || card.controller != actor
+                || card.phased_out
+                || card.tapped
+                || !card.known_to.contains(&actor)
+            {
+                continue;
+            }
+            let object = card.reference();
+            if frame
+                .current(object)?
+                .is_some_and(|facts| facts.has_type(required_type))
+            {
+                options.push(ChoiceValue::CostObject { object });
+            }
+        }
+        Ok(options)
+    };
+
+    if has_convoke {
+        let options = collect_battlefield(CardType::Creature)?;
+        if !options.is_empty() {
+            let max = u16::try_from(options.len()).map_err(|_| {
+                Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "Too many simultaneous Convoke candidates",
+                )
+            })?;
+            slots.push(ChoiceSlot {
+                id: CONVOKE_SLOT.into(),
+                min: 0,
+                max,
+                options,
+            });
+        }
+    }
+
+    if has_delve {
+        let mut options = Vec::new();
+        for &id in frame.state().objects_in(actor, Zone::Graveyard) {
+            if id == source.id {
+                continue;
+            }
+            let Some(card) = frame.state().card(id) else {
+                continue;
+            };
+            let object = card.reference();
+            if super::cast_costs::escape_candidate_is_valid(frame.state(), actor, source, object) {
+                options.push(ChoiceValue::CostObject { object });
+            }
+        }
+        if !options.is_empty() {
+            let max = u16::try_from(options.len()).map_err(|_| {
+                Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "Too many simultaneous Delve candidates",
+                )
+            })?;
+            slots.push(ChoiceSlot {
+                id: DELVE_SLOT.into(),
+                min: 0,
+                max,
+                options,
+            });
+        }
+    }
+
+    if has_improvise {
+        let options = collect_battlefield(CardType::Artifact)?;
+        if !options.is_empty() {
+            let max = u16::try_from(options.len()).map_err(|_| {
+                Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "Too many simultaneous Improvise candidates",
+                )
+            })?;
+            slots.push(ChoiceSlot {
+                id: IMPROVISE_SLOT.into(),
+                min: 0,
+                max,
+                options,
+            });
+        }
+    }
+
+    Ok(slots)
+}
+
+#[allow(dead_code)]
+pub(super) fn declare_modifier_payments(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    modifiers: &[CostPaymentModifier],
+    convoke: Vec<(ObjectRef, Option<ManaColor>)>,
+    delve: Vec<ObjectRef>,
+    improvise: Vec<ObjectRef>,
+) -> Result<ModifierPaymentDeclaration, Error> {
+    let has_convoke = modifiers
+        .iter()
+        .any(|m| matches!(m, CostPaymentModifier::Convoke));
+    let has_delve = modifiers
+        .iter()
+        .any(|m| matches!(m, CostPaymentModifier::Delve));
+    let has_improvise = modifiers
+        .iter()
+        .any(|m| matches!(m, CostPaymentModifier::Improvise));
+
+    if !convoke.is_empty() && !has_convoke {
+        return Err(reject("Convoke payment is not permitted on this spell"));
+    }
+    if !delve.is_empty() && !has_delve {
+        return Err(reject("Delve payment is not permitted on this spell"));
+    }
+    if !improvise.is_empty() && !has_improvise {
+        return Err(reject("Improvise payment is not permitted on this spell"));
+    }
+
+    let convoke_discount =
+        AdditionalCastDiscount::validate_convoke(frame, actor, source, &convoke)?;
+    let delve_discount = AdditionalCastDiscount::validate_delve(frame.state(), actor, source, &delve)?;
+    let improvise_discount =
+        AdditionalCastDiscount::validate_improvise(frame, actor, source, &improvise)?;
+
+    let mut seen_taps: BTreeSet<ObjectId> = BTreeSet::new();
+    for &(object, _) in &convoke {
+        if !seen_taps.insert(object.id) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "A permanent cannot be tapped twice for Convoke and Improvise",
+            ));
+        }
+    }
+    for &object in &improvise {
+        if !seen_taps.insert(object.id) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "A permanent cannot be tapped twice for Convoke and Improvise",
+            ));
+        }
+    }
+
+    let generic_reduction = convoke_discount
+        .generic_reduction
+        .checked_add(delve_discount.generic_reduction)
+        .and_then(|sum| sum.checked_add(improvise_discount.generic_reduction))
+        .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Payment discount overflow"))?;
+    let mut colored_reduction = [0u32; 6];
+    for color in 0..6 {
+        colored_reduction[color] = convoke_discount.colored_reduction[color]
+            .checked_add(delve_discount.colored_reduction[color])
+            .and_then(|sum| sum.checked_add(improvise_discount.colored_reduction[color]))
+            .ok_or_else(|| {
+                Error::new(ErrorCode::InvalidState, "Colored payment discount overflow")
+            })?;
+    }
+
+    Ok(ModifierPaymentDeclaration {
+        convoke,
+        delve,
+        improvise,
+        discount: AdditionalCastDiscount {
+            generic_reduction,
+            colored_reduction,
+        },
+    })
+}
+
+#[allow(dead_code)]
+pub(super) fn commit_modifier_payments(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    ability_id: &str,
+    modifiers: &[CostPaymentModifier],
+    delve_slot: CostSlotId,
+    declaration: &ModifierPaymentDeclaration,
+) -> Result<Vec<PaidObjectCost>, Error> {
+    {
+        let frame = CharacteristicRead::new(state, catalog);
+        declare_modifier_payments(
+            &frame,
+            actor,
+            source,
+            modifiers,
+            declaration.convoke.clone(),
+            declaration.delve.clone(),
+            declaration.improvise.clone(),
+        )?;
+    }
+    let mut receipts = Vec::with_capacity(
+        declaration.convoke.len() + declaration.delve.len() + declaration.improvise.len(),
+    );
+    let mut tap_occ: u16 = 0;
+    for &(object, _) in &declaration.convoke {
+        let event = pay_selected_tap(
+            state,
+            catalog,
+            object,
+            actor,
+            ability_id,
+            CostSlotId::SOURCE,
+            tap_occ,
+        )?;
+        receipts.push(PaidObjectCost {
+            slot: CostSlotId::SOURCE,
+            occurrence: tap_occ,
+            object,
+            departure_event: event,
+            tap_paid: true,
+        });
+        tap_occ = tap_occ.checked_add(1).ok_or_else(|| {
+            Error::new(ErrorCode::InvalidState, "Tap payment occurrence overflow")
+        })?;
+    }
+    for &object in &declaration.improvise {
+        let event = pay_selected_tap(
+            state,
+            catalog,
+            object,
+            actor,
+            ability_id,
+            CostSlotId::SOURCE,
+            tap_occ,
+        )?;
+        receipts.push(PaidObjectCost {
+            slot: CostSlotId::SOURCE,
+            occurrence: tap_occ,
+            object,
+            departure_event: event,
+            tap_paid: true,
+        });
+        tap_occ = tap_occ.checked_add(1).ok_or_else(|| {
+            Error::new(ErrorCode::InvalidState, "Tap payment occurrence overflow")
+        })?;
+    }
+    if !declaration.delve.is_empty() {
+        let mut proposals = Vec::with_capacity(declaration.delve.len());
+        for (idx, &object) in declaration.delve.iter().enumerate() {
+            let occurrence = u16::try_from(idx).map_err(|_| {
+                Error::new(ErrorCode::InvalidState, "Delve occurrence overflow")
+            })?;
+            let movement =
+                ZoneProposal::for_object(state, object, Zone::Exile, None).map_err(Error::from)?;
+            let cause = DepartureCause::SelectedPaidCost {
+                payer: actor,
+                ability: ability_id.to_owned(),
+                cost_slot: delve_slot,
+                occurrence,
+                operation: PaidDepartureKind::Exile,
+            };
+            proposals.push((movement, cause, DepartureDemand::default()));
+        }
+        let arrivals = move_zones_for_cost(state, catalog, proposals).map_err(Error::from)?;
+        if arrivals.len() != declaration.delve.len() {
+            return Err(reject(
+                "Delve exile movement did not retain each exact graveyard card",
+            ));
+        }
+        for (idx, (arrival, &object)) in arrivals.into_iter().zip(&declaration.delve).enumerate() {
+            if arrival.previous != object || arrival.destination != Zone::Exile {
+                return Err(reject(
+                    "Delve exile receipt does not match the exiled graveyard card",
+                ));
+            }
+            let occurrence = u16::try_from(idx).map_err(|_| {
+                Error::new(ErrorCode::InvalidState, "Delve occurrence overflow")
+            })?;
+            receipts.push(PaidObjectCost {
+                slot: delve_slot,
+                occurrence,
+                object,
+                departure_event: arrival.event,
+                tap_paid: false,
+            });
+        }
+    }
+    receipts.sort_by_key(|paid| (paid.slot, paid.occurrence));
+    Ok(receipts)
 }

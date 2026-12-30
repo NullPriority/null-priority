@@ -3,6 +3,109 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const PLAYER_ATTACHMENT_PREFIX: &str = "player:";
+/// CR 704.5c: A player with ten or more poison counters loses the game.
+pub const POISON_LOSS_THRESHOLD: u32 = 10;
+/// CR 704.5u / 903.10a: A player dealt 21 or more combat damage by a single commander loses.
+pub const COMMANDER_DAMAGE_LOSS_THRESHOLD: u32 = 21;
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PlayerStateSnapshot {
+    pub seat: String,
+    pub life: i64,
+    pub attempted_empty_draw: bool,
+    pub poison: u32,
+    pub commander_damage: BTreeMap<String, u32>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum PlayerLossReason {
+    LifeZeroOrLess,
+    AttemptedEmptyDraw,
+    PoisonThreshold,
+    CommanderDamageThreshold,
+}
+
+/// CR 704.5c. Returns true when `poison` meets or exceeds a positive `threshold`.
+pub fn poison_defeats(poison: u32, threshold: u32) -> bool {
+    threshold > 0 && poison >= threshold
+}
+
+/// CR 704.5u / 903.10a. Returns true when any commander identity meets or exceeds `threshold`.
+pub fn commander_damage_defeats_player(
+    commander_damage: &BTreeMap<String, u32>,
+    threshold: u32,
+) -> bool {
+    threshold > 0 && commander_damage.values().any(|&amount| amount >= threshold)
+}
+
+/// CR 704.5w. A battle with 0 defense goes to graveyard once no triggered ability
+/// it sourced remains on the stack or waiting to be put on the stack.
+pub fn battle_zero_defense_put_into_graveyard(defense: i64, trigger_pending: bool) -> bool {
+    !trigger_pending && defense <= 0
+}
+
+/// CR 704.5s / 714.4. A Saga with lore >= final chapter and no unresolved
+/// chapter ability from that Saga is sacrificed as a state-based action.
+pub fn saga_final_chapter_sacrifice(
+    lore_counters: i64,
+    final_chapter: i64,
+    source_ability_pending: bool,
+) -> bool {
+    final_chapter > 0 && lore_counters >= final_chapter && !source_ability_pending
+}
+
+/// CR 704.5j. Groups legendary battlefield permanents `(id, controller, name)`
+/// sharing the same controller and non-empty name with count >= 2, sorted
+/// deterministically by `(controller, name, id)`.
+pub fn legend_rule_groups<'a>(
+    permanents: &[(&'a str, &'a str, &'a str)],
+) -> Vec<(&'a str, &'a str, Vec<&'a str>)> {
+    let mut grouped: BTreeMap<(&'a str, &'a str), Vec<&'a str>> = BTreeMap::new();
+    for &(id, controller, name) in permanents {
+        if id.is_empty() || controller.is_empty() || name.is_empty() {
+            continue;
+        }
+        grouped.entry((controller, name)).or_default().push(id);
+    }
+    grouped
+        .into_iter()
+        .filter_map(|((controller, name), mut ids)| {
+            if ids.len() < 2 {
+                return None;
+            }
+            ids.sort_unstable();
+            Some((controller, name, ids))
+        })
+        .collect()
+}
+
+/// CR 704.5a-c / 704.5u. Evaluates simultaneous player-loss SBAs.
+pub fn evaluate_player_losses(
+    players: &[PlayerStateSnapshot],
+    poison_threshold: u32,
+    commander_threshold: u32,
+) -> Vec<(String, Vec<PlayerLossReason>)> {
+    let mut out = Vec::new();
+    for player in players {
+        let mut reasons = Vec::new();
+        if player.life <= 0 {
+            reasons.push(PlayerLossReason::LifeZeroOrLess);
+        }
+        if player.attempted_empty_draw {
+            reasons.push(PlayerLossReason::AttemptedEmptyDraw);
+        }
+        if poison_defeats(player.poison, poison_threshold) {
+            reasons.push(PlayerLossReason::PoisonThreshold);
+        }
+        if commander_damage_defeats_player(&player.commander_damage, commander_threshold) {
+            reasons.push(PlayerLossReason::CommanderDamageThreshold);
+        }
+        if !reasons.is_empty() {
+            out.push((player.seat.clone(), reasons));
+        }
+    }
+    out
+}
 
 #[derive(Default)]
 #[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
@@ -159,8 +262,26 @@ pub fn zero_loyalty_put_into_graveyard(loyalty: i64) -> bool {
     loyalty <= 0
 }
 
+/// CR 704.5d. A token in any zone other than the battlefield ceases to exist.
 pub fn token_ceases(on_battlefield: bool, already_outside: bool) -> bool {
     !on_battlefield && !already_outside
+}
+
+/// CR 704.5e. A copy of a spell in any zone other than the stack ceases to exist.
+pub fn spell_copy_ceases(on_stack: bool, already_outside: bool) -> bool {
+    !on_stack && !already_outside
+}
+
+/// CR 704.5e. A copy of a card in any zone other than the stack or battlefield
+/// ceases to exist (excluding retained prepare spells in exile).
+pub fn card_copy_ceases(
+    on_battlefield: bool,
+    on_stack: bool,
+    already_outside: bool,
+    retained_prepare_spell: bool,
+    in_exile: bool,
+) -> bool {
+    !already_outside && !on_battlefield && !on_stack && !(retained_prepare_spell && in_exile)
 }
 
 pub fn opposing_counter_pairs(positive: i64, negative: i64) -> i64 {
@@ -255,8 +376,9 @@ pub fn evaluate_with_influence(
                 .loyalty
                 .is_some_and(zero_loyalty_put_into_graveyard))
             || (permanent.battle
-                && !permanent.battle_trigger_pending
-                && permanent.defense.is_some_and(|n| n <= 0))
+                && permanent.defense.is_some_and(|defense| {
+                    battle_zero_defense_put_into_graveyard(defense, permanent.battle_trigger_pending)
+                }))
         {
             graveyard.insert(id);
         }
@@ -334,13 +456,19 @@ pub fn evaluate_with_influence(
         retained_prepare_spell,
     } in objects
     {
-        if (is_token && token_ceases(zone == "battlefield", zone == "outside"))
-            || (zone != "outside"
-                && ((is_spell_copy && zone != "stack")
-                    || (is_card_copy
-                        && zone != "stack"
-                        && zone != "battlefield"
-                        && !(retained_prepare_spell && zone == "exile"))))
+        let on_battlefield = zone == "battlefield";
+        let on_stack = zone == "stack";
+        let already_outside = zone == "outside";
+        if (is_token && token_ceases(on_battlefield, already_outside))
+            || (is_spell_copy && spell_copy_ceases(on_stack, already_outside))
+            || (is_card_copy
+                && card_copy_ceases(
+                    on_battlefield,
+                    on_stack,
+                    already_outside,
+                    retained_prepare_spell,
+                    zone == "exile",
+                ))
         {
             cease.insert(id);
         }
@@ -711,5 +839,108 @@ mod planeswalker_tests {
         let result = evaluate(&rows, []).unwrap();
         assert_eq!(result.put_in_graveyard, ["zero-loyalty-creature"]);
         assert_eq!(result.destroy, ["positive-loyalty-creature"]);
+    }
+
+    #[test]
+    fn battle_saga_legend_counters_poison_and_commander_damage_rules() {
+        // Battle 0 defense waits while its trigger is pending (CR 704.5w).
+        assert!(battle_zero_defense_put_into_graveyard(0, false));
+        assert!(!battle_zero_defense_put_into_graveyard(0, true));
+        assert!(!battle_zero_defense_put_into_graveyard(1, false));
+
+        // Saga final chapter waits while a chapter ability is pending (CR 704.5s / 714.4).
+        assert!(saga_final_chapter_sacrifice(3, 3, false));
+        assert!(!saga_final_chapter_sacrifice(3, 3, true));
+        assert!(!saga_final_chapter_sacrifice(2, 3, false));
+        assert!(!saga_final_chapter_sacrifice(3, 0, false));
+
+        // Legend rule groups only same controller + same non-empty name with >= 2 objects.
+        let legends = [
+            ("b", "p1", "Thalia"),
+            ("a", "p1", "Thalia"),
+            ("c", "p2", "Thalia"),
+            ("d", "p1", ""),
+            ("e", "p1", "Ragavan"),
+        ];
+        assert_eq!(
+            legend_rule_groups(&legends),
+            vec![("p1", "Thalia", vec!["a", "b"])]
+        );
+
+        // Counter annihilation cancels equal pairs without going negative.
+        assert_eq!(opposing_counter_pairs(3, 5), 3);
+        assert_eq!(opposing_counter_pairs(0, 4), 0);
+        assert_eq!(opposing_counter_pairs(-2, 4), 0);
+
+        // Player losses: poison 10+, commander damage 21+, life <= 0, empty draw.
+        let mut cmd_dmg = BTreeMap::new();
+        cmd_dmg.insert("cmd:1".into(), 20);
+        cmd_dmg.insert("cmd:2".into(), 21);
+        let players = [
+            PlayerStateSnapshot {
+                seat: "p1".into(),
+                life: 40,
+                poison: 9,
+                commander_damage: BTreeMap::from([("cmd:1".into(), 20)]),
+                ..Default::default()
+            },
+            PlayerStateSnapshot {
+                seat: "p2".into(),
+                life: 40,
+                poison: POISON_LOSS_THRESHOLD,
+                commander_damage: cmd_dmg,
+                ..Default::default()
+            },
+            PlayerStateSnapshot {
+                seat: "p3".into(),
+                life: 0,
+                attempted_empty_draw: true,
+                ..Default::default()
+            },
+        ];
+        let losses = evaluate_player_losses(
+            &players,
+            POISON_LOSS_THRESHOLD,
+            COMMANDER_DAMAGE_LOSS_THRESHOLD,
+        );
+        assert_eq!(
+            losses,
+            vec![
+                (
+                    "p2".into(),
+                    vec![
+                        PlayerLossReason::PoisonThreshold,
+                        PlayerLossReason::CommanderDamageThreshold,
+                    ],
+                ),
+                (
+                    "p3".into(),
+                    vec![
+                        PlayerLossReason::LifeZeroOrLess,
+                        PlayerLossReason::AttemptedEmptyDraw,
+                    ],
+                ),
+            ]
+        );
+        // Zero threshold disables check safely.
+        assert!(!poison_defeats(10, 0));
+        assert!(!commander_damage_defeats_player(
+            &BTreeMap::from([("cmd:1".into(), 99)]),
+            0
+        ));
+
+        // Token (CR 704.5d) and copy (CR 704.5e) cease-to-exist rules.
+        assert!(!token_ceases(true, false));
+        assert!(token_ceases(false, false));
+        assert!(!token_ceases(false, true));
+        assert!(!spell_copy_ceases(true, false));
+        assert!(spell_copy_ceases(false, false));
+        assert!(!spell_copy_ceases(false, true));
+        assert!(!card_copy_ceases(true, false, false, false, false));
+        assert!(!card_copy_ceases(false, true, false, false, false));
+        assert!(card_copy_ceases(false, false, false, false, false));
+        assert!(card_copy_ceases(false, false, false, false, true));
+        assert!(!card_copy_ceases(false, false, false, true, true));
+        assert!(!card_copy_ceases(false, false, true, false, false));
     }
 }

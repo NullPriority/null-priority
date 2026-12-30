@@ -7,6 +7,7 @@ use super::modifiers;
 use super::predicates::PredicateFacts;
 use super::quantities::{base_values, public_condition_holds};
 use super::{EffectiveCreature, MatchContext, definition};
+use crate::game::artifacts::continuous::HexproofQuality;
 use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaColor,
@@ -28,6 +29,8 @@ pub struct CharacteristicFacts {
     pub legendary: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub snow: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub world: bool,
     pub colors: Vec<ManaColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mana_value: Option<u32>,
@@ -39,9 +42,17 @@ pub struct CharacteristicFacts {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hexproof_from: Vec<ManaColor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hexproof_from_qualities: Vec<HexproofQuality>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub toxic_value: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub declaration_rules: Vec<DeclarationRestriction>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub band_qualities: Vec<BandQuality>,
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 impl CharacteristicFacts {
@@ -94,8 +105,9 @@ fn assemble_characteristics(
         zone,
         controller,
         name: early.name().to_owned(),
-        legendary: early.printed.is_some_and(|printed| printed.legendary),
-        snow: early.printed.is_some_and(|printed| printed.snow),
+        legendary: early.legendary,
+        snow: early.snow,
+        world: early.world,
         types: early.types.into_owned(),
         subtypes: early.subtypes.into_owned(),
         colors: early.colors.into_owned(),
@@ -105,6 +117,8 @@ fn assemble_characteristics(
         keywords: values.keywords,
         protection: values.protection,
         hexproof_from: values.hexproof_from,
+        hexproof_from_qualities: values.hexproof_from_qualities,
+        toxic_value: values.toxic_value,
         declaration_rules: values.declaration_rules,
         band_qualities: values.band_qualities,
     }
@@ -118,6 +132,10 @@ pub fn printed_mana_value(definition: &CardDefinition) -> u32 {
 }
 
 /// Reuse the static sources discovered during one immutable batch of rules reads.
+/// Note for S17: `combat/declaration_rules.rs:263` (`defender_land_subtypes`) is
+/// currently `pub` while borrowing this `pub(crate)` type, producing a
+/// `private_interfaces` warning; mark `defender_land_subtypes` `pub(crate)` there
+/// rather than widening this internal read cache to `pub`.
 pub(crate) struct CharacteristicRead<'a> {
     state: &'a State,
     catalog: &'a Catalog,

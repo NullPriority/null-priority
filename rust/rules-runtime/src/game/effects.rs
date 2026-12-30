@@ -8,6 +8,7 @@ use super::artifacts::{
     AbilityDefinition, AbilityId, AbilityKind, ActivationResult, CardId, CardType, Catalog,
     ControllerRelation, CounterKind, ObjectPredicate, Operation, RecipientRef, TargetRequirement,
 };
+use super::artifacts::instruction::LinkedReturnDestination;
 use super::layers;
 use super::events::{
     self, DamageContinuation, DamageProgress, ZoneContinuation, ZoneProgress, ZoneProposal,
@@ -142,6 +143,12 @@ enum PendingInstruction {
     PrivateMove {
         request: private_selection::PrivateMove,
     },
+    Apnap {
+        request: private_selection::ApnapChoice,
+    },
+    ApnapMove {
+        request: private_selection::ApnapMove,
+    },
     Draw {
         request: draws::DrawHold,
     },
@@ -161,11 +168,18 @@ enum PendingInstruction {
     CounterPayment {
         request: actions::ResolutionManaRequest,
     },
+    OptionalMana {
+        request: optional::OptionalManaRequest,
+    },
     Soulbond {
         request: soulbond::SoulbondRequest,
     },
     ControlledAttachmentSet {
         request: controlled_attachment_set::ControlledAttachmentChoice,
+    },
+    MadnessCast {
+        exiled_object: ObjectRef,
+        path: InstructionPath,
     },
     EffectMana,
 }
@@ -176,6 +190,10 @@ impl PendingInstruction {
             Self::Library { request } => Some(request.path()),
             Self::Private { request } => Some(request.path()),
             Self::PrivateMove { request } => Some(request.path()),
+            Self::Apnap { request } => Some(request.path()),
+            Self::ApnapMove { request } => Some(request.path()),
+            Self::OptionalMana { request } => Some(request.path()),
+            Self::MadnessCast { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -262,8 +280,12 @@ impl EffectContinuation {
             PendingInstruction::PrivateMove { request } => {
                 scheduler::zone_choice_slot(request.choice())?
             }
+            PendingInstruction::ApnapMove { request } => {
+                scheduler::zone_choice_slot(request.choice())?
+            }
             PendingInstruction::Draw { request } => scheduler::zone_choice_slot(request.choice())?,
             PendingInstruction::Private { request } => request.slot(state, catalog, entry)?,
+            PendingInstruction::Apnap { request } => request.slot(state, catalog, entry)?,
             PendingInstruction::RevealedAura { choice, .. } => target_reveal::aura_slot(choice),
             PendingInstruction::Soulbond { request } => {
                 request.validate(state, catalog, entry)?;
@@ -273,7 +295,12 @@ impl EffectContinuation {
             | PendingInstruction::CounterPayment { request } => {
                 return actions::resolution_mana_slots(state, catalog, request);
             }
+            PendingInstruction::OptionalMana { request } => {
+                request.validate_operation(state, catalog, entry)?;
+                return actions::resolution_mana_slots(state, catalog, request.mana_request());
+            }
             PendingInstruction::ControlledAttachmentSet { request } => request.slot(state, catalog, entry)?,
+            PendingInstruction::MadnessCast { .. } => madness_cast_slot(),
             PendingInstruction::EffectMana => effect_mana_slot(),
             PendingInstruction::Optional { .. } => scheduler::optional_effect_slot(),
             PendingInstruction::Library { request } => return request.slots(state, catalog, entry),
@@ -325,6 +352,7 @@ impl EffectContinuation {
             PendingInstruction::Zone { continuation }
             | PendingInstruction::RevealedEntry { continuation, .. } => Some(continuation.choice()),
             PendingInstruction::PrivateMove { request } => Some(request.choice()),
+            PendingInstruction::ApnapMove { request } => Some(request.choice()),
             PendingInstruction::Draw { request } => Some(request.choice()),
             _ => None,
         }
@@ -334,6 +362,7 @@ impl EffectContinuation {
         match &self.pending {
             PendingInstruction::Echo { request }
             | PendingInstruction::CounterPayment { request } => Some(request),
+            PendingInstruction::OptionalMana { request } => Some(request.mana_request()),
             _ => None,
         }
     }
@@ -345,9 +374,13 @@ impl EffectContinuation {
             | PendingInstruction::RevealedEntry { continuation, .. } => continuation.choice().actor,
             PendingInstruction::Private { request } => request.actor(),
             PendingInstruction::PrivateMove { request } => request.choice().actor,
+            PendingInstruction::Apnap { request } => request.actor(),
+            PendingInstruction::ApnapMove { request } => request.actor(),
             PendingInstruction::Draw { request } => request.choice().actor,
             PendingInstruction::Echo { request }
             | PendingInstruction::CounterPayment { request } => request.payer,
+            PendingInstruction::OptionalMana { request } => request.actor(),
+            PendingInstruction::MadnessCast { .. } => self.frame.controller,
             PendingInstruction::EffectMana => self.frame.controller,
             PendingInstruction::Soulbond { request } => request.actor(),
             PendingInstruction::ControlledAttachmentSet { request } => request.actor(),
@@ -376,7 +409,11 @@ fn effect_error(entry: &StackEntry, error: impl Into<Error>) -> Error {
 }
 
 fn stack_activation(kind: &AbilityKind) -> bool {
-    matches!(kind, AbilityKind::Activated { activation } if activation.result == ActivationResult::Stack)
+    matches!(
+        kind,
+        AbilityKind::Activated { activation } | AbilityKind::GrantedEquip { activation }
+            if activation.result == ActivationResult::Stack
+    )
 }
 
 pub fn uses_trigger_context(ability: &AbilityDefinition) -> bool {
@@ -444,6 +481,11 @@ fn resolution_ability<'a>(
                 card.id
             ))
         })?;
+    if matches!(&ability.kind, AbilityKind::GrantedEquip { .. }) && catalog.schema_version() < 6 {
+        return Err(invalid_state(
+            "granted Equip ability requires artifact schema 6",
+        ));
+    }
     if !matches!(
         (&entry.object.kind, &ability.kind),
         (
@@ -700,6 +742,102 @@ fn movement_proposals(
     if let Operation::MovePublicZoneSet { selection } = operation {
         return zone_results::public_moves(state, catalog, entry, *selection);
     }
+    if let Operation::ReanimateTargets { targets, .. } = operation {
+        if catalog.schema_version() < 6 {
+            return Err(invalid_state(
+                "multi-target reanimation requires artifact schema 6",
+            ));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut proposals = Vec::with_capacity(targets.len());
+        for &slot in targets {
+            let Some(bound) = bindings::current_bound_target(state, entry, usize::from(slot))?
+            else {
+                continue;
+            };
+            let subject = object_operand(Some(bound))?;
+            if !seen.insert(subject) {
+                return Err(invalid_state(
+                    "multi-target reanimation repeats an object incarnation",
+                ));
+            }
+            let proposal = ZoneProposal::for_object(
+                state,
+                subject,
+                Zone::Battlefield,
+                Some(entry.object.controller),
+            )
+            .map_err(|error| effect_error(entry, error))?;
+            if proposal.origin != Zone::Graveyard {
+                return Err(invalid_state(
+                    "multi-target reanimation lost its graveyard binding",
+                ));
+            }
+            proposals.push(proposal);
+        }
+        return Ok(proposals);
+    }
+    if let Operation::ReturnLinkedExiled {
+        lifetime,
+        destination,
+        tapped,
+    } = operation
+    {
+        if catalog.schema_version() < 6 {
+            return Err(invalid_state(
+                "linked exile return requires artifact schema 6",
+            ));
+        }
+        if *tapped && *destination == LinkedReturnDestination::Hand {
+            return Err(invalid_artifact(
+                "linked exile returned to hand cannot enter tapped",
+            ));
+        }
+        let source = entry
+            .object
+            .source
+            .ok_or_else(|| invalid_state("linked exile return lost its source incarnation"))?;
+        let targets = state
+            .linked_exile_return_targets_checked(source, *lifetime)
+            .map_err(|error| effect_error(entry, error))?;
+        return match destination {
+            LinkedReturnDestination::BattlefieldOwner => targets
+                .into_iter()
+                .map(|(subject, owner)| {
+                    ZoneProposal::for_object(state, subject, Zone::Battlefield, Some(owner))
+                        .map_err(|error| effect_error(entry, error))
+                })
+                .collect(),
+            LinkedReturnDestination::BattlefieldController => {
+                if !state
+                    .player(entry.object.controller)
+                    .map_err(|error| effect_error(entry, error))?
+                    .in_game
+                {
+                    return Ok(Vec::new());
+                }
+                targets
+                    .into_iter()
+                    .map(|(subject, _owner)| {
+                        ZoneProposal::for_object(
+                            state,
+                            subject,
+                            Zone::Battlefield,
+                            Some(entry.object.controller),
+                        )
+                        .map_err(|error| effect_error(entry, error))
+                    })
+                    .collect()
+            }
+            LinkedReturnDestination::Hand => targets
+                .into_iter()
+                .map(|(subject, _owner)| {
+                    ZoneProposal::for_object(state, subject, Zone::Hand, None)
+                        .map_err(|error| effect_error(entry, error))
+                })
+                .collect(),
+        };
+    }
     let destination = match operation {
         Operation::ReturnToHand { .. } => Zone::Hand,
         Operation::Exile { .. } => Zone::Exile,
@@ -738,25 +876,47 @@ fn ordinary_zone_options(
     catalog: &Catalog,
     entry: &StackEntry,
     operation: &Operation,
+    proposals: &[ZoneProposal],
 ) -> Result<events::ZoneOptions, Error> {
-    let entry_counters = if let Operation::Reanimate {
-        target,
-        entry_counter: Some(counter),
-    } = operation
-    {
-        let Some(Target::Object { object }) = entry.object.targets.get(usize::from(*target)) else {
-            return Err(invalid_state(
-                "conditional entry counter lacks its authorized permanent",
-            ));
-        };
-        vec![events::ConditionalEntryCounter {
-            object: *object,
-            kind: counter.kind,
-            count: counter.count,
-            required_type: counter.required_type,
-        }]
-    } else {
-        Vec::new()
+    let entry_counters = match operation {
+        Operation::Reanimate {
+            target,
+            entry_counter: Some(counter),
+        } => {
+            let Some(Target::Object { object }) = entry.object.targets.get(usize::from(*target))
+            else {
+                return Err(invalid_state(
+                    "conditional entry counter lacks its authorized permanent",
+                ));
+            };
+            vec![events::ConditionalEntryCounter {
+                object: *object,
+                kind: counter.kind,
+                count: counter.count,
+                required_type: counter.required_type,
+            }]
+        }
+        Operation::ReanimateTargets {
+            entry_counter: Some(counter),
+            ..
+        } => proposals
+            .iter()
+            .map(|proposal| events::ConditionalEntryCounter {
+                object: proposal.object,
+                kind: counter.kind,
+                count: counter.count,
+                required_type: counter.required_type,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let enters_tapped = match operation {
+        Operation::ReanimateSourceTapped => entry.object.source.into_iter().collect(),
+        Operation::ReanimateTargets { tapped: true, .. }
+        | Operation::ReturnLinkedExiled { tapped: true, .. } => {
+            proposals.iter().map(|proposal| proposal.object).collect()
+        }
+        _ => Vec::new(),
     };
     Ok(events::ZoneOptions {
         entry_counters,
@@ -765,11 +925,7 @@ fn ordinary_zone_options(
         } else {
             None
         },
-        enters_tapped: if matches!(operation, Operation::ReanimateSourceTapped) {
-            entry.object.source.into_iter().collect()
-        } else {
-            Vec::new()
-        },
+        enters_tapped,
         ..events::ZoneOptions::default()
     })
 }
@@ -784,9 +940,14 @@ fn start_zone_change(
 ) -> Result<EffectProgress, Error> {
     let proposals = movement_proposals(state, catalog, entry, operation, target)?;
     if proposals.is_empty() {
+        if let Operation::ReturnLinkedExiled { lifetime, .. } = operation
+            && let Some(source) = entry.object.source
+        {
+            let _ = state.drain_exile_links_for_source(source, *lifetime);
+        }
         return Ok(EffectProgress::Complete(InstructionOutcome::Skipped));
     }
-    let options = ordinary_zone_options(catalog, entry, operation)?;
+    let options = ordinary_zone_options(catalog, entry, operation, &proposals)?;
     let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
         .map_err(|error| effect_error(entry, error))?;
     finish_zone_change(state, catalog, entry, Some(path), progress)
@@ -804,18 +965,24 @@ fn finish_zone_change(
             let demands = zone_results::departure_demands(catalog, entry, path)?;
             let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
                 .map_err(|error| effect_error(entry, error))?;
-            if let Some(path) = path
-                && matches!(
-                    path::operation_at(catalog, entry, path)?,
-                    Operation::ShuffleTargetIntoOwnerLibrary { .. }
-                )
-            {
-                return Ok(EffectProgress::CompleteWithReceipt {
-                    outcome: InstructionOutcome::Applied,
-                    receipt: target_reveal::commit_target_shuffle(
-                        state, catalog, entry, path, &arrivals,
-                    )?,
-                });
+            if let Some(path) = path {
+                match path::operation_at(catalog, entry, path)? {
+                    Operation::ShuffleTargetIntoOwnerLibrary { .. } => {
+                        return Ok(EffectProgress::CompleteWithReceipt {
+                            outcome: InstructionOutcome::Applied,
+                            receipt: target_reveal::commit_target_shuffle(
+                                state, catalog, entry, path, &arrivals,
+                            )?,
+                        });
+                    }
+                    Operation::ReturnLinkedExiled { lifetime, .. } => {
+                        if let Some(source) = entry.object.source {
+                            let _ = state.drain_exile_links_for_source(source, *lifetime);
+                        }
+                        return Ok(completed(!arrivals.is_empty()));
+                    }
+                    _ => {}
+                }
             }
             Ok(EffectProgress::Complete(InstructionOutcome::Applied))
         }
@@ -1040,6 +1207,38 @@ fn explore_source(
     Ok(true)
 }
 
+fn create_token_copy(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target_slot: u8,
+    amount: &AmountExpr,
+    recipient: Option<&RecipientRef>,
+    tapped: bool,
+    attacking: bool,
+    cleanup: Option<super::artifacts::instruction::TokenCleanup>,
+) -> Result<EffectProgress, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(invalid_state("token copy requires artifact schema 6"));
+    }
+    let Some(bound) = bindings::current_bound_target(state, entry, usize::from(target_slot))?
+    else {
+        return Ok(completed(false));
+    };
+    let source = object_operand(Some(bound))?;
+    let count = amounts::magnitude(state, catalog, entry, amount)?;
+    if count == 0 {
+        return Ok(completed(false));
+    }
+    let Some(controller) = batch::token_controller(state, catalog, entry, recipient)? else {
+        return Ok(completed(false));
+    };
+    let created = tokens::create_token_copy(
+        state, catalog, entry, source, controller, count, tapped, attacking, cleanup,
+    )?;
+    Ok(completed(!created.is_empty()))
+}
+
 fn create_token_for(
     state: &mut State,
     catalog: &Catalog,
@@ -1047,6 +1246,9 @@ fn create_token_for(
     token: &CardId,
     count: u32,
     recipient: Option<&RecipientRef>,
+    tapped: bool,
+    attacking: bool,
+    cleanup: Option<super::artifacts::instruction::TokenCleanup>,
 ) -> Result<EffectProgress, Error> {
     if count == 0 {
         return Ok(completed(false));
@@ -1056,15 +1258,17 @@ fn create_token_for(
             .token(token)
             .is_some_and(super::artifacts::token::is_exact_ability_token)
     {
-        let created = tokens::create_predefined_ability_tokens(
-            state, catalog, entry, token, recipient, count,
+        let created = tokens::create_predefined_ability_tokens_with_flags(
+            state, catalog, entry, token, recipient, count, tapped, attacking, cleanup,
         )?;
         return Ok(completed(!created.is_empty()));
     }
     let Some(controller) = batch::token_controller(state, catalog, entry, recipient)? else {
         return Ok(completed(false));
     };
-    tokens::create(state, catalog, entry, token, controller, count, false)?;
+    tokens::create_with_flags(
+        state, catalog, entry, token, controller, count, tapped, attacking, cleanup, false,
+    )?;
     Ok(completed(true))
 }
 
@@ -1149,6 +1353,7 @@ fn execute_v4_path(
                     LibraryInstruction::ExileTopAndPermit {
                         count,
                         graveyard_free,
+                        ..
                     },
             } => {
                 zone_results::exile_top_and_permit(
@@ -1213,7 +1418,10 @@ fn execute_instruction(
         operation.target_controller_slot().is_none()
             && !matches!(
                 operation,
-                Operation::RevealLibraryTopFor { .. } | Operation::ExtraTurn { .. }
+                Operation::RevealLibraryTopFor { .. }
+                    | Operation::ExtraTurn { .. }
+                    | Operation::ReanimateTargets { .. }
+                    | Operation::ChooseCardsApnap { .. }
             )
     }) {
         let Some(target) = bindings::current_bound_target(state, entry, slot)? else {
@@ -1253,6 +1461,8 @@ fn execute_instruction(
         | Operation::Exile { .. }
         | Operation::ShuffleTargetIntoOwnerLibrary { .. }
         | Operation::Reanimate { .. }
+        | Operation::ReanimateTargets { .. }
+        | Operation::ReturnLinkedExiled { .. }
         | Operation::MovePublicZoneSet { .. } => {
             return start_zone_change(state, catalog, entry, operation, target, path);
         }
@@ -1371,8 +1581,21 @@ fn execute_instruction(
             token,
             count,
             recipient,
+            tapped,
+            attacking,
+            cleanup,
         } => {
-            return create_token_for(state, catalog, entry, token, *count, recipient.as_ref());
+            return create_token_for(
+                state,
+                catalog,
+                entry,
+                token,
+                *count,
+                recipient.as_ref(),
+                *tapped,
+                *attacking,
+                *cleanup,
+            );
         }
         Operation::CreateTokenThenAttachSource { token } => {
             tokens::create_then_attach(state, catalog, entry, token)?;
@@ -1415,9 +1638,22 @@ fn execute_instruction(
             token,
             amount,
             recipient,
+            tapped,
+            attacking,
+            cleanup,
         } => {
             let count = amounts::magnitude(state, catalog, entry, amount)?;
-            return create_token_for(state, catalog, entry, token, count, recipient.as_ref());
+            return create_token_for(
+                state,
+                catalog,
+                entry,
+                token,
+                count,
+                recipient.as_ref(),
+                *tapped,
+                *attacking,
+                *cleanup,
+            );
         }
         Operation::Library { .. }
         | Operation::SelectFromHand { .. }
@@ -1461,6 +1697,16 @@ fn execute_instruction(
                 object_operand(target)?,
             )?));
         }
+        Operation::UnattachSource => {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_state(
+                    "source unattachment requires artifact schema 6",
+                ));
+            }
+            return Ok(completed(modifiers::unattach_source(
+                state, catalog, entry,
+            )?));
+        }
         Operation::ModifyTarget {
             modifier,
             condition,
@@ -1476,6 +1722,9 @@ fn execute_instruction(
             )?));
         }
         Operation::ModifySource { modifier } => {
+            if !modifier.is_valid() {
+                return Err(invalid_artifact("invalid source modifier"));
+            }
             return Ok(completed(modifiers::modify_source(
                 state, catalog, entry, modifier,
             )?));
@@ -1484,6 +1733,9 @@ fn execute_instruction(
             predicate,
             modifier,
         } => {
+            if !modifier.is_valid() {
+                return Err(invalid_artifact("invalid selection modifier"));
+            }
             return Ok(completed(modifiers::modify_selection(
                 state, catalog, entry, predicate, modifier,
             )?));
@@ -1509,9 +1761,123 @@ fn execute_instruction(
                 toughness: delta,
                 keywords: keywords.clone(),
             };
+            if modifier.is_empty() {
+                return Ok(completed(false));
+            }
+            if !modifier.is_valid() {
+                return Err(invalid_artifact("invalid dynamic selection modifier"));
+            }
             return Ok(completed(modifiers::modify_selection(
                 state, catalog, entry, predicate, &modifier,
             )?));
+        }
+        Operation::CreateTokenCopy {
+            target,
+            amount,
+            recipient,
+            tapped,
+            attacking,
+            cleanup,
+        } => {
+            return create_token_copy(
+                state,
+                catalog,
+                entry,
+                *target,
+                amount,
+                recipient.as_ref(),
+                *tapped,
+                *attacking,
+                *cleanup,
+            );
+        }
+        Operation::OfferOptionalManaPayment {
+            payer,
+            price,
+            then_body,
+            else_body,
+        } => {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_state(
+                    "optional mana payment requires artifact schema 6",
+                ));
+            }
+            let Some(request) = optional::OptionalManaRequest::prepare(
+                state,
+                entry,
+                path.clone(),
+                payer,
+                price,
+                then_body,
+                else_body,
+            )?
+            else {
+                return Ok(completed(false));
+            };
+            return Ok(pending_effect(
+                entry,
+                PendingInstruction::OptionalMana { request },
+            ));
+        }
+        Operation::ChooseCardsApnap { selection } => {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_state(
+                    "APNAP card selection requires artifact schema 6",
+                ));
+            }
+            selection.validate()?;
+            match private_selection::ApnapChoice::begin(state, catalog, entry, path.clone())? {
+                private_selection::ApnapStep::Complete(applied) => return Ok(completed(applied)),
+                private_selection::ApnapStep::AwaitingSeat(request) => {
+                    return Ok(pending_effect(entry, PendingInstruction::Apnap { request }));
+                }
+                private_selection::ApnapStep::AwaitingMove(request) => {
+                    return Ok(pending_effect(
+                        entry,
+                        PendingInstruction::ApnapMove { request },
+                    ));
+                }
+            }
+        }
+        Operation::Transform { target } => {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_state("transform requires artifact schema 6"));
+            }
+            return designations::execute_transform_operation(
+                state, catalog, entry, *target, None,
+            );
+        }
+        Operation::MadnessCastChoice { .. } => {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_state(
+                    "madness cast choice requires artifact schema 6",
+                ));
+            }
+            let Some(exiled_object) = entry.object.source else {
+                return Ok(completed(false));
+            };
+            if state
+                .validate_madness_exiled_card(entry.object.controller, exiled_object)
+                .is_err()
+                || !state.has_live_madness(entry.object.controller, exiled_object)
+            {
+                return Ok(completed(false));
+            }
+            zone_results::validate_madness_cast_choice(
+                state,
+                catalog,
+                entry,
+                path,
+                exiled_object,
+                false,
+            )?;
+            return Ok(pending_effect(
+                entry,
+                PendingInstruction::MadnessCast {
+                    exiled_object,
+                    path: path.clone(),
+                },
+            ));
         }
     }
     Ok(completed(true))
@@ -1626,10 +1992,15 @@ fn validate_continuation_binding(
     validate_approved_branch(state, catalog, entry, effect, &active_path)?;
     path::validate_held_conditions(state, catalog, entry, &active_path)?;
     let operation = path::operation_at(catalog, entry, &active_path)?;
-    let target = if let Some(slot) = operation
-        .target_slot()
-        .filter(|_| !matches!(operation, Operation::RevealLibraryTopFor { .. }))
-    {
+    let target = if let Some(slot) = operation.target_slot().filter(|_| {
+        !matches!(
+            operation,
+            Operation::RevealLibraryTopFor { .. }
+                | Operation::ReanimateTargets { .. }
+                | Operation::OfferOptionalManaPayment { .. }
+                | Operation::ChooseCardsApnap { .. }
+        )
+    }) {
         Some(
             bindings::current_bound_target(state, entry, slot)?
                 .ok_or_else(|| invalid_state("suspended operation lost its announced target"))?,
@@ -1678,7 +2049,7 @@ fn validate_continuation_binding(
         }
         (PendingInstruction::Zone { continuation }, operation) => {
             let expected = movement_proposals(state, catalog, entry, operation, target)?;
-            let options = ordinary_zone_options(catalog, entry, operation)?;
+            let options = ordinary_zone_options(catalog, entry, operation, &expected)?;
             if expected.is_empty()
                 || continuation.proposals() != expected.as_slice()
                 || continuation.options() != &options
@@ -1709,6 +2080,12 @@ fn validate_continuation_binding(
                     | LibraryInstruction::SearchTargetControllerBasic { .. },
             },
         ) => request.validate(state, catalog, entry)?,
+        (PendingInstruction::Apnap { request }, Operation::ChooseCardsApnap { .. }) => {
+            request.validate(state, catalog, entry)?;
+        }
+        (PendingInstruction::ApnapMove { request }, Operation::ChooseCardsApnap { .. }) => {
+            request.validate(state, catalog, entry)?;
+        }
         (
             PendingInstruction::RevealedAura { receipt, choice },
             Operation::RevealLibraryTopFor { .. },
@@ -1764,8 +2141,38 @@ fn validate_continuation_binding(
         ) => {
             conditional_counter::validate(state, entry, request, usize::from(*target), price)?;
         }
+        (
+            PendingInstruction::OptionalMana { request },
+            Operation::OfferOptionalManaPayment { .. },
+        ) => {
+            request.validate_operation(state, catalog, entry)?;
+        }
         (PendingInstruction::ControlledAttachmentSet { request }, Operation::ControlledAttachmentSet { target: 0 }) => {
             request.validate(state, catalog, entry)?;
+        }
+        (
+            PendingInstruction::MadnessCast {
+                exiled_object,
+                path,
+            },
+            Operation::MadnessCastChoice { .. },
+        ) => {
+            if entry.object.source != Some(*exiled_object) {
+                return Err(invalid_state(
+                    "madness cast choice lost its bound exiled card",
+                ));
+            }
+            state
+                .validate_madness_exiled_card(entry.object.controller, *exiled_object)
+                .map_err(|error| effect_error(entry, error))?;
+            zone_results::validate_madness_cast_choice(
+                state,
+                catalog,
+                entry,
+                path,
+                *exiled_object,
+                false,
+            )?;
         }
         (PendingInstruction::EffectMana, Operation::AddOneMana) => {}
         (PendingInstruction::Soulbond { request }, Operation::SoulbondChoice) => {
@@ -1836,6 +2243,35 @@ pub(crate) fn resume_instruction(
             let answer = scheduler::decode_zone_choice(request.choice(), selection)?;
             request.resume(state, catalog, entry, answer)
         }
+        PendingInstruction::Apnap { request } => {
+            match request.commit_reply(state, catalog, entry, selection, grant)? {
+                private_selection::ApnapStep::Complete(applied) => Ok(completed(applied)),
+                private_selection::ApnapStep::AwaitingSeat(next) => {
+                    Ok(pending_effect(entry, PendingInstruction::Apnap { request: next }))
+                }
+                private_selection::ApnapStep::AwaitingMove(next) => {
+                    Ok(pending_effect(
+                        entry,
+                        PendingInstruction::ApnapMove { request: next },
+                    ))
+                }
+            }
+        }
+        PendingInstruction::ApnapMove { request } => {
+            let answer = scheduler::decode_zone_choice(request.choice(), selection)?;
+            match request.resume(state, catalog, entry, answer)? {
+                private_selection::ApnapStep::Complete(applied) => Ok(completed(applied)),
+                private_selection::ApnapStep::AwaitingSeat(next) => {
+                    Ok(pending_effect(entry, PendingInstruction::Apnap { request: next }))
+                }
+                private_selection::ApnapStep::AwaitingMove(next) => {
+                    Ok(pending_effect(
+                        entry,
+                        PendingInstruction::ApnapMove { request: next },
+                    ))
+                }
+            }
+        }
         PendingInstruction::Draw { request } => {
             let answer = scheduler::decode_zone_choice(request.choice(), selection)?;
             request.resume(state, catalog, entry, answer)
@@ -1872,11 +2308,71 @@ pub(crate) fn resume_instruction(
         PendingInstruction::CounterPayment { request } => {
             conditional_counter::resume(state, catalog, entry, request, selection)
         }
+        PendingInstruction::OptionalMana { request } => {
+            let mut progress = request.resume(state, catalog, entry, selection)?;
+            if let EffectProgress::Pending(decision) = &mut progress {
+                decision.continuation.approved = approved;
+            }
+            return Ok(progress);
+        }
         PendingInstruction::Soulbond { request } => {
             let paired = request.resume(state, catalog, entry, selection, grant.actor())?;
             Ok(completed(paired))
         }
         PendingInstruction::ControlledAttachmentSet { request } => request.resolve(state, catalog, entry, selection),
+        PendingInstruction::MadnessCast {
+            exiled_object,
+            path,
+        } => {
+            let cast_instead = scheduler::replies::decode_binary_choice(
+                selection,
+                scheduler::replies::MADNESS_CAST,
+                "cast",
+                "decline",
+            )?;
+            let redirect = zone_results::validate_madness_cast_choice(
+                state,
+                catalog,
+                entry,
+                &path,
+                exiled_object,
+                cast_instead,
+            )?;
+            if redirect.is_some() {
+                if !state.has_live_madness(entry.object.controller, exiled_object) {
+                    return Err(invalid_state(
+                        "madness cast selection lost its live exile designation",
+                    ));
+                }
+                Ok(completed(true))
+            } else {
+                let proposal =
+                    zone_results::decline_madness_to_graveyard(state, entry, exiled_object)?;
+                let options = events::ZoneOptions {
+                    cause: cause(entry),
+                    ..events::ZoneOptions::default()
+                };
+                let progress =
+                    events::prepare_zone_with_options(state, catalog, vec![proposal], options)
+                        .map_err(|error| effect_error(entry, error))?;
+                let events::ZoneProgress::Complete(draft) = progress else {
+                    return Err(effect_error(
+                        entry,
+                        events::EventError::Unsupported(
+                            "madness decline encountered an unresolved zone replacement choice",
+                        ),
+                    ));
+                };
+                let arrivals = events::commit_zone_change_with_demands(
+                    state,
+                    catalog,
+                    draft,
+                    std::collections::BTreeMap::new(),
+                )
+                .map_err(|error| effect_error(entry, error))?;
+                Ok(completed(!arrivals.is_empty()))
+            }
+        }
         PendingInstruction::EffectMana => {
             let bundle = effect_mana_selection(selection)?;
             events::produce_effect_mana(state, catalog, entry, bundle)
@@ -2047,4 +2543,20 @@ fn effect_mana_selection(selection: &Selection) -> Result<[u32; 6], Error> {
     let mut bundle = [0; 6];
     bundle[color] = 1;
     Ok(bundle)
+}
+
+/// Matches `scheduler::choices::madness_cast_slot()` (`scheduler::choices` is
+/// currently private to `scheduler`).
+fn madness_cast_slot() -> ChoiceSlot {
+    ChoiceSlot {
+        id: scheduler::replies::MADNESS_CAST.into(),
+        min: 1,
+        max: 1,
+        options: vec![
+            super::wire::ChoiceValue::Option { id: "cast".into() },
+            super::wire::ChoiceValue::Option {
+                id: "decline".into(),
+            },
+        ],
+    }
 }

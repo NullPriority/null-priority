@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::grouped_targets::{self, GroupAnnouncement, GroupQuote, parse_canonical_u16};
 use super::payment::{PaymentQuote, QuoteDomainUpdate, invalid_selection};
-use super::targets::{announced_scoped_requirements, scoped_requirements_in};
+use super::targets::{announced_scoped_requirements, scoped_requirements_in, target_slots_in};
 use super::{TargetContext, choice_values, target_is_legal};
 use crate::game::artifacts::action_targets::{DamageShare, DeclaredTargetGroup, TargetGroup};
 use crate::game::artifacts::cost::{CostDeclaration, ModeId};
@@ -73,6 +73,164 @@ pub fn offered_modal_branches<'a>(
     })
 }
 
+/// Inclusive mode-count range ready for `S11` (`min_modes` / `max_modes`)
+/// alongside the existing exact `mode_count: Option<u16>` field.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ModeBounds {
+    pub min: u16,
+    pub max: u16,
+}
+
+pub(super) fn mode_bounds(ability: &AbilityDefinition) -> ModeBounds {
+    let exact = count(ability);
+    ModeBounds {
+        min: exact,
+        max: exact,
+    }
+}
+
+/// Complete modal selection rule covering variable `min_modes..=max_modes`,
+/// CR 700.2d repeatable modes, CR 702.42 entwine, and CR 702.172 spree.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ModeRule {
+    pub bounds: ModeBounds,
+    pub allow_repeat: bool,
+    pub require_all: bool,
+}
+
+impl ModeRule {
+    pub(super) fn from_ability(ability: &AbilityDefinition) -> Self {
+        Self {
+            bounds: mode_bounds(ability),
+            allow_repeat: false,
+            require_all: false,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn variable(min: u16, max: u16, allow_repeat: bool) -> Self {
+        Self {
+            bounds: ModeBounds { min, max },
+            allow_repeat,
+            require_all: false,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn entwine(base: ModeBounds, entwine_paid: bool, available: usize) -> Self {
+        let all = u16::try_from(available).unwrap_or(u16::MAX);
+        Self {
+            bounds: if entwine_paid {
+                ModeBounds { min: all, max: all }
+            } else {
+                base
+            },
+            allow_repeat: false,
+            require_all: entwine_paid,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn spree(max: u16, allow_repeat: bool) -> Self {
+        Self {
+            bounds: ModeBounds { min: 1, max },
+            allow_repeat,
+            require_all: false,
+        }
+    }
+}
+
+pub(super) fn validate_mode_bounds(
+    bounds: ModeBounds,
+    available: usize,
+    selected: usize,
+    complete: bool,
+) -> Result<(), Error> {
+    if bounds.max == 0 || bounds.min > bounds.max || usize::from(bounds.max) > available {
+        return Err(invalid("Authored mode count is outside the available modes"));
+    }
+    if selected > usize::from(bounds.max) || (complete && selected < usize::from(bounds.min)) {
+        return Err(invalid(
+            "Select the required number of distinct authored modes",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_mode_bounds_for_rule(
+    rule: ModeRule,
+    available: usize,
+    selected: usize,
+    complete: bool,
+) -> Result<(), Error> {
+    if rule.bounds.max == 0
+        || rule.bounds.min > rule.bounds.max
+        || available == 0
+        || (!rule.allow_repeat && usize::from(rule.bounds.max) > available)
+        || (rule.require_all
+            && (usize::from(rule.bounds.min) != available
+                || usize::from(rule.bounds.max) != available))
+    {
+        return Err(invalid("Authored mode count is outside the available modes"));
+    }
+    if selected > usize::from(rule.bounds.max)
+        || (complete && selected < usize::from(rule.bounds.min))
+    {
+        return Err(invalid(if rule.allow_repeat {
+            "Select the required number of authored modes"
+        } else {
+            "Select the required number of distinct authored modes"
+        }));
+    }
+    Ok(())
+}
+
+/// Shared offer dispatch for both spell casts and stack activations so both
+/// honor `target_groups`, `modes`, and plain `targets` uniformly.
+pub(super) fn offer_ability_targets(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    ability: &AbilityDefinition,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    if !ability.target_groups.is_empty() {
+        grouped_targets::group_slots(frame, context, None, &ability.target_groups)
+    } else if ability.modes.is_empty() {
+        target_slots_in(frame, context, ability)
+    } else {
+        offer(frame, context, ability)
+    }
+}
+
+/// Shared declaration dispatch for both spell casts and stack activations.
+pub(super) fn declare_ability_targets(
+    state: &State,
+    catalog: &Catalog,
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    ability: &AbilityDefinition,
+    addons: &[crate::game::artifacts::cost::DeclaredAddon],
+    selection: &Selection,
+) -> Result<(Vec<ModeId>, Vec<Target>, Option<GroupAnnouncement>), Error> {
+    if !ability.target_groups.is_empty() {
+        let group = grouped_targets::announce_groups(
+            frame,
+            context,
+            None,
+            &ability.target_groups,
+            addons,
+            selection,
+        )?;
+        let targets = group.targets.clone();
+        Ok((Vec::new(), targets, Some(group)))
+    } else if ability.modes.is_empty() {
+        let targets = super::announced_targets(state, catalog, context, ability, selection)?;
+        Ok((Vec::new(), targets, None))
+    } else {
+        let chosen = declare(state, catalog, context, ability, selection)?;
+        Ok((chosen.modes, chosen.targets, None))
+    }
+}
+
 fn count(ability: &AbilityDefinition) -> u16 {
     ability.mode_count.unwrap_or(1)
 }
@@ -114,6 +272,23 @@ fn offer_in(
     trigger: Option<&Trigger>,
     ability: &AbilityDefinition,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    offer_in_with_rule(
+        frame,
+        context,
+        trigger,
+        ability,
+        ModeRule::from_ability(ability),
+    )
+}
+
+#[allow(dead_code)]
+fn offer_in_with_rule(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    ability: &AbilityDefinition,
+    rule: ModeRule,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     check_unique_authored_modes(ability)?;
     let mut options = Vec::new();
     let mut dependent = Vec::new();
@@ -128,14 +303,26 @@ fn offer_in(
             dependent.push(slot);
         }
     }
-    let exact = count(ability);
-    if exact == 0 || options.len() < usize::from(exact) {
+    let bounds = rule.bounds;
+    if bounds.max == 0
+        || bounds.min > bounds.max
+        || options.is_empty()
+        || (!rule.allow_repeat && options.len() < usize::from(bounds.min))
+        || (rule.require_all && options.len() != ability.modes.len())
+    {
         return Ok(None);
     }
+    let max = if rule.allow_repeat {
+        bounds.max
+    } else {
+        bounds
+            .max
+            .min(u16::try_from(options.len()).unwrap_or(u16::MAX))
+    };
     let mut slots = vec![ChoiceSlot {
         id: MODE_SLOT.into(),
-        min: exact,
-        max: exact,
+        min: bounds.min,
+        max,
         options,
     }];
     slots.extend(dependent);
@@ -147,41 +334,48 @@ fn selected<'a>(
     selection: &Selection,
     complete: bool,
 ) -> Result<Vec<&'a ModeDefinition>, Error> {
+    select_modes_with_rule(ability, selection, ModeRule::from_ability(ability), complete)
+}
+
+fn select_modes_with_rule<'a>(
+    ability: &'a AbilityDefinition,
+    selection: &Selection,
+    rule: ModeRule,
+    complete: bool,
+) -> Result<Vec<&'a ModeDefinition>, Error> {
     check_unique_authored_modes(ability)?;
-    let exact = if ability.modes.is_empty() {
-        0
-    } else {
-        usize::from(count(ability))
-    };
-    if !ability.modes.is_empty() && (exact == 0 || exact > ability.modes.len()) {
-        return Err(invalid("Authored mode count is outside the available modes"));
+    if !ability.modes.is_empty() {
+        validate_mode_bounds_for_rule(rule, ability.modes.len(), 0, false)?;
     }
-    let mut selected = BTreeSet::new();
+    let mut selected_set = BTreeSet::new();
+    let mut chosen_order = Vec::new();
     for value in choice_values(selection, MODE_SLOT) {
         let mode = mode_id(value).ok_or_else(|| invalid("Expected an exact authored mode"))?;
-        if !selected.insert(mode) {
+        if !selected_set.insert(mode) && !rule.allow_repeat {
             return Err(invalid("A mode was selected twice"));
         }
-        if !ability.modes.iter().any(|branch| branch.id == mode) {
+        let Some(branch) = ability.modes.iter().find(|branch| branch.id == mode) else {
             return Err(invalid("Selected mode does not belong to this ability"));
-        }
+        };
+        chosen_order.push(branch);
     }
-    let ordered: Vec<_> = ability
-        .modes
-        .iter()
-        .filter(|branch| selected.contains(&branch.id))
-        .collect();
-    if ordered.len() != selected.len()
-        || ordered.len() > exact
-        || complete && ordered.len() != exact
-    {
-        return Err(invalid(
-            "Select the exact number of distinct authored modes",
-        ));
+    let ordered: Vec<_> = if rule.allow_repeat {
+        chosen_order
+    } else {
+        ability
+            .modes
+            .iter()
+            .filter(|branch| selected_set.contains(&branch.id))
+            .collect()
+    };
+    if !ability.modes.is_empty() {
+        validate_mode_bounds_for_rule(rule, ability.modes.len(), ordered.len(), complete)?;
+    } else if !ordered.is_empty() {
+        return Err(invalid("Non-modal ability cannot accept mode selections"));
     }
     for input in &selection.choices {
         if input.slot.starts_with("mode_")
-            && mode_slot_parts(&input.slot).is_none_or(|(id, _)| !selected.contains(&id))
+            && mode_slot_parts(&input.slot).is_none_or(|(id, _)| !selected_set.contains(&id))
         {
             return Err(invalid("A dependent value belongs to an unselected mode"));
         }
@@ -213,20 +407,50 @@ fn quote_modes(
     ability: &AbilityDefinition,
     prefix: &Selection,
 ) -> Result<GroupQuote, Error> {
-    let selected = selected(ability, prefix, false)?;
+    quote_modes_with_rule(
+        state,
+        catalog,
+        context,
+        trigger,
+        ability,
+        ModeRule::from_ability(ability),
+        prefix,
+    )
+}
+
+#[allow(dead_code)]
+fn quote_modes_with_rule(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    ability: &AbilityDefinition,
+    rule: ModeRule,
+    prefix: &Selection,
+) -> Result<GroupQuote, Error> {
+    let selected = select_modes_with_rule(ability, prefix, rule, false)?;
     let frame = CharacteristicRead::new(state, catalog);
-    let complete = selected.len() == usize::from(count(ability));
+    let bounds = rule.bounds;
+    let complete =
+        selected.len() >= usize::from(bounds.min) && selected.len() <= usize::from(bounds.max);
     let mut result = GroupQuote {
         next: Vec::new(),
         updates: Vec::new(),
         complete,
     };
-    let envelope = offer_in(&frame, context, trigger, ability)?
+    let envelope = offer_in_with_rule(&frame, context, trigger, ability, rule)?
         .ok_or_else(|| illegal("The authored modes no longer have enough eligible branches"))?;
-    if !complete {
+    if selected.len() < usize::from(bounds.min) {
         result
             .next
             .extend(envelope.iter().filter(|slot| slot.id == MODE_SLOT).cloned());
+    }
+    if bounds.min != bounds.max || selected.len() < usize::from(bounds.min) {
+        if let Some(mode_slot) = envelope.iter().find(|slot| slot.id == MODE_SLOT) {
+            result
+                .updates
+                .push(QuoteDomainUpdate::constrained(mode_slot));
+        }
     }
     for slot in envelope {
         if mode_slot_parts(&slot.id)
@@ -235,7 +459,11 @@ fn quote_modes(
             result.updates.push(QuoteDomainUpdate::inactive(slot.id));
         }
     }
+    let mut quoted_branches = BTreeSet::new();
     for branch in selected {
+        if !quoted_branches.insert(branch.id) {
+            continue;
+        }
         if branch.target_groups.is_empty() {
             let slots = branch_slots(&frame, context, trigger, branch)?
                 .ok_or_else(|| illegal("Selected mode has no legal current target assignment"))?;
@@ -322,7 +550,28 @@ fn declare_in(
     ability: &AbilityDefinition,
     selection: &Selection,
 ) -> Result<ModalAnnouncement, Error> {
-    let branches = selected(ability, selection, true)?;
+    declare_in_with_rule(
+        state,
+        catalog,
+        context,
+        trigger,
+        ability,
+        ModeRule::from_ability(ability),
+        selection,
+    )
+}
+
+#[allow(dead_code)]
+fn declare_in_with_rule(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    ability: &AbilityDefinition,
+    rule: ModeRule,
+    selection: &Selection,
+) -> Result<ModalAnnouncement, Error> {
+    let branches = select_modes_with_rule(ability, selection, rule, true)?;
     let mut result = ModalAnnouncement {
         modes: Vec::new(),
         targets: Vec::new(),
@@ -369,7 +618,7 @@ pub(super) fn record_modes(
     modes: Vec<ModeId>,
 ) {
     debug_assert!(ability.mode_count.is_some() || modes.len() <= 1);
-    if ability.mode_count.is_none() {
+    if ability.mode_count.is_none() && modes.len() <= 1 {
         declaration.mode = modes.first().copied();
     } else {
         declaration.declared_modes = modes;
@@ -512,6 +761,14 @@ pub(crate) fn bound_mode_parts<'a>(
     ability: &'a AbilityDefinition,
     modes: &[ModeId],
 ) -> Result<Vec<BoundAbilityBody<'a>>, Error> {
+    bound_mode_parts_with_rule(ability, modes, ModeRule::from_ability(ability))
+}
+
+pub(super) fn bound_mode_parts_with_rule<'a>(
+    ability: &'a AbilityDefinition,
+    modes: &[ModeId],
+    rule: ModeRule,
+) -> Result<Vec<BoundAbilityBody<'a>>, Error> {
     if ability.modes.is_empty() {
         if ability.mode_count.is_some() || !modes.is_empty() {
             return Err(saved(
@@ -526,35 +783,45 @@ pub(crate) fn bound_mode_parts<'a>(
         }]);
     }
     check_unique_authored_modes(ability)?;
-    let exact = usize::from(count(ability));
-    if exact == 0 || exact > ability.modes.len() || modes.len() != exact {
-        return Err(saved(
-            "Saved modal declaration changed the exact mode count",
-        ));
-    }
-    let mut seen = BTreeSet::new();
-    for mode in modes {
-        if !seen.insert(*mode) {
-            return Err(saved("Saved mode choices contain a duplicate mode"));
+    validate_mode_bounds_for_rule(rule, ability.modes.len(), modes.len(), true)
+        .map_err(|_| saved("Saved modal declaration changed the exact mode count"))?;
+    let selected: Vec<_> = if rule.allow_repeat {
+        modes
+            .iter()
+            .map(|mode| {
+                ability
+                    .modes
+                    .iter()
+                    .find(|branch| branch.id == *mode)
+                    .ok_or_else(|| saved("Saved mode choice is outside the authored modes"))
+            })
+            .collect::<Result<Vec<_>, Error>>()?
+    } else {
+        let mut seen = BTreeSet::new();
+        for mode in modes {
+            if !seen.insert(*mode) {
+                return Err(saved("Saved mode choices contain a duplicate mode"));
+            }
+            if !ability.modes.iter().any(|branch| branch.id == *mode) {
+                return Err(saved("Saved mode choice is outside the authored modes"));
+            }
         }
-        if !ability.modes.iter().any(|branch| branch.id == *mode) {
-            return Err(saved("Saved mode choice is outside the authored modes"));
+        let ordered: Vec<_> = ability
+            .modes
+            .iter()
+            .filter(|branch| seen.contains(&branch.id))
+            .collect();
+        if !ordered
+            .iter()
+            .map(|branch| branch.id)
+            .eq(modes.iter().copied())
+        {
+            return Err(saved(
+                "Saved mode choices changed the distinct printed order",
+            ));
         }
-    }
-    let selected: Vec<_> = ability
-        .modes
-        .iter()
-        .filter(|branch| seen.contains(&branch.id))
-        .collect();
-    if !selected
-        .iter()
-        .map(|branch| branch.id)
-        .eq(modes.iter().copied())
-    {
-        return Err(saved(
-            "Saved mode choices changed the distinct printed order",
-        ));
-    }
+        ordered
+    };
     Ok(selected
         .into_iter()
         .map(|branch| BoundAbilityBody {
@@ -634,40 +901,53 @@ pub(crate) fn validate_stack_declaration(
     let mut share_cursor = 0usize;
     for body in parts {
         if body.target_groups.is_empty() {
-            target_cursor += body.targets.len();
+            target_cursor = target_cursor
+                .checked_add(body.targets.len())
+                .ok_or_else(|| saved("Saved target cursor overflow"))?;
             continue;
         }
-        let group_end = group_cursor + body.target_groups.len();
+        let group_end = group_cursor
+            .checked_add(body.target_groups.len())
+            .ok_or_else(|| saved("Saved target group cursor overflow"))?;
         let declared = groups
             .get(group_cursor..group_end)
             .ok_or_else(|| saved("Saved target group count changed"))?;
+        let target_delta = declared
+            .iter()
+            .try_fold(0usize, |sum, group| sum.checked_add(usize::from(group.count)))
+            .ok_or_else(|| saved("Saved target count overflow"))?;
         let target_end = target_cursor
-            + declared
-                .iter()
-                .map(|group| usize::from(group.count))
-                .sum::<usize>();
+            .checked_add(target_delta)
+            .ok_or_else(|| saved("Saved target cursor overflow"))?;
         let targets = entry
             .object
             .targets
             .get(target_cursor..target_end)
             .ok_or_else(|| saved("Saved target range changed"))?;
+        let share_delta = body
+            .target_groups
+            .iter()
+            .zip(declared)
+            .filter(|(group, _)| group.division.is_some() || group.division_spec.is_some())
+            .try_fold(0usize, |sum, (_, decl)| sum.checked_add(usize::from(decl.count)))
+            .ok_or_else(|| saved("Saved damage allocation count overflow"))?;
         let share_end = share_cursor
-            + body
-                .target_groups
-                .iter()
-                .zip(declared)
-                .filter(|(group, _)| group.division.is_some())
-                .map(|(_, decl)| usize::from(decl.count))
-                .sum::<usize>();
+            .checked_add(share_delta)
+            .ok_or_else(|| saved("Saved damage allocation cursor overflow"))?;
         let selected = shares
             .get(share_cursor..share_end)
             .ok_or_else(|| saved("Saved damage allocation range changed"))?;
-        grouped_targets::validate_locked_groups(
+        let announced_x = entry
+            .paid_cost
+            .as_ref()
+            .and_then(|paid| paid.declaration.announced_x);
+        grouped_targets::validate_locked_groups_with_x(
             body.target_groups,
             declared,
             targets,
             addons,
             selected,
+            announced_x,
         )
         .map_err(|error| saved(error.to_string()))?;
         target_cursor = target_end;
@@ -791,6 +1071,16 @@ mod tests {
         assert!(selected(&ability, &mode_selection(&[4]), false).is_err());
         assert!(selected(&ability, &mode_selection(&[0]), true).is_err());
 
+        // Variable min/max mode range helper checks.
+        let variable = ModeBounds { min: 1, max: 3 };
+        assert!(validate_mode_bounds(variable, 4, 0, false).is_ok());
+        assert!(validate_mode_bounds(variable, 4, 0, true).is_err());
+        assert!(validate_mode_bounds(variable, 4, 2, true).is_ok());
+        assert!(validate_mode_bounds(variable, 4, 4, true).is_err());
+        assert!(validate_mode_bounds(ModeBounds { min: 3, max: 2 }, 4, 2, true).is_err());
+        assert!(validate_mode_bounds(ModeBounds { min: 0, max: 0 }, 4, 0, true).is_err());
+        assert!(validate_mode_bounds(ModeBounds { min: 1, max: 5 }, 4, 1, true).is_err());
+
         let with_stray = Selection {
             choices: vec![
                 ChoiceInput {
@@ -832,5 +1122,78 @@ mod tests {
         record_modes(&mut multi_decl, &multi, vec![ModeId(1), ModeId(3)]);
         assert_eq!(multi_decl.mode, None);
         assert_eq!(multi_decl.declared_modes, vec![ModeId(1), ModeId(3)]);
+    }
+
+    #[test]
+    fn mode_rules_handle_variable_bounds_repeat_entwine_and_spree() {
+        let ability = modal_ability(Some(3), &[0, 1, 2]);
+        // Variable min..=max distinct modes (1..=2 of 3).
+        let var_rule = ModeRule {
+            bounds: ModeBounds { min: 1, max: 2 },
+            allow_repeat: false,
+            require_all: false,
+        };
+        assert_eq!(
+            select_modes_with_rule(&ability, &mode_selection(&[2]), var_rule, true)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(select_modes_with_rule(&ability, &mode_selection(&[]), var_rule, true).is_err());
+        assert!(
+            select_modes_with_rule(&ability, &mode_selection(&[0, 1, 2]), var_rule, true).is_err()
+        );
+
+        // Repeatable modes (CR 700.2d) preserve selection order and allow max > available.
+        let repeat_rule = ModeRule {
+            bounds: ModeBounds { min: 3, max: 3 },
+            allow_repeat: true,
+            require_all: false,
+        };
+        let repeated =
+            select_modes_with_rule(&ability, &mode_selection(&[2, 0, 2]), repeat_rule, true)
+                .unwrap();
+        assert_eq!(
+            repeated.iter().map(|b| b.id).collect::<Vec<_>>(),
+            vec![ModeId(2), ModeId(0), ModeId(2)]
+        );
+        let bound_repeated =
+            bound_mode_parts_with_rule(&ability, &[ModeId(2), ModeId(0), ModeId(2)], repeat_rule)
+                .unwrap();
+        assert_eq!(
+            bound_repeated.iter().map(|p| p.mode).collect::<Vec<_>>(),
+            vec![Some(ModeId(2)), Some(ModeId(0)), Some(ModeId(2))]
+        );
+
+        // Entwine (CR 702.42): unpaid = 1 mode; paid = all modes in printed order.
+        let entwine_unpaid = ModeRule::entwine(ModeBounds { min: 1, max: 1 }, false, 3);
+        assert!(
+            bound_mode_parts_with_rule(&ability, &[ModeId(1)], entwine_unpaid).is_ok()
+        );
+        assert!(
+            bound_mode_parts_with_rule(&ability, &[ModeId(0), ModeId(1)], entwine_unpaid).is_err()
+        );
+        let entwine_paid = ModeRule::entwine(ModeBounds { min: 1, max: 1 }, true, 3);
+        assert!(
+            bound_mode_parts_with_rule(&ability, &[ModeId(0), ModeId(1), ModeId(2)], entwine_paid)
+                .is_ok()
+        );
+        assert!(
+            bound_mode_parts_with_rule(&ability, &[ModeId(0), ModeId(1)], entwine_paid).is_err()
+        );
+
+        // Variable repeatable modes (CR 700.2d): 1..=3 with repeats allowed.
+        let var_repeat = ModeRule::variable(1, 3, true);
+        let one_pick =
+            select_modes_with_rule(&ability, &mode_selection(&[1]), var_repeat, true).unwrap();
+        assert_eq!(one_pick.len(), 1);
+        let quad_err =
+            select_modes_with_rule(&ability, &mode_selection(&[1, 1, 1, 1]), var_repeat, false);
+        assert!(quad_err.is_err());
+
+        // Spree (CR 702.172): requires at least 1 mode.
+        let spree = ModeRule::spree(3, false);
+        assert!(bound_mode_parts_with_rule(&ability, &[], spree).is_err());
+        assert!(bound_mode_parts_with_rule(&ability, &[ModeId(0), ModeId(2)], spree).is_ok());
     }
 }

@@ -60,10 +60,7 @@ impl State {
     }
 
     pub fn counter_count(&self, object: ObjectRef, name: &str) -> Result<u32, StateError> {
-        let canonical = canonical_counter_name(name);
-        if canonical.is_empty() {
-            return Err(StateError::InvalidMutation("counter name is empty"));
-        }
+        let canonical = validated_counter_name(name)?;
         Ok(self
             .object(object)?
             .counters
@@ -138,6 +135,132 @@ impl State {
         self.has_counter(object, "oil")
     }
 
+    pub fn has_any_counter(&self, object: ObjectRef) -> bool {
+        self.object(object)
+            .is_ok_and(|card| card.counters.values().any(|&count| count > 0))
+    }
+
+    pub fn has_defense_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "defense")
+    }
+
+    pub fn has_page_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "page")
+    }
+
+    pub fn has_quest_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "quest")
+    }
+
+    pub fn has_verse_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "verse")
+    }
+
+    pub fn has_storage_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "storage")
+    }
+
+    pub fn has_ice_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "ice")
+    }
+
+    pub fn has_blaze_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "blaze")
+    }
+
+    pub fn has_spore_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "spore")
+    }
+
+    pub fn has_level_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "level")
+    }
+
+    // Glue note: permanent placement/transfer/snapshot validation for "brick" requires
+    // adding `CounterKind::Brick` in `artifacts/instruction.rs`.
+    pub fn has_brick_counter(&self, object: ObjectRef) -> bool {
+        self.has_counter(object, "brick")
+    }
+
+    pub fn has_keyword_counter(
+        &self,
+        object: ObjectRef,
+        keyword: crate::game::artifacts::instruction::CounterKeyword,
+    ) -> bool {
+        self.has_counter(object, keyword.name())
+    }
+
+    /// Exhaustive `Keyword` lookup so newly added `Keyword` variants force an
+    /// explicit update here rather than silently falling through.
+    pub fn has_keyword_counter_for(
+        &self,
+        object: ObjectRef,
+        keyword: crate::game::artifacts::Keyword,
+    ) -> bool {
+        use crate::game::artifacts::Keyword;
+        use crate::game::artifacts::instruction::CounterKeyword;
+
+        let counter_keyword = match keyword {
+            Keyword::Flying => Some(CounterKeyword::Flying),
+            Keyword::FirstStrike => Some(CounterKeyword::FirstStrike),
+            Keyword::DoubleStrike => Some(CounterKeyword::DoubleStrike),
+            Keyword::Deathtouch => Some(CounterKeyword::Deathtouch),
+            Keyword::Haste => Some(CounterKeyword::Haste),
+            Keyword::Hexproof => Some(CounterKeyword::Hexproof),
+            Keyword::Indestructible => Some(CounterKeyword::Indestructible),
+            Keyword::Lifelink => Some(CounterKeyword::Lifelink),
+            Keyword::Menace => Some(CounterKeyword::Menace),
+            Keyword::Reach => Some(CounterKeyword::Reach),
+            Keyword::Trample => Some(CounterKeyword::Trample),
+            Keyword::Vigilance => Some(CounterKeyword::Vigilance),
+            Keyword::Defender
+            | Keyword::Shroud
+            | Keyword::Phasing
+            | Keyword::Banding
+            | Keyword::Annihilator
+            | Keyword::BattleCry
+            | Keyword::Cascade
+            | Keyword::Changeling
+            | Keyword::Convoke
+            | Keyword::Decayed
+            | Keyword::Delve
+            | Keyword::Dethrone
+            | Keyword::Devoid
+            | Keyword::Exalted
+            | Keyword::Extort
+            | Keyword::Fear
+            | Keyword::Flanking
+            | Keyword::Flash
+            | Keyword::Forestwalk
+            | Keyword::Horsemanship
+            | Keyword::Infect
+            | Keyword::Intimidate
+            | Keyword::Islandwalk
+            | Keyword::Melee
+            | Keyword::Modular
+            | Keyword::Mountainwalk
+            | Keyword::Myriad
+            | Keyword::Persist
+            | Keyword::Plainswalk
+            | Keyword::Protection
+            | Keyword::Prowess
+            | Keyword::Rebound
+            | Keyword::Riot
+            | Keyword::Shadow
+            | Keyword::Skulk
+            | Keyword::SplitSecond
+            | Keyword::Storm
+            | Keyword::Sunburst
+            | Keyword::Swampwalk
+            | Keyword::Toxic
+            | Keyword::Training
+            | Keyword::Undying
+            | Keyword::Ward
+            | Keyword::Wither => None,
+        };
+        counter_keyword.is_some_and(|kw| self.has_keyword_counter(object, kw))
+    }
+
     /// Remove every counter and its timestamp from a present battlefield permanent
     /// (e.g., Oblivion Stone / Vampire Hexmage / reset effects), returning the removed counts.
     pub(crate) fn remove_all_counters(
@@ -163,10 +286,7 @@ impl State {
         name: &str,
         max_amount: u32,
     ) -> Result<u32, StateError> {
-        let canonical = canonical_counter_name(name);
-        if canonical.is_empty() {
-            return Err(StateError::InvalidMutation("counter name is empty"));
-        }
+        let canonical = validated_counter_name(name)?;
         let card = self.object(object)?;
         if card.zone != Zone::Battlefield || card.phased_out {
             return Err(StateError::InvalidMutation(
@@ -198,10 +318,7 @@ impl State {
         name: &str,
         amount: u32,
     ) -> Result<u32, StateError> {
-        let canonical = canonical_counter_name(name);
-        if canonical.is_empty() {
-            return Err(StateError::InvalidMutation("counter name is empty"));
-        }
+        let canonical = validated_counter_name(name)?;
         let src = self.object(source)?;
         let dst = self.object(destination)?;
         if src.zone != Zone::Battlefield
@@ -275,6 +392,11 @@ impl State {
                 ])?;
             }
             return Ok(amount);
+        }
+        if is_player_counter_name(&canonical) {
+            return Err(StateError::Unsupported(
+                "player counters cannot be moved between permanents",
+            ));
         }
         Err(StateError::Unsupported(
             "this counter has no native transfer owner",
@@ -472,11 +594,50 @@ impl State {
     }
 }
 
-fn canonical_counter_name(name: &str) -> String {
-    name.split_whitespace()
+pub(super) fn canonical_counter_name(name: &str) -> String {
+    let normalized = name
+        .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-        .to_lowercase()
+        .to_lowercase();
+    let stem = normalized
+        .strip_suffix(" counters")
+        .or_else(|| normalized.strip_suffix(" counter"))
+        .filter(|prefix| !prefix.is_empty())
+        .unwrap_or(&normalized);
+    match stem {
+        "first_strike" | "first-strike" => "first strike".to_owned(),
+        "double_strike" | "double-strike" => "double strike".to_owned(),
+        "plus_one_plus_one" => "+1/+1".to_owned(),
+        "minus_one_minus_one" => "-1/-1".to_owned(),
+        _ => stem.to_owned(),
+    }
+}
+
+pub fn is_player_counter_name(name: &str) -> bool {
+    use super::PlayerCounterName;
+    matches!(
+        canonical_counter_name(name).as_str(),
+        PlayerCounterName::POISON
+            | PlayerCounterName::ENERGY
+            | PlayerCounterName::RAD
+            | PlayerCounterName::EXPERIENCE
+            | PlayerCounterName::TICKET
+            | PlayerCounterName::ACORN
+    )
+}
+
+fn validated_counter_name(name: &str) -> Result<String, StateError> {
+    if name.chars().any(char::is_control) {
+        return Err(StateError::InvalidMutation(
+            "counter name contains control characters",
+        ));
+    }
+    let canonical = canonical_counter_name(name);
+    if canonical.is_empty() {
+        return Err(StateError::InvalidMutation("counter name is empty"));
+    }
+    Ok(canonical)
 }
 
 fn stamps_counter(semantics: CounterTimestampSemantics, counter: CounterKind) -> bool {
@@ -484,5 +645,141 @@ fn stamps_counter(semantics: CounterTimestampSemantics, counter: CounterKind) ->
         CounterTimestampSemantics::Unstamped => false,
         CounterTimestampSemantics::KeywordOnly => matches!(counter, CounterKind::Keyword(_)),
         CounterTimestampSemantics::AllCounters => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::instruction::CounterKeyword;
+    use crate::game::state::{FixtureCard, ObjectKind, SeatId};
+
+    fn permanent(state: &mut State, owner: SeatId) -> ObjectRef {
+        state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn counter_remove_and_move_preserve_bounds_and_timestamps() {
+        let mut state = super::super::tests::match_state(501, 2);
+        let alice = SeatId(0);
+        let a = permanent(&mut state, alice);
+        let b = permanent(&mut state, alice);
+
+        state.add_counters(a, " +1/+1 ", 3).unwrap();
+        assert!(state.has_plus_one_counter(a));
+        assert_eq!(state.counter_count(a, "+1/+1").unwrap(), 3);
+        assert_eq!(state.remove_counters_of_name(a, "+1/+1", 1).unwrap(), 1);
+        assert_eq!(state.counter_count(a, "+1/+1").unwrap(), 2);
+
+        state.move_counters(a, b, "+1/+1", 2).unwrap();
+        assert_eq!(state.counter_count(a, "+1/+1").unwrap(), 0);
+        assert_eq!(state.counter_count(b, "+1/+1").unwrap(), 2);
+        assert!(state.move_counters(a, b, "+1/+1", 1).is_err());
+
+        state.add_counters(b, "stun", 1).unwrap();
+        state.add_counters(b, "finality", 1).unwrap();
+        state.add_counters(b, "loyalty", 2).unwrap();
+        state.add_counters(b, "defense", 4).unwrap();
+        state.add_counters(b, "lore", 1).unwrap();
+        assert!(state.has_stun_counter(b));
+        assert!(state.has_finality_counter(b));
+        assert!(state.has_loyalty_counter(b));
+        assert!(state.has_defense_counter(b));
+        assert!(state.has_lore_counter(b));
+        assert!(!state.has_keyword_counter(b, CounterKeyword::Flying));
+
+        let moved = state.move_all_counters(b, a).unwrap();
+        assert_eq!(moved.get("defense").copied(), Some(4));
+        assert_eq!(state.counter_count(b, "defense").unwrap(), 0);
+        assert_eq!(state.counter_count(a, "defense").unwrap(), 4);
+
+        let cleared = state.remove_all_counters(a).unwrap();
+        assert_eq!(cleared.get("loyalty").copied(), Some(2));
+        assert!(!state.has_defense_counter(a));
+        assert!(!state.has_stun_counter(a));
+        assert!(!state.has_any_counter(a));
+    }
+
+    #[test]
+    fn canonicalizes_keyword_permanent_and_player_counter_names() {
+        use crate::game::artifacts::Keyword;
+        use crate::game::rules_profile::RulesProfile;
+
+        assert_eq!(canonical_counter_name("  First_Strike counter "), "first strike");
+        assert_eq!(canonical_counter_name("double-strike counters"), "double strike");
+        assert_eq!(canonical_counter_name("PLUS_ONE_PLUS_ONE"), "+1/+1");
+        assert_eq!(canonical_counter_name("minus_one_minus_one"), "-1/-1");
+        assert_eq!(canonical_counter_name("  Lore Counter "), "lore");
+        assert_eq!(canonical_counter_name("Finality"), "finality");
+        assert_eq!(canonical_counter_name("Stun counters"), "stun");
+        assert_eq!(canonical_counter_name("Defense"), "defense");
+        assert_eq!(canonical_counter_name("Shield"), "shield");
+        assert_eq!(canonical_counter_name("Oil"), "oil");
+        assert_eq!(canonical_counter_name("Time"), "time");
+        assert_eq!(canonical_counter_name("Level"), "level");
+        assert_eq!(canonical_counter_name("Brick"), "brick");
+        assert_eq!(canonical_counter_name("Energy"), "energy");
+        assert_eq!(canonical_counter_name("Poison"), "poison");
+        assert_eq!(canonical_counter_name("Rad"), "rad");
+        assert_eq!(canonical_counter_name("counter"), "counter");
+        assert!(is_player_counter_name("energy"));
+        assert!(is_player_counter_name("Poison counter"));
+        assert!(is_player_counter_name("RAD counters"));
+        assert!(!is_player_counter_name("lore"));
+        assert!(!is_player_counter_name("brick"));
+
+        let mut state = super::super::tests::match_state(502, 2);
+        state.config.rules_profile = RulesProfile::for_catalog_schema(6);
+        let alice = SeatId(0);
+        let a = permanent(&mut state, alice);
+        let b = permanent(&mut state, alice);
+
+        assert!(state.counter_count(a, "bad\nname").is_err());
+        assert!(state.counter_count(a, "   ").is_err());
+        assert!(state.move_counters(a, b, "rad", 1).is_err());
+
+        for name in [
+            "shield",
+            "oil",
+            "time",
+            "level",
+            "quest",
+            "verse",
+            "storage",
+            "ice",
+            "blaze",
+            "spore",
+            "first_strike counter",
+        ] {
+            state.add_counters(a, name, 1).unwrap();
+        }
+        assert!(state.has_shield_counter(a));
+        assert!(state.has_oil_counter(a));
+        assert!(state.has_time_counter(a));
+        assert!(state.has_level_counter(a));
+        assert!(state.has_quest_counter(a));
+        assert!(state.has_verse_counter(a));
+        assert!(state.has_storage_counter(a));
+        assert!(state.has_ice_counter(a));
+        assert!(state.has_blaze_counter(a));
+        assert!(state.has_spore_counter(a));
+        assert!(!state.has_brick_counter(a));
+        assert!(state.has_keyword_counter(a, CounterKeyword::FirstStrike));
+        assert!(state.has_keyword_counter_for(a, Keyword::FirstStrike));
+        assert!(!state.has_keyword_counter_for(a, Keyword::Flying));
+        assert!(!state.has_keyword_counter_for(a, Keyword::Defender));
+        assert!(state.has_any_counter(a));
     }
 }

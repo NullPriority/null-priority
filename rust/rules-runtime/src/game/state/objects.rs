@@ -1,9 +1,188 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::super::artifacts::{
+    AbilityId, AbilityKind, CardDefinition, CommanderPairingKind, CommanderPermission,
+};
 use super::{
     AttachmentTarget, Card, Catalog, CommanderDesignationId, FixtureCard, GameResult, ObjectId,
     ObjectKind, ObjectRef, PhysicalCardId, SeatId, State, StateError, Zone,
 };
+
+// Backwards-compatible packed `(turn, count)` encoding inside `Card.activation_uses: BTreeMap<AbilityId, u64>`.
+// Single-use entries (`count == 1`) store bare `turn` (byte-for-byte identical to legacy snapshots).
+// Multi-use entries (`count >= 2`) set bit 63, store `count` in bits 48..62, and `turn` in bits 0..47.
+const PACKED_ACTIVATION_USE_TAG: u64 = 1u64 << 63;
+const PACKED_ACTIVATION_COUNT_SHIFT: u32 = 48;
+const PACKED_ACTIVATION_COUNT_MASK: u64 = 0x7FFF;
+const PACKED_ACTIVATION_TURN_MASK: u64 = (1u64 << 48) - 1;
+
+fn encode_activation_use(turn: u64, count: u32) -> Result<u64, StateError> {
+    if turn == 0 || turn > PACKED_ACTIVATION_TURN_MASK || count == 0 {
+        return Err(StateError::Limit("activation use turn"));
+    }
+    if count == 1 {
+        return Ok(turn);
+    }
+    if u64::from(count) > PACKED_ACTIVATION_COUNT_MASK {
+        return Err(StateError::Limit("activation use count"));
+    }
+    Ok(PACKED_ACTIVATION_USE_TAG | (u64::from(count) << PACKED_ACTIVATION_COUNT_SHIFT) | turn)
+}
+
+fn decode_activation_use(encoded: u64) -> Option<(u64, u32)> {
+    if encoded & PACKED_ACTIVATION_USE_TAG == 0 {
+        (encoded > 0 && encoded <= PACKED_ACTIVATION_TURN_MASK).then_some((encoded, 1))
+    } else {
+        let turn = encoded & PACKED_ACTIVATION_TURN_MASK;
+        let count =
+            ((encoded >> PACKED_ACTIVATION_COUNT_SHIFT) & PACKED_ACTIVATION_COUNT_MASK) as u32;
+        (turn > 0 && count >= 2).then_some((turn, count))
+    }
+}
+
+fn card_commander_permissions(card: &CardDefinition) -> impl Iterator<Item = &CommanderPermission> {
+    card.abilities.iter().filter_map(|ability| match &ability.kind {
+        AbilityKind::CommanderPermission { permission } => Some(permission),
+        _ => None,
+    })
+}
+
+fn has_may_be_commander(card: &CardDefinition) -> bool {
+    card_commander_permissions(card)
+        .any(|permission| *permission == CommanderPermission::MayBeCommander)
+}
+
+fn commander_permission_valid(permission: &CommanderPermission, card: &CardDefinition) -> bool {
+    card.legendary
+        && !card.token
+        && match permission {
+            CommanderPermission::MayBeCommander => true,
+            CommanderPermission::Pairing {
+                pairing,
+                partner_name,
+            } => match (pairing, partner_name) {
+                (CommanderPairingKind::PartnerWith, Some(name)) => {
+                    !name.is_empty()
+                        && name.trim() == name
+                        && !name.chars().any(char::is_control)
+                        && !name.eq_ignore_ascii_case(&card.name)
+                }
+                (CommanderPairingKind::PartnerWith, None) | (_, Some(_)) => false,
+                (_, None) => true,
+            },
+        }
+}
+
+fn is_legendary_card(card: &CardDefinition) -> bool {
+    card.legendary && !card.token
+}
+
+fn is_legendary_creature(card: &CardDefinition) -> bool {
+    is_legendary_card(card) && card.has_type(super::CardType::Creature)
+}
+
+fn commander_pair_valid(
+    first: &CardDefinition,
+    second: &CardDefinition,
+    declared: Option<CommanderPairingKind>,
+) -> bool {
+    use CommanderPairingKind as Kind;
+
+    if first.id == second.id {
+        return false;
+    }
+    let mut matches = Vec::new();
+    for (speaker, receiver) in [(first, second), (second, first)] {
+        for permission in card_commander_permissions(speaker) {
+            if !commander_permission_valid(permission, speaker) {
+                continue;
+            }
+            let CommanderPermission::Pairing { pairing, .. } = permission else {
+                continue;
+            };
+            let allows = match pairing {
+                Kind::ChooseABackground => {
+                    is_legendary_card(receiver)
+                        && receiver.has_type(super::CardType::Enchantment)
+                        && receiver
+                            .subtypes
+                            .iter()
+                            .any(|name| name.eq_ignore_ascii_case("background"))
+                }
+                Kind::DoctorsCompanion => {
+                    is_legendary_creature(speaker)
+                        && is_legendary_creature(receiver)
+                        && receiver.subtypes.len() == 2
+                        && receiver
+                            .subtypes
+                            .iter()
+                            .any(|name| name.eq_ignore_ascii_case("doctor"))
+                        && receiver
+                            .subtypes
+                            .iter()
+                            .any(|name| name.eq_ignore_ascii_case("time lord"))
+                }
+                _ => false,
+            };
+            if allows {
+                matches.push(*pairing);
+            }
+        }
+    }
+    for left in card_commander_permissions(first) {
+        if !commander_permission_valid(left, first) {
+            continue;
+        }
+        let CommanderPermission::Pairing {
+            pairing,
+            partner_name,
+        } = left
+        else {
+            continue;
+        };
+        for right in card_commander_permissions(second) {
+            if !commander_permission_valid(right, second) {
+                continue;
+            }
+            let CommanderPermission::Pairing {
+                pairing: matching,
+                partner_name: reciprocal,
+            } = right
+            else {
+                continue;
+            };
+            if pairing != matching {
+                continue;
+            }
+            let allows = match pairing {
+                Kind::Partner => is_legendary_creature(first) && is_legendary_creature(second),
+                Kind::PartnerWith => {
+                    is_legendary_creature(first)
+                        && is_legendary_creature(second)
+                        && partner_name
+                            .as_ref()
+                            .is_some_and(|name| name.eq_ignore_ascii_case(&second.name))
+                        && reciprocal
+                            .as_ref()
+                            .is_some_and(|name| name.eq_ignore_ascii_case(&first.name))
+                }
+                Kind::CharacterSelect
+                | Kind::FatherAndSon
+                | Kind::FriendsForever
+                | Kind::Survivors => is_legendary_card(first) && is_legendary_card(second),
+                _ => false,
+            };
+            if allows {
+                matches.push(*pairing);
+            }
+        }
+    }
+    matches
+        .into_iter()
+        .filter(|candidate| declared.is_none_or(|kind| kind == *candidate))
+        .count()
+        == 1
+}
 
 /// Describe a checked physical mutation after the event owner has settled
 /// any destination replacement. This value never leaves the state owner.
@@ -140,16 +319,23 @@ impl State {
         } else {
             None
         };
-        if input.commander
-            && (physical.is_none()
-                || self
-                    .cards
-                    .values()
-                    .any(|card| card.owner == input.owner && card.commander.is_some()))
-        {
-            return Err(StateError::Unsupported(
-                "unsupported physical commander designation",
-            ));
+        if input.commander {
+            let existing = self
+                .cards
+                .values()
+                .filter(|card| card.owner == input.owner && card.commander.is_some())
+                .count();
+            let max_commanders =
+                if self.rules_profile().edition() == super::RulesEdition::StateAuthority {
+                    2
+                } else {
+                    1
+                };
+            if physical.is_none() || existing >= max_commanders {
+                return Err(StateError::Unsupported(
+                    "unsupported physical commander designation",
+                ));
+            }
         }
         let obscures_top =
             input.zone == Zone::Library && self.library_top_disclosures.contains_key(&input.owner);
@@ -199,6 +385,9 @@ impl State {
             face_down_form: None,
             turn_face_up_cost: None,
             manifest_arrival: None,
+            face_state: super::FaceState::Front,
+            transformed_timestamp: None,
+            saga_final_chapter: None,
             copied_token_form: None,
             phased_out: false,
             goad_designations: Vec::new(),
@@ -215,6 +404,9 @@ impl State {
             last_activation_turn: None,
             activation_uses: BTreeMap::new(),
             chosen_color: None,
+            chosen_creature_type: None,
+            chosen_player: None,
+            chosen_opponent: None,
             chosen_siege_mode: None,
             stack_play_permission: None,
             registered_copy: None,
@@ -256,6 +448,113 @@ impl State {
             },
             ObjectKind::Token,
         )
+    }
+
+    /// Insert a non-token copy (`ObjectKind::Copy`, CR 704.5e / 707.10 / 707.12)
+    /// into `Zone::Stack` or `Zone::Battlefield`.
+    /// Callers inserting into `Zone::Stack` must push the corresponding
+    /// `StackKind::Spell` entry referencing this object before `State::validate`.
+    pub(crate) fn insert_copy(
+        &mut self,
+        definition: super::CardId,
+        owner: SeatId,
+        controller: SeatId,
+        zone: Zone,
+        tapped: bool,
+    ) -> Result<ObjectRef, StateError> {
+        if !matches!(zone, Zone::Stack | Zone::Battlefield) {
+            return Err(StateError::WrongZone(zone));
+        }
+        self.insert_card(
+            FixtureCard {
+                definition,
+                owner,
+                controller,
+                zone,
+                tapped,
+                commander: false,
+            },
+            ObjectKind::Copy,
+        )
+    }
+
+    /// CR 704.5e: true when `reference` is an `ObjectKind::Copy` outside the
+    /// stack, battlefield, and outside-the-game zones.
+    pub fn should_copy_cease(&self, reference: ObjectRef) -> bool {
+        self.object(reference)
+            .is_ok_and(|card| card.kind == ObjectKind::Copy && card.kind.ceases_in_zone(card.zone))
+    }
+
+    /// Mark a fresh battlefield arrival as entering tapped without recording a
+    /// `SourceTransition::Tapped` continuity event.
+    pub(crate) fn mark_arrival_tapped(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<(), StateError> {
+        let card = self.require_present_permanent(
+            reference,
+            "entered-tapped requires a phased-in battlefield permanent",
+        )?;
+        if (card.kind == ObjectKind::Card && card.incarnation == 0)
+            || card.tapped
+            || card.source_continuity.is_some()
+        {
+            return Err(StateError::InvalidMutation(
+                "entered-tapped requires a fresh untapped arrival",
+            ));
+        }
+        self.object_mut(reference)?.tapped = true;
+        Ok(())
+    }
+
+    /// Validate a target for `Operation::ReanimateTargets`: must be a face-up
+    /// permanent card (`ObjectKind::Card`) in a live player's graveyard.
+    pub(crate) fn validate_reanimate_target(
+        &self,
+        catalog: &Catalog,
+        target: ObjectRef,
+    ) -> Result<(), StateError> {
+        let card = self.object(target)?;
+        if card.kind != ObjectKind::Card
+            || card.zone != Zone::Graveyard
+            || card.face_down
+            || !self.player(card.owner)?.in_game
+        {
+            return Err(StateError::InvalidMutation(
+                "reanimate target must be a face-up card in a live player's graveyard",
+            ));
+        }
+        let definition = catalog
+            .card(&card.definition)
+            .ok_or_else(|| StateError::UnknownCard(card.definition.clone()))?;
+        if !super::object_forms::is_permanent_definition(definition) {
+            return Err(StateError::InvalidMutation(
+                "reanimate target must be a permanent card",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validate the exiled card backing a `MadnessCastChoice` resolution: must
+    /// be the live actor's face-up physical card in exile.
+    pub(crate) fn validate_madness_exiled_card(
+        &self,
+        actor: SeatId,
+        target: ObjectRef,
+    ) -> Result<(), StateError> {
+        self.require_live_seat(actor, "madness actor is no longer in the game")?;
+        let card = self.object(target)?;
+        if card.kind != ObjectKind::Card
+            || card.zone != Zone::Exile
+            || card.owner != actor
+            || card.controller != actor
+            || card.face_down
+        {
+            return Err(StateError::InvalidMutation(
+                "madness requires the actor's face-up exiled card",
+            ));
+        }
+        Ok(())
     }
 
     fn index_insert(&mut self, card: &Card) {
@@ -390,12 +689,12 @@ impl State {
                 "casting an object owned by another player requires its exact consumed exile permission",
             ));
         }
-        if card.kind == ObjectKind::Token
+        if card.kind.is_synthetic()
             && card.has_left_battlefield
             && destination != Zone::Outside
         {
             return Err(StateError::InvalidMutation(
-                "a departed token cannot move again",
+                "a departed token or copy cannot move again",
             ));
         }
         if origin == destination && !matches!(origin, Zone::Exile | Zone::Command) {
@@ -521,6 +820,8 @@ impl State {
         } else if origin == Zone::Exile {
             self.forget_object_play_permissions(reference.id);
             self.forget_exile_link_subject(reference);
+        } else if origin == Zone::Graveyard {
+            self.forget_object_play_permissions(reference.id);
         }
         let card = self
             .cards
@@ -540,9 +841,15 @@ impl State {
         card.face_down_form = None;
         card.turn_face_up_cost = None;
         card.manifest_arrival = None;
+        card.face_state = super::FaceState::Front;
+        card.transformed_timestamp = None;
+        card.saga_final_chapter = None;
         card.last_activation_turn = None;
         card.activation_uses.clear();
         card.chosen_color = None;
+        card.chosen_creature_type = None;
+        card.chosen_player = None;
+        card.chosen_opponent = None;
         card.chosen_siege_mode = None;
         card.stack_play_permission = if destination == Zone::Stack {
             play_permission
@@ -571,7 +878,7 @@ impl State {
             card.control_since = 0;
             card.control_timestamp = 0;
             card.entered_on = 0;
-            if card.kind == ObjectKind::Token && origin == Zone::Battlefield {
+            if card.kind.is_synthetic() && origin == Zone::Battlefield {
                 card.has_left_battlefield = true;
             }
         }
@@ -586,36 +893,63 @@ impl State {
         result
     }
 
+    pub fn activation_uses_this_turn(&self, object: ObjectRef, ability: &AbilityId) -> u32 {
+        let current_turn = self.turn_sequence();
+        if current_turn == 0 {
+            return 0;
+        }
+        self.object(object)
+            .ok()
+            .and_then(|card| card.activation_uses.get(ability).copied())
+            .and_then(decode_activation_use)
+            .filter(|(turn, _)| *turn == current_turn)
+            .map_or(0, |(_, count)| count)
+    }
+
     pub(crate) fn activation_used_this_turn(
         &self,
         reference: ObjectRef,
-        ability: &super::super::artifacts::AbilityId,
+        ability: &AbilityId,
     ) -> bool {
-        self.object(reference).is_ok_and(|card| {
-            card.activation_uses.get(ability).copied() == Some(self.turn_sequence())
-        })
+        self.activation_uses_this_turn(reference, ability) > 0
     }
 
-    pub(crate) fn record_activation_use(
+    pub(crate) fn record_activation_use_with_limit(
         &mut self,
         reference: ObjectRef,
-        ability: &super::super::artifacts::AbilityId,
-    ) -> Result<(), StateError> {
+        ability: &AbilityId,
+        max_uses: u32,
+    ) -> Result<u32, StateError> {
         let turn = self.turn_sequence();
         let card = self.object(reference)?;
+        let current_uses = self.activation_uses_this_turn(reference, ability);
         if turn == 0
             || card.zone != Zone::Battlefield
             || ability.is_empty()
-            || self.activation_used_this_turn(reference, ability)
+            || max_uses == 0
+            || current_uses >= max_uses
         {
             return Err(StateError::InvalidMutation(
                 "activation use has no current unused permanent occurrence",
             ));
         }
+        let next_uses = current_uses
+            .checked_add(1)
+            .ok_or(StateError::Limit("activation use count"))?;
+        let encoded = encode_activation_use(turn, next_uses)?;
         let uses = &mut self.object_mut(reference)?.activation_uses;
-        uses.retain(|_, recorded| *recorded == turn);
-        uses.insert(ability.clone(), turn);
-        Ok(())
+        uses.retain(|_, recorded| decode_activation_use(*recorded).is_some_and(|(t, _)| t == turn));
+        uses.insert(ability.clone(), encoded);
+        Ok(next_uses)
+    }
+
+    pub(crate) fn record_activation_use(
+        &mut self,
+        reference: ObjectRef,
+        ability: &AbilityId,
+    ) -> Result<(), StateError> {
+        self.record_activation_use_with_limit(reference, ability, 1)
+            .map(|_| ())
     }
 
     pub(crate) fn change_control(
@@ -783,11 +1117,7 @@ impl State {
         name: &str,
         amount: u32,
     ) -> Result<u32, StateError> {
-        let name = name
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
+        let name = super::counters::canonical_counter_name(name);
         let counter = crate::game::artifacts::CounterKind::for_name(&name).ok_or(
             StateError::Unsupported("this counter has no native placement owner"),
         )?;
@@ -1079,7 +1409,7 @@ impl State {
         let mut physicals = BTreeSet::new();
         let mut aliases = BTreeSet::new();
         let mut designations = BTreeSet::new();
-        let mut designated_owners = BTreeSet::new();
+        let mut designated_owners: BTreeMap<SeatId, Vec<&CardDefinition>> = BTreeMap::new();
         for (id, card) in self.cards.iter() {
             self.player(card.owner)?;
             self.player(card.controller)?;
@@ -1098,6 +1428,21 @@ impl State {
                         .copied_token_form
                         .as_ref()
                         .is_none_or(|form| form.source.id != card.id)
+                }
+                ObjectKind::Copy => {
+                    !definition.token
+                        && card.commander.is_none()
+                        && card.physical.is_none()
+                        && card.copied_token_form.as_ref().is_none_or(|form| {
+                            catalog.schema_version() >= 6
+                                && form.definition == card.definition
+                                && form.source.id != card.id
+                                && self.recognized_incarnation(form.source)
+                                && matches!(
+                                    form.additional_type,
+                                    None | Some(super::CardType::Artifact)
+                                )
+                        })
                 }
             };
             if !valid_kind {
@@ -1137,7 +1482,7 @@ impl State {
             match (card.kind, card.physical) {
                 (ObjectKind::Card, Some(id))
                     if id.0 > 0 && id.0 <= self.next_physical && physicals.insert(id) => {}
-                (ObjectKind::Token, None) => {}
+                (ObjectKind::Token | ObjectKind::Copy, None) => {}
                 _ => {
                     return Err(StateError::InvalidSnapshot(
                         "invalid physical card identity",
@@ -1148,14 +1493,16 @@ impl State {
                 if card.physical != Some(commander.0)
                     || !definition.legendary
                     || !definition.source.commander_legal
-                    || !definition.has_type(super::CardType::Creature)
                     || !designations.insert(commander)
-                    || !designated_owners.insert(card.owner)
                 {
                     return Err(StateError::InvalidSnapshot(
                         "invalid physical commander designation",
                     ));
                 }
+                designated_owners
+                    .entry(card.owner)
+                    .or_default()
+                    .push(definition);
             }
             if card.commander_zone_pending
                 && (card.commander.is_none() || !matches!(card.zone, Zone::Graveyard | Zone::Exile))
@@ -1177,6 +1524,8 @@ impl State {
             if card.battle_protector.is_some_and(|seat| {
                 catalog.schema_version() < 6
                     || card.zone != Zone::Battlefield
+                    || card.face_down
+                    || card.face_state != super::FaceState::Front
                     || !definition.has_type(super::CardType::Battle)
                     || seat == card.controller
                     || !self.player(seat).is_ok_and(|player| player.in_game)
@@ -1186,6 +1535,8 @@ impl State {
                 ));
             }
             self.validate_face_down_form(catalog, card)?;
+            self.validate_face_state(catalog, card)?;
+            self.validate_saga_state(catalog, card, definition)?;
             let enchant = definition.aura_enchant.as_ref();
             self.validate_object_links(
                 card,
@@ -1243,10 +1594,13 @@ impl State {
             if !card.activation_uses.is_empty()
                 && (catalog.schema_version() < 6
                     || card.zone != Zone::Battlefield
-                    || card.activation_uses.iter().any(|(ability, turn)| {
-                        *turn == 0
-                            || *turn > self.turn_sequence()
-                            || catalog.ability(ability).is_none()
+                    || card.activation_uses.iter().any(|(ability, &encoded)| {
+                        decode_activation_use(encoded).is_none_or(|(turn, count)| {
+                            turn == 0
+                                || turn > self.turn_sequence()
+                                || count == 0
+                                || catalog.ability(ability).is_none()
+                        })
                     }))
             {
                 return Err(StateError::InvalidSnapshot(
@@ -1274,6 +1628,27 @@ impl State {
             {
                 return Err(StateError::Unsupported(
                     "explicit hidden-information grants require a native rules owner",
+                ));
+            }
+        }
+        for (owner, defs) in designated_owners {
+            let pairing = self.commander_pairing(catalog, owner);
+            let valid_owner_commanders = match defs.as_slice() {
+                [only] => {
+                    pairing.is_none()
+                        && (only.has_type(super::CardType::Creature)
+                            || (catalog.schema_version() >= 6 && has_may_be_commander(only)))
+                }
+                [first, second] if catalog.schema_version() >= 6 => {
+                    (self.registration.is_none()
+                        || self.is_registered_commander_pair(catalog, owner))
+                        && commander_pair_valid(first, second, pairing)
+                }
+                _ => false,
+            };
+            if !valid_owner_commanders {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid physical commander designation",
                 ));
             }
         }

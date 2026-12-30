@@ -36,7 +36,7 @@ pub(super) fn selection(
             .choices
             .iter()
             .enumerate()
-            .find(|(index, slot)| key == slot_ref(*index, slot))
+            .find(|(index, slot)| key == slot_ref(observation, *index, slot))
             .ok_or_else(invalid_selection)?;
         let values = match slot.options.as_slice() {
             [ChoiceValue::NumberRange { .. }] => vec![ChoiceValue::Number {
@@ -184,7 +184,7 @@ pub(super) fn options<'a>(
                     "pay" if slot.id == "kicker" => "Pay kicker".into(),
                     "pay_life" if slot.id == "entry_life" => observation
                         .entry_advice()
-                        .and_then(|entry| match entry.kind {
+                        .and_then(|entry| match &entry.kind {
                             crate::game::events::ZoneChoiceKind::EntryPayLife { amount } => {
                                 Some(format!("Pay {amount} life"))
                             }
@@ -197,6 +197,30 @@ pub(super) fn options<'a>(
                     "B" if slot.id == "entry_color" => "Black".into(),
                     "R" if slot.id == "entry_color" => "Red".into(),
                     "G" if slot.id == "entry_color" => "Green".into(),
+                    "khans" if matches!(slot.id.as_str(), "siege_mode" | "siege_choice") => {
+                        "Khans".into()
+                    }
+                    "dragons" if matches!(slot.id.as_str(), "siege_mode" | "siege_choice") => {
+                        "Dragons".into()
+                    }
+                    "cast_madness" | "madness"
+                        if matches!(slot.id.as_str(), "madness_cast" | "madness_cast_choice") =>
+                    {
+                        "Cast for madness cost".into()
+                    }
+                    "decline_madness" | "graveyard"
+                        if matches!(slot.id.as_str(), "madness_cast" | "madness_cast_choice") =>
+                    {
+                        "Put into graveyard".into()
+                    }
+                    "pay_mana" | "pay"
+                        if matches!(
+                            slot.id.as_str(),
+                            "optional_mana" | "optional_mana_pay" | "optional_mana_payment"
+                        ) =>
+                    {
+                        "Pay mana".into()
+                    }
                     _ => {
                         if let Some((object, kind)) =
                             crate::game::combat::parse_attack_aim_option_id(id)
@@ -219,6 +243,8 @@ pub(super) fn options<'a>(
                                 card.name.as_deref().unwrap_or(card.public_ref.as_str())
                             };
                             format!("{subject} ({role})")
+                        } else if slot.id == "entry_creature_type" {
+                            id.clone()
                         } else {
                             crate::game::actions::mode_id(value).map_or_else(
                                 || format!("Option {}", index + 1),
@@ -292,13 +318,68 @@ pub(super) fn options<'a>(
     Ok(rows)
 }
 
-fn slot_ref(index: usize, slot: &ChoiceSlot) -> String {
-    match slot.id.as_str() {
-        "trigger_order" => "triggers".into(),
-        "bottom" => "cards".into(),
-        "note" => "note".into(),
-        _ => format!("slot-{}", index + 1),
+fn parse_object_ref_pair(raw: &str) -> Option<(crate::game::state::ObjectRef, &str)> {
+    let (id_str, rest) = raw.split_once(':')?;
+    if id_str.is_empty() || !id_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
+    let (inc_str, tail) = rest.split_once(':').unwrap_or((rest, ""));
+    if inc_str.is_empty() || !inc_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let id = id_str.parse::<u64>().ok()?;
+    let incarnation = inc_str.parse::<u32>().ok()?;
+    Some((
+        crate::game::state::ObjectRef {
+            id: crate::game::state::ObjectId(id),
+            incarnation,
+        },
+        tail,
+    ))
+}
+
+fn slot_ref(observation: &Observation, index: usize, slot: &ChoiceSlot) -> String {
+    match slot.id.as_str() {
+        "trigger_order" => return "triggers".into(),
+        "bottom" => return "cards".into(),
+        "note" => return "note".into(),
+        _ => {}
+    }
+    // Rewrite object-addressed combat slots to viewer-scoped `public_ref` aliases
+    // so raw physical `ObjectRef`s are never serialized to clients.
+    if let Some(rest) = slot.id.strip_prefix("band:")
+        && let Some((source, tail)) = parse_object_ref_pair(rest)
+    {
+        if tail.is_empty()
+            && let Some(card) = observation.visible_card(source)
+        {
+            return format!("band:{}", card.public_ref);
+        }
+        return format!("slot-{}", index + 1);
+    }
+    if let Some((source, tail)) = parse_object_ref_pair(&slot.id) {
+        let Some(card) = observation.visible_card(source) else {
+            return format!("slot-{}", index + 1);
+        };
+        if tail.is_empty() {
+            return card.public_ref.clone();
+        }
+        if let Some(target_raw) = tail.strip_prefix("object:")
+            && let Some((target, extra)) = parse_object_ref_pair(target_raw)
+            && extra.is_empty()
+            && let Some(target_card) = observation.visible_card(target)
+        {
+            return format!("{}:object:{}", card.public_ref, target_card.public_ref);
+        }
+        if let Some(seat_raw) = tail.strip_prefix("player:")
+            && let Ok(seat_id) = seat_raw.parse::<u16>()
+            && let Some(seat_label) = label(observation, crate::game::state::SeatId(seat_id))
+        {
+            return format!("{}:player:{seat_label}", card.public_ref);
+        }
+        return format!("slot-{}", index + 1);
+    }
+    slot.id.clone()
 }
 
 pub(super) fn choice_field(
@@ -343,7 +424,7 @@ pub(super) fn quote_updates(
             .find(|(_, slot)| slot.id == update.slot)
             .filter(|(index, _)| seen.insert(*index))
             .ok_or_else(|| Error::new(ErrorCode::InvalidState, "The quoted update is outside the issued form"))?;
-        let name = slot_ref(index, original);
+        let name = slot_ref(observation, index, original);
         Ok(match &update.domain {
             QuotedSlotDomain::Unchanged => json!({"name": name, "state": "unchanged"}),
             QuotedSlotDomain::Inactive => json!({"name": name, "state": "inactive"}),
@@ -367,12 +448,12 @@ pub(super) fn quote_updates(
     }).collect()
 }
 
-pub(super) fn quote_dependencies(offer: &Offer) -> Result<Value, Error> {
+pub(super) fn quote_dependencies(observation: &Observation, offer: &Offer) -> Result<Value, Error> {
     let names = offer
         .choices
         .iter()
         .enumerate()
-        .map(|(index, slot)| (slot.id.as_str(), slot_ref(index, slot)))
+        .map(|(index, slot)| (slot.id.as_str(), slot_ref(observation, index, slot)))
         .collect::<std::collections::BTreeMap<_, _>>();
     let mut dependencies = Map::new();
     for (selector, fields) in actions::offer_quote_dependencies(offer) {
@@ -394,7 +475,7 @@ fn quoted_field(
     quoted: &ChoiceSlot,
     index: usize,
 ) -> Result<Value, Error> {
-    let name = slot_ref(index, slot);
+    let name = slot_ref(observation, index, slot);
     let label = observation
         .players
         .iter()
@@ -417,11 +498,17 @@ fn quoted_field(
         },
     ] = quoted.options.as_slice()
     {
-        return Ok(json!({
+        let mut field = json!({
             "name": name, "label": label, "control": "integer", "required": quoted.min > 0,
             "minimum": minimum, "maximum": maximum, "default": suggested,
             "native_payment_role": payment_role(&slot.id),
-        }));
+        });
+        if let Some(DeclarationSlot::DamageShare { group, occurrence }) =
+            actions::declaration_slot(&slot.id)
+        {
+            field["native_damage_share"] = json!({"group": group.0, "occurrence": occurrence});
+        }
+        return Ok(field);
     }
     if quoted.options == [ChoiceValue::NonEmptyText] {
         return Ok(
@@ -431,7 +518,21 @@ fn quoted_field(
     let options = options(observation, slot)?
         .into_iter()
         .filter(|(_, _, value)| quoted.accepts(value))
-        .map(|(value, label, _)| json!({"value": value, "label": label}))
+        .map(|(value, label, choice)| {
+            let mut option = json!({"value": value, "label": label});
+            if let ChoiceValue::Option { id } = choice
+                && let Some((object, kind)) = crate::game::combat::parse_attack_aim_option_id(id)
+                && let Some(card) = observation.visible_card(object)
+            {
+                let role = match kind {
+                    crate::game::combat::AttackedPermanentKind::Planeswalker => "planeswalker",
+                    crate::game::combat::AttackedPermanentKind::Battle => "battle",
+                };
+                option["role"] = json!(role);
+                option["target_ref"] = json!(card.public_ref);
+            }
+            option
+        })
         .collect::<Vec<_>>();
     let mut field = json!({
         "name": name, "label": label, "control": "refs", "required": quoted.min > 0,
@@ -440,6 +541,42 @@ fn quoted_field(
             || matches!(actions::declaration_slot(&slot.id), Some(DeclarationSlot::TargetGroup(_))),
         "native_payment_role": payment_role(&slot.id),
     });
+    if slot.id == "mode" && quoted.max > 1 {
+        field["mode_count"] = json!(quoted.max);
+        field["label"] = json!(if quoted.min == quoted.max {
+            format!("Choose {} modes", quoted.max)
+        } else {
+            format!("Choose up to {} modes", quoted.max)
+        });
+    }
+    if let Some(DeclarationSlot::DamageShare { group, occurrence }) =
+        actions::declaration_slot(&slot.id)
+    {
+        field["native_damage_share"] = json!({"group": group.0, "occurrence": occurrence});
+    }
+    if slot.id == "battle_protector" {
+        field["native_battle_protector"] = json!(true);
+    }
+    if matches!(slot.id.as_str(), "siege_mode" | "siege_choice") {
+        field["native_siege_mode"] = json!(true);
+    }
+    if matches!(
+        slot.id.as_str(),
+        "optional_mana" | "optional_mana_pay" | "optional_mana_payment"
+    ) {
+        field["native_optional_mana_payment"] = json!(true);
+    }
+    if matches!(slot.id.as_str(), "reanimate_target" | "reanimate_targets") {
+        field["native_reanimate_targets"] = json!(true);
+    }
+    if matches!(slot.id.as_str(), "madness_cast" | "madness_cast_choice") {
+        field["native_madness_cast_choice"] = json!(true);
+    }
+    if slot.id == "split_amount" {
+        field["native_allocation_mode"] = json!("split_amount");
+    } else if slot.id == "each_target" {
+        field["native_allocation_mode"] = json!("each_target");
+    }
     if let [ChoiceValue::Option { id }] = slot.options.as_slice()
         && slot.id == "concede"
         && id == "confirm"
@@ -487,8 +624,23 @@ fn slot_label(id: &str, index: usize) -> String {
         "kicker" => "Kicker".into(),
         "entry_life" => "Life payment".into(),
         "entry_color" => "Color".into(),
+        "entry_creature_type" => "Creature type".into(),
+        "entry_player" => "Player".into(),
+        "entry_opponent" => "Opponent".into(),
+        "reveal_from_hand" => "Reveal a card from hand".into(),
         "replacement" => "Replacement choice".into(),
         "keep_legend" => "Legend to keep".into(),
+        "battle_protector" => "Battle protector".into(),
+        "siege_mode" | "siege_choice" => "Siege mode".into(),
+        "choose_cards_apnap" => "Choose cards".into(),
+        "optional_mana" | "optional_mana_pay" | "optional_mana_payment" => {
+            "Optional mana payment".into()
+        }
+        "reanimate_target" => "Card to return from graveyard".into(),
+        "reanimate_targets" => "Cards to return from graveyard".into(),
+        "madness_cast" | "madness_cast_choice" => "Madness cast choice".into(),
+        "split_amount" => "Split amount per target".into(),
+        "each_target" => "Amount for each target".into(),
         id if id.starts_with("target_") => format!("Target {}", index + 1),
         id if id.starts_with("spend_") => format!("Spend {} mana", id[6..].to_uppercase()),
         id if id.starts_with("reserve_") => format!("Reserve {} mana", id[8..].to_uppercase()),
@@ -511,4 +663,177 @@ fn invalid_selection() -> Error {
         ErrorCode::InvalidSelection,
         "A choice does not match the issued form",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::combat::{AttackedPermanentKind, attack_aim_option_id};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, State, Zone};
+    use crate::game::wire::Viewer;
+
+    fn test_observation_with_battlefield_card(face_down: bool) -> (Observation, ObjectRef) {
+        let id = "60000000-0000-4000-8000-000000000030";
+        let catalog = crate::game::artifacts::fixture_catalog(vec![
+            super::super::fixture_land_definition(id, "SENTINEL_AIM_SECRET"),
+        ])
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "forms-view-test".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![FixtureCard {
+                    definition: id.into(),
+                    owner: SeatId(1),
+                    controller: SeatId(1),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let target = state.cards().next().unwrap().reference();
+        if face_down {
+            let card = state.object_mut(target).unwrap();
+            card.face_down = true;
+            card.known_to = std::collections::BTreeSet::from([SeatId(1)]);
+            card.revealed_to.clear();
+        }
+        let observation = super::super::observe(&catalog, &state, Viewer::Seat(SeatId(0)), None).unwrap();
+        (observation, target)
+    }
+
+    #[test]
+    fn forms_expose_multi_mode_damage_share_battle_protector_and_dual_role_aim() {
+        let (observation, target) = test_observation_with_battlefield_card(false);
+
+        let multi_mode = ChoiceSlot {
+            id: "mode".into(),
+            min: 2,
+            max: 2,
+            options: vec![
+                ChoiceValue::Option { id: "mode_0".into() },
+                ChoiceValue::Option { id: "mode_1".into() },
+                ChoiceValue::Option { id: "mode_2".into() },
+            ],
+        };
+        let mode_field = choice_field(&observation, &multi_mode, 0).unwrap();
+        assert_eq!(mode_field["name"], json!("mode"));
+        assert_eq!(mode_field["mode_count"], json!(2));
+        assert_eq!(mode_field["label"], json!("Choose 2 modes"));
+
+        let damage_share = ChoiceSlot {
+            id: "share_0_1".into(),
+            min: 1,
+            max: 1,
+            options: vec![ChoiceValue::NumberRange {
+                minimum: 1,
+                maximum: 3,
+                suggested: Some(1),
+            }],
+        };
+        let share_field = choice_field(&observation, &damage_share, 0).unwrap();
+        assert_eq!(share_field["name"], json!("share_0_1"));
+        assert_eq!(
+            share_field["native_damage_share"],
+            json!({"group": 0, "occurrence": 1})
+        );
+
+        let protector = ChoiceSlot {
+            id: "battle_protector".into(),
+            min: 1,
+            max: 1,
+            options: vec![ChoiceValue::Target {
+                target: Target::Player { seat: SeatId(1) },
+            }],
+        };
+        let protector_field = choice_field(&observation, &protector, 0).unwrap();
+        assert_eq!(protector_field["name"], json!("battle_protector"));
+        assert_eq!(protector_field["label"], json!("Battle protector"));
+        assert_eq!(protector_field["native_battle_protector"], json!(true));
+
+        let aim_slot = ChoiceSlot {
+            id: crate::game::combat::declaration_slot_id(target),
+            min: 0,
+            max: 1,
+            options: vec![
+                ChoiceValue::Option {
+                    id: attack_aim_option_id(target, AttackedPermanentKind::Planeswalker),
+                },
+                ChoiceValue::Option {
+                    id: attack_aim_option_id(target, AttackedPermanentKind::Battle),
+                },
+            ],
+        };
+        let aim_field = choice_field(&observation, &aim_slot, 0).unwrap();
+        let target_public_ref = observation.visible_card(target).unwrap().public_ref.clone();
+        assert_eq!(aim_field["name"], json!(target_public_ref));
+        let options = aim_field["options"].as_array().unwrap();
+        assert_eq!(options.len(), 2);
+        assert_eq!(options[0]["role"], json!("planeswalker"));
+        assert_eq!(options[1]["role"], json!("battle"));
+        assert_eq!(options[0]["target_ref"], options[1]["target_ref"]);
+        assert!(options[0]["label"].as_str().unwrap().contains("planeswalker"));
+        assert!(options[1]["label"].as_str().unwrap().contains("battle"));
+
+        // Face-down target must not leak name in dual-role aim label.
+        let (hidden_obs, hidden_target) = test_observation_with_battlefield_card(true);
+        let hidden_slot = ChoiceSlot {
+            id: "1:1".into(),
+            min: 0,
+            max: 1,
+            options: vec![ChoiceValue::Option {
+                id: attack_aim_option_id(hidden_target, AttackedPermanentKind::Battle),
+            }],
+        };
+        let hidden_field = choice_field(&hidden_obs, &hidden_slot, 0).unwrap();
+        assert!(!hidden_field.to_string().contains("SENTINEL_AIM_SECRET"));
+        assert_eq!(
+            hidden_field["options"][0]["role"],
+            json!("battle")
+        );
+
+        let unseen = ObjectRef {
+            id: crate::game::state::ObjectId(999),
+            incarnation: 4,
+        };
+        let unseen_slot = ChoiceSlot {
+            id: crate::game::combat::declaration_slot_id(unseen),
+            min: 0,
+            max: 1,
+            options: Vec::new(),
+        };
+        assert_eq!(slot_ref(&observation, 2, &unseen_slot), "slot-3");
+
+        for (id, expected_label) in [
+            ("siege_mode", "Siege mode"),
+            ("choose_cards_apnap", "Choose cards"),
+            ("optional_mana_payment", "Optional mana payment"),
+            ("reanimate_targets", "Cards to return from graveyard"),
+            ("madness_cast_choice", "Madness cast choice"),
+            ("split_amount", "Split amount per target"),
+            ("each_target", "Amount for each target"),
+        ] {
+            let slot = ChoiceSlot {
+                id: id.into(),
+                min: 1,
+                max: 1,
+                options: vec![ChoiceValue::Option { id: "accept".into() }],
+            };
+            let field = choice_field(&observation, &slot, 0).unwrap();
+            assert_eq!(field["name"], json!(id));
+            assert_eq!(field["label"], json!(expected_label));
+        }
+    }
 }

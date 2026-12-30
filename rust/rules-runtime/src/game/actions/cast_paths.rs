@@ -1,14 +1,15 @@
 //! Bind legal source origins and their alternative base prices to issued offers.
 
 use super::PriorityContext;
-use super::cast_costs::validate_escape_graveyard_cost;
+use super::cast_costs::{can_pay_escape_graveyard_cost, validate_escape_graveyard_cost};
 use crate::game::artifacts::cast_permissions::{
-    AlternativeCastCondition, CastMethod, CastPermission, CastRestriction,
+    AlternativeCastCondition, CastMethod, CastPermission, CastRestriction, FlashCondition,
 };
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, ManaCost,
+    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, ManaColor, ManaCost,
 };
 use crate::game::events::{EventKind, journal};
+use crate::game::layers::CharacteristicRead;
 use crate::game::scheduler::{
     SchedulerEvent, StackEntry, StackKind, Step, active_player, turn, upkeep_completed,
 };
@@ -183,25 +184,77 @@ fn current_turn_events(state: &State) -> impl Iterator<Item = &EventKind> {
         .map(|event| &event.kind)
 }
 
+fn life_loss_event_seat(kind: &EventKind) -> Option<SeatId> {
+    match kind {
+        EventKind::LifeLost { seat, amount, .. }
+        | EventKind::EntryLifePaid { seat, amount }
+        | EventKind::ActivationLifePaid { seat, amount, .. }
+            if *amount > 0 =>
+        {
+            Some(*seat)
+        }
+        EventKind::LifeChanged { seat, delta } if *delta < 0 => Some(*seat),
+        _ => None,
+    }
+}
+
 fn opponent_lost_life_this_turn(state: &State, actor: SeatId) -> bool {
     current_turn_events(state).any(|kind| {
-        let seat = match kind {
-            EventKind::LifeLost { seat, amount, .. }
-            | EventKind::EntryLifePaid { seat, amount }
-            | EventKind::ActivationLifePaid { seat, amount, .. }
-                if *amount > 0 =>
-            {
-                *seat
-            }
-            EventKind::LifeChanged { seat, delta } if *delta < 0 => *seat,
-            _ => return false,
-        };
-        seat != actor && state.player(seat).is_ok_and(|player| player.in_game)
+        life_loss_event_seat(kind).is_some_and(|seat| {
+            seat != actor && state.player(seat).is_ok_and(|player| player.in_game)
+        })
     })
+}
+
+fn any_player_lost_life_this_turn(state: &State) -> bool {
+    current_turn_events(state).any(|kind| life_loss_event_seat(kind).is_some())
 }
 
 fn controller_cast_another_spell_this_turn(state: &State, actor: SeatId) -> bool {
     current_turn_events(state).any(|kind| matches!(kind, EventKind::SpellCast { seat, .. } if *seat == actor))
+}
+
+fn flash_condition_permits(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    condition: FlashCondition,
+) -> Result<bool, Error> {
+    if !state.player(actor).is_ok_and(|player| player.in_game) {
+        return Ok(false);
+    }
+    let active = active_player(state);
+    match condition {
+        FlashCondition::YourTurn => {
+            Ok(active == actor && state.player(actor).is_ok_and(|player| player.in_game))
+        }
+        FlashCondition::NotYourTurn | FlashCondition::OpponentTurn => {
+            Ok(active != actor && state.player(active).is_ok_and(|player| player.in_game))
+        }
+        FlashCondition::CastAnotherSpellThisTurn => {
+            Ok(controller_cast_another_spell_this_turn(state, actor))
+        }
+        FlashCondition::LifeLostThisTurn => Ok(any_player_lost_life_this_turn(state)),
+        FlashCondition::OpponentControlsCreature => {
+            let frame = CharacteristicRead::new(state, catalog);
+            for permanent in state.battlefield().filter(|perm| {
+                perm.controller != actor
+                    && !perm.phased_out
+                    && state
+                        .player(perm.controller)
+                        .is_ok_and(|player| player.in_game)
+            }) {
+                if frame
+                    .current(permanent.reference())?
+                    .as_ref()
+                    .is_some_and(|facts| facts.has_type(CardType::Creature))
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+    }
 }
 
 fn alternative_condition_permits(
@@ -226,15 +279,476 @@ fn alternative_condition_permits(
     }
 }
 
+/// Exhaustive, card-name-free disposition for every structured `CastPermission` variant.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CastPermissionDisposition {
+    /// Timing grant, prohibition, or counter protection evaluated before route generation.
+    TimingOrProtection,
+    /// Route handled directly by `source_paths` when its origin/condition/designation is live.
+    LiveRoute,
+    /// Payment-cost keyword or static Affinity reduction (CR 702.41/702.51/702.66/702.126).
+    PaymentModifier,
+    /// Fail-closed until the named external lifecycle/replacement/face-down hook is wired.
+    RequiresExternalHook(&'static str),
+}
+
+#[allow(dead_code)]
+pub(super) fn cast_permission_disposition(
+    permission: &CastPermission,
+) -> CastPermissionDisposition {
+    match permission {
+        CastPermission::PrintedFlash
+        | CastPermission::FlashWithCondition { .. }
+        | CastPermission::CannotBeCountered
+        | CastPermission::RestrictedWindow { .. } => CastPermissionDisposition::TimingOrProtection,
+        CastPermission::Flashback { .. }
+        | CastPermission::Escape { .. }
+        | CastPermission::Spectacle { .. }
+        | CastPermission::AlternativeFixedMana { .. }
+        | CastPermission::PrintedPublicZones { .. }
+        | CastPermission::Madness { .. }
+        | CastPermission::Foretell { .. }
+        | CastPermission::Plot { .. }
+        | CastPermission::Warp { .. } => CastPermissionDisposition::LiveRoute,
+        CastPermission::Evoke { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("evoke_etb_sacrifice")
+        }
+        CastPermission::Bestow { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("bestow_aura_layer")
+        }
+        CastPermission::Convoke
+        | CastPermission::Delve
+        | CastPermission::Improvise
+        | CastPermission::Assist
+        | CastPermission::Affinity { .. } => CastPermissionDisposition::PaymentModifier,
+        CastPermission::Emerge { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("emerge_sacrifice_mv_discount")
+        }
+        CastPermission::Suspend { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("suspend_time_counter_lifecycle")
+        }
+        CastPermission::Buyback { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("buyback_stack_exit_return")
+        }
+        CastPermission::Dash { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("dash_haste_and_end_step_return")
+        }
+        CastPermission::Blitz { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("blitz_haste_draw_end_step_sac")
+        }
+        CastPermission::Retrace => {
+            CastPermissionDisposition::RequiresExternalHook("retrace_land_discard_cost")
+        }
+        CastPermission::JumpStart => {
+            CastPermissionDisposition::RequiresExternalHook("jump_start_discard_and_exile")
+        }
+        CastPermission::Rebound => {
+            CastPermissionDisposition::RequiresExternalHook("rebound_next_upkeep_cast")
+        }
+        CastPermission::Aftermath => {
+            CastPermissionDisposition::RequiresExternalHook("aftermath_split_exile_return")
+        }
+        CastPermission::Mayhem { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("mayhem_discarded_this_turn")
+        }
+        CastPermission::Morph { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("morph_face_down_cast")
+        }
+        CastPermission::Megamorph { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("megamorph_face_down_cast")
+        }
+        CastPermission::Disguise { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("disguise_face_down_cast")
+        }
+        CastPermission::Cloak { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("cloak_face_down_cast")
+        }
+        CastPermission::PlayFromTopOfLibrary { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("top_of_library_cast_origin")
+        }
+        CastPermission::CastFromExile { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("printed_exile_grant_window")
+        }
+        CastPermission::AlternateCostWithObjectCost { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("alternate_object_cost_payment")
+        }
+    }
+}
+
+/// Explicit external-subsystem readiness flags for alternate cast routes that
+/// require state/effect/layer hooks outside `game/actions`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct AlternateCastHooks {
+    pub evoke_etb_sacrifice: bool,
+    pub bestow_aura_layer: bool,
+    pub warp_end_step_exile: bool,
+    pub madness_exile_designation: bool,
+    pub foretell_exile_designation: bool,
+    pub plot_exile_designation: bool,
+}
+
+impl AlternateCastHooks {
+    /// Derive live hook readiness from committed `State` exile designations.
+    /// Hand-origin `Evoke` (ETB sacrifice), `Bestow` (Aura layer), and `Warp`
+    /// (end-step exile trigger) stay `false` until those external subsystems are
+    /// wired; exile-origin `Madness`, `Foretell`, `Plot`, and `Warp` read
+    /// `State::has_live_*` designations directly.
+    pub(super) fn from_state(state: &State, actor: SeatId, card: &Card) -> Self {
+        let object = card.reference();
+        Self {
+            evoke_etb_sacrifice: false,
+            bestow_aura_layer: false,
+            warp_end_step_exile: card.zone == Zone::Exile && state.has_live_warped(actor, object),
+            madness_exile_designation: state.has_live_madness(actor, object),
+            foretell_exile_designation: state.has_live_foretold(actor, object),
+            plot_exile_designation: state.has_live_plotted(actor, object),
+        }
+    }
+}
+
+/// Evaluate whether an exile-origin alternate cast (`Madness`, `Foretell`, `Plot`,
+/// `Warp`) is legally castable given its live designation hook, face orientation,
+/// and timing rules.
+pub(super) fn alternate_exile_path_ready<'a>(
+    context: PriorityContext,
+    card: &Card,
+    actor: SeatId,
+    permission: &CastPermission,
+    hooks: AlternateCastHooks,
+) -> Option<CastPath<'a>> {
+    if card.zone != Zone::Exile || card.owner != actor || card.physical.is_none() {
+        return None;
+    }
+    match permission {
+        CastPermission::Madness { mana } if !card.face_down && hooks.madness_exile_designation => {
+            Some(CastPath {
+                method: CastMethod::Madness,
+                authority: OriginAuthority::AlternateCost,
+                base: *mana,
+                alternate_ability: None,
+            })
+        }
+        // CR 702.143a: Foretold cards are exiled face down and known to their owner.
+        CastPermission::Foretell { mana }
+            if card.face_down
+                && card.known_to.contains(&actor)
+                && hooks.foretell_exile_designation =>
+        {
+            Some(CastPath {
+                method: CastMethod::Foretell,
+                authority: OriginAuthority::AlternateCost,
+                base: *mana,
+                alternate_ability: None,
+            })
+        }
+        // CR 702.170a: Casting a plotted card is sorcery-speed only.
+        CastPermission::Plot { mana }
+            if !card.face_down && hooks.plot_exile_designation && context.sorcery_timing() =>
+        {
+            Some(CastPath {
+                method: CastMethod::Plot,
+                authority: OriginAuthority::AlternateCost,
+                base: *mana,
+                alternate_ability: None,
+            })
+        }
+        // Warped cards exiled face up may be cast from exile during the same turn.
+        CastPermission::Warp { mana } if !card.face_down && hooks.warp_end_step_exile => {
+            Some(CastPath {
+                method: CastMethod::Warp,
+                authority: OriginAuthority::AlternateCost,
+                base: *mana,
+                alternate_ability: None,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Evaluate whether a hand-origin alternate cast (`Evoke`, `Bestow`, `Warp`)
+/// is legally offerable given its explicit external hook flags.
+pub(super) fn alternate_hand_path_ready<'a>(
+    card: &Card,
+    actor: SeatId,
+    permission: &CastPermission,
+    hooks: AlternateCastHooks,
+) -> Option<CastPath<'a>> {
+    if card.zone != Zone::Hand || card.owner != actor || card.physical.is_none() || card.face_down {
+        return None;
+    }
+    match permission {
+        CastPermission::Evoke { mana } if hooks.evoke_etb_sacrifice => Some(CastPath {
+            method: CastMethod::Evoke,
+            authority: OriginAuthority::AlternateCost,
+            base: *mana,
+            alternate_ability: None,
+        }),
+        CastPermission::Bestow { mana } if hooks.bestow_aura_layer => Some(CastPath {
+            method: CastMethod::Bestow,
+            authority: OriginAuthority::AlternateCost,
+            base: *mana,
+            alternate_ability: None,
+        }),
+        CastPermission::Warp { mana } if hooks.warp_end_step_exile => Some(CastPath {
+            method: CastMethod::Warp,
+            authority: OriginAuthority::AlternateCost,
+            base: *mana,
+            alternate_ability: None,
+        }),
+        _ => None,
+    }
+}
+
+/// Reusable CR 702.51 (Convoke), CR 702.66 (Delve), CR 702.126 (Improvise), and
+/// CR 702.41 (Affinity) payment contribution validated against a live read frame.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct AdditionalCastDiscount {
+    pub generic_reduction: i64,
+    pub colored_reduction: [u32; 6],
+}
+
+impl AdditionalCastDiscount {
+    /// Validate and sum Convoke taps (CR 702.51): each distinct untapped
+    /// controlled creature (summoning sickness does NOT block Convoke) reduces
+    /// either `{1}` generic or 1 mana of one of its colors.
+    #[allow(dead_code)]
+    pub(super) fn validate_convoke(
+        frame: &CharacteristicRead<'_>,
+        actor: SeatId,
+        spell_source: ObjectRef,
+        choices: &[(ObjectRef, Option<ManaColor>)],
+    ) -> Result<Self, Error> {
+        let mut seen = BTreeSet::new();
+        let mut discount = Self::default();
+        for &(creature, chosen_color) in choices {
+            if creature.id == spell_source.id {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "A spell cannot tap itself to pay Convoke",
+                ));
+            }
+            if !seen.insert(creature.id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Convoke requires distinct creatures",
+                ));
+            }
+            let card = frame.state().object(creature)?;
+            if card.zone != Zone::Battlefield
+                || card.controller != actor
+                || card.phased_out
+                || card.tapped
+            {
+                return Err(Error::new(
+                    ErrorCode::IllegalAction,
+                    "Convoke requires untapped creatures controlled by the caster",
+                ));
+            }
+            let Some(facts) = frame.current(creature)? else {
+                return Err(Error::new(
+                    ErrorCode::IllegalAction,
+                    "Convoke creature characteristics are unavailable",
+                ));
+            };
+            if !facts.has_type(CardType::Creature) {
+                return Err(Error::new(
+                    ErrorCode::IllegalAction,
+                    "Only creatures may be tapped to pay Convoke",
+                ));
+            }
+            match chosen_color {
+                None => {
+                    discount.generic_reduction = discount.generic_reduction.saturating_add(1);
+                }
+                Some(color) => {
+                    if color == ManaColor::Colorless || !facts.colors.contains(&color) {
+                        return Err(Error::new(
+                            ErrorCode::IllegalAction,
+                            "Convoke colored payment must match one of the tapped creature's colors",
+                        ));
+                    }
+                    let slot = &mut discount.colored_reduction[color.index()];
+                    *slot = slot.checked_add(1).ok_or_else(|| {
+                        Error::new(ErrorCode::InvalidState, "Convoke color reduction overflow")
+                    })?;
+                }
+            }
+        }
+        Ok(discount)
+    }
+
+    /// Validate and sum Delve exiles (CR 702.66): distinct known face-up cards
+    /// from the caster's own graveyard (excluding the spell being cast) reduce
+    /// strictly **generic** mana by `{1}` each.
+    #[allow(dead_code)]
+    pub(super) fn validate_delve(
+        state: &State,
+        actor: SeatId,
+        spell_source: ObjectRef,
+        exiles: &[ObjectRef],
+    ) -> Result<Self, Error> {
+        let mut seen = BTreeSet::new();
+        for &candidate in exiles {
+            if candidate.id == spell_source.id {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Delve cannot exile the spell being cast",
+                ));
+            }
+            if !seen.insert(candidate.id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Delve requires distinct graveyard cards",
+                ));
+            }
+            if !super::cast_costs::escape_candidate_is_valid(state, actor, spell_source, candidate)
+            {
+                return Err(Error::new(
+                    ErrorCode::IllegalAction,
+                    "Delve requires known face-up cards from the caster's own graveyard",
+                ));
+            }
+        }
+        Ok(Self {
+            generic_reduction: i64::try_from(exiles.len()).unwrap_or(i64::MAX),
+            colored_reduction: [0; 6],
+        })
+    }
+
+    /// Validate and sum Improvise taps (CR 702.126): distinct untapped
+    /// controlled artifacts reduce strictly **generic** mana by `{1}` each.
+    #[allow(dead_code)]
+    pub(super) fn validate_improvise(
+        frame: &CharacteristicRead<'_>,
+        actor: SeatId,
+        spell_source: ObjectRef,
+        artifacts: &[ObjectRef],
+    ) -> Result<Self, Error> {
+        let mut seen = BTreeSet::new();
+        for &artifact in artifacts {
+            if artifact.id == spell_source.id {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "A spell cannot tap itself to pay Improvise",
+                ));
+            }
+            if !seen.insert(artifact.id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Improvise requires distinct artifacts",
+                ));
+            }
+            let card = frame.state().object(artifact)?;
+            if card.zone != Zone::Battlefield
+                || card.controller != actor
+                || card.phased_out
+                || card.tapped
+            {
+                return Err(Error::new(
+                    ErrorCode::IllegalAction,
+                    "Improvise requires untapped artifacts controlled by the caster",
+                ));
+            }
+            let Some(facts) = frame.current(artifact)? else {
+                return Err(Error::new(
+                    ErrorCode::IllegalAction,
+                    "Improvise artifact characteristics are unavailable",
+                ));
+            };
+            if !facts.has_type(CardType::Artifact) {
+                return Err(Error::new(
+                    ErrorCode::IllegalAction,
+                    "Only artifacts may be tapped to pay Improvise",
+                ));
+            }
+        }
+        Ok(Self {
+            generic_reduction: i64::try_from(artifacts.len()).unwrap_or(i64::MAX),
+            colored_reduction: [0; 6],
+        })
+    }
+
+    /// CR 702.41 Affinity generic cost reduction from matching controlled permanents.
+    pub(super) fn affinity_reduction(matching_permanents: u64, per_permanent: u16) -> Self {
+        let units = i64::try_from(matching_permanents).unwrap_or(i64::MAX);
+        Self {
+            generic_reduction: units.saturating_mul(i64::from(per_permanent)),
+            colored_reduction: [0; 6],
+        }
+    }
+
+    /// Evaluate CR 702.41 Affinity generic reduction against a live read frame.
+    pub(super) fn affinity_for_predicate(
+        frame: &CharacteristicRead<'_>,
+        actor: SeatId,
+        spell_source: ObjectRef,
+        predicate: &crate::game::artifacts::ObjectPredicate,
+    ) -> Result<Self, Error> {
+        let context = crate::game::layers::MatchContext {
+            controller: actor,
+            source: Some(spell_source),
+        };
+        let mut matching = 0u64;
+        for permanent in frame
+            .state()
+            .battlefield()
+            .filter(|card| card.controller == actor && !card.phased_out)
+        {
+            if frame
+                .current(permanent.reference())?
+                .as_ref()
+                .is_some_and(|facts| crate::game::layers::matches(facts, predicate, context))
+            {
+                matching = matching.saturating_add(1);
+            }
+        }
+        Ok(Self::affinity_reduction(matching, 1))
+    }
+}
+
+pub(super) fn validate_overload_receipt(
+    ability: &AbilityDefinition,
+    paid: Option<&crate::game::artifacts::cost::PaidCostReceipt>,
+    source: ObjectRef,
+    actor: SeatId,
+) -> Result<bool, Error> {
+    let invalid = |detail| Error::new(ErrorCode::InvalidState, detail);
+    let AbilityKind::OverloadedSpell { mana } = ability.kind else {
+        return Ok(false);
+    };
+    let Some(paid) = paid else {
+        return Ok(true);
+    };
+    if paid.payer != actor
+        || paid.announced_source.id != source.id
+        || paid.announced_source.incarnation.checked_add(1) != Some(source.incarnation)
+    {
+        return Err(invalid(
+            "Overload cast receipt does not bind its actor and spell incarnation",
+        ));
+    }
+    validate_alternate_colored_mana(&mana, ability, paid, "Overload")?;
+    Ok(true)
+}
+
 pub(super) fn source_paths<'a>(
     state: &State,
+    catalog: &Catalog,
     player: &Player,
     context: PriorityContext,
     card: &Card,
     definition: &'a CardDefinition,
 ) -> Result<Vec<CastPath<'a>>, Error> {
+    let hooks = AlternateCastHooks::from_state(state, player.id, card);
+    let is_live_foretold = card.zone == Zone::Exile
+        && card.owner == player.id
+        && card.face_down
+        && card.known_to.contains(&player.id)
+        && hooks.foretell_exile_designation;
     if card.physical.is_none()
-        || card.face_down
+        || (card.face_down && !is_live_foretold)
         || definition.has_type(CardType::Land)
         || !matches!(
             card.zone,
@@ -259,11 +773,32 @@ pub(super) fn source_paths<'a>(
     }) {
         return Ok(Vec::new());
     }
+    let mut allow_ordinary_timing = true;
     if state.config().strict_timing
         && !context.sorcery_timing()
         && !definition.has_type(CardType::Instant)
-        && !permissions().any(CastPermission::grants_flash_timing)
     {
+        let mut grants_flash = false;
+        for permission in permissions() {
+            if permission.grants_flash_timing() {
+                grants_flash = true;
+                break;
+            }
+            if let Some(condition) = permission.flash_condition()
+                && flash_condition_permits(state, catalog, player.id, condition)?
+            {
+                grants_flash = true;
+                break;
+            }
+        }
+        allow_ordinary_timing = grants_flash;
+    }
+    let can_cast_madness_now = card.zone == Zone::Exile
+        && card.owner == player.id
+        && !card.face_down
+        && hooks.madness_exile_designation
+        && permissions().any(|permission| matches!(permission, CastPermission::Madness { .. }));
+    if !allow_ordinary_timing && !can_cast_madness_now {
         return Ok(Vec::new());
     }
 
@@ -308,9 +843,13 @@ pub(super) fn source_paths<'a>(
                                 alternate_ability: None,
                             });
                         }
-                        // Evoke, Bestow, and Warp stay fail-closed until their external
-                        // ETB-sacrifice / Aura-layer / end-step-exile hooks are wired.
-                        _ => {}
+                        other => {
+                            if let Some(path) =
+                                alternate_hand_path_ready(card, player.id, other, hooks)
+                            {
+                                paths.push(path);
+                            }
+                        }
                     }
                 }
             }
@@ -323,11 +862,15 @@ pub(super) fn source_paths<'a>(
                 for rule in permissions() {
                     match rule {
                         CastPermission::PrintedPublicZones { zones }
-                            if zones.contains(&card.zone) =>
+                            if allow_ordinary_timing
+                                && !card.face_down
+                                && zones.contains(&card.zone) =>
                         {
                             paths.push(printed(OriginAuthority::PrintedPublicZone));
                         }
-                        CastPermission::Flashback { mana } if card.zone == Zone::Graveyard => {
+                        CastPermission::Flashback { mana }
+                            if !card.face_down && card.zone == Zone::Graveyard =>
+                        {
                             paths.push(CastPath {
                                 method: CastMethod::Flashback,
                                 authority: OriginAuthority::Flashback,
@@ -338,7 +881,7 @@ pub(super) fn source_paths<'a>(
                         CastPermission::Escape {
                             mana,
                             exile_other_count,
-                        } if card.zone == Zone::Graveyard => {
+                        } if !card.face_down && card.zone == Zone::Graveyard => {
                             if rule
                                 .escape_exile_term()
                                 .is_some_and(|term| term.is_escape_graveyard_exile())
@@ -357,8 +900,14 @@ pub(super) fn source_paths<'a>(
                                 });
                             }
                         }
-                        // Madness, Foretell, and Plot require exile-designation tracking
-                        // in State before offering from exile (fail closed).
+                        other if card.zone == Zone::Exile => {
+                            if let Some(path) =
+                                alternate_exile_path_ready(context, card, player.id, other, hooks)
+                                && (allow_ordinary_timing || path.method == CastMethod::Madness)
+                            {
+                                paths.push(path);
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -367,7 +916,7 @@ pub(super) fn source_paths<'a>(
         }
     }
 
-    if card.zone == Zone::Exile {
+    if allow_ordinary_timing && card.zone == Zone::Exile && !card.face_down {
         if let Some(grant) = state.play_permission(player.id, card.reference()) {
             let authority = OriginAuthority::GrantedExile(grant.id);
             paths.push(printed(authority));
@@ -385,26 +934,28 @@ pub(super) fn source_paths<'a>(
         }
     }
 
-    if let Some((base, ability)) =
-        definition
-            .abilities
-            .iter()
-            .find_map(|program| match program.kind {
-                AbilityKind::OverloadedSpell { mana } => Some((mana, program.id.as_str())),
-                _ => None,
-            })
-    {
-        let alternates: Vec<_> = paths
-            .iter()
-            .filter(|path| path.method == CastMethod::Printed)
-            .map(|path| CastPath {
-                method: CastMethod::Overload,
-                authority: path.authority,
-                base,
-                alternate_ability: Some(ability),
-            })
-            .collect();
-        paths.extend(alternates);
+    if allow_ordinary_timing {
+        if let Some((base, ability)) =
+            definition
+                .abilities
+                .iter()
+                .find_map(|program| match program.kind {
+                    AbilityKind::OverloadedSpell { mana } => Some((mana, program.id.as_str())),
+                    _ => None,
+                })
+        {
+            let alternates: Vec<_> = paths
+                .iter()
+                .filter(|path| path.method == CastMethod::Printed)
+                .map(|path| CastPath {
+                    method: CastMethod::Overload,
+                    authority: path.authority,
+                    base,
+                    alternate_ability: Some(ability),
+                })
+                .collect();
+            paths.extend(alternates);
+        }
     }
     Ok(paths)
 }
@@ -548,7 +1099,13 @@ pub(crate) fn validate_cast_method_receipt(
     };
     let valid = match (method, origin) {
         (CastMethod::Flashback, Zone::Graveyard) => {
-            find_permission(|p| matches!(p, CastPermission::Flashback { .. })).is_some()
+            if find_permission(|p| matches!(p, CastPermission::Flashback { .. })).is_none() {
+                false
+            } else if paid.is_some() {
+                validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
+            } else {
+                true
+            }
         }
         (CastMethod::Escape, Zone::Graveyard) => {
             validate_escape_cast_receipt(state, catalog, printed, entry, ability, paid, source, actor)?
@@ -556,8 +1113,27 @@ pub(crate) fn validate_cast_method_receipt(
         (CastMethod::Spectacle | CastMethod::AlternativeFixedMana, Zone::Hand) => {
             validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
         }
-        // Evoke, Bestow, Warp, Madness, Foretell, and Plot remain fail-closed
-        // until their external state/ETB/Aura/end-step hooks are wired.
+        (CastMethod::Overload, Zone::Hand) => {
+            validate_overload_receipt(ability, paid, source, actor)?
+        }
+        (CastMethod::Overload, Zone::Command) => {
+            card.commander.is_some() && validate_overload_receipt(ability, paid, source, actor)?
+        }
+        (CastMethod::Overload, Zone::Graveyard | Zone::Exile) => {
+            printed.abilities.iter().any(|def| {
+                matches!(
+                    &def.kind,
+                    AbilityKind::CastPermission {
+                        permission: CastPermission::PrintedPublicZones { zones }
+                    } if zones.contains(&origin)
+                )
+            }) && validate_overload_receipt(ability, paid, source, actor)?
+        }
+        (CastMethod::Madness | CastMethod::Foretell | CastMethod::Plot | CastMethod::Warp, Zone::Exile) => {
+            validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
+        }
+        // Evoke, Bestow, and hand-origin Warp remain fail-closed until their
+        // external ETB-sacrifice / Aura-layer / end-step-exile hooks are wired.
         (m, _) if m.is_printed_permission_method() || m == CastMethod::WithoutManaCost => false,
         (_, Zone::Hand) => true,
         (_, Zone::Command) => card.commander.is_some(),
@@ -635,39 +1211,6 @@ fn validate_alternate_permission_receipt(
     }
     validate_alternate_colored_mana(&mana, ability, paid, "Alternate cast")?;
     Ok(true)
-}
-
-fn can_pay_escape_graveyard_cost(
-    state: &State,
-    actor: SeatId,
-    source: ObjectRef,
-    exile_other_count: u16,
-) -> bool {
-    let needed = usize::from(exile_other_count);
-    if needed == 0 {
-        return false;
-    }
-    let mut candidates = Vec::with_capacity(needed);
-    for &id in state.objects_in(actor, Zone::Graveyard) {
-        if id == source.id {
-            continue;
-        }
-        let Some(card) = state.card(id) else {
-            continue;
-        };
-        if card.zone == Zone::Graveyard
-            && card.owner == actor
-            && card.physical.is_some()
-            && !card.face_down
-            && card.known_to.contains(&actor)
-        {
-            candidates.push(card.reference());
-            if candidates.len() == needed {
-                break;
-            }
-        }
-    }
-    validate_escape_graveyard_cost(state, actor, source, exile_other_count, &candidates).is_ok()
 }
 
 /// Fail-closed pre-payment validator for Escape graveyard casting (CR 702.138a),
@@ -871,10 +1414,164 @@ pub fn spell_treasure_mana_spent(state: &State, entry: &StackEntry) -> Result<Op
                 )
             })?;
         let units = portion.amounts.iter().copied().map(u64::from).sum::<u64>();
-        attributed_total += units;
+        attributed_total = attributed_total.checked_add(units).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "Attributed mana total overflow",
+            )
+        })?;
         if treasure {
-            amount += units;
+            amount = amount.checked_add(units).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "Treasure mana total overflow",
+                )
+            })?;
         }
     }
     Ok((attributed_total == spent_total).then_some(amount))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::cost::{CostDeclaration, PaidCostReceipt};
+    use crate::game::state::ObjectId;
+
+    fn obj(id: u64) -> ObjectRef {
+        ObjectRef {
+            id: ObjectId(id),
+            incarnation: 1,
+        }
+    }
+
+    #[test]
+    fn affinity_and_alternate_colored_mana_enforce_generic_only_rules() {
+        let aff = AdditionalCastDiscount::affinity_reduction(4, 1);
+        assert_eq!(aff.generic_reduction, 4);
+        assert_eq!(aff.colored_reduction, [0; 6]);
+
+        let huge = AdditionalCastDiscount::affinity_reduction(u64::MAX, u16::MAX);
+        assert_eq!(huge.generic_reduction, i64::MAX);
+
+        let ability = AbilityDefinition {
+            id: "test:spell".into(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let alt_mana = ManaCost {
+            generic: 1,
+            colored: [0, 2, 0, 0, 0, 0],
+        };
+        let mut receipt = PaidCostReceipt {
+            payer: SeatId(0),
+            announced_source: obj(5),
+            ability: "test:spell".into(),
+            declaration: CostDeclaration::default(),
+            mana_spent: [0, 2, 0, 0, 0, 1],
+            spent_sources: Vec::new(),
+            default_destination: Some(Zone::Graveyard),
+            intrinsic_counter_prohibition: false,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        };
+        assert!(validate_alternate_colored_mana(&alt_mana, &ability, &receipt, "Test").is_ok());
+
+        receipt.mana_spent = [0, 1, 0, 0, 0, 2];
+        assert!(validate_alternate_colored_mana(&alt_mana, &ability, &receipt, "Test").is_err());
+    }
+
+    #[test]
+    fn alternate_cast_hooks_fail_closed_when_external_subsystems_are_unwired() {
+        let hooks = AlternateCastHooks::default();
+        assert!(!hooks.evoke_etb_sacrifice);
+        assert!(!hooks.bestow_aura_layer);
+        assert!(!hooks.warp_end_step_exile);
+        assert!(!hooks.madness_exile_designation);
+        assert!(!hooks.foretell_exile_designation);
+        assert!(!hooks.plot_exile_designation);
+    }
+
+    #[test]
+    fn cast_permission_disposition_classifies_all_variants_without_wildcards() {
+        use crate::game::artifacts::ObjectPredicate;
+
+        let mana = ManaCost {
+            generic: 1,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        assert_eq!(
+            cast_permission_disposition(&CastPermission::Madness { mana }),
+            CastPermissionDisposition::LiveRoute
+        );
+        assert_eq!(
+            cast_permission_disposition(&CastPermission::Foretell { mana }),
+            CastPermissionDisposition::LiveRoute
+        );
+        assert_eq!(
+            cast_permission_disposition(&CastPermission::Plot { mana }),
+            CastPermissionDisposition::LiveRoute
+        );
+        assert_eq!(
+            cast_permission_disposition(&CastPermission::Warp { mana }),
+            CastPermissionDisposition::LiveRoute
+        );
+        for perm in [
+            CastPermission::Convoke,
+            CastPermission::Delve,
+            CastPermission::Improvise,
+            CastPermission::Assist,
+            CastPermission::Affinity {
+                quality: "artifacts".into(),
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+            },
+        ] {
+            assert_eq!(
+                cast_permission_disposition(&perm),
+                CastPermissionDisposition::PaymentModifier
+            );
+        }
+        for perm in [
+            CastPermission::Evoke { mana },
+            CastPermission::Bestow { mana },
+            CastPermission::Emerge {
+                mana,
+                sacrifice_type: CardType::Creature,
+            },
+            CastPermission::Suspend {
+                mana,
+                time_counters: 3,
+            },
+            CastPermission::Buyback { mana },
+            CastPermission::Dash { mana },
+            CastPermission::Blitz { mana },
+            CastPermission::Retrace,
+            CastPermission::JumpStart,
+            CastPermission::Rebound,
+            CastPermission::Aftermath,
+            CastPermission::Mayhem { mana: Some(mana) },
+            CastPermission::Morph { mana },
+            CastPermission::Megamorph { mana },
+            CastPermission::Disguise { mana },
+            CastPermission::Cloak { mana },
+        ] {
+            assert!(matches!(
+                cast_permission_disposition(&perm),
+                CastPermissionDisposition::RequiresExternalHook(_)
+            ));
+        }
+    }
 }

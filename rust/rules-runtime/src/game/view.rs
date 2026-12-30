@@ -71,7 +71,7 @@ pub struct Observation {
     kicked_entry_modifiers: BTreeMap<OfferId, Vec<GroupModifierAdvice>>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct EntryAdvice {
     pub offer: OfferId,
     pub kind: ZoneChoiceKind,
@@ -135,6 +135,17 @@ pub struct PlayerView {
     pub command: Vec<CardView>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LevelerProgressView {
+    pub(crate) level: u32,
+    pub(crate) active_band: Option<usize>,
+    pub(crate) minimum_level: Option<u32>,
+    pub(crate) maximum_level: Option<u32>,
+    pub(crate) power: Option<i32>,
+    pub(crate) toughness: Option<i32>,
+    pub(crate) keywords: Vec<Keyword>,
+}
+
 #[derive(Clone, Debug)]
 pub struct CardView {
     /// Typed address for native policy and authorized choice handling.
@@ -156,6 +167,15 @@ pub struct CardView {
     pub(crate) attached_to: Option<ObjectRef>,
     pub(crate) paired_with: Option<ObjectRef>,
     pub(crate) battle_protector: Option<SeatId>,
+    pub(crate) face_down_form: Option<FaceDownForm>,
+    pub(crate) ward_two: bool,
+    pub(crate) has_equip_grant: bool,
+    pub(crate) is_copy: bool,
+    pub(crate) world: bool,
+    pub(crate) saga_chapter: Option<u32>,
+    pub(crate) exile_designation: Option<super::state::ExileDesignationKind>,
+    pub(crate) siege_mode: Option<super::state::SiegeMode>,
+    pub(crate) leveler_progress: Option<LevelerProgressView>,
     pub colors: Vec<ManaColor>,
     pub protection: Vec<ProtectionQuality>,
     current_characteristics: bool,
@@ -490,7 +510,7 @@ pub fn observe(
     {
         observation.entry_advice = Some(EntryAdvice {
             offer,
-            kind: prompt.kind,
+            kind: prompt.kind.clone(),
             visible_source: observation
                 .visible_card(prompt.object)
                 .and_then(|card| card.definition.as_ref().map(|_| card.reference)),
@@ -1008,7 +1028,8 @@ fn simple_equipment_advice(
         | RecipientBinding::SourceBlockCounterpartObject { .. }
         | RecipientBinding::SourceCounterPlacementRecipient { .. }
         | RecipientBinding::SourceAttackHistoryRecipient { .. }
-        | RecipientBinding::SourceNamedLandRecipient { .. } => return None,
+        | RecipientBinding::SourceNamedLandRecipient { .. }
+        | RecipientBinding::SourceAllZones { .. } => return None,
     }
     let attached = match state.object(source).ok()?.attached_to {
         Some(AttachmentTarget::Object(target)) if observation.visible_card(target).is_some() => {
@@ -1074,7 +1095,25 @@ fn card_view(
 ) -> Result<CardView, Error> {
     let visible = authorized
         || (!card.face_down && card.zone != Zone::Stack && is_public_zone(card.zone));
-    let public_face_down = is_public_face_down_form(characteristics, card.reference());
+    let face_down_form = (card.zone == Zone::Battlefield
+        && !card.phased_out
+        && characteristics.catalog().schema_version() >= 6)
+        .then(|| characteristics.state().face_down_form(card.reference()))
+        .flatten();
+    let public_face_down = face_down_form.is_some();
+    let exile_designation = (card.zone == Zone::Exile)
+        .then(|| characteristics.state().exile_designation(card.reference()))
+        .flatten()
+        .map(|designation| designation.kind)
+        .filter(|kind| {
+            if kind.expects_face_down() {
+                // CR 702.143a: Foretell status in exile is public while the card's
+                // identity stays strictly hidden (`visible` remains false).
+                card.face_down
+            } else {
+                visible && !card.face_down
+            }
+        });
     let mut view = CardView {
         reference: card.reference(),
         public_ref: card.public_ref.clone(),
@@ -1098,6 +1137,22 @@ fn card_view(
             && !card.phased_out)
             .then_some(card.battle_protector)
             .flatten(),
+        face_down_form,
+        ward_two: face_down_form.is_some_and(FaceDownForm::grants_ward_two),
+        has_equip_grant: false,
+        is_copy: visible
+            && card.zone == Zone::Battlefield
+            && !card.face_down
+            && !card.phased_out
+            && characteristics
+                .state()
+                .copied_token_form(card.reference())
+                .is_some(),
+        world: false,
+        saga_chapter: None,
+        exile_designation,
+        siege_mode: None,
+        leveler_progress: None,
         colors: Vec::new(),
         protection: Vec::new(),
         current_characteristics: false,
@@ -1126,10 +1181,34 @@ fn card_view(
         view.name = Some(definition.name.clone());
         view.card_types = definition.card_types.clone();
         if !card.face_down && !card.phased_out {
+            view.world = definition.world
+                || (card.zone == Zone::Battlefield && card.world_supertype_timestamp().is_some());
             view.printing = characteristics
                 .state()
                 .registered_printing(characteristics.catalog(), card.reference())
                 .and_then(visible_printing);
+            if card.zone == Zone::Battlefield {
+                view.has_equip_grant = definition.abilities.iter().any(|ability| {
+                    matches!(
+                        ability.kind,
+                        super::artifacts::AbilityKind::EquipGrant { .. }
+                    )
+                });
+                if definition
+                    .subtypes
+                    .iter()
+                    .any(|subtype| subtype.eq_ignore_ascii_case("saga"))
+                {
+                    view.saga_chapter = Some(
+                        card.counters
+                            .get(super::artifacts::CounterKind::Lore.name())
+                            .copied()
+                            .unwrap_or(0),
+                    );
+                }
+                view.siege_mode = characteristics.state().chosen_siege_mode(card.reference());
+                view.leveler_progress = leveler_progress_for(definition, card);
+            }
         }
         if card.zone != Zone::Battlefield {
             view.power = definition.power;
@@ -1166,6 +1245,45 @@ fn card_view(
         view.paired_with = super::layers::live_soulbond_partner(characteristics, card.reference())?;
     }
     Ok(view)
+}
+
+fn leveler_progress_for(
+    definition: &super::artifacts::CardDefinition,
+    card: &Card,
+) -> Option<LevelerProgressView> {
+    let bands = definition
+        .abilities
+        .iter()
+        .find_map(|ability| match &ability.kind {
+            super::artifacts::AbilityKind::QualifiedContinuous { modifier } => {
+                modifier.leveler_bands.as_ref()
+            }
+            super::artifacts::AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers
+                .iter()
+                .find_map(|modifier| modifier.leveler_bands.as_ref()),
+            _ => None,
+        })?;
+    let level = card
+        .counters
+        .get(super::artifacts::CounterKind::Level.name())
+        .copied()
+        .unwrap_or(0);
+    let active = bands
+        .bands
+        .iter()
+        .enumerate()
+        .find(|(_, band)| band.permits(level));
+    Some(LevelerProgressView {
+        level,
+        active_band: active.map(|(index, _)| index),
+        minimum_level: active.map(|(_, band)| band.minimum_level),
+        maximum_level: active.and_then(|(_, band)| band.maximum_level),
+        power: active.map(|(_, band)| band.power),
+        toughness: active.map(|(_, band)| band.toughness),
+        keywords: active
+            .map(|(_, band)| band.keywords.clone())
+            .unwrap_or_default(),
+    })
 }
 
 fn visible_printing(printing: &CardPrinting) -> Option<CardPrinting> {
@@ -1315,5 +1433,288 @@ mod tests {
         state.shuffle_library(owner).unwrap();
         assert_eq!(0, library(&state, Viewer::Seat(SeatId(1))));
         assert_eq!(0, library(&state, Viewer::Spectator));
+    }
+
+    fn fixture_creature_definition(
+        id: &str,
+        name: &str,
+        power: i32,
+        toughness: i32,
+        keywords: Vec<Keyword>,
+    ) -> super::super::artifacts::CardDefinition {
+        use super::super::artifacts::{CardDefinition, CardProvenance, ManaCost};
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            world: false,
+            basic: false,
+            snow: false,
+            token: false,
+            subtypes: vec!["Bear".into()],
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords,
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 3,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![super::super::artifacts::fixture_ability(
+                format!("{id}:spell"),
+                super::super::artifacts::AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: CardProvenance {
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                card_program_fingerprint: "0".repeat(64),
+                commander_legal: true,
+            },
+        }
+    }
+
+    #[test]
+    fn privacy_redaction_blocks_hidden_hand_library_exile_and_face_down_sentinels() {
+        let secret_hand_id = "60000000-0000-4000-8000-000000000010";
+        let secret_lib_id = "60000000-0000-4000-8000-000000000011";
+        let secret_foretell_id = "60000000-0000-4000-8000-000000000012";
+        let secret_disguise_id = "60000000-0000-4000-8000-000000000013";
+        let secret_revealed_id = "60000000-0000-4000-8000-000000000014";
+        let catalog = super::super::artifacts::fixture_catalog_v6(vec![
+            fixture_creature_definition(
+                secret_hand_id,
+                "SENTINEL_HAND_SECRET",
+                7,
+                7,
+                vec![Keyword::Flying],
+            ),
+            fixture_creature_definition(
+                secret_lib_id,
+                "SENTINEL_LIBRARY_SECRET",
+                6,
+                6,
+                vec![Keyword::Trample],
+            ),
+            fixture_creature_definition(
+                secret_foretell_id,
+                "SENTINEL_FORETELL_SECRET",
+                5,
+                5,
+                vec![Keyword::Haste],
+            ),
+            fixture_creature_definition(
+                secret_disguise_id,
+                "SENTINEL_DISGUISE_SECRET",
+                9,
+                8,
+                vec![Keyword::Deathtouch],
+            ),
+            fixture_creature_definition(
+                secret_revealed_id,
+                "SENTINEL_PRIVATE_HAND_REVEAL",
+                4,
+                4,
+                vec![Keyword::Reach],
+            ),
+        ])
+        .unwrap();
+        let owner = SeatId(0);
+        let seat1 = SeatId(1);
+        let seat2 = SeatId(2);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "privacy-redaction-sentinels".into(),
+                seed: 29,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: ["A", "B", "C"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    FixtureCard {
+                        definition: secret_hand_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: secret_lib_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: secret_foretell_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Exile,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: secret_disguise_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: secret_revealed_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let refs: Vec<ObjectRef> = state.cards().map(|card| card.reference()).collect();
+        let foretell_ref = refs[2];
+        let disguise_ref = state
+            .move_object(refs[3], Zone::Battlefield, Some(owner))
+            .unwrap();
+        let revealed_ref = refs[4];
+        {
+            let foretell = state.object_mut(foretell_ref).unwrap();
+            foretell.face_down = true;
+            foretell.known_to = std::collections::BTreeSet::from([owner]);
+            foretell.revealed_to.clear();
+            foretell.counters.insert("+1/+1".into(), 2);
+            foretell.marked_damage = 3;
+        }
+        state
+            .install_face_down_form(
+                &catalog,
+                disguise_ref,
+                FaceDownForm::Disguise,
+                Some(super::super::artifacts::ManaCost {
+                    generic: 3,
+                    colored: [0; 6],
+                }),
+            )
+            .unwrap();
+        state
+            .object_mut(revealed_ref)
+            .unwrap()
+            .revealed_to
+            .extend([owner, seat1]);
+
+        let secrets = [
+            "SENTINEL_HAND_SECRET",
+            "SENTINEL_LIBRARY_SECRET",
+            "SENTINEL_FORETELL_SECRET",
+            "SENTINEL_DISGUISE_SECRET",
+            secret_hand_id,
+            secret_lib_id,
+            secret_foretell_id,
+            secret_disguise_id,
+        ];
+
+        for viewer in [Viewer::Seat(seat1), Viewer::Seat(seat2), Viewer::Spectator] {
+            let scoped = observe(&catalog, &state, viewer, None).unwrap();
+            let serialized = browser::capture(&scoped).unwrap().to_string();
+            for sentinel in secrets {
+                assert!(
+                    !serialized.contains(sentinel),
+                    "viewer {viewer:?} leaked {sentinel}"
+                );
+            }
+            let owner_view = scoped.player(owner).unwrap();
+            assert_eq!(owner_view.hand_count, 2);
+            assert_eq!(owner_view.library_count, 1);
+            assert!(owner_view.known_library_top.is_empty());
+
+            let exile_card = owner_view
+                .exile
+                .iter()
+                .find(|card| card.reference == foretell_ref)
+                .unwrap();
+            assert!(exile_card.face_down);
+            assert!(exile_card.definition.is_none());
+            assert!(exile_card.name.is_none());
+            assert!(exile_card.printing.is_none());
+            assert!(exile_card.card_types.is_empty());
+            assert!(exile_card.power.is_none());
+            assert!(exile_card.toughness.is_none());
+            assert!(exile_card.keywords.is_empty());
+            assert!(exile_card.counters.is_empty());
+            assert_eq!(exile_card.marked_damage, 0);
+            assert!(!exile_card.ward_two);
+            assert!(exile_card.face_down_form.is_none());
+            assert!(!exile_card.is_copy);
+            assert!(!exile_card.world);
+            assert!(exile_card.saga_chapter.is_none());
+            assert!(exile_card.siege_mode.is_none());
+            assert!(exile_card.leveler_progress.is_none());
+
+            let disguise_card = owner_view
+                .battlefield
+                .iter()
+                .find(|card| card.reference == disguise_ref)
+                .unwrap();
+            assert!(disguise_card.face_down);
+            assert!(disguise_card.definition.is_none());
+            assert!(disguise_card.name.is_none());
+            assert!(disguise_card.printing.is_none());
+            assert_eq!(disguise_card.power, Some(2));
+            assert_eq!(disguise_card.toughness, Some(2));
+            assert_eq!(disguise_card.card_types, vec![CardType::Creature]);
+            assert!(disguise_card.colors.is_empty());
+            assert!(disguise_card.keywords.is_empty());
+            assert!(disguise_card.ward_two);
+            assert_eq!(disguise_card.face_down_form, Some(FaceDownForm::Disguise));
+            assert!(!disguise_card.is_copy);
+            assert!(!disguise_card.world);
+            assert!(disguise_card.saga_chapter.is_none());
+            assert!(disguise_card.siege_mode.is_none());
+            assert!(disguise_card.leveler_progress.is_none());
+
+            if viewer == Viewer::Seat(seat1) {
+                assert!(serialized.contains("SENTINEL_PRIVATE_HAND_REVEAL"));
+            } else {
+                assert!(!serialized.contains("SENTINEL_PRIVATE_HAND_REVEAL"));
+                assert!(!serialized.contains(secret_revealed_id));
+            }
+        }
+
+        // Eliminating seat 2 must not promote seat 1's private reveal to public.
+        state.eliminate_many(&[seat2]).unwrap();
+        let spec_after = observe(&catalog, &state, Viewer::Spectator, None).unwrap();
+        assert!(
+            !browser::capture(&spec_after)
+                .unwrap()
+                .to_string()
+                .contains("SENTINEL_PRIVATE_HAND_REVEAL")
+        );
+        let owner_scoped = observe(&catalog, &state, Viewer::Seat(owner), None).unwrap();
+        let owner_disguise = owner_scoped
+            .player(owner)
+            .unwrap()
+            .battlefield
+            .iter()
+            .find(|card| card.reference == disguise_ref)
+            .unwrap();
+        assert_eq!(owner_disguise.name.as_deref(), Some("SENTINEL_DISGUISE_SECRET"));
+        assert!(owner_disguise.printing.is_none());
+        assert_eq!(owner_disguise.power, Some(2));
+        assert_eq!(owner_disguise.toughness, Some(2));
+        assert!(owner_disguise.ward_two);
     }
 }

@@ -86,8 +86,15 @@ pub(super) fn extended_grant_value(
             effect,
             Operation::ShuffleTargetIntoOwnerLibrary { .. }
                 | Operation::Reanimate { .. }
+                | Operation::ReanimateTargets { .. }
                 | Operation::TapTarget { .. }
                 | Operation::Regenerate { .. }
+                | Operation::CreateTokenCopy { .. }
+                | Operation::Transform { target: Some(_), .. }
+                | Operation::GrantDeclarationRestriction { .. }
+                | Operation::LifeBatch { .. }
+                | Operation::ChooseCardsApnap { .. }
+                | Operation::OfferOptionalManaPayment { .. }
         ) || factorized
             && matches!(
                 effect,
@@ -124,7 +131,7 @@ pub(super) fn extended_target_score(
     operations
         .iter()
         .take(super::MAX_ADVICE_OPERATIONS)
-        .filter(|operation| operation.target_slot() == Some(index))
+        .filter(|operation| operation.target_slots().contains(&index))
         .filter_map(|operation| {
             if factorized {
                 score_factorized_effect(view, seat, offer, operation, target)
@@ -181,6 +188,55 @@ pub(super) fn score_extended_effect(
     operation: &Operation,
     target: Target,
 ) -> Option<i32> {
+    use super::super::artifacts::instruction::RecipientRef;
+    use super::super::artifacts::private_selection::ApnapAction;
+    use super::super::combat::declaration_rules::DeclarationRestriction;
+
+    match operation {
+        Operation::LifeBatch { batch } => {
+            if !matches!(batch.losers, RecipientRef::AnnouncedTarget { .. }) {
+                return None;
+            }
+            let Target::Player { seat: opponent } = target else {
+                return None;
+            };
+            let player = view.player(opponent).filter(|player| player.seat != seat)?;
+            return Some(40 + 30i32.saturating_sub(player.life).clamp(0, 30));
+        }
+        Operation::ChooseCardsApnap { selection } => {
+            let Target::Player { seat: affected } = target else {
+                return None;
+            };
+            let player = view.player(affected)?;
+            return match selection.action {
+                ApnapAction::Discard | ApnapAction::Sacrifice | ApnapAction::Exile
+                    if affected != seat =>
+                {
+                    let pressure = match selection.action {
+                        ApnapAction::Discard => player.hand_count.min(10) as i32,
+                        _ => player.battlefield.len().min(10) as i32,
+                    };
+                    Some(30 + pressure)
+                }
+                ApnapAction::ReturnToHand if affected == seat => Some(20),
+                _ => None,
+            };
+        }
+        Operation::OfferOptionalManaPayment { payer, .. } => {
+            if !matches!(
+                payer,
+                RecipientRef::AnnouncedTarget { .. } | RecipientRef::TargetController { .. }
+            ) {
+                return None;
+            }
+            let Target::Player { seat: opponent } = target else {
+                return None;
+            };
+            return (opponent != seat).then_some(20);
+        }
+        _ => {}
+    }
+
     let Target::Object { object } = target else {
         return None;
     };
@@ -193,7 +249,7 @@ pub(super) fn score_extended_effect(
             let value = card_value(card);
             (value >= 8).then_some(25 + value)
         }
-        Operation::Reanimate { .. } => {
+        Operation::Reanimate { .. } | Operation::ReanimateTargets { .. } => {
             let owner = view.player(seat)?;
             let card = owner
                 .graveyard
@@ -202,6 +258,31 @@ pub(super) fn score_extended_effect(
             card.card_types
                 .contains(&CardType::Creature)
                 .then_some(40 + card_value(card))
+        }
+        Operation::CreateTokenCopy { .. } => {
+            let card = friendly_object(view, seat, target)?;
+            Some(40 + card_value(card))
+        }
+        Operation::Transform { target: Some(_), .. } => {
+            let card = friendly_object(view, seat, target)?;
+            Some(20 + card_value(card))
+        }
+        Operation::GrantDeclarationRestriction { restriction, .. } => {
+            let hostile = matches!(
+                restriction,
+                DeclarationRestriction::CantAttack
+                    | DeclarationRestriction::CantBlock
+                    | DeclarationRestriction::BlockOnly { .. }
+                    | DeclarationRestriction::RequiresAnotherAttacker
+                    | DeclarationRestriction::CantAttackOrBlockUnless { .. }
+            );
+            if hostile {
+                let card = opposing_object(view, seat, target)?;
+                Some(25 + card_value(card))
+            } else {
+                let card = friendly_object(view, seat, target)?;
+                Some(25 + card_value(card))
+            }
         }
         Operation::TapTarget { .. } => {
             let card = opposing_object(view, seat, target)?;

@@ -2,7 +2,8 @@
 use std::collections::HashSet;
 
 use crate::mana_search::{
-    ManaPaymentBundles, Pool, checked_add_pools, is_nonnegative_pool, pool_satisfies_required,
+    ManaPaymentBundles, Pool, checked_add_pools, checked_sub_pools, is_nonnegative_pool,
+    pool_satisfies_required,
 };
 
 pub(crate) const SOURCE_LIMIT: usize = 96;
@@ -42,7 +43,7 @@ impl Search<'_> {
         life: Option<i64>,
         steps: &mut Vec<OrderedStep>,
     ) -> Option<Option<Pool>> {
-        self.visits += 1;
+        self.visits = self.visits.saturating_add(1);
         if self.visits > VISIT_LIMIT {
             return None;
         }
@@ -57,7 +58,7 @@ impl Search<'_> {
         for (index, capacity) in self.capacities.iter().enumerate() {
             if remaining & (1u128 << index) != 0 {
                 for (amount, gain) in optimistic.iter_mut().zip(capacity) {
-                    *amount = amount.checked_add(*gain)?;
+                    *amount = amount.saturating_add(*gain);
                 }
             }
         }
@@ -81,11 +82,8 @@ impl Search<'_> {
                     };
                     let (fixed_price, generic_price) = mode.price.unwrap_or(([0; 6], 0));
                     for payment in ManaPaymentBundles::new(pool, fixed_price, generic_price) {
-                        let mut next = pool;
-                        for color in 0..6 {
-                            next[color] =
-                                (pool[color] - payment[color]).checked_add(mode.gain[color])?;
-                        }
+                        let after_pay = checked_sub_pools(pool, payment)?;
+                        let next = checked_add_pools(after_pay, mode.gain)?;
                         steps.push((index, mode_index, payment));
                         if let Some(final_pool) =
                             self.visit(remaining ^ bit, next, next_life, steps)?

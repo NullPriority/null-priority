@@ -186,15 +186,10 @@ pub(super) fn retire_priority(state: &mut State) {
     state.scheduler.passes.clear();
 }
 
-pub(super) fn eliminate(
-    catalog: &Catalog,
-    state: &mut State,
-    seats: &[SeatId],
-) -> Result<bool, Error> {
-    let departures = events::capture_elimination_departures(state, catalog, seats)?;
-    let actual = state.eliminate_many(seats)?;
-    combat::reconcile_after_departure(catalog, state)?;
-    let mut prior_stack = std::mem::take(&mut state.scheduler.stack);
+fn retain_live_stack(
+    state: &State,
+    mut prior_stack: Vec<super::StackEntry>,
+) -> Vec<super::StackEntry> {
     // Rule abilities can retain a departed source while their controller lives.
     // A spell on the stack also needs its physical object to remain.
     prior_stack.retain(|entry| {
@@ -206,11 +201,27 @@ pub(super) fn eliminate(
                         .is_ok_and(|card| card.zone == Zone::Stack)
                 }))
     });
-    state.scheduler.stack = prior_stack;
+    prior_stack
+}
+
+pub(super) fn eliminate(
+    catalog: &Catalog,
+    state: &mut State,
+    seats: &[SeatId],
+) -> Result<bool, Error> {
+    let departures = events::capture_elimination_departures(state, catalog, seats)?;
+    let actual = state.eliminate_many(seats)?;
+    combat::reconcile_after_departure(catalog, state)?;
+    let prior_stack = std::mem::take(&mut state.scheduler.stack);
+    state.scheduler.stack = retain_live_stack(state, prior_stack);
     retire_priority(state);
     let mut eliminated = Vec::with_capacity(seats.len());
     for seat in seats {
         super::policies::retire_native_yield(state, *seat);
+        let _ = turn::retire_scheduled_cleanups_on_elimination(
+            &mut state.scheduler.end_cleanups,
+            *seat,
+        );
         let event = events::emit(
             state,
             EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat: *seat }),
@@ -232,4 +243,146 @@ pub(super) fn eliminate(
     }
     record(state, SchedulerEvent::GameEnded { result })?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_with_tokens,
+    };
+    use crate::game::events::TriggerContext;
+    use crate::game::scheduler::{ProgramRef, StackEntry, StackObject};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, StackId};
+
+    fn spell_def(id: &str) -> CardDefinition {
+        let pin = "1".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: "Spell".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: vec![],
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn stack_entry(
+        id: u64,
+        controller: SeatId,
+        kind: StackKind,
+        source: Option<crate::game::state::ObjectRef>,
+        card: &str,
+    ) -> StackEntry {
+        StackEntry {
+            id: StackId(id),
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: None,
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: vec![],
+            triggered_target_groups: vec![],
+            trigger_declaration: None,
+            object: StackObject {
+                controller,
+                kind,
+                source,
+                program: ProgramRef {
+                    card: card.into(),
+                    ability: None,
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: false,
+        }
+    }
+
+    #[test]
+    fn mid_stack_elimination_retains_living_items_and_drops_departed_spells() {
+        let def_id = "40000000-0000-0000-0000-000000000001";
+        let catalog = fixture_catalog_with_tokens(vec![spell_def(def_id)], vec![]).unwrap();
+        let [a, b, c] = [SeatId(0), SeatId(1), SeatId(2)];
+        let card = |owner| FixtureCard {
+            definition: def_id.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Hand,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "elim-stack".into(),
+                seed: 3,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "C".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![card(a), card(b), card(c)],
+            },
+        )
+        .unwrap();
+        let a_hand = state.card(state.objects_in(a, Zone::Hand)[0]).unwrap().reference();
+        let b_hand = state.card(state.objects_in(b, Zone::Hand)[0]).unwrap().reference();
+        let c_hand = state.card(state.objects_in(c, Zone::Hand)[0]).unwrap().reference();
+        let a_spell = state.move_object(a_hand, Zone::Stack, Some(a)).unwrap();
+        let b_spell = state.move_object(b_hand, Zone::Stack, Some(b)).unwrap();
+        let c_grave = state.move_object(c_hand, Zone::Graveyard, Some(c)).unwrap();
+
+        state.eliminate_many(&[b]).unwrap();
+        let entries = vec![
+            stack_entry(1, a, StackKind::Spell, Some(a_spell), def_id),
+            stack_entry(2, b, StackKind::Spell, Some(b_spell), def_id),
+            stack_entry(3, b, StackKind::TriggeredAbility, None, def_id),
+            stack_entry(4, c, StackKind::Spell, Some(c_grave), def_id),
+            stack_entry(5, c, StackKind::TriggeredAbility, None, def_id),
+        ];
+        let retained = retain_live_stack(&state, entries);
+        let ids: Vec<_> = retained.into_iter().map(|entry| entry.id).collect();
+        assert_eq!(ids, vec![StackId(1), StackId(5)]);
+    }
 }

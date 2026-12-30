@@ -36,6 +36,7 @@ pub(super) struct FundingStep {
     pub restriction: Option<ManaSpendRestriction>,
     pub bundle: ManaBundle,
     pub quoted_lots: Option<Vec<ManaLotSpec>>,
+    pub self_damage: u32,
 }
 
 impl FundingStep {
@@ -86,8 +87,7 @@ impl FundingStep {
 
     fn gross(&self, color: usize) -> i64 {
         self.output_lots()
-            .map(|(bundle, _, _)| i64::from(bundle[color]))
-            .sum()
+            .fold(0i64, |sum, (bundle, _, _)| sum.saturating_add(i64::from(bundle[color])))
     }
 
     fn snow_gain(&self) -> Pool {
@@ -177,7 +177,9 @@ pub(super) fn discover(
             let ActivationResult::Mana(output) = &spec.result else {
                 continue;
             };
-            if !activation::available(state, catalog, player, card, spec, &ability.id, None)? {
+            if !activation::available(state, catalog, player, card, spec, &ability.id, None)?
+                || spec.cost.has_non_mana_payment()
+            {
                 continue;
             }
             let outputs = mana_modes(state, catalog, player.id, card.reference(), output)?;
@@ -190,14 +192,17 @@ pub(super) fn discover(
                     restriction: spec.spend_restriction,
                     bundle,
                     quoted_lots: None,
+                    self_damage: spec.requirements.mana_self_damage.unwrap_or(0),
                 };
                 if spec.cost.costs_mana() {
-                    // Loader admits only one generic for a fixed two-unit
-                    // bundle. Distinct input colors stay explicit choices.
-                    modes.extend(ManaColor::ALL.map(|input| FundingStep {
-                        input: Some(input),
-                        ..step.clone()
-                    }));
+                    // Only single-generic uncolored inputs are representable as
+                    // one-color `FundingStep` choices; fail closed otherwise.
+                    if spec.cost.mana.generic == 1 && spec.cost.mana.colored == [0; 6] {
+                        modes.extend(ManaColor::ALL.map(|input| FundingStep {
+                            input: Some(input),
+                            ..step.clone()
+                        }));
+                    }
                 } else {
                     modes.push(step);
                 }
@@ -244,7 +249,7 @@ fn total(bundle: ManaBundle) -> i64 {
 }
 
 pub(super) fn plus(pool: Pool, bundle: ManaBundle) -> Pool {
-    std::array::from_fn(|index| pool[index] + i64::from(bundle[index]))
+    std::array::from_fn(|index| pool[index].saturating_add(i64::from(bundle[index])))
 }
 
 /// Bound whole payment windows without conflating a color envelope with a witness.
@@ -292,7 +297,7 @@ pub(super) fn payable(start: Pool, groups: &[&FundingGroup], demand: SolverDeman
             return true;
         }
         return matches!(
-            exact_ordered_outcome(Funds::ordinary(start), groups, demand, SpendScope::Other),
+            exact_ordered_outcome(Funds::ordinary(start), groups, demand, SpendScope::Other, 0),
             SearchOutcome::Found(_)
         );
     }
@@ -493,10 +498,11 @@ fn unpriced_multi_unit_solve(
     for idx in (0..classes.len()).rev() {
         let count = classes[idx].len() as i64;
         for color in 0..6 {
-            suffix_max_color[idx][color] =
-                suffix_max_color[idx + 1][color] + class_max_color[idx][color] * count;
+            suffix_max_color[idx][color] = suffix_max_color[idx + 1][color]
+                .saturating_add(class_max_color[idx][color].saturating_mul(count));
         }
-        suffix_max_total[idx] = suffix_max_total[idx + 1] + class_max_total[idx] * count;
+        suffix_max_total[idx] = suffix_max_total[idx + 1]
+            .saturating_add(class_max_total[idx].saturating_mul(count));
     }
 
     let mut chosen = Vec::new();
@@ -573,16 +579,23 @@ impl<'a> MultiUnitSearch<'a> {
         }
         let rem_in_class = (class.len() - within_idx) as i64;
         let rem_total = self.suffix_max_total[class_idx + 1]
-            + self.class_max_total[class_idx] * rem_in_class;
-        if pool.iter().sum::<i64>() + rem_total + self.unit_capacity < self.demand.total_required()
+            .saturating_add(self.class_max_total[class_idx].saturating_mul(rem_in_class));
+        if pool
+            .iter()
+            .fold(0i64, |sum, &v| sum.saturating_add(v))
+            .saturating_add(rem_total)
+            .saturating_add(self.unit_capacity)
+            < self.demand.total_required()
         {
             return SearchOutcome::Infeasible;
         }
         for color in 0..6 {
             let rem_color = self.suffix_max_color[class_idx + 1][color]
-                + self.class_max_color[class_idx][color] * rem_in_class;
-            if pool[color] + rem_color + self.unit_color_cap[color]
-                < self.demand.fixed[color] + self.demand.reserve[color]
+                .saturating_add(self.class_max_color[class_idx][color].saturating_mul(rem_in_class));
+            if pool[color]
+                .saturating_add(rem_color)
+                .saturating_add(self.unit_color_cap[color])
+                < self.demand.fixed[color].saturating_add(self.demand.reserve[color])
             {
                 return SearchOutcome::Infeasible;
             }
@@ -760,7 +773,7 @@ fn rated_plan(
                     gain,
                     snow_gain: mode.snow_gain(),
                     price: mode.solver_price(),
-                    life_loss: 0,
+                    life_loss: i64::from(mode.self_damage),
                     life_payment_only: 0,
                     consumed: false,
                     conditional: false,
@@ -816,6 +829,7 @@ fn exact_ordered_outcome(
     groups: &[&FundingGroup],
     demand: SolverDemand,
     scope: SpendScope,
+    snow_required: i64,
 ) -> SearchOutcome<Vec<FundingStep>> {
     let mut by_table: BTreeMap<ModeTable, Vec<&FundingGroup>> = BTreeMap::new();
     for group in groups {
@@ -836,6 +850,7 @@ fn exact_ordered_outcome(
         start,
         demand,
         scope,
+        snow_required,
         &classes,
         &mut used,
         &mut visited,
@@ -853,6 +868,7 @@ fn ordered_visit(
     pool: Funds,
     demand: SolverDemand,
     scope: SpendScope,
+    snow_required: i64,
     classes: &[Vec<&FundingGroup>],
     used: &mut [usize],
     visited: &mut HashSet<(Vec<usize>, Funds)>,
@@ -863,14 +879,16 @@ fn ordered_visit(
     if *visited_count > MAX_ORDERED_VISITS {
         return SearchOutcome::Exhausted;
     }
-    if pool.satisfies(scope, demand) {
+    if pool.satisfies_with_snow(scope, demand, snow_required) {
         return SearchOutcome::Found(());
     }
     // Gross positive outputs are an optimistic bound. Spending a price
     // first cannot improve the bound; legality always uses after().
     let mut upper = pool.total();
+    let mut upper_snow = pool.snow_total();
     for (class, &used) in classes.iter().zip(used.iter()) {
         if let Some(group) = class.get(used) {
+            let remaining_count = (class.len() - used) as i64;
             for (color, quantity) in upper.iter_mut().enumerate() {
                 let max = group
                     .modes
@@ -878,11 +896,27 @@ fn ordered_visit(
                     .map(|mode| mode.gross(color))
                     .max()
                     .unwrap_or(0);
-                *quantity += max * (class.len() - used) as i64;
+                *quantity = quantity.saturating_add(max.saturating_mul(remaining_count));
+            }
+            if snow_required > 0 {
+                for (color, quantity) in upper_snow.iter_mut().enumerate() {
+                    let max_snow = group
+                        .modes
+                        .iter()
+                        .map(|mode| mode.snow_gain()[color])
+                        .max()
+                        .unwrap_or(0);
+                    *quantity = quantity.saturating_add(max_snow.saturating_mul(remaining_count));
+                }
             }
         }
     }
-    if !demand.satisfied_by(upper) {
+    let upper_ok = if snow_required > 0 {
+        demand.satisfied_by_with_snow(upper, upper_snow, snow_required)
+    } else {
+        demand.satisfied_by(upper)
+    };
+    if !upper_ok {
         return SearchOutcome::Infeasible;
     }
     if !visited.insert((used.to_vec(), pool)) {
@@ -902,6 +936,7 @@ fn ordered_visit(
                 next_pool,
                 demand,
                 scope,
+                snow_required,
                 classes,
                 used,
                 visited,
@@ -928,9 +963,15 @@ pub(super) fn includes_restricted(groups: &[&FundingGroup]) -> bool {
     })
 }
 
-fn requires_scoped_search(pool: Funds, groups: &[&FundingGroup], scope: SpendScope) -> bool {
+fn requires_scoped_search(
+    pool: Funds,
+    groups: &[&FundingGroup],
+    scope: SpendScope,
+    snow_required: i64,
+) -> bool {
     pool.has_restricted()
         || scope.context().requires_snow
+        || snow_required > 0
         || groups
             .iter()
             .any(|group| group.modes.iter().any(FundingStep::special_output))
@@ -957,9 +998,22 @@ pub(super) fn payable_scoped(
     demand: SolverDemand,
     scope: SpendScope,
 ) -> bool {
-    if requires_scoped_search(pool, groups, scope) {
+    payable_scoped_with_snow(pool, groups, demand, scope, 0)
+}
+
+pub(super) fn payable_scoped_with_snow(
+    pool: Funds,
+    groups: &[&FundingGroup],
+    demand: SolverDemand,
+    scope: SpendScope,
+    snow_required: i64,
+) -> bool {
+    if snow_required < 0 {
+        return false;
+    }
+    if requires_scoped_search(pool, groups, scope, snow_required) {
         return matches!(
-            exact_ordered_outcome(pool, groups, demand, scope),
+            exact_ordered_outcome(pool, groups, demand, scope, snow_required),
             SearchOutcome::Found(_)
         );
     }
@@ -973,9 +1027,23 @@ pub(super) fn automatic_scoped(
     scope: SpendScope,
     legacy: bool,
 ) -> Result<Vec<FundingStep>, Error> {
-    if requires_scoped_search(pool, groups, scope) {
+    automatic_scoped_with_snow(pool, groups, demand, scope, 0, legacy)
+}
+
+pub(super) fn automatic_scoped_with_snow(
+    pool: Funds,
+    groups: &[&FundingGroup],
+    demand: SolverDemand,
+    scope: SpendScope,
+    snow_required: i64,
+    legacy: bool,
+) -> Result<Vec<FundingStep>, Error> {
+    if snow_required < 0 {
+        return Err(reject("Snow mana requirement cannot be negative"));
+    }
+    if requires_scoped_search(pool, groups, scope, snow_required) {
         return finish_search(
-            exact_ordered_outcome(pool, groups, demand, scope),
+            exact_ordered_outcome(pool, groups, demand, scope, snow_required),
             "Not enough eligible ordered mana for this cost and reserve",
             "Ordered mana funding search exceeded its supported bound",
         );
@@ -1001,7 +1069,7 @@ pub(super) fn automatic(
             return Ok(plan);
         }
         return finish_search(
-            exact_ordered_outcome(Funds::ordinary(pool), groups, demand, SpendScope::Other),
+            exact_ordered_outcome(Funds::ordinary(pool), groups, demand, SpendScope::Other, 0),
             "Not enough ordered mana for this cost and reserve",
             "Ordered mana funding search exceeded its supported bound",
         );
@@ -1111,6 +1179,7 @@ mod tests {
                     restriction: None,
                     bundle,
                     quoted_lots: None,
+                    self_damage: 0,
                 }
             })
             .collect();
@@ -1178,6 +1247,7 @@ mod priced_tests {
                 restriction: None,
                 bundle: [0, 1, 0, 0, 1, 0],
                 quoted_lots: None,
+                self_damage: 0,
             })
             .collect();
         FundingGroup { source, modes }
@@ -1260,6 +1330,7 @@ mod priced_tests {
                     restriction: None,
                     bundle: [1, 0, 0, 1, 0, 0],
                     quoted_lots: None,
+                    self_damage: 0,
                 })
                 .collect(),
         };
@@ -1287,6 +1358,7 @@ mod priced_tests {
                     restriction: None,
                     bundle: [0, 2, 0, 0, 0, 0],
                     quoted_lots: None,
+                    self_damage: 0,
                 },
                 FundingStep {
                     source: multi_source,
@@ -1296,6 +1368,7 @@ mod priced_tests {
                     restriction: None,
                     bundle: [0, 0, 0, 2, 0, 0],
                     quoted_lots: None,
+                    self_damage: 0,
                 },
             ],
         };

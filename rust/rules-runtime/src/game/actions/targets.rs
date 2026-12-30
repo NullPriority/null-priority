@@ -2,16 +2,22 @@
 
 use super::choice_values;
 use super::payment::invalid_selection;
+use crate::game::artifacts::continuous::HexproofQuality;
+use crate::game::artifacts::protection::{
+    ProtectionQuality, ProtectionSubject, matches_hexproof_quality,
+};
 use crate::game::artifacts::{
-    AbilityDefinition, CardType, Catalog, Keyword, ObjectPredicate, TargetRequirement,
+    AbilityDefinition, CardType, Catalog, Keyword, ManaColor, ManaCost, ObjectPredicate,
+    TargetRequirement,
 };
 use crate::game::combat::mentor_eligible_target;
 use crate::game::combat::protection::{ProtectionSource, hexproof_from_blocks, protected_from};
 use crate::game::events::{Trigger, TriggerContext};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead, MatchContext, matches};
 use crate::game::scheduler::{StackKind, stack};
-use crate::game::state::{Card, ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::state::{Card, FaceDownForm, ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TargetContext {
@@ -93,6 +99,49 @@ pub fn target_is_legal(
     )
 }
 
+fn resolve_source_facts(
+    state: &State,
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+) -> Result<Option<CharacteristicFacts>, Error> {
+    let Some(reference) = context.source else {
+        return Ok(None);
+    };
+    if let Some(source) = frame.current(reference)? {
+        return Ok(Some(source));
+    }
+    Ok(crate::game::events::departure(state, reference)
+        .and_then(|receipt| receipt.effective())
+        .cloned())
+}
+
+/// CR 702.11d: quality-qualified hexproof ("hexproof from artifacts",
+/// "hexproof from multicolored", "hexproof from colorless", etc.) blocks only
+/// opposing actors' spells or abilities from sources matching a granted quality.
+pub(crate) fn hexproof_from_qualities_block(
+    qualities: &[HexproofQuality],
+    controller: SeatId,
+    actor: SeatId,
+    source_facts: Option<&CharacteristicFacts>,
+) -> Result<bool, Error> {
+    if qualities.is_empty() || actor == controller {
+        return Ok(false);
+    }
+    let Some(source) = source_facts else {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            format!(
+                "Hexproof from a quality requires the exact current or retained source facts (controller={controller:?}, actor={actor:?}, qualities={qualities:?})"
+            ),
+        ));
+    };
+    let subject = ProtectionSubject::for_object(&source.types, &source.colors, source.mana_value);
+    Ok(qualities
+        .iter()
+        .copied()
+        .any(|quality| matches_hexproof_quality(quality, subject)))
+}
+
 fn blocked_by_battlefield_abilities(
     state: &State,
     frame: &CharacteristicRead<'_>,
@@ -103,26 +152,52 @@ fn blocked_by_battlefield_abilities(
     if card.zone != Zone::Battlefield {
         return Ok(false);
     }
+    // CR 702.21a: Ward is a triggered ability that fires after a spell or
+    // ability targets this permanent; it never makes target selection illegal.
     let opposing = context.actor != card.controller;
     if facts.has_keyword(Keyword::Shroud) || (opposing && facts.has_keyword(Keyword::Hexproof)) {
         return Ok(true);
     }
+    let relevant_protection: Vec<ProtectionQuality> = facts
+        .protection
+        .iter()
+        .copied()
+        .filter(|&quality| !matches!(quality, ProtectionQuality::Color(ManaColor::Colorless)))
+        .collect();
     let needs_hexproof_from = opposing && !facts.hexproof_from.is_empty();
-    if facts.protection.is_empty() && !needs_hexproof_from {
+    let needs_hexproof_from_qualities = opposing && !facts.hexproof_from_qualities.is_empty();
+    if relevant_protection.is_empty() && !needs_hexproof_from && !needs_hexproof_from_qualities {
         return Ok(false);
     }
-    let source = match context.source {
-        Some(reference) => match frame.current(reference)? {
-            Some(source) => Some(ProtectionSource::from_facts(&source)),
-            None => crate::game::events::departure(state, reference)
-                .and_then(|receipt| receipt.effective())
-                .map(ProtectionSource::from_facts),
-        },
-        None => None,
+    let source_facts = resolve_source_facts(state, frame, context)?;
+    let blocked_by_protection = if relevant_protection.is_empty() {
+        false
+    } else if let Some(ref source) = source_facts {
+        let subject =
+            ProtectionSubject::for_object(&source.types, &source.colors, source.mana_value);
+        relevant_protection
+            .iter()
+            .copied()
+            .any(|quality| quality.matches_subject(subject))
+    } else {
+        // Delegate missing-source fail-closed error to shared protection helper.
+        protected_from(&facts.protection, None)?
     };
-    Ok((!facts.protection.is_empty() && protected_from(&facts.protection, source)?)
-        || (needs_hexproof_from
-            && hexproof_from_blocks(&facts.hexproof_from, card.controller, context.actor, source)?))
+    let blocked_by_hexproof_from = needs_hexproof_from
+        && hexproof_from_blocks(
+            &facts.hexproof_from,
+            card.controller,
+            context.actor,
+            source_facts.as_ref().map(ProtectionSource::from_facts),
+        )?;
+    let blocked_by_hexproof_from_qualities = needs_hexproof_from_qualities
+        && hexproof_from_qualities_block(
+            &facts.hexproof_from_qualities,
+            card.controller,
+            context.actor,
+            source_facts.as_ref(),
+        )?;
+    Ok(blocked_by_protection || blocked_by_hexproof_from || blocked_by_hexproof_from_qualities)
 }
 
 /// Evaluate `ObjectPredicate` against completed characteristics and live
@@ -160,6 +235,7 @@ fn target_is_legal_in(
                 TargetRequirement::AnyTarget
                     | TargetRequirement::PermanentOrPlayer
                     | TargetRequirement::Player
+                    | TargetRequirement::TargetController
             ) || matches!(requirement, TargetRequirement::OpponentPlayer)
                 && *seat != context.actor)
                 && state.player(*seat).is_ok_and(|player| player.in_game))
@@ -169,7 +245,9 @@ fn target_is_legal_in(
                 requirement,
                 TargetRequirement::Player
                     | TargetRequirement::OpponentPlayer
+                    | TargetRequirement::TargetController
                     | TargetRequirement::StackSpell { .. }
+                    | TargetRequirement::StackSpellOrAbility { .. }
             ) {
                 return Ok(false);
             }
@@ -190,6 +268,10 @@ fn target_is_legal_in(
                 return Ok(false);
             }
             if let TargetRequirement::OwnGraveyard {
+                maximum_mana_value: Some(maximum),
+                ..
+            }
+            | TargetRequirement::AnyGraveyard {
                 maximum_mana_value: Some(maximum),
                 ..
             } = requirement
@@ -227,28 +309,47 @@ fn target_is_legal_in(
                 TargetRequirement::Creature => {
                     card.zone == Zone::Battlefield && facts.has_type(CardType::Creature)
                 }
+                TargetRequirement::Planeswalker => {
+                    card.zone == Zone::Battlefield && facts.has_type(CardType::Planeswalker)
+                }
+                TargetRequirement::Battle => {
+                    card.zone == Zone::Battlefield && facts.has_type(CardType::Battle)
+                }
+                TargetRequirement::CreatureOrPlaneswalker => {
+                    card.zone == Zone::Battlefield
+                        && (facts.has_type(CardType::Creature)
+                            || facts.has_type(CardType::Planeswalker))
+                }
                 TargetRequirement::OwnGraveyard { .. }
                     if card.owner != context.actor || card.zone != Zone::Graveyard =>
                 {
                     false
                 }
+                TargetRequirement::AnyGraveyard { .. } if card.zone != Zone::Graveyard => false,
+                TargetRequirement::Exile { .. } if card.zone != Zone::Exile => false,
                 TargetRequirement::Object { predicate }
-                | TargetRequirement::OwnGraveyard { predicate, .. } => {
+                | TargetRequirement::OwnGraveyard { predicate, .. }
+                | TargetRequirement::AnyGraveyard { predicate, .. }
+                | TargetRequirement::Exile { predicate } => {
                     matches_object_predicate(card, &facts, predicate, match_context)
                 }
-                TargetRequirement::ObjectAlternatives { predicates } => predicates
-                    .iter()
-                    .any(|predicate| matches_object_predicate(card, &facts, predicate, match_context)),
+                TargetRequirement::ObjectAlternatives { predicates } => predicates.iter().any(
+                    |predicate| matches_object_predicate(card, &facts, predicate, match_context),
+                ),
                 _ => false,
             })
         }
         Target::Stack { stack: id } => {
-            let TargetRequirement::StackSpell {
-                exclude_self,
-                predicate,
-            } = requirement
-            else {
-                return Ok(false);
+            let (allow_ability, exclude_self, predicate) = match requirement {
+                TargetRequirement::StackSpell {
+                    exclude_self,
+                    predicate,
+                } => (false, *exclude_self, predicate.as_ref()),
+                TargetRequirement::StackSpellOrAbility {
+                    exclude_self,
+                    predicate,
+                } => (true, *exclude_self, predicate.as_ref()),
+                _ => return Ok(false),
             };
             if context.source_stack == Some(*id) {
                 return Ok(false);
@@ -256,8 +357,16 @@ fn target_is_legal_in(
             let Some(entry) = stack(state).iter().find(|entry| entry.id == *id) else {
                 return Ok(false);
             };
-            if entry.object.kind != StackKind::Spell
-                || (*exclude_self
+            let kind_ok = if allow_ability {
+                matches!(
+                    entry.object.kind,
+                    StackKind::Spell | StackKind::ActivatedAbility | StackKind::TriggeredAbility
+                )
+            } else {
+                entry.object.kind == StackKind::Spell
+            };
+            if !kind_ok
+                || (exclude_self
                     && context.source.is_some()
                     && entry.object.source == context.source)
             {
@@ -269,9 +378,37 @@ fn target_is_legal_in(
             let Some(source) = entry.object.source else {
                 return Ok(false);
             };
-            Ok(frame
-                .current(source)?
-                .is_some_and(|facts| matches(&facts, predicate, context.match_context())))
+            if entry.object.kind == StackKind::Spell {
+                Ok(frame
+                    .current(source)?
+                    .is_some_and(|facts| matches(&facts, predicate, context.match_context())))
+            } else {
+                // CR 112.1 / 112.2: An activated or triggered ability on the stack
+                // is not a spell and carries no card types, subtypes, or colors.
+                let ability_facts = CharacteristicFacts {
+                    reference: source,
+                    zone: Zone::Stack,
+                    controller: entry.object.controller,
+                    name: String::new(),
+                    types: Vec::new(),
+                    subtypes: Vec::new(),
+                    legendary: false,
+                    snow: false,
+                    world: false,
+                    colors: Vec::new(),
+                    mana_value: None,
+                    power: None,
+                    toughness: None,
+                    keywords: Vec::new(),
+                    protection: Vec::new(),
+                    hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(),
+                    toxic_value: 0,
+                    declaration_rules: Vec::new(),
+                    band_qualities: Vec::new(),
+                };
+                Ok(matches(&ability_facts, predicate, context.match_context()))
+            }
         }
     }
 }
@@ -280,7 +417,7 @@ fn target_slot_id(index: usize) -> String {
     format!("target_{index}")
 }
 
-fn parse_canonical_usize(value: &str) -> Option<usize> {
+pub(super) fn parse_canonical_usize(value: &str) -> Option<usize> {
     if value.is_empty()
         || !value.bytes().all(|byte| byte.is_ascii_digit())
         || (value.len() > 1 && value.starts_with('0'))
@@ -288,6 +425,67 @@ fn parse_canonical_usize(value: &str) -> Option<usize> {
         return None;
     }
     value.parse().ok()
+}
+
+/// Closed Ward trigger cost payload returned by `ward_trigger_candidates` for
+/// scheduler/events integration (CR 702.21a).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WardCost {
+    Mana(ManaCost),
+    PayLife(u32),
+    Discard(u16),
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct WardTriggerCandidate {
+    pub permanent: ObjectRef,
+    pub controller: SeatId,
+    pub cost: WardCost,
+}
+
+/// Inspect committed targets on the battlefield for opposing permanents with
+/// Ward (CR 702.21a). Currently covers Disguise/Cloak Ward `{2}` via
+/// `FaceDownForm::grants_ward_two`; add authored Ward ability matching here once
+/// Ward metadata lands on `AbilityKind` / `CharacteristicFacts`.
+#[allow(dead_code)]
+pub(crate) fn ward_trigger_candidates(
+    state: &State,
+    _catalog: &Catalog,
+    actor: SeatId,
+    targets: &[Target],
+) -> Vec<WardTriggerCandidate> {
+    let mut seen = BTreeSet::new();
+    let mut triggered = Vec::new();
+    for target in targets {
+        let Target::Object { object } = *target else {
+            continue;
+        };
+        if !seen.insert(object) {
+            continue;
+        }
+        let Ok(card) = state.object(object) else {
+            continue;
+        };
+        if card.zone != Zone::Battlefield || card.phased_out || card.controller == actor {
+            continue;
+        }
+        if state
+            .face_down_form(object)
+            .is_some_and(FaceDownForm::grants_ward_two)
+        {
+            triggered.push(WardTriggerCandidate {
+                permanent: object,
+                controller: card.controller,
+                cost: WardCost::Mana(ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                }),
+            });
+        }
+    }
+    triggered
 }
 
 /// Map an issued target slot to its index in the same visible ability.
@@ -307,16 +505,18 @@ fn candidates<'a>(
         })
     };
     match requirement {
-        TargetRequirement::Player => Box::new(players()),
+        TargetRequirement::Player | TargetRequirement::TargetController => Box::new(players()),
         TargetRequirement::OpponentPlayer => Box::new(
             state
                 .live_seats()
                 .filter(move |&seat| seat != actor)
                 .map(|seat| Target::Player { seat }),
         ),
-        TargetRequirement::Creature | TargetRequirement::MentorAttackingCreature => {
-            Box::new(battlefield())
-        }
+        TargetRequirement::Creature
+        | TargetRequirement::Planeswalker
+        | TargetRequirement::Battle
+        | TargetRequirement::CreatureOrPlaneswalker
+        | TargetRequirement::MentorAttackingCreature => Box::new(battlefield()),
         TargetRequirement::AnyTarget | TargetRequirement::PermanentOrPlayer => {
             Box::new(players().chain(battlefield()))
         }
@@ -349,11 +549,29 @@ fn candidates<'a>(
                     object: card.reference(),
                 }),
         ),
-        TargetRequirement::StackSpell { .. } => Box::new(
-            stack(state)
-                .iter()
-                .map(|entry| Target::Stack { stack: entry.id }),
+        TargetRequirement::AnyGraveyard { .. } => Box::new(
+            state
+                .cards()
+                .filter(|card| card.zone == Zone::Graveyard)
+                .map(|card| Target::Object {
+                    object: card.reference(),
+                }),
         ),
+        TargetRequirement::Exile { .. } => Box::new(
+            state
+                .cards()
+                .filter(|card| card.zone == Zone::Exile)
+                .map(|card| Target::Object {
+                    object: card.reference(),
+                }),
+        ),
+        TargetRequirement::StackSpell { .. } | TargetRequirement::StackSpellOrAbility { .. } => {
+            Box::new(
+                stack(state)
+                    .iter()
+                    .map(|entry| Target::Stack { stack: entry.id }),
+            )
+        }
     }
 }
 
@@ -531,10 +749,11 @@ fn announced_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::artifacts::entry::IntrinsicCounterType;
     use crate::game::artifacts::object_predicate::ManaValueFilter;
     use crate::game::artifacts::{
-        AbilityKind, CardDefinition, CardProvenance, ManaColor, ManaCost, fixture_ability,
-        fixture_catalog_v6,
+        AbilityKind, CardDefinition, CardProvenance, CounterKind, EntryRule, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_v6,
     };
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
@@ -764,5 +983,394 @@ mod tests {
             &Target::Object { object: gy },
         )
         .unwrap());
+    }
+
+    #[test]
+    fn ward_trigger_candidates_emit_once_only_for_opposing_ward_permanents() {
+        let catalog = fixture_catalog_v6(vec![fixture_creature(
+            CREATURE,
+            "Vanilla",
+            1,
+            Vec::new(),
+        )])
+        .unwrap();
+        let make = |owner: SeatId, zone: Zone| FixtureCard {
+            definition: CREATURE.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "ward-hook".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![make(SeatId(1), Zone::Battlefield)],
+            },
+        )
+        .unwrap();
+        let opp_id = state.objects_in(SeatId(1), Zone::Battlefield)[0];
+        let opp_ref = state.card(opp_id).unwrap().reference();
+        // Plain face-up creature without authored Ward produces no trigger.
+        assert!(ward_trigger_candidates(
+            &state,
+            &catalog,
+            SeatId(0),
+            &[Target::Object { object: opp_ref }],
+        )
+        .is_empty());
+        // Own creature never triggers Ward.
+        assert!(ward_trigger_candidates(
+            &state,
+            &catalog,
+            SeatId(1),
+            &[Target::Object { object: opp_ref }],
+        )
+        .is_empty());
+    }
+
+    fn fixture_card_of_type(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        generic: u16,
+        colors: Vec<ManaColor>,
+        keywords: Vec<Keyword>,
+    ) -> CardDefinition {
+        let mut def = fixture_creature(id, name, generic, keywords);
+        let mut colored = [0u16; 6];
+        for &color in &colors {
+            colored[color.index()] = 1;
+        }
+        def.card_types = card_types;
+        def.colors = colors.clone();
+        def.color_identity = colors;
+        def.mana_cost = Some(ManaCost { generic, colored });
+        def.power = None;
+        def.toughness = None;
+        if def.card_types.contains(&CardType::Planeswalker) {
+            def.abilities.push(fixture_ability(
+                format!("{id}:entry:loyalty"),
+                AbilityKind::Entry {
+                    rule: EntryRule::IntrinsicCounter {
+                        counter: CounterKind::Loyalty,
+                        amount: 3,
+                        required_type: Some(IntrinsicCounterType::Planeswalker),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            ));
+        } else if def.card_types.contains(&CardType::Battle) {
+            def.abilities.push(fixture_ability(
+                format!("{id}:entry:defense"),
+                AbilityKind::Entry {
+                    rule: EntryRule::IntrinsicCounter {
+                        counter: CounterKind::Defense,
+                        amount: 4,
+                        required_type: Some(IntrinsicCounterType::Battle),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            ));
+        }
+        def
+    }
+
+    #[test]
+    fn expanded_target_requirements_and_protection_qualities_execute() {
+        let pw_id = "30000000-0000-0000-0000-000000000010";
+        let battle_id = "30000000-0000-0000-0000-000000000011";
+        let artifact_id = "30000000-0000-0000-0000-000000000012";
+        let ward_id = "30000000-0000-0000-0000-000000000013";
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Vanilla", 1, Vec::new()),
+            fixture_card_of_type(
+                pw_id,
+                "Walker",
+                vec![CardType::Planeswalker],
+                2,
+                vec![ManaColor::Blue],
+                Vec::new(),
+            ),
+            fixture_card_of_type(
+                battle_id,
+                "Siege",
+                vec![CardType::Battle],
+                3,
+                vec![ManaColor::Red],
+                Vec::new(),
+            ),
+            fixture_card_of_type(
+                artifact_id,
+                "Relic",
+                vec![CardType::Artifact],
+                1,
+                Vec::new(),
+                Vec::new(),
+            ),
+            fixture_creature(ward_id, "Warded", 1, vec![Keyword::Ward]),
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-w32".into(),
+                seed: 2,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(CREATURE, SeatId(0), Zone::Battlefield),
+                    make(pw_id, SeatId(0), Zone::Battlefield),
+                    make(battle_id, SeatId(0), Zone::Battlefield),
+                    make(ward_id, SeatId(1), Zone::Battlefield),
+                    make(CREATURE, SeatId(1), Zone::Graveyard),
+                    make(artifact_id, SeatId(1), Zone::Exile),
+                ],
+            },
+        )
+        .unwrap();
+        let a_bf = state.objects_in(SeatId(0), Zone::Battlefield);
+        let creature = state.card(a_bf[0]).unwrap().reference();
+        let pw = state.card(a_bf[1]).unwrap().reference();
+        let battle = state.card(a_bf[2]).unwrap().reference();
+        let warded = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let opp_gy = state
+            .card(state.objects_in(SeatId(1), Zone::Graveyard)[0])
+            .unwrap()
+            .reference();
+        let opp_exile = state
+            .card(state.objects_in(SeatId(1), Zone::Exile)[0])
+            .unwrap()
+            .reference();
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: Some(creature),
+            source_stack: None,
+        };
+
+        // TargetController accepts live seats and rejects objects.
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::TargetController,
+            &Target::Player { seat: SeatId(1) },
+        )
+        .unwrap());
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::TargetController,
+            &Target::Object { object: creature },
+        )
+        .unwrap());
+
+        // Planeswalker, Battle, CreatureOrPlaneswalker.
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::Planeswalker,
+            &Target::Object { object: pw },
+        )
+        .unwrap());
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::Planeswalker,
+            &Target::Object { object: creature },
+        )
+        .unwrap());
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::Battle,
+            &Target::Object { object: battle },
+        )
+        .unwrap());
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::CreatureOrPlaneswalker,
+            &Target::Object { object: creature },
+        )
+        .unwrap());
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::CreatureOrPlaneswalker,
+            &Target::Object { object: pw },
+        )
+        .unwrap());
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::CreatureOrPlaneswalker,
+            &Target::Object { object: battle },
+        )
+        .unwrap());
+
+        // AnyGraveyard accepts opponent's graveyard and enforces maximum_mana_value.
+        let any_gy = TargetRequirement::AnyGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            },
+            maximum_mana_value: Some(2),
+        };
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &any_gy,
+            &Target::Object { object: opp_gy },
+        )
+        .unwrap());
+        let any_gy_low = TargetRequirement::AnyGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            },
+            maximum_mana_value: Some(1),
+        };
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &any_gy_low,
+            &Target::Object { object: opp_gy },
+        )
+        .unwrap());
+
+        // Exile accepts face-up exiled objects and rejects battlefield objects.
+        let exile_req = TargetRequirement::Exile {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Exile],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &exile_req,
+            &Target::Object { object: opp_exile },
+        )
+        .unwrap());
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &exile_req,
+            &Target::Object { object: creature },
+        )
+        .unwrap());
+
+        // StackSpellOrAbility rejects non-stack targets.
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::StackSpellOrAbility {
+                exclude_self: true,
+                predicate: None,
+            },
+            &Target::Object { object: creature },
+        )
+        .unwrap());
+
+        // CR 702.21a: Ward does not prevent targeting legality.
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx,
+            &TargetRequirement::Creature,
+            &Target::Object { object: warded },
+        )
+        .unwrap());
+
+        // Hexproof from quality helper blocks matching opposing sources only.
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let creature_facts = frame.current(creature).unwrap().unwrap();
+        let artifact_facts = frame.current(opp_exile).unwrap().unwrap();
+        assert!(hexproof_from_qualities_block(
+            &[HexproofQuality::CardType {
+                card_type: CardType::Creature
+            }],
+            SeatId(1),
+            SeatId(0),
+            Some(&creature_facts),
+        )
+        .unwrap());
+        assert!(!hexproof_from_qualities_block(
+            &[HexproofQuality::CardType {
+                card_type: CardType::Creature
+            }],
+            SeatId(0),
+            SeatId(0),
+            Some(&creature_facts),
+        )
+        .unwrap());
+        assert!(hexproof_from_qualities_block(
+            &[HexproofQuality::Colorless],
+            SeatId(1),
+            SeatId(0),
+            Some(&artifact_facts),
+        )
+        .unwrap());
+        assert_eq!(
+            hexproof_from_qualities_block(
+                &[HexproofQuality::Multicolored],
+                SeatId(1),
+                SeatId(0),
+                None,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
     }
 }

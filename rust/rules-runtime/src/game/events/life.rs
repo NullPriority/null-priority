@@ -1,41 +1,23 @@
+use super::library_disclosure::{
+    emit_optional_cause, require_live_seat, require_optional_cause,
+};
 use super::occurrences::discover_life;
 use super::{DamageSource, EventError, EventId, EventKind, emit, emit_caused};
-use crate::game::artifacts::Catalog;
+use crate::game::artifacts::{AbilityKind, ActivationAccess, Catalog};
 use crate::game::artifacts::trigger::LifeDirection;
-use crate::game::state::{SeatId, State};
+use crate::game::state::{Card, SeatId, State, Zone};
 use std::collections::BTreeMap;
 
-fn require_live_recipient(
-    state: &State,
-    seat: SeatId,
-    message: &'static str,
+fn check_individual_loss_delta(
+    amount: u32,
+    source: Option<DamageSource>,
+    cause: Option<EventId>,
 ) -> Result<(), EventError> {
-    if !state.player(seat)?.in_game {
-        return Err(EventError::Invalid(message));
+    if amount > 0 && (source.is_none() || cause.is_none()) {
+        i32::try_from(-i64::from(amount))
+            .map_err(|_| EventError::Invalid("individual life loss overflow"))?;
     }
     Ok(())
-}
-
-fn require_optional_cause(
-    state: &State,
-    cause: Option<EventId>,
-    message: &'static str,
-) -> Result<(), EventError> {
-    if cause.is_some_and(|event| super::event_at(state, event).is_none()) {
-        return Err(EventError::Invalid(message));
-    }
-    Ok(())
-}
-
-fn emit_optional_cause(
-    state: &mut State,
-    cause: Option<EventId>,
-    kind: EventKind,
-) -> Result<EventId, EventError> {
-    match cause {
-        Some(cause) => emit_caused(state, cause, kind),
-        None => emit(state, kind),
-    }
 }
 
 fn stage_life_delta(
@@ -45,7 +27,7 @@ fn stage_life_delta(
     delta: i64,
     participant_message: &'static str,
 ) -> Result<(), EventError> {
-    require_live_recipient(state, seat, participant_message)?;
+    require_live_seat(state, seat, participant_message)?;
     let entry = changes.entry(seat).or_default();
     *entry = entry
         .checked_add(delta)
@@ -90,7 +72,7 @@ pub fn apply_life_gain(
     }
     let delta =
         i32::try_from(amount).map_err(|_| EventError::Invalid("life gain amount overflow"))?;
-    require_live_recipient(state, seat, "life gain recipient has departed")?;
+    require_live_seat(state, seat, "life gain recipient has departed")?;
     state.add_life(seat, delta)?;
     publish_gain(state, catalog, seat, amount, source, None)
 }
@@ -183,7 +165,7 @@ pub fn lose_life(
     cause: Option<EventId>,
 ) -> Result<Option<EventId>, EventError> {
     require_optional_cause(state, cause, "life loss has no committed cause")?;
-    require_live_recipient(state, seat, "life loss recipient has departed")?;
+    require_live_seat(state, seat, "life loss recipient has departed")?;
     if amount == 0 {
         return Ok(None);
     }
@@ -213,6 +195,7 @@ pub fn lose_life_batch(
     require_optional_cause(state, cause, "life loss batch has no committed cause")?;
     let mut changes = BTreeMap::new();
     for &(seat, amount) in losses {
+        check_individual_loss_delta(amount, source, cause)?;
         stage_life_delta(
             state,
             &mut changes,
@@ -242,6 +225,7 @@ pub fn pay_life_with_event(
     cause: Option<EventId>,
 ) -> Result<Option<EventId>, EventError> {
     require_optional_cause(state, cause, "life payment has no committed cause")?;
+    check_individual_loss_delta(amount, source, cause)?;
     pay_life(state, seat, amount)?;
     publish_loss_inner(state, catalog, seat, amount, source, cause)
 }
@@ -272,6 +256,7 @@ pub fn apply_life_batch(
     let mut changes = BTreeMap::new();
     let mut total = 0u32;
     for &(seat, amount) in &batch.losses {
+        check_individual_loss_delta(amount, batch.source, batch.cause)?;
         total = total
             .checked_add(amount)
             .ok_or(EventError::Invalid("life loss total overflow"))?;
@@ -345,6 +330,66 @@ pub fn pay_life(state: &mut State, seat: SeatId, amount: u32) -> Result<(), Even
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn individual_loss_delta_rejects_unrepresentable_life_changed_before_commit() {
+        // LifeChanged carries an i32 delta, so -i32::MIN.unsigned_abs() == i32::MIN
+        // is representable while one larger overflows i32.
+        let max_life_changed_loss = i32::MIN.unsigned_abs();
+        let too_large = max_life_changed_loss + 1;
+        assert!(check_individual_loss_delta(too_large, None, None).is_err());
+        assert!(check_individual_loss_delta(max_life_changed_loss, None, None).is_ok());
+        assert!(check_individual_loss_delta(i32::MAX as u32, None, None).is_ok());
+        assert!(check_individual_loss_delta(0, None, None).is_ok());
+        let src = DamageSource {
+            object: None,
+            controller: SeatId(0),
+            keywords: super::super::DamageKeywords::default(),
+            colors: super::super::SourceColors::default(),
+            protection_creature: None,
+        };
+        // Explicit LifeLost carrier carries u32 directly when both source and cause exist.
+        assert!(check_individual_loss_delta(too_large, Some(src), Some(EventId(1))).is_ok());
+    }
+}
+
+fn activation_life_source_admitted(
+    card: &Card,
+    payer: SeatId,
+    access: Option<ActivationAccess>,
+) -> bool {
+    match access {
+        None | Some(ActivationAccess::BattlefieldController) => {
+            card.controller == payer && card.zone == Zone::Battlefield
+        }
+        Some(ActivationAccess::GraveyardOwner) => {
+            card.owner == payer
+                && card.zone == Zone::Graveyard
+                && card.physical.is_some()
+                && card.known_to.contains(&payer)
+                && !card.face_down
+        }
+        Some(ActivationAccess::ExileOwner) => {
+            card.owner == payer
+                && card.zone == Zone::Exile
+                && card.physical.is_some()
+                && card.known_to.contains(&payer)
+                && !card.face_down
+        }
+        Some(ActivationAccess::HandOwner) => {
+            card.owner == payer
+                && card.zone == Zone::Hand
+                && card.physical.is_some()
+                && card.known_to.contains(&payer)
+                && !card.face_down
+        }
+        Some(ActivationAccess::CyclingHand | ActivationAccess::OwnGraveyard) => false,
+    }
+}
+
 pub(crate) fn pay_activation_life(
     state: &mut State,
     catalog: &Catalog,
@@ -354,12 +399,15 @@ pub(crate) fn pay_activation_life(
     amount: u32,
 ) -> Result<EventId, EventError> {
     let card = state.object(source)?;
+    let access = catalog
+        .card(&card.definition)
+        .and_then(|definition| definition.abilities.iter().find(|item| item.id == ability))
+        .map(|item| match &item.kind {
+            AbilityKind::Activated { activation } => Some(activation.access),
+            _ => None,
+        });
     if catalog.schema_version() < 6
-        || card.controller != payer
-        || card.zone != crate::game::state::Zone::Battlefield
-        || !catalog
-            .card(&card.definition)
-            .is_some_and(|definition| definition.abilities.iter().any(|item| item.id == ability))
+        || !matches!(access, Some(mode) if activation_life_source_admitted(card, payer, mode))
     {
         return Err(EventError::Invalid(
             "activation life payment requires its actual current source",

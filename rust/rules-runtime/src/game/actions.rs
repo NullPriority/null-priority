@@ -192,6 +192,24 @@ fn add_offer(
     Ok(())
 }
 
+fn spell_cost_blocker(cost: &CostSpec) -> Result<Option<&'static str>, Error> {
+    if cost.checked_life_payment_total()? > 0 {
+        return Ok(Some(
+            "Additional life payment costs for spells are not yet wired",
+        ));
+    }
+    if cost
+        .extended_mana
+        .as_ref()
+        .is_some_and(|extended| !extended.is_empty())
+    {
+        return Ok(Some(
+            "Extended mana symbol costs for spells are not yet wired",
+        ));
+    }
+    Ok(None)
+}
+
 fn spell_payment<'a>(
     state: &State,
     player: &Player,
@@ -287,18 +305,105 @@ fn escape_exile_slot_name(slot: CostSlotId) -> String {
     format!("cost_{}", slot.0)
 }
 
-fn escape_candidate_is_valid(state: &State, actor: SeatId, source: ObjectRef, candidate: ObjectRef) -> bool {
-    if candidate.id == source.id {
-        return false;
+fn delve_cost_slot_id(spec: Option<&CostSpec>, method: CastMethod) -> Result<CostSlotId, Error> {
+    let offset = spec
+        .map_or(0, |cost| cost.objects.len())
+        .saturating_add(usize::from(method == CastMethod::Escape));
+    let id = u16::try_from(offset).map_err(|_| {
+        Error::new(
+            ErrorCode::InvalidArtifact,
+            "Additional object price has too many slots",
+        )
+    })?;
+    if id == CostSlotId::SOURCE.0 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Additional object price slot space exhausted",
+        ));
     }
-    let Ok(card) = state.object(candidate) else {
-        return false;
+    Ok(CostSlotId(id))
+}
+
+fn max_modifier_generic_discount(slots: &[ChoiceSlot]) -> i64 {
+    let mut tap_ids = BTreeSet::new();
+    let mut delve_ids = BTreeSet::new();
+    for slot in slots {
+        let target = if slot.id == object_payment::DELVE_SLOT {
+            &mut delve_ids
+        } else if object_payment::is_modifier_slot(&slot.id) {
+            &mut tap_ids
+        } else {
+            continue;
+        };
+        for option in &slot.options {
+            if let ChoiceValue::CostObject { object } = option {
+                target.insert(object.id);
+            }
+        }
+    }
+    i64::try_from(tap_ids.len())
+        .unwrap_or(i64::MAX)
+        .saturating_add(i64::try_from(delve_ids.len()).unwrap_or(i64::MAX))
+}
+
+fn has_modifier_choices(plan: &object_payment::ModifierPaymentDeclaration) -> bool {
+    !plan.convoke.is_empty() || !plan.delve.is_empty() || !plan.improvise.is_empty()
+}
+
+fn read_modifier_payments(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    spec: Option<&CostSpec>,
+    selection: &Selection,
+) -> Result<object_payment::ModifierPaymentDeclaration, Error> {
+    let modifiers = spec.map_or(&[][..], |cost| cost.payment_modifiers.as_slice());
+    let has_any_input = selection
+        .choices
+        .iter()
+        .any(|input| object_payment::is_modifier_slot(&input.slot) && !input.values.is_empty());
+    if !has_any_input {
+        return Ok(object_payment::ModifierPaymentDeclaration::default());
+    }
+    if frame.catalog().schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Payment modifier slots require schema version 6",
+        ));
+    }
+    if modifiers.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "This spell does not admit Convoke, Delve, or Improvise payments",
+        ));
+    }
+    let read_objects = |slot: &str, label: &str| -> Result<Vec<ObjectRef>, Error> {
+        choice_values(selection, slot)
+            .iter()
+            .map(|value| match value {
+                ChoiceValue::CostObject { object } => Ok(*object),
+                _ => Err(Error::new(ErrorCode::InvalidSelection, label)),
+            })
+            .collect()
     };
-    card.zone == Zone::Graveyard
-        && card.owner == actor
-        && card.physical.is_some()
-        && !card.face_down
-        && card.known_to.contains(&actor)
+    let convoke = read_objects(
+        object_payment::CONVOKE_SLOT,
+        "Expected an issued creature to tap for Convoke",
+    )?
+    .into_iter()
+    .map(|object| (object, None))
+    .collect();
+    let delve = read_objects(
+        object_payment::DELVE_SLOT,
+        "Expected an issued graveyard card to exile for Delve",
+    )?;
+    let improvise = read_objects(
+        object_payment::IMPROVISE_SLOT,
+        "Expected an issued artifact to tap for Improvise",
+    )?;
+    object_payment::declare_modifier_payments(
+        frame, actor, source, modifiers, convoke, delve, improvise,
+    )
 }
 
 enum EscapeSlotOffer {
@@ -335,7 +440,7 @@ fn escape_exile_slot(
             )
         })?;
         let candidate = card.reference();
-        if escape_candidate_is_valid(state, actor, source, candidate) {
+        if cast_costs::escape_candidate_is_valid(state, actor, source, candidate) {
             options.push(ChoiceValue::CostObject { object: candidate });
         }
     }
@@ -403,7 +508,7 @@ fn read_escape_exile_choices(
                 "Escape exile payment requires distinct graveyard cards",
             ));
         }
-        if !escape_candidate_is_valid(state, actor, source, *object) {
+        if !cast_costs::escape_candidate_is_valid(state, actor, source, *object) {
             return Err(reject(
                 "Escape exile payment must choose known cards from the actor's own graveyard",
             ));
@@ -431,7 +536,7 @@ fn commit_escape_exiles(
 ) -> Result<Vec<PaidObjectCost>, Error> {
     let mut proposals = Vec::with_capacity(plan.choices.len());
     for &(occurrence, object) in &plan.choices {
-        if !escape_candidate_is_valid(state, actor, source, object) {
+        if !cast_costs::escape_candidate_is_valid(state, actor, source, object) {
             return Err(reject("Escape exile card changed before payment"));
         }
         let movement = ZoneProposal::for_object(state, object, Zone::Exile, None)
@@ -555,8 +660,14 @@ pub(crate) fn priority_offers(
         .then(|| state.play_permission_sources(*actor))
         .into_iter()
         .flatten();
+    let top_library_source = additional_zones
+        .then(|| state.top_of_library(*actor))
+        .flatten();
     let mut seen = BTreeSet::new();
-    for id in own_sources.chain(granted_sources.map(|ref_| ref_.id)) {
+    for id in own_sources
+        .chain(granted_sources.map(|ref_| ref_.id))
+        .chain(top_library_source.map(|ref_| ref_.id))
+    {
         if additional_zones && !seen.insert(id) {
             continue;
         }
@@ -565,35 +676,55 @@ pub(crate) fn priority_offers(
             .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Casting-zone object is missing"))?;
         let printed = definition(catalog, card)?;
         let source = card.reference();
-        if land_entry::eligible_land_play(state, player, context, card, printed).is_some() {
+        if land_entry::eligible_land_play_with_catalog(
+            state, catalog, player, context, card, printed,
+        )?
+        .is_some()
+        {
             add_offer(&mut offers, Action::PlayLand { source }, Vec::new())?;
             continue;
         }
         for quote in cast_quotes(state, catalog, player, context, card, printed)? {
             let context = TargetContext::announcing(*actor, source);
-            let target_options = if !quote.ability.target_groups.is_empty() {
-                grouped_targets::group_slots(&frame, context, None, &quote.ability.target_groups)?
-            } else if quote.ability.modes.is_empty() {
-                targets::target_slots_in(&frame, context, quote.ability)?
-            } else {
-                modal_targets::offer(&frame, context, quote.ability)?
-            };
-            let Some(mut choices) = target_options else {
-                continue;
-            };
-            let addon_ceiling = addon_target_ceiling(&frame, context, quote.ability)?;
-            let Some(prices) =
-                declaration::offer(state, &quote, player, catalog, &funding, addon_ceiling)?
+            let Some(mut choices) =
+                modal_targets::offer_ability_targets(&frame, context, quote.ability)?
             else {
                 continue;
             };
+            let addon_ceiling = addon_target_ceiling(&frame, context, quote.ability)?;
+            let mut modifier_slots = Vec::new();
+            let mut modifier_generic_capacity = 0i64;
             if let Some(cost) = quote.ability.costs.as_ref() {
+                if spell_cost_blocker(cost)?.is_some() {
+                    continue;
+                }
                 let Some(additional) = object_payment::offer_slots(&frame, *actor, source, cost)?
                 else {
                     continue;
                 };
                 choices.extend(additional);
+                if catalog.schema_version() >= 6 && !cost.payment_modifiers.is_empty() {
+                    modifier_slots = object_payment::offer_modifier_slots(
+                        &frame,
+                        *actor,
+                        source,
+                        &cost.payment_modifiers,
+                    )?;
+                    modifier_generic_capacity = max_modifier_generic_discount(&modifier_slots);
+                }
             }
+            let Some(prices) = declaration::offer(
+                state,
+                &quote,
+                player,
+                catalog,
+                &funding,
+                addon_ceiling,
+                modifier_generic_capacity,
+            )?
+            else {
+                continue;
+            };
             match escape_exile_slot(
                 state,
                 *actor,
@@ -606,6 +737,7 @@ pub(crate) fn priority_offers(
                 EscapeSlotOffer::Unpayable => continue,
                 EscapeSlotOffer::Slot(slot) => choices.push(slot),
             }
+            choices.extend(modifier_slots);
             choices.extend(quote.path.offered_route().slot());
             choices.extend(prices.declaration);
             choices.extend(prices.payment);
@@ -630,6 +762,11 @@ pub(crate) fn priority_offers(
         })
         .chain(if additional_zones {
             state.objects_in(*actor, Zone::Graveyard)
+        } else {
+            &[]
+        })
+        .chain(if catalog.schema_version() >= 6 {
+            state.objects_in(*actor, Zone::Exile)
         } else {
             &[]
         })
@@ -749,33 +886,23 @@ fn cast(
     let definition = definition(catalog, card)?;
     let quote = offered_quote(state, catalog, player, context, card, ability, offer)?
         .ok_or_else(|| reject("The selected spell cannot be cast in this window"))?;
+    if let Some(cost) = quote.ability.costs.as_ref()
+        && let Some(reason) = spell_cost_blocker(cost)?
+    {
+        return Err(reject(reason));
+    }
     let target_context = TargetContext::announcing(actor, source);
     let terms = declaration::Terms::read(quote.ability.costs.as_ref(), selection, true)?;
     let frame = CharacteristicRead::new(state, catalog);
-    let group = if quote.ability.target_groups.is_empty() {
-        None
-    } else {
-        Some(grouped_targets::announce_groups(
-            &frame,
-            target_context,
-            None,
-            &quote.ability.target_groups,
-            terms.addon.as_slice(),
-            selection,
-        )?)
-    };
-    let (modes, targets) = if let Some(group) = &group {
-        (Vec::new(), group.targets.clone())
-    } else if quote.ability.modes.is_empty() {
-        (
-            Vec::new(),
-            announced_targets(state, catalog, target_context, quote.ability, selection)?,
-        )
-    } else {
-        let selected =
-            modal_targets::declare(state, catalog, target_context, quote.ability, selection)?;
-        (selected.modes, selected.targets)
-    };
+    let (modes, targets, group) = modal_targets::declare_ability_targets(
+        state,
+        catalog,
+        &frame,
+        target_context,
+        quote.ability,
+        terms.addon.as_slice(),
+        selection,
+    )?;
     let fuel = funding::discover(state, catalog, player)?;
     let mut declaration = object_payment::declare(
         &CharacteristicRead::new(state, catalog),
@@ -816,6 +943,44 @@ fn cast(
             });
         }
     }
+    let modifier_plan = read_modifier_payments(
+        &CharacteristicRead::new(state, catalog),
+        actor,
+        source,
+        quote.ability.costs.as_ref(),
+        selection,
+    )?;
+    if has_modifier_choices(&modifier_plan) {
+        let mut used_ids: BTreeSet<_> = declaration
+            .objects
+            .iter()
+            .map(|choice| choice.object.id)
+            .collect();
+        for &(object, _) in &modifier_plan.convoke {
+            if !used_ids.insert(object.id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Convoke payment duplicates another selected cost object",
+                ));
+            }
+        }
+        for &object in &modifier_plan.delve {
+            if !used_ids.insert(object.id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Delve payment duplicates another selected cost object",
+                ));
+            }
+        }
+        for &object in &modifier_plan.improvise {
+            if !used_ids.insert(object.id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Improvise payment duplicates another selected cost object",
+                ));
+            }
+        }
+    }
     modal_targets::record_modes(&mut declaration, quote.ability, modes);
     if let Some(group) = group {
         declaration.target_groups = group.groups;
@@ -827,7 +992,7 @@ fn cast(
         state,
         player,
         catalog,
-        terms.checked_price(&quote)?,
+        terms.checked_discounted_price(&quote, &modifier_plan.discount)?,
         quote.spend_scope,
         &fuel,
     )?
@@ -914,6 +1079,40 @@ fn cast(
     } else {
         Vec::new()
     };
+    if has_modifier_choices(&modifier_plan) {
+        let cost_spec = quote.ability.costs.as_ref().ok_or_else(|| {
+            reject("Payment modifiers require an authored spell cost specification")
+        })?;
+        let delve_slot = delve_cost_slot_id(Some(cost_spec), quote.path.method)?;
+        let paid_modifiers = object_payment::commit_modifier_payments(
+            state,
+            catalog,
+            actor,
+            source,
+            &quote.ability.id,
+            &cost_spec.payment_modifiers,
+            delve_slot,
+            &modifier_plan,
+        )?;
+        let expected_count = modifier_plan
+            .convoke
+            .len()
+            .saturating_add(modifier_plan.delve.len())
+            .saturating_add(modifier_plan.improvise.len());
+        if paid_modifiers.len() != expected_count
+            || paid_modifiers.iter().any(|paid| paid.departure_event.0 == 0)
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Modifier payment commitment did not retain each exact paid event",
+            ));
+        }
+        // Note: `PaidCostReceipt` and `CostDeclaration::validate_for` in
+        // `artifacts/cost.rs` currently require `objects` to match authored
+        // `cost.objects` (plus Escape only). Retain `paid_modifiers` on
+        // `PaidCostReceipt` once a dedicated modifier-payment receipt field is
+        // added there.
+    }
     let mut objects = if let Some(plan) = &escape_plan {
         let mut paid = if authored_object_count > 0 {
             let mut authored_decl = declaration.clone();
@@ -1061,6 +1260,7 @@ pub(crate) fn quote_payment(
         .filter(|slot| {
             (target_index(&slot.id).is_some()
                 || slot.id == activation::OUTPUT_SLOT
+                || activation::is_crew_slot(&slot.id)
                 || object_payment::is_slot(&slot.id)
                 || slot.id == declaration::X_SLOT
                 || slot.id == modal_targets::MODE_SLOT)
@@ -1076,6 +1276,11 @@ pub(crate) fn quote_payment(
                 .map_err(|_| reject("Spell source is stale"))?;
             let quote = offered_quote(state, catalog, player, context, card, ability, offer)?
                 .ok_or_else(|| reject("Spell is no longer available"))?;
+            if let Some(cost) = quote.ability.costs.as_ref()
+                && let Some(reason) = spell_cost_blocker(cost)?
+            {
+                return Err(reject(reason));
+            }
             let printed = definition(catalog, card)?;
             read_escape_exile_choices(
                 state,
@@ -1121,6 +1326,13 @@ pub(crate) fn quote_payment(
             let terms = declaration::Terms::read(quote.ability.costs.as_ref(), prefix, false)?;
             let fuel = funding::discover(state, catalog, player)?;
             let frame = CharacteristicRead::new(state, catalog);
+            let modifier_plan = read_modifier_payments(
+                &frame,
+                *actor,
+                *source,
+                quote.ability.costs.as_ref(),
+                prefix,
+            )?;
             let target_context = TargetContext::announcing(*actor, *source);
             let groups = grouped_targets::quote_groups(
                 &frame,
@@ -1174,7 +1386,7 @@ pub(crate) fn quote_payment(
                 state,
                 player,
                 catalog,
-                terms.checked_price(&quote)?,
+                terms.checked_discounted_price(&quote, &modifier_plan.discount)?,
                 quote.spend_scope,
                 &fuel,
             )?
@@ -1253,6 +1465,8 @@ pub fn requires_declaration_quote(offer: &Offer) -> bool {
             slot.id.as_str(),
             declaration::X_SLOT | declaration::KICKER_SLOT | modal_targets::MODE_SLOT
         ) || object_payment::is_slot(&slot.id)
+            || object_payment::is_modifier_slot(&slot.id)
+            || activation::is_crew_slot(&slot.id)
             || slot.id.starts_with("restrict_")
     }) || offer
         .choices
@@ -1311,7 +1525,8 @@ pub fn offer_quote_dependencies(offer: &Offer) -> Vec<(String, Vec<String>)> {
                         Some(DeclarationSlot::PriceOption) => is_payment(&lane.id),
                         _ => {
                             (selector.id == declaration::KICKER_SLOT
-                                || object_payment::is_slot(&selector.id))
+                                || object_payment::is_slot(&selector.id)
+                                || object_payment::is_modifier_slot(&selector.id))
                                 && is_payment(&lane.id)
                         }
                     }

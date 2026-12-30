@@ -7,7 +7,9 @@ use super::zone::{
 use super::{EventKind, event_at};
 use crate::game::artifacts::cost::{KickerEntryCounterSpec, PaidCostReceipt};
 use crate::game::artifacts::entry::{
-    BasicLandType, EntryRule, compute_dynamic_entry_amount, kicker_entry_keyword_counter,
+    BasicLandType, CounterReplacementCondition, EntryCounterEffectScope, EntryCounterRelation,
+    EntryCounterTargetKind, EntryRule, LandCountMetric, compute_dynamic_entry_amount,
+    kicker_entry_keyword_counter,
 };
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef, ObjectRead};
 use crate::game::artifacts::{
@@ -15,10 +17,11 @@ use crate::game::artifacts::{
     ManaColor,
 };
 use crate::game::layers::{
-    MatchContext, ReadStage, current_characteristics, read_quantity_wide,
+    CharacteristicFacts, MatchContext, ReadStage, current_characteristics, read_quantity_wide,
+    select_battlefield,
 };
 use crate::game::scheduler::{StackKind, stack};
-use crate::game::state::{ObjectRef, SeatId, State, Zone};
+use crate::game::state::{Card, ObjectRef, SeatId, SiegeMode, State, Zone};
 use serde::{Deserialize, Serialize};
 
 pub(super) const ENTRY_COLORS: [ManaColor; 5] = [
@@ -39,6 +42,28 @@ struct LifeOption {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+struct CreatureTypeOption {
+    ability: AbilityId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    options: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SeatOption {
+    ability: AbilityId,
+    candidates: Vec<SeatId>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RevealHandOption {
+    ability: AbilityId,
+    candidates: Vec<ObjectRef>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct EntryPlan {
     pub subject: ObjectRef,
     pub controller: SeatId,
@@ -48,6 +73,16 @@ pub(super) struct EntryPlan {
     keyword_counter: Option<EntryCounters>,
     life: Option<LifeOption>,
     color: Option<AbilityId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    creature_type: Option<CreatureTypeOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    player: Option<SeatOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opponent: Option<SeatOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    siege_mode: Option<AbilityId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reveal_hand: Option<RevealHandOption>,
     // Even with an automatic answer, the live check-land outcome is part
     // of the immutable draft and must still match at completion.
     pub extended: bool,
@@ -60,13 +95,18 @@ pub(super) struct EntryCounters {
     pub amount: u32,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct EntryResult {
     pub tapped: bool,
     pub counters: Option<EntryCounters>,
     #[allow(dead_code)]
     pub keyword_counter: Option<EntryCounters>,
     pub color: Option<ManaColor>,
+    pub creature_type: Option<String>,
+    pub player: Option<SeatId>,
+    pub opponent: Option<SeatId>,
+    pub siege_mode: Option<SiegeMode>,
+    pub revealed_card: Option<ObjectRef>,
     pub life_paid: u32,
 }
 
@@ -149,6 +189,27 @@ fn resolve_opponent_discard_entry(
     Ok(())
 }
 
+pub(super) fn merge_entry_counters(
+    placed: &mut Vec<EntryCounters>,
+    incoming: EntryCounters,
+) -> Result<(), EventError> {
+    if incoming.amount == 0 {
+        return Ok(());
+    }
+    if let Some(existing) = placed
+        .iter_mut()
+        .find(|existing| existing.kind == incoming.kind)
+    {
+        existing.amount = existing
+            .amount
+            .checked_add(incoming.amount)
+            .ok_or(EventError::Invalid("entry counter result overflow"))?;
+    } else {
+        placed.push(incoming);
+    }
+    Ok(())
+}
+
 fn merge_counter_slot(
     slot: &mut Option<EntryCounters>,
     entry: EntryCounters,
@@ -214,22 +275,28 @@ pub(super) fn prepare_entry_plan(
         keyword_counter: None,
         life: None,
         color: None,
+        creature_type: None,
+        player: None,
+        opponent: None,
+        siege_mode: None,
+        reveal_hand: None,
         extended: false,
     };
     let mut has_tap_rule = false;
     let mut has_counter_rule = false;
     let mut has_intrinsic_rule = false;
+    let mut has_copy_rule = false;
+    let mut has_creature_type_rule = false;
+    let mut has_player_rule = false;
+    let mut has_opponent_rule = false;
+    let mut has_siege_mode_rule = false;
     for ability in &definition.abilities {
         let AbilityKind::Entry { rule } = &ability.kind else {
             continue;
         };
-        rule.validate().map_err(EventError::Dependency)?;
-        if matches!(
-            rule,
-            EntryRule::Tapped
-                | EntryRule::TappedUnlessLifePaid { .. }
-                | EntryRule::TappedUnlessControlledBasicType { .. }
-        ) {
+        rule.validate_for_definition(definition)
+            .map_err(EventError::Dependency)?;
+        if rule.is_tap_replacement() {
             if has_tap_rule {
                 return Err(EventError::Unsupported("competing entry tap replacements"));
             }
@@ -362,7 +429,7 @@ pub(super) fn prepare_entry_plan(
                     "madness discard replacement requires discard_actor origin receipt",
                 )?;
                 return Err(EventError::Unsupported(
-                    "madness discard replacement requires events/zone.rs discard-to-exile wiring",
+                    "madness discard replacement applies to hand-to-graveyard discards, not direct battlefield entry",
                 ));
             }
             EntryRule::TappedUnlessLifePaid { amount } => {
@@ -397,12 +464,250 @@ pub(super) fn prepare_entry_plan(
                 plan.extended = true;
                 plan.color = Some(ability.id.clone());
             }
-            EntryRule::ChooseColor | EntryRule::ChooseSiegeMode => {
+            EntryRule::ChooseColor => {
                 return Err(EventError::Unsupported(
                     "competing entry designation rules",
                 ));
             }
+            EntryRule::ChooseSiegeMode => {
+                if has_siege_mode_rule {
+                    return Err(EventError::Unsupported(
+                        "competing siege mode entry choices",
+                    ));
+                }
+                has_siege_mode_rule = true;
+                if !definition.has_type(CardType::Battle)
+                    || !definition
+                        .subtypes
+                        .iter()
+                        .any(|subtype| subtype.eq_ignore_ascii_case("siege"))
+                {
+                    return Err(EventError::Invalid(
+                        "siege entry mode choice requires a Battle Siege card definition",
+                    ));
+                }
+                plan.extended = true;
+                plan.siege_mode = Some(ability.id.clone());
+            }
+            EntryRule::TappedUnlessControlledBasicTypes {
+                basic_land_types,
+                minimum_opponents,
+            } => {
+                plan.extended = true;
+                if !basic_land_types.is_empty() {
+                    plan.tapped = !controls_matching_land(
+                        state,
+                        catalog,
+                        controller,
+                        proposal.object,
+                        basic_land_types,
+                    )?;
+                } else if let Some(minimum) = minimum_opponents {
+                    let opponents = state
+                        .players()
+                        .iter()
+                        .filter(|player| player.in_game && player.id != controller)
+                        .count();
+                    plan.tapped = u64::try_from(opponents)
+                        .map_err(|_| EventError::Invalid("opponent count overflow"))?
+                        < u64::from(*minimum);
+                } else {
+                    return Err(EventError::Invalid(
+                        "multi-type or opponent-count entry rule requires exactly one condition",
+                    ));
+                }
+            }
+            EntryRule::TappedUnlessRevealFromHand {
+                subtypes_any,
+                unless_controls_subtype,
+            } => {
+                plan.extended = true;
+                if *unless_controls_subtype
+                    && controls_any_subtype(
+                        state,
+                        catalog,
+                        controller,
+                        proposal.object,
+                        subtypes_any,
+                    )?
+                {
+                    plan.tapped = false;
+                } else {
+                    let candidates = revealable_hand_cards(
+                        state,
+                        catalog,
+                        controller,
+                        proposal.object,
+                        subtypes_any,
+                    )?;
+                    if candidates.is_empty() {
+                        plan.tapped = true;
+                    } else {
+                        plan.reveal_hand = Some(RevealHandOption {
+                            ability: ability.id.clone(),
+                            candidates,
+                        });
+                    }
+                }
+            }
+            EntryRule::TappedUnlessControlledLandCount {
+                metric,
+                minimum,
+                maximum,
+                tapped_when_met,
+            } => {
+                plan.extended = true;
+                let value = evaluate_land_count_metric(
+                    state,
+                    catalog,
+                    controller,
+                    proposal.object,
+                    *metric,
+                )?;
+                let met = minimum.is_none_or(|min| value >= i64::from(min))
+                    && maximum.is_none_or(|max| value <= i64::from(max));
+                plan.tapped = if *tapped_when_met { met } else { !met };
+            }
+            EntryRule::EntersAsCopy { selection, .. } => {
+                if has_copy_rule {
+                    return Err(EventError::Unsupported(
+                        "competing enters-as-copy replacements",
+                    ));
+                }
+                has_copy_rule = true;
+                if selection.zones.as_slice() != [Zone::Battlefield] {
+                    return Err(EventError::Unsupported(
+                        "enters-as-copy currently requires a battlefield selection domain",
+                    ));
+                }
+                let candidates: Vec<ObjectRef> = select_battlefield(
+                    state,
+                    catalog,
+                    selection,
+                    MatchContext {
+                        controller,
+                        source: Some(proposal.object),
+                    },
+                )
+                .map_err(EventError::Dependency)?
+                .into_iter()
+                .filter(|&candidate| candidate != proposal.object)
+                .collect();
+                if !candidates.is_empty() {
+                    return Err(EventError::Unsupported(
+                        "enters-as-copy with eligible targets requires ZoneChoiceKind::EntryCopy, permanent copy-form installation, and CR 616 EntersCopy wiring in events/zone.rs",
+                    ));
+                }
+            }
+            EntryRule::ChooseCreatureType {
+                options,
+                counter_per_controlled,
+            } => {
+                if has_creature_type_rule {
+                    return Err(EventError::Unsupported(
+                        "competing creature-type entry choices",
+                    ));
+                }
+                has_creature_type_rule = true;
+                if definition.has_type(CardType::Instant) || definition.has_type(CardType::Sorcery)
+                {
+                    return Err(EventError::Invalid(
+                        "creature-type entry choice requires a permanent card definition",
+                    ));
+                }
+                if counter_per_controlled.is_some() {
+                    return Err(EventError::Unsupported(
+                        "choose-creature-type with counter_per_controlled requires post-choice counter scaling in events/zone.rs",
+                    ));
+                }
+                plan.extended = true;
+                plan.creature_type = Some(CreatureTypeOption {
+                    ability: ability.id.clone(),
+                    options: options.clone(),
+                });
+            }
+            EntryRule::ChoosePlayer { count } => {
+                if has_player_rule {
+                    return Err(EventError::Unsupported(
+                        "competing player entry choices",
+                    ));
+                }
+                has_player_rule = true;
+                let live_players: Vec<SeatId> = state
+                    .players()
+                    .iter()
+                    .filter(|player| player.in_game)
+                    .map(|player| player.id)
+                    .collect();
+                if live_players.len() < usize::from(*count) {
+                    return Err(EventError::Invalid(
+                        "not enough live players for entry player choice",
+                    ));
+                }
+                if *count != 1 {
+                    return Err(EventError::Unsupported(
+                        "choose-player with count > 1 requires upgrading Card.chosen_player from Option<SeatId> to a bounded seat list",
+                    ));
+                }
+                plan.extended = true;
+                plan.player = Some(SeatOption {
+                    ability: ability.id.clone(),
+                    candidates: live_players,
+                });
+            }
+            EntryRule::ChooseOpponent {
+                changes_entry_controller,
+                counter_per_controlled_creature,
+            } => {
+                if has_opponent_rule {
+                    return Err(EventError::Unsupported(
+                        "competing opponent entry choices",
+                    ));
+                }
+                has_opponent_rule = true;
+                let live_opponents: Vec<SeatId> = state
+                    .players()
+                    .iter()
+                    .filter(|player| player.in_game && player.id != controller)
+                    .map(|player| player.id)
+                    .collect();
+                if live_opponents.is_empty() {
+                    return Err(EventError::Invalid(
+                        "no live opponent available for entry opponent choice",
+                    ));
+                }
+                if *changes_entry_controller {
+                    return Err(EventError::Unsupported(
+                        "choose-opponent with changes_entry_controller requires controller redirect wiring in ResolvedZoneMove",
+                    ));
+                }
+                if counter_per_controlled_creature.is_some() {
+                    return Err(EventError::Unsupported(
+                        "choose-opponent with counter_per_controlled_creature requires post-choice counter scaling in events/zone.rs",
+                    ));
+                }
+                plan.extended = true;
+                plan.opponent = Some(SeatOption {
+                    ability: ability.id.clone(),
+                    candidates: live_opponents,
+                });
+            }
+            EntryRule::ModifiesEntryCounters { .. } => {
+                // Under CR 614.12, a permanent's own static counter-placement
+                // replacement does not modify its own entry before it is on the
+                // battlefield; active battlefield modifiers are evaluated below.
+            }
         }
+    }
+    if plan.counters.is_some() || plan.keyword_counter.is_some() {
+        apply_battlefield_entry_counter_modifiers(
+            state,
+            catalog,
+            controller,
+            proposal.object,
+            definition,
+            &mut plan,
+        )?;
     }
     Ok(Some(plan))
 }
@@ -564,12 +869,41 @@ fn resolve_dynamic_entry_counters(
     compute_dynamic_entry_amount(raw, coefficient, offset).map_err(EventError::Dependency)
 }
 
+fn has_subtype_label(subtypes: &[String], expected: &str) -> bool {
+    subtypes
+        .iter()
+        .any(|subtype| subtype.eq_ignore_ascii_case(expected))
+}
+
+fn card_type_matches_label(card_type: CardType, label: &str) -> bool {
+    let expected = match card_type {
+        CardType::Land => "land",
+        CardType::Creature => "creature",
+        CardType::Artifact => "artifact",
+        CardType::Enchantment => "enchantment",
+        CardType::Instant => "instant",
+        CardType::Sorcery => "sorcery",
+        CardType::Planeswalker => "planeswalker",
+        CardType::Battle => "battle",
+        CardType::Kindred => "kindred",
+    };
+    expected.eq_ignore_ascii_case(label)
+}
+
+fn definition_matches_type_label(definition: &CardDefinition, label: &str) -> bool {
+    definition
+        .card_types
+        .iter()
+        .any(|&card_type| card_type_matches_label(card_type, label))
+        || has_subtype_label(&definition.subtypes, label)
+}
+
 fn controls_matching_land(
     state: &State,
     catalog: &Catalog,
     controller: SeatId,
     entering: ObjectRef,
-    types: &[BasicLandType; 2],
+    types: &[BasicLandType],
 ) -> Result<bool, EventError> {
     for &id in state.objects_in(controller, Zone::Battlefield) {
         let card = state
@@ -586,17 +920,413 @@ fn controls_matching_land(
         };
         if facts.controller == controller
             && facts.has_type(CardType::Land)
-            && types.iter().any(|kind| {
-                facts
-                    .subtypes
-                    .iter()
-                    .any(|subtype| subtype.eq_ignore_ascii_case(kind.as_str()))
-            })
+            && types
+                .iter()
+                .any(|kind| has_subtype_label(&facts.subtypes, kind.as_str()))
         {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+fn controls_any_subtype(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    subtypes_any: &[String],
+) -> Result<bool, EventError> {
+    for &id in state.objects_in(controller, Zone::Battlefield) {
+        let card = state
+            .card(id)
+            .ok_or(EventError::Invalid("entry subtype check roster is stale"))?;
+        let reference = card.reference();
+        if reference == entering || card.phased_out || card.face_down {
+            continue;
+        }
+        let Some(facts) =
+            current_characteristics(state, catalog, reference).map_err(EventError::Dependency)?
+        else {
+            continue;
+        };
+        if facts.controller == controller
+            && subtypes_any
+                .iter()
+                .any(|expected| has_subtype_label(&facts.subtypes, expected))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn revealable_hand_cards(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    subtypes_any: &[String],
+) -> Result<Vec<ObjectRef>, EventError> {
+    let mut candidates = Vec::new();
+    for &id in state.objects_in(controller, Zone::Hand) {
+        let card = state
+            .card(id)
+            .ok_or(EventError::Invalid("entry hand reveal roster is stale"))?;
+        if card.reference() == entering {
+            continue;
+        }
+        let definition = catalog
+            .card(&card.definition)
+            .ok_or(EventError::Invalid("hand card has no loaded definition"))?;
+        if subtypes_any
+            .iter()
+            .any(|expected| has_subtype_label(&definition.subtypes, expected))
+        {
+            candidates.push(card.reference());
+        }
+    }
+    Ok(candidates)
+}
+
+fn count_controlled_battlefield(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    predicate: impl Fn(&Card, &CharacteristicFacts) -> bool,
+) -> Result<i64, EventError> {
+    let mut count = 0i64;
+    for &id in state.objects_in(controller, Zone::Battlefield) {
+        let card = state
+            .card(id)
+            .ok_or(EventError::Invalid("entry count check roster is stale"))?;
+        let reference = card.reference();
+        if reference == entering || card.phased_out {
+            continue;
+        }
+        let Some(facts) =
+            current_characteristics(state, catalog, reference).map_err(EventError::Dependency)?
+        else {
+            continue;
+        };
+        if facts.controller == controller && predicate(card, &facts) {
+            count = count
+                .checked_add(1)
+                .ok_or(EventError::Invalid("entry metric count overflow"))?;
+        }
+    }
+    Ok(count)
+}
+
+fn card_is_printed_basic(state: &State, catalog: &Catalog, card: &Card) -> bool {
+    let definition_id = state
+        .copied_token_form(card.reference())
+        .map_or(&card.definition, |form| &form.definition);
+    catalog
+        .card(definition_id)
+        .is_some_and(|definition| definition.basic)
+}
+
+fn evaluate_land_count_metric(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    metric: LandCountMetric,
+) -> Result<i64, EventError> {
+    match metric {
+        LandCountMetric::ControllerLands => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.has_type(CardType::Land)
+            })
+        }
+        LandCountMetric::ControllerBasicLands => {
+            count_controlled_battlefield(state, catalog, controller, entering, |card, facts| {
+                facts.has_type(CardType::Land) && card_is_printed_basic(state, catalog, card)
+            })
+        }
+        LandCountMetric::ControllerPlains => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.has_type(CardType::Land) && has_subtype_label(&facts.subtypes, "plains")
+            })
+        }
+        LandCountMetric::ControllerIslands => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.has_type(CardType::Land) && has_subtype_label(&facts.subtypes, "island")
+            })
+        }
+        LandCountMetric::ControllerSwamps => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.has_type(CardType::Land) && has_subtype_label(&facts.subtypes, "swamp")
+            })
+        }
+        LandCountMetric::ControllerMountains => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.has_type(CardType::Land) && has_subtype_label(&facts.subtypes, "mountain")
+            })
+        }
+        LandCountMetric::ControllerForests => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.has_type(CardType::Land) && has_subtype_label(&facts.subtypes, "forest")
+            })
+        }
+        LandCountMetric::ControllerLegendaryCreatures => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.legendary && facts.has_type(CardType::Creature)
+            })
+        }
+        LandCountMetric::ControllerLegendaryGreenCreatures => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.legendary
+                    && facts.has_type(CardType::Creature)
+                    && facts.colors.contains(&ManaColor::Green)
+            })
+        }
+        LandCountMetric::ControllerMountsOrVehicles => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                has_subtype_label(&facts.subtypes, "mount")
+                    || has_subtype_label(&facts.subtypes, "vehicle")
+            })
+        }
+        LandCountMetric::ControllerPlaneswalkers => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                facts.has_type(CardType::Planeswalker)
+            })
+        }
+        LandCountMetric::ControllerEquipment => {
+            count_controlled_battlefield(state, catalog, controller, entering, |_, facts| {
+                has_subtype_label(&facts.subtypes, "equipment")
+            })
+        }
+        LandCountMetric::OpponentLands => {
+            let mut count = 0i64;
+            for card in state.battlefield() {
+                let reference = card.reference();
+                if reference == entering || card.phased_out {
+                    continue;
+                }
+                let Some(facts) = current_characteristics(state, catalog, reference)
+                    .map_err(EventError::Dependency)?
+                else {
+                    continue;
+                };
+                if facts.controller != controller
+                    && state.player(facts.controller)?.in_game
+                    && facts.has_type(CardType::Land)
+                {
+                    count = count
+                        .checked_add(1)
+                        .ok_or(EventError::Invalid("opponent land count overflow"))?;
+                }
+            }
+            Ok(count)
+        }
+        LandCountMetric::MinimumPlayerLife => state
+            .players()
+            .iter()
+            .filter(|player| player.in_game)
+            .map(|player| i64::from(player.life))
+            .min()
+            .ok_or(EventError::Invalid(
+                "minimum life entry condition requires a live player",
+            )),
+        LandCountMetric::ControllerActiveTurnNumber => {
+            if state.active_player() != controller {
+                Ok(0)
+            } else {
+                i64::try_from(state.player(controller)?.turns_begun)
+                    .map_err(|_| EventError::Invalid("controller turn count overflow"))
+            }
+        }
+        LandCountMetric::ControllerIsActive => Ok(i64::from(state.active_player() == controller)),
+    }
+}
+
+pub(super) fn modify_entry_counter_amount(
+    amount: u32,
+    multiplier: u32,
+    additional: i32,
+    halve_round_down: bool,
+) -> Result<u32, EventError> {
+    if amount == 0 {
+        return Ok(0);
+    }
+    if halve_round_down {
+        if multiplier != 1 || additional != 0 {
+            return Err(EventError::Invalid(
+                "halving counter replacement cannot also scale or add counters",
+            ));
+        }
+        return Ok(amount / 2);
+    }
+    let scaled = i64::from(amount)
+        .checked_mul(i64::from(multiplier))
+        .and_then(|value| value.checked_add(i64::from(additional)))
+        .ok_or(EventError::Invalid("modified entry counter amount overflow"))?;
+    if scaled <= 0 {
+        return Ok(0);
+    }
+    u32::try_from(scaled).map_err(|_| EventError::Invalid("modified entry counter amount overflow"))
+}
+
+fn matches_entry_counter_modifier_def(
+    condition: &CounterReplacementCondition,
+    source: ObjectRef,
+    source_controller: SeatId,
+    target: ObjectRef,
+    target_controller: SeatId,
+    target_definition: &CardDefinition,
+    counter: CounterKind,
+    placing_player: SeatId,
+) -> Result<bool, EventError> {
+    if !condition
+        .target_kinds
+        .contains(&EntryCounterTargetKind::Permanent)
+    {
+        return Ok(false);
+    }
+    if (condition.exclude_source && target == source)
+        || (condition.only_source && target != source)
+    {
+        return Ok(false);
+    }
+    match condition.placing_player_relation {
+        EntryCounterRelation::Any => {}
+        EntryCounterRelation::SourceController if placing_player == source_controller => {}
+        EntryCounterRelation::Opponent if placing_player != source_controller => {}
+        _ => return Ok(false),
+    }
+    match condition.target_controller_relation {
+        EntryCounterRelation::Any => {}
+        EntryCounterRelation::SourceController if target_controller == source_controller => {}
+        EntryCounterRelation::Opponent if target_controller != source_controller => {}
+        _ => return Ok(false),
+    }
+    if !condition.counter_names.is_empty() && !condition.counter_names.contains(&counter) {
+        return Ok(false);
+    }
+    if !condition
+        .target_types_all
+        .iter()
+        .all(|label| definition_matches_type_label(target_definition, label))
+    {
+        return Ok(false);
+    }
+    if !condition.target_types_any.is_empty()
+        && !condition
+            .target_types_any
+            .iter()
+            .any(|label| definition_matches_type_label(target_definition, label))
+    {
+        return Ok(false);
+    }
+    if condition.effect_scope == EntryCounterEffectScope::EffectOnly {
+        return Err(EventError::Unsupported(
+            "effect-scoped entry counter modifier requires explicit effect provenance on ZoneProposal",
+        ));
+    }
+    Ok(true)
+}
+
+fn apply_battlefield_entry_counter_modifiers(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    entering_definition: &CardDefinition,
+    plan: &mut EntryPlan,
+) -> Result<(), EventError> {
+    let mut modifiers = Vec::new();
+    for card in state.battlefield() {
+        let reference = card.reference();
+        if reference == entering || card.phased_out || card.face_down {
+            continue;
+        }
+        if !state.player(card.controller)?.in_game {
+            continue;
+        }
+        let source_definition_id = state
+            .copied_token_form(reference)
+            .map_or(&card.definition, |form| &form.definition);
+        let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
+            "entry counter modifier source has no loaded definition",
+        ))?;
+        for ability in &source_definition.abilities {
+            let AbilityKind::Entry {
+                rule:
+                    EntryRule::ModifiesEntryCounters {
+                        condition,
+                        multiplier,
+                        additional,
+                        halve_round_down,
+                    },
+            } = &ability.kind
+            else {
+                continue;
+            };
+            condition.validate().map_err(EventError::Dependency)?;
+            modifiers.push((
+                reference,
+                card.controller,
+                condition,
+                *multiplier,
+                *additional,
+                *halve_round_down,
+            ));
+        }
+    }
+    if modifiers.is_empty() {
+        return Ok(());
+    }
+    let mut modified = false;
+    for slot in [&mut plan.counters, &mut plan.keyword_counter] {
+        let Some(entry) = *slot else {
+            continue;
+        };
+        let mut matching = Vec::new();
+        for &(source, source_controller, condition, multiplier, additional, halve_round_down) in
+            &modifiers
+        {
+            if matches_entry_counter_modifier_def(
+                condition,
+                source,
+                source_controller,
+                entering,
+                controller,
+                entering_definition,
+                entry.kind,
+                controller,
+            )? {
+                matching.push((multiplier, additional, halve_round_down));
+            }
+        }
+        match matching.as_slice() {
+            [] => {}
+            &[(multiplier, additional, halve_round_down)] => {
+                let updated = modify_entry_counter_amount(
+                    entry.amount,
+                    multiplier,
+                    additional,
+                    halve_round_down,
+                )?;
+                *slot = (updated > 0).then_some(EntryCounters {
+                    kind: entry.kind,
+                    amount: updated,
+                });
+                modified = true;
+            }
+            _ => {
+                return Err(EventError::Unsupported(
+                    "multiple applicable entry counter modifiers require CR 616 player-ordered choice in events/zone.rs",
+                ));
+            }
+        }
+    }
+    if modified {
+        plan.extended = true;
+    }
+    Ok(())
 }
 
 impl EntryPlan {
@@ -609,7 +1339,8 @@ impl EntryPlan {
         &self,
         paid_this_batch: u32,
     ) -> impl Iterator<Item = (&AbilityId, ZoneChoiceKind)> {
-        self.life
+        let life = self
+            .life
             .iter()
             .filter(move |life| {
                 i64::from(life.before) - i64::from(paid_this_batch) >= i64::from(life.amount)
@@ -621,15 +1352,57 @@ impl EntryPlan {
                         amount: life.amount,
                     },
                 )
-            })
-            .chain(self.color.iter().map(|ability| {
-                (
-                    ability,
-                    ZoneChoiceKind::EntryColor {
-                        colors: ENTRY_COLORS,
-                    },
-                )
-            }))
+            });
+        let color = self.color.iter().map(|ability| {
+            (
+                ability,
+                ZoneChoiceKind::EntryColor {
+                    colors: ENTRY_COLORS,
+                },
+            )
+        });
+        let creature_type = self.creature_type.iter().map(|option| {
+            (
+                &option.ability,
+                ZoneChoiceKind::EntryCreatureType {
+                    options: option.options.clone(),
+                },
+            )
+        });
+        let player = self.player.iter().map(|option| {
+            (
+                &option.ability,
+                ZoneChoiceKind::EntryPlayer {
+                    candidates: option.candidates.clone(),
+                },
+            )
+        });
+        let opponent = self.opponent.iter().map(|option| {
+            (
+                &option.ability,
+                ZoneChoiceKind::EntryOpponent {
+                    candidates: option.candidates.clone(),
+                },
+            )
+        });
+        let siege_mode = self
+            .siege_mode
+            .iter()
+            .map(|ability| (ability, ZoneChoiceKind::EntrySiegeMode));
+        let reveal_hand = self.reveal_hand.iter().map(|option| {
+            (
+                &option.ability,
+                ZoneChoiceKind::RevealFromHand {
+                    candidates: option.candidates.clone(),
+                },
+            )
+        });
+        life.chain(color)
+            .chain(creature_type)
+            .chain(player)
+            .chain(opponent)
+            .chain(siege_mode)
+            .chain(reveal_hand)
     }
 
     pub(super) fn result(
@@ -638,6 +1411,12 @@ impl EntryPlan {
     ) -> Result<EntryResult, EventError> {
         let mut life = None;
         let mut color = None;
+        let mut creature_type = None;
+        let mut player = None;
+        let mut opponent = None;
+        let mut siege_mode = None;
+        let mut revealed_card = None;
+        let mut reveal_answered = false;
         for selection in selections {
             match selection {
                 ZoneSelection::PayLife if self.life.is_some() && life.is_none() => {
@@ -651,6 +1430,77 @@ impl EntryPlan {
                 {
                     color = Some(value);
                 }
+                ZoneSelection::ChooseCreatureType {
+                    creature_type: value,
+                } if creature_type.is_none() => {
+                    let Some(option) = &self.creature_type else {
+                        return Err(EventError::Invalid(
+                            "entry answer does not match an authored rule",
+                        ));
+                    };
+                    let normalized = value.trim();
+                    if normalized.is_empty()
+                        || normalized.chars().count() > 256
+                        || normalized.chars().any(char::is_control)
+                        || (!option.options.is_empty()
+                            && !option
+                                .options
+                                .iter()
+                                .any(|allowed| allowed.eq_ignore_ascii_case(normalized)))
+                    {
+                        return Err(EventError::Invalid(
+                            "entry creature type is outside the admitted choice",
+                        ));
+                    }
+                    creature_type = Some(normalized.to_owned());
+                }
+                ZoneSelection::ChoosePlayer { seat } if player.is_none() => {
+                    let Some(option) = &self.player else {
+                        return Err(EventError::Invalid(
+                            "entry answer does not match an authored rule",
+                        ));
+                    };
+                    if !option.candidates.contains(&seat) {
+                        return Err(EventError::Invalid(
+                            "entry player is outside the live choice domain",
+                        ));
+                    }
+                    player = Some(seat);
+                }
+                ZoneSelection::ChooseOpponent { seat } if opponent.is_none() => {
+                    let Some(option) = &self.opponent else {
+                        return Err(EventError::Invalid(
+                            "entry answer does not match an authored rule",
+                        ));
+                    };
+                    if !option.candidates.contains(&seat) {
+                        return Err(EventError::Invalid(
+                            "entry opponent is outside the live choice domain",
+                        ));
+                    }
+                    opponent = Some(seat);
+                }
+                ZoneSelection::ChooseSiegeMode { mode }
+                    if self.siege_mode.is_some() && siege_mode.is_none() =>
+                {
+                    siege_mode = Some(mode);
+                }
+                ZoneSelection::RevealFromHand { object } if !reveal_answered => {
+                    let Some(option) = &self.reveal_hand else {
+                        return Err(EventError::Invalid(
+                            "entry answer does not match an authored rule",
+                        ));
+                    };
+                    if let Some(card) = object
+                        && !option.candidates.contains(&card)
+                    {
+                        return Err(EventError::Invalid(
+                            "revealed hand card is outside the admitted reveal domain",
+                        ));
+                    }
+                    revealed_card = object;
+                    reveal_answered = true;
+                }
                 _ => {
                     return Err(EventError::Invalid(
                         "entry answer does not match an authored rule",
@@ -661,16 +1511,38 @@ impl EntryPlan {
         if self.color.is_some() && color.is_none() {
             return Err(EventError::Invalid("entry color is missing"));
         }
+        if self.creature_type.is_some() && creature_type.is_none() {
+            return Err(EventError::Invalid("entry creature type is missing"));
+        }
+        if self.player.is_some() && player.is_none() {
+            return Err(EventError::Invalid("entry player choice is missing"));
+        }
+        if self.opponent.is_some() && opponent.is_none() {
+            return Err(EventError::Invalid("entry opponent choice is missing"));
+        }
+        if self.siege_mode.is_some() && siege_mode.is_none() {
+            return Err(EventError::Invalid("entry siege mode is missing"));
+        }
+        if self.reveal_hand.is_some() && !reveal_answered {
+            return Err(EventError::Invalid("entry hand reveal choice is missing"));
+        }
         let life_paid = self
             .life
             .as_ref()
             .filter(|_| life == Some(true))
             .map_or(0, |life| life.amount);
         Ok(EntryResult {
-            tapped: self.tapped || (self.life.is_some() && life_paid == 0),
+            tapped: self.tapped
+                || (self.life.is_some() && life_paid == 0)
+                || (self.reveal_hand.is_some() && revealed_card.is_none()),
             counters: self.counters,
             keyword_counter: self.keyword_counter,
             color,
+            creature_type,
+            player,
+            opponent,
+            siege_mode,
+            revealed_card,
             life_paid,
         })
     }
@@ -732,6 +1604,11 @@ mod tests {
             keyword_counter: None,
             life: None,
             color: None,
+            creature_type: None,
+            player: None,
+            opponent: None,
+            siege_mode: None,
+            reveal_hand: None,
             extended: true,
         }
     }
@@ -835,5 +1712,62 @@ mod tests {
             ),
             Err(EventError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn shockland_life_choice_and_choose_color_enforced() {
+        let mut shock = sample_plan(SeatId(0));
+        shock.life = Some(LifeOption {
+            ability: "shock".into(),
+            amount: 2,
+            before: 1,
+        });
+        // Insufficient life hides the pay-life option and enters tapped.
+        assert_eq!(shock.choices(0).count(), 0);
+        assert!(shock.result([]).unwrap().tapped);
+        assert_eq!(shock.result([]).unwrap().life_paid, 0);
+
+        shock.life.as_mut().unwrap().before = 2;
+        assert_eq!(shock.choices(0).count(), 1);
+        let paid = shock.result([ZoneSelection::PayLife]).unwrap();
+        assert!(!paid.tapped);
+        assert_eq!(paid.life_paid, 2);
+        let tapped = shock.result([ZoneSelection::EnterTapped]).unwrap();
+        assert!(tapped.tapped);
+        assert_eq!(tapped.life_paid, 0);
+        // Prior life already spent in the same batch hides the second shock payment.
+        assert_eq!(shock.choices(1).count(), 0);
+
+        let mut colored = sample_plan(SeatId(0));
+        colored.color = Some("choose_color".into());
+        assert!(colored.result([]).is_err());
+        assert!(
+            colored
+                .result([ZoneSelection::ChooseColor {
+                    color: ManaColor::Colorless
+                }])
+                .is_err()
+        );
+        assert_eq!(
+            colored
+                .result([ZoneSelection::ChooseColor {
+                    color: ManaColor::Green
+                }])
+                .unwrap()
+                .color,
+            Some(ManaColor::Green)
+        );
+    }
+
+    #[test]
+    fn entry_counter_modifier_math_matches_cr614_and_fails_closed() {
+        assert_eq!(modify_entry_counter_amount(0, 2, 1, false).unwrap(), 0);
+        assert_eq!(modify_entry_counter_amount(1, 1, 1, false).unwrap(), 2);
+        assert_eq!(modify_entry_counter_amount(3, 2, 0, false).unwrap(), 6);
+        assert_eq!(modify_entry_counter_amount(3, 1, 0, true).unwrap(), 1);
+        assert_eq!(modify_entry_counter_amount(1, 1, 0, true).unwrap(), 0);
+        assert_eq!(modify_entry_counter_amount(1, 1, -1, false).unwrap(), 0);
+        assert!(modify_entry_counter_amount(u32::MAX, 2, 0, false).is_err());
+        assert!(modify_entry_counter_amount(2, 2, 0, true).is_err());
     }
 }

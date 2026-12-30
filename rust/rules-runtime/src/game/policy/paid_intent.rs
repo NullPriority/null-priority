@@ -130,14 +130,14 @@ pub(super) fn requires_quote(offer: &Offer) -> bool {
 }
 
 pub(super) fn requires_factorized_quote(offer: &Offer) -> bool {
-    use super::super::actions::{DeclarationSlot, declaration_slot};
+    use super::super::actions::DeclarationSlot;
 
     matches!(
         offer.action,
         Action::Cast { .. } | Action::Activate { .. } | Action::ChooseTriggerTargets { .. }
     ) && offer.choices.iter().any(|slot| {
         matches!(
-            declaration_slot(&slot.id),
+            declaration_slot_with_mode(&slot.id).map(|(_, role)| role),
             Some(
                 DeclarationSlot::Mode
                     | DeclarationSlot::TargetGroup(_)
@@ -285,7 +285,7 @@ fn tactical_target_value(
 ) -> Option<i32> {
     program
         .iter()
-        .filter(|effect| effect.target_slot() == Some(index))
+        .filter(|effect| effect.target_slots().contains(&index))
         .filter_map(|operation| {
             if matches!(
                 operation,
@@ -596,18 +596,15 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
         quote: &PaymentQuote,
     ) -> Vec<Vec<ChoiceValue>> {
         if self.factorized
-            && let Some(role) = super::super::actions::declaration_slot(&slot.id)
-            && let Some(values) = self.factorized_values(slot, role, prefix, quote)
+            && let Some((scoped_mode, role)) = declaration_slot_with_mode(&slot.id)
+            && let Some(values) = self.factorized_values(slot, scoped_mode, role, prefix, quote)
         {
             return values;
         }
-        let selected_mode = if self.factorized {
-            mode_target_index(&slot.id)
-                .map(|(mode, _)| mode)
-                .or_else(|| selected_mode(prefix))
-        } else {
-            selected_mode(prefix)
-        };
+        let selected_mode = declaration_slot_with_mode(&slot.id)
+            .and_then(|(mode, _)| mode)
+            .or_else(|| mode_target_index(&slot.id).map(|(mode, _)| mode))
+            .or_else(|| selected_mode(prefix));
         match slot.id.as_str() {
             "x" => {
                 let useful = self.x_floor();
@@ -628,23 +625,70 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
             "payment" => super::option(slot, "auto")
                 .map(|value| vec![vec![value]])
                 .unwrap_or_default(),
+            "price_option" => slot
+                .options
+                .iter()
+                .filter(|value| matches!(value, ChoiceValue::Option { .. }))
+                .take(MAX_SLOT_BRANCHES)
+                .map(|value| vec![value.clone()])
+                .collect(),
             "mode" => {
                 let mut modes: Vec<_> = slot
                     .options
                     .iter()
                     .filter_map(|choice| {
                         let mode = mode_id(choice)?;
-                        let value = branch_value(self.view, self.seat, self.offer, Some(mode))?;
+                        let value =
+                            branch_value(self.view, self.seat, self.offer, Some(mode)).unwrap_or(0);
                         Some((value, choice))
                     })
                     .collect();
                 modes.sort_by_key(|(value, _)| std::cmp::Reverse(*value));
                 let choices: Vec<_> = modes
                     .into_iter()
-                    .take(MAX_SLOT_BRANCHES)
+                    .take(MAX_SLOT_BRANCHES.max(usize::from(slot.min)))
                     .map(|(_, choice)| choice.clone())
                     .collect();
                 distinct_prefixes(&choices, usize::from(slot.min))
+            }
+            "crew_tap" if choices::is_cost_object(slot) => {
+                let mut options = slot.options.clone();
+                options.sort_by_key(|value| match value {
+                    ChoiceValue::CostObject { object } => {
+                        let power = self
+                            .view
+                            .visible_card(*object)
+                            .and_then(|card| card.power)
+                            .unwrap_or(0);
+                        (
+                            power <= 0,
+                            std::cmp::Reverse(power),
+                            choices::cost_value(self.view, self.seat, *object),
+                        )
+                    }
+                    _ => (true, std::cmp::Reverse(0), i32::MAX),
+                });
+                let mut attempts = Vec::new();
+                let min_count = usize::from(slot.min).max(1);
+                let max_count = usize::from(slot.max).min(options.len());
+                for count in min_count..=max_count {
+                    if attempts.len() >= MAX_SLOT_BRANCHES {
+                        break;
+                    }
+                    let mut picked = Vec::with_capacity(count);
+                    for choice in &options {
+                        if picked.len() == count {
+                            break;
+                        }
+                        if !picked.contains(choice) {
+                            picked.push(choice.clone());
+                        }
+                    }
+                    if picked.len() == count {
+                        attempts.push(picked);
+                    }
+                }
+                attempts
             }
             _ if choices::is_cost_object(slot) => {
                 let mut options = slot.options.clone();
@@ -689,7 +733,7 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                                 .then(|| {
                                     program
                                         .iter()
-                                        .filter(|effect| effect.target_slot() == Some(index))
+                                        .filter(|effect| effect.target_slots().contains(&index))
                                         .filter_map(|effect| {
                                             if self.factorized {
                                                 priority::score_factorized_effect(
@@ -734,7 +778,20 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                     .collect();
                 options.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
                 let values: Vec<_> = options.into_iter().map(|(_, value)| value).collect();
-                distinct_prefixes(&values, usize::from(slot.min))
+                let mut prefixes = distinct_prefixes(&values, usize::from(slot.min));
+                if prefixes.is_empty()
+                    && matches!(self.offer.action, Action::ChooseTriggerTargets { .. })
+                    && slot.min > 0
+                {
+                    let legal: Vec<_> = slot
+                        .options
+                        .iter()
+                        .filter(|value| matches!(value, ChoiceValue::Target { .. }))
+                        .cloned()
+                        .collect();
+                    prefixes = distinct_prefixes(&legal, usize::from(slot.min));
+                }
+                prefixes
             }
             _ => super::forced_value(slot)
                 .map(|value| vec![vec![value]])
@@ -745,6 +802,7 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
     fn factorized_values(
         &self,
         slot: &ChoiceSlot,
+        scoped_mode: Option<ModeId>,
         role: super::super::actions::DeclarationSlot,
         prefix: &Selection,
         quote: &PaymentQuote,
@@ -753,7 +811,10 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
         use super::super::artifacts::allocated_damage::AllocatedDamage;
         use super::announcement_choices::{Repetition, quoted_numbers, slot_extensions};
 
-        let effects = self.active_operations(prefix);
+        let effects = match scoped_mode {
+            Some(mode) => program(self.view, self.offer, Some(mode)).unwrap_or_default(),
+            None => self.active_operations(prefix),
+        };
         let allocated = |group| {
             effects.iter().find_map(|effect| match effect {
                 Operation::AllocatedDamage { allocation }
@@ -785,17 +846,60 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                 let damage = allocated(group);
                 let amount = match damage {
                     Some(AllocatedDamage::Split { total, .. }) => Some(*total),
-                    Some(AllocatedDamage::MultiKickerEach {
-                        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
-                        ..
-                    }) => declared_number(prefix, DeclarationSlot::X),
+                    Some(
+                        AllocatedDamage::SplitAmount {
+                            total: AmountExpr::Fixed(value),
+                            ..
+                        }
+                        | AllocatedDamage::MultiKickerEach {
+                            amount: AmountExpr::Fixed(value),
+                            ..
+                        }
+                        | AllocatedDamage::EachTarget {
+                            amount: AmountExpr::Fixed(value),
+                            ..
+                        },
+                    ) => u32::try_from(*value).ok(),
+                    Some(
+                        AllocatedDamage::SplitAmount {
+                            total: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                            ..
+                        }
+                        | AllocatedDamage::MultiKickerEach {
+                            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                            ..
+                        }
+                        | AllocatedDamage::EachTarget {
+                            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                            ..
+                        },
+                    ) => declared_number(prefix, DeclarationSlot::X),
                     _ => None,
                 };
+                // Prefer targets not already picked in other target groups in this prefix
+                // so `globally_distinct` and `different_from_groups` succeed on the first try
+                // while keeping reused targets as fallback when reuse is legal.
+                let already_chosen: std::collections::BTreeSet<Target> = prefix
+                    .choices
+                    .iter()
+                    .filter(|input| {
+                        input.slot != slot.id
+                            && matches!(
+                                declaration_slot_with_mode(&input.slot),
+                                Some((mode, DeclarationSlot::TargetGroup(_))) if mode == scoped_mode
+                            )
+                    })
+                    .flat_map(|input| &input.values)
+                    .filter_map(|value| match value {
+                        ChoiceValue::Target { target } => Some(*target),
+                        _ => None,
+                    })
+                    .collect();
                 let rough_target = |option: &ChoiceValue| {
                     let ChoiceValue::Target { target } = option else {
                         return None;
                     };
-                    Some(if damage.is_some() {
+                    let base = if damage.is_some() {
                         if let Some((merit, needed)) = x_target_info(self.view, self.seat, *target)
                             && amount.is_none_or(|bound| needed <= bound)
                         {
@@ -807,7 +911,13 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                         }
                     } else {
                         0
-                    })
+                    };
+                    let distinct_bonus = if already_chosen.contains(target) {
+                        0
+                    } else {
+                        100
+                    };
+                    Some(base.saturating_add(distinct_bonus))
                 };
                 let minimum = usize::from(slot.min);
                 let count = if let Some(AllocatedDamage::Split { total, .. }) = damage {
@@ -857,8 +967,8 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                     .choices
                     .iter()
                     .find(|input| {
-                        super::super::actions::declaration_slot(&input.slot)
-                            == Some(DeclarationSlot::TargetGroup(group))
+                        declaration_slot_with_mode(&input.slot)
+                            == Some((scoped_mode, DeclarationSlot::TargetGroup(group)))
                     })
                     .and_then(|input| input.values.get(usize::from(occurrence)))
                     .and_then(|value| {
@@ -872,8 +982,9 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                     .iter()
                     .filter(|offered| {
                         matches!(
-                            super::super::actions::declaration_slot(&offered.id),
-                            Some(DeclarationSlot::DamageShare { group: id, .. }) if id == group
+                            declaration_slot_with_mode(&offered.id),
+                            Some((mode, DeclarationSlot::DamageShare { group: id, .. }))
+                                if mode == scoped_mode && id == group
                         )
                     })
                     .count();
@@ -1030,6 +1141,42 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                         recipient: None,
                         ..
                     } => amount == &announced && x > 0,
+                    Operation::AllocatedDamage {
+                        allocation:
+                            super::super::artifacts::allocated_damage::AllocatedDamage::SplitAmount {
+                                group,
+                                total,
+                            },
+                    } if total == &announced && x > 0 => selection
+                        .choices
+                        .iter()
+                        .filter(|input| {
+                            declaration_slot_with_mode(&input.slot)
+                                == Some((
+                                    mode,
+                                    super::super::actions::DeclarationSlot::TargetGroup(*group),
+                                ))
+                        })
+                        .flat_map(|input| &input.values)
+                        .any(|choice| matches!(choice, ChoiceValue::Target { .. })),
+                    Operation::AllocatedDamage {
+                        allocation:
+                            super::super::artifacts::allocated_damage::AllocatedDamage::EachTarget {
+                                group,
+                                amount,
+                            },
+                    } if amount == &announced && x > 0 => selection
+                        .choices
+                        .iter()
+                        .filter(|input| {
+                            declaration_slot_with_mode(&input.slot)
+                                == Some((
+                                    mode,
+                                    super::super::actions::DeclarationSlot::TargetGroup(*group),
+                                ))
+                        })
+                        .flat_map(|input| &input.values)
+                        .any(|choice| matches!(choice, ChoiceValue::Target { .. })),
                     Operation::DamageAmount { amount, target } if amount == &announced => {
                         selection
                             .choices
@@ -1089,15 +1236,31 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
     }
 }
 
+fn declaration_slot_with_mode(
+    slot: &str,
+) -> Option<(Option<ModeId>, super::super::actions::DeclarationSlot)> {
+    if let Some(role) = super::super::actions::declaration_slot(slot) {
+        return Some((None, role));
+    }
+    let (mode, rest) = slot.strip_prefix("mode_")?.split_once('_')?;
+    let parsed = mode.parse::<u16>().ok()?;
+    if mode != parsed.to_string() {
+        return None;
+    }
+    let role = super::super::actions::declaration_slot(rest)?;
+    Some((Some(ModeId(parsed)), role))
+}
+
 fn allocation_group(
     allocation: &super::super::artifacts::allocated_damage::AllocatedDamage,
 ) -> super::super::artifacts::action_targets::TargetGroupId {
     use super::super::artifacts::allocated_damage::AllocatedDamage;
 
     match allocation {
-        AllocatedDamage::Split { group, .. } | AllocatedDamage::MultiKickerEach { group, .. } => {
-            *group
-        }
+        AllocatedDamage::Split { group, .. }
+        | AllocatedDamage::SplitAmount { group, .. }
+        | AllocatedDamage::MultiKickerEach { group, .. }
+        | AllocatedDamage::EachTarget { group, .. } => *group,
     }
 }
 

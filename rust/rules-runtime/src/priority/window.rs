@@ -287,16 +287,11 @@ pub fn plan_window<S: Copy + Eq, D: Copy + Eq, O: Eq, I: Eq, A: Eq, T: Eq>(
             return Err(WindowError::StaleHoldScope);
         }
         validate_holds(holds, position.time.turn.turn_sequence)?;
-        let returned = holds
-            .pass_turn
-            .as_ref()
-            .is_some_and(|pass| returned_turn(facts, pass));
+        let pass_turn = holds.pass_turn.as_ref();
+        let returned = pass_turn.is_some_and(|pass| returned_turn(facts, pass));
         if returned
             && position.scope.seat == position.scope.actor
-            && holds
-                .pass_turn
-                .as_ref()
-                .is_some_and(|pass| pass.concede_on_return)
+            && pass_turn.is_some_and(|pass| pass.concede_on_return)
         {
             return Ok(WindowPlan {
                 outcome: Disposition::DeferredConcession,
@@ -312,7 +307,7 @@ pub fn plan_window<S: Copy + Eq, D: Copy + Eq, O: Eq, I: Eq, A: Eq, T: Eq>(
                 facts.active_turn_members.contains(&seat.active_seat)
                     && seat.stops.iter().any(|&stop| matches_stop(facts, stop))
             });
-        (preserve, holds.pass_turn.as_ref())
+        (preserve, pass_turn)
     } else {
         (false, None)
     };
@@ -473,6 +468,16 @@ fn matches_stop<S: Eq, D, O, I, A, T>(
     }
 }
 
+fn is_unique_waivable_key<O, I: Eq>(offers: &[OfferFact<O, I>], key: &I) -> bool {
+    offers
+        .iter()
+        .filter(|offer| {
+            matches!(&offer.meaning, OfferMeaning::WaivableActivation(other) if other == key)
+        })
+        .count()
+        == 1
+}
+
 fn all_meaningful_offers_waived<O, I: Eq>(
     offers: &[OfferFact<O, I>],
     waiver: &ActivationWaiver<I>,
@@ -486,10 +491,7 @@ fn all_meaningful_offers_waived<O, I: Eq>(
             let OfferMeaning::WaivableActivation(ref key) = offer.meaning else {
                 return false;
             };
-            waiver.offers.contains(key)
-                && offers.iter().filter(|offer| {
-                    matches!(&offer.meaning, OfferMeaning::WaivableActivation(other) if other == key)
-                }).count() == 1
+            waiver.offers.contains(key) && is_unique_waivable_key(offers, key)
         })
 }
 
@@ -533,11 +535,7 @@ pub fn capture_pass_turn_waiver<S: Eq, D: Eq, O: Eq, I: Eq + Clone>(
         }) else {
             return Err(WindowError::InvalidOffers);
         };
-        if keys.contains(key)
-            || offers.iter().filter(|offer| {
-                matches!(&offer.meaning, OfferMeaning::WaivableActivation(other) if other == key)
-            }).count() != 1
-        {
+        if keys.contains(key) || !is_unique_waivable_key(offers, key) {
             return Err(WindowError::InvalidOffers);
         }
         keys.push(key.clone());
@@ -680,5 +678,184 @@ mod tests {
             Err(WindowError::InvalidRoster),
             plan_window(&missing_active, policies())
         );
+    }
+
+    #[test]
+    fn deferred_concession_only_fires_for_self_not_controlled_seat() {
+        let own_scope = ControlScope {
+            seat: 1_u8,
+            actor: 1,
+            timeline_generation: 1,
+            occupant_generation: 1,
+            control_generation: 1,
+        };
+        let controlled_scope = ControlScope {
+            seat: 2_u8,
+            actor: 1,
+            timeline_generation: 1,
+            occupant_generation: 1,
+            control_generation: 1,
+        };
+        let time = WindowTime {
+            revision: 3,
+            event_sequence: 5,
+            opportunity_sequence: 2,
+            turn: TurnClock {
+                turn_sequence: 2,
+                step_occurrence: 1,
+                step: Step::Upkeep,
+            },
+            priority_epoch: 1,
+        };
+        let offers = [OfferFact {
+            id: 1_u32,
+            meaning: OfferMeaning::Pass,
+        }];
+        let make_holds = |scope| HoldSettings {
+            scope,
+            preserve_empty: false,
+            stops: Vec::new(),
+            seat_stops: Vec::new(),
+            pass_turn: Some(PassTurn {
+                resume_after_turn: 1,
+                concede_on_return: true,
+                activation_waiver: None,
+            }),
+        };
+        let own_facts: WindowFacts<'_, u8, u64, u32, u8, (), ()> = WindowFacts {
+            boundary: WindowBoundary::Ready { members: &[1] },
+            position: YieldWindow {
+                scope: own_scope,
+                time,
+                active_player: Some(1),
+                holder_on_active_turn: true,
+                epochs: ChangeEpochs::default(),
+                land_plays_remaining: 0,
+                action_signature: &(),
+                stack_signature: &(),
+            },
+            active_turn_members: &[1],
+            next_turn: NextTurn::NoTurn,
+            stack_waiting: false,
+            offers: &offers,
+        };
+        let own_holds = make_holds(own_scope);
+        let own_plan = plan_window(
+            &own_facts,
+            WindowPolicies {
+                rules: WindowRules::default(),
+                holds: Some(&own_holds),
+                yielded: YieldInput::None,
+            },
+        )
+        .unwrap();
+        assert_eq!(own_plan.outcome, Disposition::DeferredConcession);
+        assert!(own_plan.matched_hold);
+
+        // Controlled seat (Mindslaver) must NOT trigger self-concession; it holds instead.
+        let ctrl_facts: WindowFacts<'_, u8, u64, u32, u8, (), ()> = WindowFacts {
+            boundary: WindowBoundary::Ready { members: &[2] },
+            position: YieldWindow {
+                scope: controlled_scope,
+                time,
+                active_player: Some(1),
+                holder_on_active_turn: false,
+                epochs: ChangeEpochs::default(),
+                land_plays_remaining: 0,
+                action_signature: &(),
+                stack_signature: &(),
+            },
+            active_turn_members: &[1],
+            next_turn: NextTurn::NoTurn,
+            stack_waiting: false,
+            offers: &offers,
+        };
+        let ctrl_holds = make_holds(controlled_scope);
+        let ctrl_plan = plan_window(
+            &ctrl_facts,
+            WindowPolicies {
+                rules: WindowRules::default(),
+                holds: Some(&ctrl_holds),
+                yielded: YieldInput::None,
+            },
+        )
+        .unwrap();
+        assert_eq!(ctrl_plan.outcome, Disposition::Issue(IssueReason::HeldStop));
+        assert!(ctrl_plan.matched_hold);
+    }
+
+    #[test]
+    fn pending_window_rejects_step_occurrence_jump_and_invalid_waiver_bounds() {
+        let scope = ControlScope {
+            seat: 1_u8,
+            actor: 1,
+            timeline_generation: 1,
+            occupant_generation: 1,
+            control_generation: 1,
+        };
+        let issued_at = WindowTime {
+            revision: 1,
+            event_sequence: 1,
+            opportunity_sequence: 1,
+            turn: TurnClock {
+                turn_sequence: 1,
+                step_occurrence: 2,
+                step: Step::PrecombatMain,
+            },
+            priority_epoch: 1,
+        };
+        let grant = OpenGrant {
+            scope,
+            decision: 9_u64,
+            active_player: Some(1),
+            issued_at,
+        };
+        let jumped_facts: WindowFacts<'_, u8, u64, u32, u8, (), ()> = WindowFacts {
+            boundary: WindowBoundary::Pending(&grant),
+            position: YieldWindow {
+                scope,
+                time: WindowTime {
+                    turn: TurnClock {
+                        step_occurrence: 3,
+                        ..issued_at.turn
+                    },
+                    ..issued_at
+                },
+                active_player: Some(1),
+                holder_on_active_turn: true,
+                epochs: ChangeEpochs::default(),
+                land_plays_remaining: 0,
+                action_signature: &(),
+                stack_signature: &(),
+            },
+            active_turn_members: &[1],
+            next_turn: NextTurn::NoTurn,
+            stack_waiting: false,
+            offers: &[],
+        };
+        assert_eq!(
+            Err(WindowError::StaleGrant(RequestError::StaleWindow)),
+            plan_window(
+                &jumped_facts,
+                WindowPolicies {
+                    rules: WindowRules::default(),
+                    holds: None,
+                    yielded: YieldInput::None,
+                },
+            )
+        );
+
+        let future_resume = HoldSettings::<u8, u8> {
+            scope,
+            preserve_empty: false,
+            stops: Vec::new(),
+            seat_stops: Vec::new(),
+            pass_turn: Some(PassTurn {
+                resume_after_turn: 5,
+                concede_on_return: false,
+                activation_waiver: None,
+            }),
+        };
+        assert_eq!(Err(WindowError::InvalidHolds), validate_holds(&future_resume, 4));
     }
 }

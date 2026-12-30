@@ -1,10 +1,16 @@
 //! Source-bound restrictions evaluated on the actual blocker at declaration.
 
 use crate::game::artifacts::{CardType, ObjectPredicate, PowerBound};
-use crate::game::layers::{CharacteristicFacts, MatchContext, matches};
-use crate::game::state::Zone;
+use crate::game::combat::{AttackAssignment, AttackRecipient, AttackedPermanentKind};
+use crate::game::layers::{CharacteristicFacts, CharacteristicRead, MatchContext, matches};
+use crate::game::state::{ManaPool, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
+
+pub use super::declaration_rules::{
+    BlockRejection, basic_landwalk_type, flanking_trigger_count, has_fear, has_flanking,
+    has_flying, has_horsemanship, has_intimidate, has_shadow, has_skulk,
+};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +56,210 @@ impl BlockerRestriction {
     }
 }
 
+/// Which attack recipients a defending player's attack-tax effect protects (CR 508.1h).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttackTaxScope {
+    /// Ghostly Prison / Propaganda / Windborn Muse: taxes only attacks on the player.
+    PlayerOnly,
+    /// Sphere of Safety: taxes attacks on the player or planeswalkers they control.
+    PlayerOrPlaneswalker,
+    /// Generalized tax also covering battles protected by the defending player.
+    PlayerOrPlaneswalkerOrBattle,
+}
+
+impl AttackTaxScope {
+    pub fn covers_recipient(self, recipient: AttackRecipient, defender: SeatId) -> bool {
+        if recipient.defending_player() != defender {
+            return false;
+        }
+        match self {
+            Self::PlayerOnly => matches!(recipient, AttackRecipient::Player(_)),
+            Self::PlayerOrPlaneswalker => {
+                matches!(recipient, AttackRecipient::Player(_))
+                    || matches!(
+                        recipient,
+                        AttackRecipient::Object(object)
+                            if object.permanent.kind == AttackedPermanentKind::Planeswalker
+                    )
+            }
+            Self::PlayerOrPlaneswalkerOrBattle => true,
+        }
+    }
+}
+
+/// One active per-attacker generic-mana tax protecting `defender`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttackTaxSource {
+    pub defender: SeatId,
+    pub scope: AttackTaxScope,
+    pub generic_mana_per_attacker: u32,
+}
+
+/// Aggregate generic-mana cost owed to declare a set of attackers (CR 508.1h).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AttackTaxQuote {
+    pub generic_mana: u32,
+    pub taxed_attackers: usize,
+}
+
+/// Ghostly Prison: `{2}` per creature attacking `defender` (players only).
+pub const fn ghostly_prison_tax(defender: SeatId) -> AttackTaxSource {
+    AttackTaxSource {
+        defender,
+        scope: AttackTaxScope::PlayerOnly,
+        generic_mana_per_attacker: 2,
+    }
+}
+
+/// Propaganda: `{2}` per creature attacking `defender` (players only).
+pub const fn propaganda_tax(defender: SeatId) -> AttackTaxSource {
+    AttackTaxSource {
+        defender,
+        scope: AttackTaxScope::PlayerOnly,
+        generic_mana_per_attacker: 2,
+    }
+}
+
+/// Sphere of Safety: `{X}` per creature attacking `defender` or planeswalkers
+/// they control, where `X` is the number of enchantments `defender` controls.
+pub const fn sphere_of_safety_tax(defender: SeatId, enchantment_count: u32) -> AttackTaxSource {
+    AttackTaxSource {
+        defender,
+        scope: AttackTaxScope::PlayerOrPlaneswalker,
+        generic_mana_per_attacker: enchantment_count,
+    }
+}
+
+/// Count unphased battlefield enchantments currently controlled by `controller`
+/// for dynamic attack taxes such as Sphere of Safety.
+pub(crate) fn count_controlled_enchantments(
+    read: &CharacteristicRead<'_>,
+    controller: SeatId,
+) -> Result<u32, Error> {
+    let mut count = 0_u32;
+    for card in read
+        .state()
+        .battlefield()
+        .filter(|card| card.controller == controller && !card.phased_out)
+    {
+        if read
+            .current(card.reference())?
+            .is_some_and(|facts| facts.has_type(CardType::Enchantment))
+        {
+            count = count.saturating_add(1);
+        }
+    }
+    Ok(count)
+}
+
+/// Sum the generic-mana tax owed per attacking creature aimed at `recipient`.
+pub fn attack_tax_per_attacker(taxes: &[AttackTaxSource], recipient: AttackRecipient) -> u32 {
+    taxes
+        .iter()
+        .filter(|tax| tax.scope.covers_recipient(recipient, tax.defender))
+        .fold(0_u32, |acc, tax| {
+            acc.saturating_add(tax.generic_mana_per_attacker)
+        })
+}
+
+/// Compute total generic mana and taxed-attacker count for a proposed declaration.
+pub fn calculate_attack_tax(
+    taxes: &[AttackTaxSource],
+    assignments: &[AttackAssignment],
+) -> AttackTaxQuote {
+    let mut quote = AttackTaxQuote::default();
+    for assignment in assignments {
+        let per_attacker = attack_tax_per_attacker(taxes, assignment.recipient());
+        if per_attacker > 0 {
+            quote.generic_mana = quote.generic_mana.saturating_add(per_attacker);
+            quote.taxed_attackers += 1;
+        }
+    }
+    quote
+}
+
+/// Whether `available_mana` is sufficient to pay all attack taxes for `assignments`.
+pub fn can_afford_attack_tax(
+    taxes: &[AttackTaxSource],
+    assignments: &[AttackAssignment],
+    available_mana: u32,
+) -> bool {
+    calculate_attack_tax(taxes, assignments).generic_mana <= available_mana
+}
+
+/// Unrestricted mana pool available to pay generic attack taxes (CR 508.1h).
+/// Restricted mana lots (such as `CreatureSpellOnly`) cannot pay attack taxes.
+pub(crate) fn unrestricted_mana_pool(state: &State, actor: SeatId) -> Result<ManaPool, Error> {
+    let pool = state.player(actor)?.mana;
+    let restricted = state.restricted_mana_pool(actor)?;
+    let mut available = ManaPool::default();
+    for color in 0..6 {
+        available[color] = pool[color].checked_sub(restricted[color]).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "Restricted mana exceeds the player's mana pool",
+            )
+        })?;
+    }
+    Ok(available)
+}
+
+/// Total unrestricted mana available for generic attack-tax payments.
+pub(crate) fn unrestricted_mana_total(state: &State, actor: SeatId) -> Result<u32, Error> {
+    Ok(unrestricted_mana_pool(state, actor)?
+        .into_iter()
+        .fold(0_u32, |acc, unit| acc.saturating_add(unit)))
+}
+
+/// Plan a deterministic generic-mana debit (colorless first, then W/U/B/R/G)
+/// strictly from unrestricted mana. Fails if total unrestricted mana is insufficient.
+pub(crate) fn plan_generic_mana_debit(
+    state: &State,
+    actor: SeatId,
+    amount: u32,
+) -> Result<ManaPool, Error> {
+    if amount == 0 {
+        return Ok(ManaPool::default());
+    }
+    let available = unrestricted_mana_pool(state, actor)?;
+    let mut remaining = amount;
+    let mut debit = ManaPool::default();
+    for color in [5, 0, 1, 2, 3, 4] {
+        if remaining == 0 {
+            break;
+        }
+        let take = available[color].min(remaining);
+        debit[color] = take;
+        remaining -= take;
+    }
+    if remaining > 0 {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            format!("Insufficient unrestricted mana to pay attack tax of {amount} generic mana"),
+        ));
+    }
+    Ok(debit)
+}
+
+/// Enforce and collect all active attack taxes owed for `assignments`.
+/// Never bypasses payment when `quote.generic_mana > 0`.
+pub(crate) fn validate_and_pay_attack_tax(
+    state: &mut State,
+    actor: SeatId,
+    taxes: &[AttackTaxSource],
+    assignments: &[AttackAssignment],
+) -> Result<AttackTaxQuote, Error> {
+    let quote = calculate_attack_tax(taxes, assignments);
+    if quote.generic_mana == 0 {
+        return Ok(quote);
+    }
+    let debit = plan_generic_mana_debit(state, actor, quote.generic_mana)?;
+    state.spend_mana(actor, debit, ManaPool::default())?;
+    Ok(quote)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +302,7 @@ mod tests {
             subtypes: Vec::new(),
             legendary: false,
             snow: false,
+            world: false,
             colors: Vec::new(),
             mana_value: None,
             power: Some(power),
@@ -99,6 +310,8 @@ mod tests {
             keywords: Vec::new(),
             protection: Vec::new(),
             hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            toxic_value: 0,
             declaration_rules: Vec::new(),
             band_qualities: Vec::new(),
         };
@@ -113,5 +326,108 @@ mod tests {
         let attacker = facts(1, 3);
         assert!(restriction.forbids_blocker(&attacker, &facts(2, 2)));
         assert!(!restriction.forbids_blocker(&attacker, &facts(3, 3)));
+    }
+
+    #[test]
+    fn attack_tax_ghostly_prison_propaganda_sphere_and_stacking() {
+        use crate::game::combat::{AttackedObject, AttackedPermanent};
+        use crate::game::state::{ObjectId, ObjectRef, SeatId};
+
+        let def_b = SeatId(1);
+        let def_c = SeatId(2);
+        let atk_1 = AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            defender: def_b,
+            permanent: None,
+        };
+        let atk_pw_b = AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            },
+            defender: def_b,
+            permanent: Some(AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(10),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Planeswalker,
+            }),
+        };
+        let atk_battle_b = AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(3),
+                incarnation: 1,
+            },
+            defender: def_b,
+            permanent: Some(AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(11),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Battle,
+            }),
+        };
+        let atk_c = AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(4),
+                incarnation: 1,
+            },
+            defender: def_c,
+            permanent: None,
+        };
+
+        // Ghostly Prison + Propaganda protect only the player, not planeswalkers or battles.
+        let player_taxes = [ghostly_prison_tax(def_b), propaganda_tax(def_b)];
+        assert_eq!(attack_tax_per_attacker(&player_taxes, AttackRecipient::Player(def_b)), 4);
+        assert_eq!(attack_tax_per_attacker(&player_taxes, atk_pw_b.recipient()), 0);
+        assert_eq!(attack_tax_per_attacker(&player_taxes, atk_battle_b.recipient()), 0);
+        assert_eq!(attack_tax_per_attacker(&player_taxes, AttackRecipient::Player(def_c)), 0);
+
+        let quote = calculate_attack_tax(&player_taxes, &[atk_1, atk_pw_b, atk_battle_b, atk_c]);
+        assert_eq!(
+            quote,
+            AttackTaxQuote {
+                generic_mana: 4,
+                taxed_attackers: 1,
+            }
+        );
+        assert!(can_afford_attack_tax(&player_taxes, &[atk_1, atk_pw_b], 4));
+        assert!(!can_afford_attack_tax(&player_taxes, &[atk_1, atk_pw_b], 3));
+
+        // Sphere of Safety taxes player + planeswalkers they control, not battles,
+        // and stacks additively with Ghostly Prison on player attacks.
+        let sphere_plus_prison = [ghostly_prison_tax(def_b), sphere_of_safety_tax(def_b, 3)];
+        assert_eq!(attack_tax_per_attacker(&sphere_plus_prison, atk_1.recipient()), 5);
+        assert_eq!(attack_tax_per_attacker(&sphere_plus_prison, atk_pw_b.recipient()), 3);
+        assert_eq!(attack_tax_per_attacker(&sphere_plus_prison, atk_battle_b.recipient()), 0);
+        assert_eq!(
+            calculate_attack_tax(&sphere_plus_prison, &[atk_1, atk_pw_b, atk_battle_b]),
+            AttackTaxQuote {
+                generic_mana: 8,
+                taxed_attackers: 2,
+            }
+        );
+
+        // Generalized tax scope also covers battles protected by that defender.
+        let all_scope = [AttackTaxSource {
+            defender: def_b,
+            scope: AttackTaxScope::PlayerOrPlaneswalkerOrBattle,
+            generic_mana_per_attacker: 1,
+        }];
+        let battle_recipient = AttackRecipient::Object(AttackedObject {
+            permanent: atk_battle_b.permanent.unwrap(),
+            defending_player: def_b,
+        });
+        assert_eq!(attack_tax_per_attacker(&all_scope, battle_recipient), 1);
+
+        // Zero enchantments on Sphere of Safety imposes no tax.
+        assert_eq!(
+            calculate_attack_tax(&[sphere_of_safety_tax(def_b, 0)], &[atk_1, atk_pw_b]),
+            AttackTaxQuote::default()
+        );
     }
 }

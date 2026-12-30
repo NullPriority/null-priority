@@ -1,7 +1,7 @@
 //! Common quality matching after the caller establishes current or retained source facts.
 
-use crate::game::artifacts::ManaColor;
-use crate::game::artifacts::protection::ProtectionQuality;
+use crate::game::artifacts::protection::{ACTUAL_COLORS, ProtectionQuality, ProtectionSubject};
+use crate::game::artifacts::{CardType, ManaColor};
 use crate::game::events::SourceColors;
 use crate::game::layers::CharacteristicFacts;
 use crate::game::state::SeatId;
@@ -10,35 +10,114 @@ use crate::game::wire::{Error, ErrorCode};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProtectionSource {
     creature: bool,
+    artifact: bool,
+    instant: bool,
+    sorcery: bool,
+    planeswalker: bool,
+    player: bool,
+    mana_value: Option<u32>,
     colors: SourceColors,
 }
 
 impl ProtectionSource {
     pub fn new(creature: bool, colors: SourceColors) -> Self {
-        Self { creature, colors }
+        Self {
+            creature,
+            artifact: false,
+            instant: false,
+            sorcery: false,
+            planeswalker: false,
+            player: false,
+            mana_value: None,
+            colors,
+        }
+    }
+
+    pub fn from_object(
+        card_types: &[CardType],
+        colors: SourceColors,
+        mana_value: Option<u32>,
+    ) -> Self {
+        Self {
+            creature: card_types.contains(&CardType::Creature),
+            artifact: card_types.contains(&CardType::Artifact),
+            instant: card_types.contains(&CardType::Instant),
+            sorcery: card_types.contains(&CardType::Sorcery),
+            planeswalker: card_types.contains(&CardType::Planeswalker),
+            player: false,
+            mana_value,
+            colors,
+        }
+    }
+
+    pub fn from_player() -> Self {
+        Self {
+            creature: false,
+            artifact: false,
+            instant: false,
+            sorcery: false,
+            planeswalker: false,
+            player: true,
+            mana_value: None,
+            colors: SourceColors::default(),
+        }
+    }
+
+    pub fn from_subject(subject: ProtectionSubject<'_>) -> Self {
+        if subject.is_player {
+            Self::from_player()
+        } else {
+            Self::from_object(
+                subject.card_types,
+                SourceColors::from_colors(subject.colors),
+                subject.mana_value,
+            )
+        }
     }
 
     pub fn from_facts(facts: &CharacteristicFacts) -> Self {
-        Self::new(
-            facts.has_type(crate::game::artifacts::CardType::Creature),
+        Self::from_object(
+            &facts.types,
             SourceColors::from_colors(&facts.colors),
+            facts.mana_value,
         )
     }
 
     pub fn matches_color(self, color: ManaColor) -> bool {
-        self.colors.contains(color)
+        !self.player && self.colors.contains(color)
     }
 
     pub fn matches(self, quality: ProtectionQuality) -> bool {
-        match quality {
-            ProtectionQuality::Creature => self.creature,
-            ProtectionQuality::Multicolored => ManaColor::ALL
-                .into_iter()
-                .filter(|color| self.colors.contains(*color))
-                .nth(1)
-                .is_some(),
-            ProtectionQuality::Color(color) => self.matches_color(color),
+        if self.player {
+            return quality.matches_subject(ProtectionSubject::for_player());
         }
+        let mut card_types = [CardType::Creature; 5];
+        let mut type_len = 0;
+        for (present, card_type) in [
+            (self.creature, CardType::Creature),
+            (self.artifact, CardType::Artifact),
+            (self.instant, CardType::Instant),
+            (self.sorcery, CardType::Sorcery),
+            (self.planeswalker, CardType::Planeswalker),
+        ] {
+            if present {
+                card_types[type_len] = card_type;
+                type_len += 1;
+            }
+        }
+        let mut colors = [ManaColor::Colorless; 5];
+        let mut color_len = 0;
+        for color in ACTUAL_COLORS {
+            if self.colors.contains(color) {
+                colors[color_len] = color;
+                color_len += 1;
+            }
+        }
+        quality.matches_subject(ProtectionSubject::for_object(
+            &card_types[..type_len],
+            &colors[..color_len],
+            self.mana_value,
+        ))
     }
 }
 
@@ -149,6 +228,109 @@ mod tests {
             SourceColors::from_colors(&[ManaColor::White, ManaColor::Blue]),
         );
         assert!(two_colors.matches(ProtectionQuality::Multicolored));
+    }
+
+    #[test]
+    fn all_extended_protection_qualities_match_accurately() {
+        use crate::game::artifacts::object_predicate::ManaValueFilter;
+
+        let mono_white_creature = ProtectionSource::from_object(
+            &[CardType::Creature],
+            SourceColors::from_colors(&[ManaColor::White]),
+            Some(2),
+        );
+        assert!(protected_from(&[ProtectionQuality::Monocolored], Some(mono_white_creature)).unwrap());
+        assert!(protected_from(&[ProtectionQuality::AllColors], Some(mono_white_creature)).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::Multicolored], Some(mono_white_creature)).unwrap());
+        assert!(
+            protected_from(
+                &[ProtectionQuality::ManaValue(ManaValueFilter::Equal(2))],
+                Some(mono_white_creature)
+            )
+            .unwrap()
+        );
+        assert!(
+            !protected_from(
+                &[ProtectionQuality::ManaValue(ManaValueFilter::AtLeast(3))],
+                Some(mono_white_creature)
+            )
+            .unwrap()
+        );
+        assert!(!protected_from(&[ProtectionQuality::Player], Some(mono_white_creature)).unwrap());
+
+        let colorless_artifact = ProtectionSource::from_object(
+            &[CardType::Artifact],
+            SourceColors::default(),
+            Some(0),
+        );
+        assert!(protected_from(&[ProtectionQuality::Artifact], Some(colorless_artifact)).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::AllColors], Some(colorless_artifact)).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::Monocolored], Some(colorless_artifact)).unwrap());
+        assert!(
+            protected_from(
+                &[ProtectionQuality::ManaValue(ManaValueFilter::AtMost(0))],
+                Some(colorless_artifact)
+            )
+            .unwrap()
+        );
+
+        let instant = ProtectionSource::from_object(
+            &[CardType::Instant],
+            SourceColors::from_colors(&[ManaColor::Red]),
+            Some(1),
+        );
+        assert!(protected_from(&[ProtectionQuality::Instant], Some(instant)).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::Sorcery], Some(instant)).unwrap());
+
+        let sorcery = ProtectionSource::from_object(
+            &[CardType::Sorcery],
+            SourceColors::from_colors(&[ManaColor::Green]),
+            Some(3),
+        );
+        assert!(protected_from(&[ProtectionQuality::Sorcery], Some(sorcery)).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::Instant], Some(sorcery)).unwrap());
+
+        let pw = ProtectionSource::from_object(
+            &[CardType::Planeswalker],
+            SourceColors::from_colors(&[ManaColor::Blue, ManaColor::Black]),
+            Some(4),
+        );
+        assert!(protected_from(&[ProtectionQuality::Planeswalker], Some(pw)).unwrap());
+        assert!(protected_from(&[ProtectionQuality::AllColors], Some(pw)).unwrap());
+        assert!(protected_from(&[ProtectionQuality::Multicolored], Some(pw)).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::Monocolored], Some(pw)).unwrap());
+
+        let player = ProtectionSource::from_player();
+        assert!(protected_from(&[ProtectionQuality::Player], Some(player)).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::AllColors], Some(player)).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::Creature], Some(player)).unwrap());
+        assert!(
+            !protected_from(
+                &[ProtectionQuality::ManaValue(ManaValueFilter::Equal(0))],
+                Some(player)
+            )
+            .unwrap()
+        );
+
+        let missing_mv = ProtectionSource::new(true, SourceColors::default());
+        assert!(
+            !protected_from(
+                &[ProtectionQuality::ManaValue(ManaValueFilter::AtMost(10))],
+                Some(missing_mv)
+            )
+            .unwrap()
+        );
+
+        let from_subj = ProtectionSource::from_subject(ProtectionSubject::for_object(
+            &[CardType::Artifact, CardType::Creature],
+            &[ManaColor::White, ManaColor::Green],
+            Some(3),
+        ));
+        assert!(from_subj.matches(ProtectionQuality::Artifact));
+        assert!(from_subj.matches(ProtectionQuality::Creature));
+        assert!(from_subj.matches(ProtectionQuality::Multicolored));
+        assert!(from_subj.matches(ProtectionQuality::AllColors));
+        assert!(from_subj.matches(ProtectionQuality::ManaValue(ManaValueFilter::Equal(3))));
     }
 
     #[test]

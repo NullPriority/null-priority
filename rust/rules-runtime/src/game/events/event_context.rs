@@ -153,6 +153,14 @@ fn is_strictly_sorted(objects: &[ObjectRef]) -> bool {
     !objects.windows(2).any(|pair| pair[0] >= pair[1])
 }
 
+fn same_event_time(
+    index: Option<&super::event_time_index::EventTimeIndex>,
+    first: EventId,
+    second: EventId,
+) -> bool {
+    index.and_then(|index| index.time(first)) == index.and_then(|index| index.time(second))
+}
+
 pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), EventError> {
     use crate::game::scheduler::Step;
     use std::collections::BTreeSet;
@@ -167,8 +175,7 @@ pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), Event
         let mut affected = BTreeSet::new();
         if !boundary.is_some_and(|boundary| {
             committed_boundaries.insert(boundary.id)
-                && time_index.and_then(|index| index.time(boundary.id))
-                    == time_index.and_then(|index| index.time(row.id))
+                && same_event_time(time_index, boundary.id, row.id)
                 && matches!(boundary.kind,
                     EventKind::Scheduler(SchedulerEvent::StepBegan { active: owner, step: Step::Untap })
                         if owner == *active)
@@ -207,6 +214,8 @@ pub(super) fn validate_zone_participants(state: &State) -> Result<(), EventError
         };
         if !actual || state.player(roles.owner).is_err() || state.player(roles.controller).is_err()
             || controller.is_some_and(|facts| facts.controller != roles.controller)
+            || (*origin == Zone::Battlefield && from.is_none())
+            || (*destination == Zone::Battlefield && to.is_none())
             || (*origin == Zone::Battlefield && details.before.as_ref()
                 .is_some_and(|facts| Some(facts.reference) != *from))
             || (*destination == Zone::Battlefield && entry.as_ref()
@@ -306,7 +315,7 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
         E::EffectDiscarded { owner, members, .. } => {
             result.player(*owner);
             for member in members {
-                if let Some(Event { kind: E::ZoneChanged { to: Some(arrival), .. }, .. }) = event_at(state, *member) {
+                if let Some(E::ZoneChanged { to: Some(arrival), .. }) = event_kind_at(state, *member) {
                     result.object(*arrival);
                 }
             }
@@ -332,6 +341,23 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
             result.player(*player);
             for assignment in blockers { result.object(assignment.blocker); }
         }
+        E::StateBased(SbaEvent::LegendKept { controller, kept }) => {
+            result.player(*controller);
+            result.object(*kept);
+        }
+        E::StateBased(SbaEvent::CommanderZone { owner, object, .. }) => {
+            result.player(*owner);
+            result.object(*object);
+        }
+        E::StateBased(SbaEvent::BattleProtectorAssigned { object, protector }) => {
+            result.object(*object);
+            result.player(*protector);
+        }
+        E::StateBased(SbaEvent::BattleProtectorAnnounced { actor, protector, .. }) => {
+            result.player(*actor);
+            result.player(*protector);
+        }
+        E::StateBased(SbaEvent::ChoiceAnnounced { actor, .. }) => result.player(*actor),
         E::StateBased(SbaEvent::ObjectCeased { object, origin, owner }) => {
             result.player(*owner);
             if matches!(origin, Zone::Battlefield | Zone::Graveyard | Zone::Stack | Zone::Command) {

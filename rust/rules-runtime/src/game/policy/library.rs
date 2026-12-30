@@ -178,8 +178,13 @@ pub(super) fn private_selection(
                     }
                 }
                 PrivateOperand::Library(
-                    LibrarySelection::OrderTop { .. } | LibrarySelection::TopToHand { .. },
+                    LibrarySelection::OrderTop { .. }
+                        | LibrarySelection::TopToHand { .. }
+                        | LibrarySelection::TopToHandAndRest { .. },
                 ) => draw_card_value(row, hand_lands, board_lands, false),
+                PrivateOperand::Hand(
+                    HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
+                ) => -draw_card_value(row, hand_lands, board_lands, false),
             };
             Some((value, &row.issued))
         })
@@ -196,8 +201,13 @@ pub(super) fn private_selection(
             }
             ranked.len()
         }
-        PrivateOperand::Library(LibrarySelection::TopToHand { .. }) => usize::from(slot.min),
-        PrivateOperand::Hand(HandSelection::Discard { .. }) => usize::from(slot.min),
+        PrivateOperand::Library(LibrarySelection::TopToHand { .. })
+        | PrivateOperand::Library(LibrarySelection::TopToHandAndRest { .. }) => {
+            usize::from(slot.min)
+        }
+        PrivateOperand::Hand(HandSelection::Discard { .. })
+        | PrivateOperand::Hand(HandSelection::DiscardAll)
+        | PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { .. }) => usize::from(slot.min),
         PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => {
             ranked.len().min(1)
         }

@@ -84,15 +84,16 @@ impl State {
         }
     }
 
-    /// CR 704.5d: a nonbattlefield token ceases to exist without moving zones.
+    /// CR 704.5d / 704.5e: a synthetic token or copy in a ceasing zone ceases to
+    /// exist without moving zones.
     pub(crate) fn cease_object(&mut self, reference: ObjectRef) -> Result<ObjectLki, StateError> {
         let card = self.object(reference)?;
-        if card.kind != ObjectKind::Token
+        if !card.kind.is_synthetic()
             || card.physical.is_some()
-            || card.zone == Zone::Battlefield
+            || !card.kind.ceases_in_zone(card.zone)
         {
             return Err(StateError::InvalidMutation(
-                "only a nonbattlefield synthetic token can cease",
+                "only a ceasing synthetic token or copy can cease",
             ));
         }
         let last = ObjectLki::from(card);
@@ -368,23 +369,43 @@ impl State {
         for (id, last) in &self.tombstones {
             self.player(last.owner)?;
             self.player(last.controller)?;
+            let valid_kind = match last.kind {
+                ObjectKind::Card => false,
+                ObjectKind::Token => {
+                    self.valid_synthetic_form(
+                        catalog,
+                        &last.definition,
+                        last.copied_token_form.as_ref(),
+                    ) && last
+                        .copied_token_form
+                        .as_ref()
+                        .is_none_or(|form| form.source.id != *id)
+                }
+                ObjectKind::Copy => {
+                    catalog
+                        .card(&last.definition)
+                        .is_some_and(|definition| !definition.token)
+                        && last.copied_token_form.as_ref().is_none_or(|form| {
+                            catalog.schema_version() >= 6
+                                && form.definition == last.definition
+                                && form.source.id != *id
+                                && self.recognized_incarnation(form.source)
+                                && matches!(
+                                    form.additional_type,
+                                    None | Some(super::CardType::Artifact)
+                                )
+                        })
+                }
+            };
             if *id != last.reference.id
                 || id.0 == 0
                 || id.0 > self.next_object
                 || self.cards.contains_key(id)
-                || last.kind != ObjectKind::Token
+                || !last.kind.is_synthetic()
                 || last.physical.is_some()
                 || last.commander.is_some()
-                || last.zone == Zone::Battlefield
-                || !self.valid_synthetic_form(
-                    catalog,
-                    &last.definition,
-                    last.copied_token_form.as_ref(),
-                )
-                || last
-                    .copied_token_form
-                    .as_ref()
-                    .is_some_and(|form| form.source.id == *id)
+                || !last.kind.ceases_in_zone(last.zone)
+                || !valid_kind
                 || last.timestamp == 0
                 || last.timestamp > self.timestamp
             {

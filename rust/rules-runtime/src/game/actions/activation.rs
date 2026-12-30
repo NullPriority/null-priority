@@ -6,21 +6,24 @@ use super::funding::{FundingGroup, FundingStep};
 use super::modal_targets;
 use super::payment::{PaymentPlan, PaymentWindow, Price};
 use super::resources::SpendScope;
-use super::targets::target_slots_in;
 use super::{
-    ActionOutcome, PaidCostReceipt, PriorityContext, TargetContext, announced_targets,
-    choice_values, definition, live_player, reject,
+    ActionOutcome, PaidCostReceipt, PriorityContext, TargetContext, choice_values, definition,
+    live_player, reject,
 };
-use crate::game::artifacts::activation_requirements::{ActivationPriceOption, PaidActivationPrice};
+use crate::game::artifacts::activation_requirements::{
+    ActivationPriceOption, ActivationUseLimit, PaidActivationPrice,
+};
 use crate::game::artifacts::cost::{CostSlotId, PaidObjectCost};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, ActivationSpec,
     ActivationTiming, CardType, Catalog, CounterKind, Keyword, ManaBundle, ManaOutput,
 };
 use crate::game::events::{
-    DepartureCause, DepartureDemand, EventKind, PaidDepartureKind, ZoneProposal, can_pay_life,
-    commit_mana_production_with_undo, damage_source_for_object, mana_modes, move_zone,
-    move_zone_for_cost, pay_activation_life, prepare_mana_production, publish_action_event,
+    CounterDirection, DepartureCause, DepartureDemand, EventKind, PaidCounterRemoval,
+    PaidDepartureKind, ResolvedCounterLeg, ZoneProposal, can_pay_life, commit_counters,
+    commit_mana_production_with_undo, counter_name, damage_source_for_object, mana_modes,
+    move_zone, move_zone_for_cost, pay_activation_life, pay_selected_tap, prepare_counter_payment,
+    prepare_mana_production, prepare_resolved_counters, publish_action_event,
 };
 use crate::game::layers::{CharacteristicRead, effective_creature};
 use crate::game::scheduler::{ProgramRef, StackKind, StackObject, priority_window_clock, turn};
@@ -34,6 +37,50 @@ use crate::game::wire::{
 
 pub(super) const OUTPUT_SLOT: &str = "mana_output";
 const PRICE_SLOT: &str = "price_option";
+pub(super) const CREW_SLOT: &str = "crew_tap";
+
+pub(super) fn is_crew_slot(slot_id: &str) -> bool {
+    slot_id == CREW_SLOT
+}
+
+/// Closed activation-limit policy helper aligned with `ActivationUseLimit`
+/// and extensible for twice-per-turn, your-turn, sorcery, and combat-only limits.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ActivationLimitWindow {
+    OncePerTurn,
+    TwicePerTurn,
+    YourTurnOnly,
+    SorceryOnly,
+    CombatOnly,
+}
+
+impl From<ActivationUseLimit> for ActivationLimitWindow {
+    fn from(limit: ActivationUseLimit) -> Self {
+        match limit {
+            ActivationUseLimit::OncePerTurn => Self::OncePerTurn,
+            ActivationUseLimit::TwicePerTurn => Self::TwicePerTurn,
+            ActivationUseLimit::YourTurnOnly => Self::YourTurnOnly,
+            ActivationUseLimit::CombatOnly => Self::CombatOnly,
+            ActivationUseLimit::SorceryTiming => Self::SorceryOnly,
+        }
+    }
+}
+
+pub(super) fn activation_limit_permits(
+    window: ActivationLimitWindow,
+    uses_this_turn: u32,
+    context: Option<PriorityContext>,
+    in_combat_phase: bool,
+) -> bool {
+    match window {
+        ActivationLimitWindow::OncePerTurn => uses_this_turn == 0,
+        ActivationLimitWindow::TwicePerTurn => uses_this_turn < 2,
+        ActivationLimitWindow::YourTurnOnly => context.is_some_and(|ctx| ctx.is_active_player),
+        ActivationLimitWindow::SorceryOnly => context.is_some_and(PriorityContext::sorcery_timing),
+        ActivationLimitWindow::CombatOnly => in_combat_phase,
+    }
+}
 
 /// Shared control-duration test for attack declarations and tap-symbol costs.
 pub(crate) fn creature_can_attack_or_use_tap(
@@ -61,9 +108,75 @@ fn other_zone_available(player: &Player, card: &Card, access: ActivationAccess) 
 }
 
 fn is_loyalty_ability(spec: &ActivationSpec) -> bool {
-    spec.requirements
-        .source_counter
-        .is_some_and(|cost| cost.counter == CounterKind::Loyalty)
+    spec.cost.loyalty_delta.is_some()
+        || spec
+            .requirements
+            .source_counter
+            .is_some_and(|cost| cost.counter == CounterKind::Loyalty)
+}
+
+/// Exact loyalty counter removal amount for CR 606.4 negative loyalty costs.
+/// Uses `unsigned_abs` so `i32::MIN` never overflows.
+fn loyalty_removal_cost(spec: &ActivationSpec) -> u32 {
+    match spec.cost.loyalty_delta {
+        Some(delta) if delta < 0 => delta.unsigned_abs(),
+        _ => 0,
+    }
+}
+
+fn crew_candidates(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+) -> Result<Vec<(ObjectRef, i64)>, Error> {
+    let mut candidates = Vec::new();
+    for &id in frame.state().objects_in(actor, Zone::Battlefield) {
+        if id == source.id {
+            continue;
+        }
+        let Some(card) = frame.state().card(id) else {
+            continue;
+        };
+        if card.zone != Zone::Battlefield
+            || card.controller != actor
+            || card.phased_out
+            || card.tapped
+            || !card.known_to.contains(&actor)
+        {
+            continue;
+        }
+        let reference = card.reference();
+        let Some(facts) = frame.current(reference)? else {
+            continue;
+        };
+        if !facts.has_type(CardType::Creature) {
+            continue;
+        }
+        if let Some(power) = facts.power {
+            candidates.push((reference, i64::from(power)));
+        }
+    }
+    Ok(candidates)
+}
+
+fn can_crew(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    required_power: u32,
+) -> Result<bool, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut total_positive = 0i64;
+    for (_, power) in crew_candidates(&frame, actor, source)? {
+        if power > 0 {
+            total_positive = total_positive.saturating_add(power);
+            if total_positive >= i64::from(required_power) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(total_positive >= i64::from(required_power))
 }
 
 fn loyalty_used_this_turn(
@@ -102,14 +215,58 @@ fn battlefield_available(
     {
         return Ok(false);
     }
-    if spec.requirements.limit.is_some()
-        && state.activation_used_this_turn(card.reference(), ability)
+    if !super::activation_requirements::limits_permit(
+        state,
+        card,
+        ability,
+        &spec.requirements,
+        context,
+    )? {
+        return Ok(false);
+    }
+    if spec.requirements.mana_self_damage == Some(0) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Mana self-damage amount must be positive",
+        ));
+    }
+    if spec.requirements.mana_self_damage.is_some()
+        && (catalog.schema_version() < 6
+            || spec.cost.sacrifice_source
+            || !matches!(spec.result, ActivationResult::Mana(_))
+            || damage_source_for_object(state, catalog, card.reference())
+                .map_err(Error::from)?
+                .is_none())
     {
         return Ok(false);
     }
     let def = definition(catalog, card)?;
-    if loyalty && loyalty_used_this_turn(state, card, def) {
+    if loyalty {
+        if loyalty_used_this_turn(state, card, def) {
+            return Ok(false);
+        }
+        let needed = loyalty_removal_cost(spec);
+        if needed > 0 {
+            let current = card
+                .counters
+                .get(counter_name(CounterKind::Loyalty))
+                .copied()
+                .unwrap_or(0);
+            if current < needed {
+                return Ok(false);
+            }
+        }
+    }
+    if spec.cost.life_payment > 0
+        && (catalog.schema_version() < 6
+            || !can_pay_life(state, player.id, spec.cost.life_payment).map_err(Error::from)?)
+    {
         return Ok(false);
+    }
+    if let Some(required_power) = spec.cost.crew_power {
+        if !can_crew(state, catalog, player.id, card.reference(), required_power)? {
+            return Ok(false);
+        }
     }
     if spec.cost.tap_source && def.has_type(CardType::Creature) {
         let creature = effective_creature(state, catalog, card.reference())?.ok_or_else(|| {
@@ -139,6 +296,37 @@ pub(super) fn available(
     if spec.access != ActivationAccess::BattlefieldController {
         if spec.timing == ActivationTiming::Sorcery
             && !context.is_some_and(PriorityContext::sorcery_timing)
+        {
+            return Ok(false);
+        }
+        if !super::activation_requirements::limits_permit(
+            state,
+            card,
+            ability,
+            &spec.requirements,
+            context,
+        )? {
+            return Ok(false);
+        }
+        // `state::objects::record_activation_use` requires a battlefield object;
+        // fail closed for off-battlefield usage caps until State tracks them.
+        if spec.requirements.usage_cap().is_some() {
+            return Ok(false);
+        }
+        if spec.requirements.mana_self_damage.is_some() {
+            return Ok(false);
+        }
+        // `events::pay_activation_life` admits schema-v6 owner-zone life payments
+        // (`GraveyardOwner`, `ExileOwner`, `HandOwner`) and rejects other off-battlefield modes.
+        if spec.cost.life_payment > 0
+            && (catalog.schema_version() < 6
+                || !matches!(
+                    spec.access,
+                    ActivationAccess::GraveyardOwner
+                        | ActivationAccess::ExileOwner
+                        | ActivationAccess::HandOwner
+                )
+                || !can_pay_life(state, player.id, spec.cost.life_payment).map_err(Error::from)?)
         {
             return Ok(false);
         }
@@ -212,6 +400,7 @@ pub(super) fn window<'a>(
         card,
         spec,
         &spec.cost.mana,
+        0,
         discovered,
     )
 }
@@ -223,6 +412,7 @@ fn window_for_price<'a>(
     card: &Card,
     spec: &ActivationSpec,
     mana: &crate::game::artifacts::ManaCost,
+    snow: u16,
     discovered: &'a [FundingGroup],
 ) -> Result<PaymentWindow<'a>, Error> {
     PaymentWindow::for_player(
@@ -230,7 +420,7 @@ fn window_for_price<'a>(
         player,
         catalog,
         SpendScope::Other,
-        Price::new(mana, 0),
+        Price::new(mana, 0).with_snow(snow),
         discovered,
         spec.cost.reserves_source().then_some(card.reference()),
         catalog.schema_version() == 1,
@@ -245,11 +435,11 @@ fn price_value(option: ActivationPriceOption) -> ChoiceValue {
 
 fn price_is_available(
     state: &State,
+    catalog: &Catalog,
     option: ActivationPriceOption,
     player: &Player,
 ) -> Result<bool, Error> {
-    // Snow allocation remains a separate payment role. Never treat its units as generic.
-    if option.snow != 0 {
+    if option.snow != 0 && catalog.schema_version() < 6 {
         return Ok(false);
     }
     can_pay_life(state, player.id, option.life).map_err(Error::from)
@@ -257,6 +447,7 @@ fn price_is_available(
 
 fn selected_price(
     state: &State,
+    catalog: &Catalog,
     spec: &ActivationSpec,
     player: &Player,
     selection: &Selection,
@@ -268,7 +459,7 @@ fn selected_price(
         return Err(reject("Select one issued activation price"));
     };
     for &option in &spec.requirements.price_options {
-        if price_value(option) == *received && price_is_available(state, option, player)? {
+        if price_value(option) == *received && price_is_available(state, catalog, option, player)? {
             return Ok(Some(option));
         }
     }
@@ -289,17 +480,41 @@ fn validate_price_option_receipt(
         .get(usize::from(choice.option.0))
         .filter(|price| price.id == choice.option)
         .ok_or_else(&invalid)?;
-    if price.snow != 0
-        || paid
-            .mana_spent
-            .iter()
-            .zip(price.mana.colored)
-            .any(|(&spent, fixed)| spent < u32::from(fixed))
-        || paid.mana_spent.into_iter().map(u64::from).sum::<u64>()
-            != u64::from(price.mana.generic)
-                + price.mana.colored.into_iter().map(u64::from).sum::<u64>()
+    let expected_total = u64::from(price.mana.generic)
+        + u64::from(price.snow)
+        + price.mana.colored.into_iter().map(u64::from).sum::<u64>();
+    if paid
+        .mana_spent
+        .iter()
+        .zip(price.mana.colored)
+        .any(|(&spent, fixed)| spent < u32::from(fixed))
+        || paid.mana_spent.into_iter().map(u64::from).sum::<u64>() != expected_total
     {
         return Err(invalid());
+    }
+    if price.snow > 0
+        && state.rules_profile().edition()
+            == crate::game::rules_profile::RulesEdition::StateAuthority
+    {
+        let snow_spent: u64 = paid
+            .spent_sources
+            .iter()
+            .filter(|portion| {
+                portion.production_event.is_some_and(|event_id| {
+                    crate::game::events::event_at(state, event_id).is_some_and(|event| {
+                        matches!(
+                            &event.kind,
+                            EventKind::ManaProduced { snow: true, .. }
+                                | EventKind::TriggeredManaProduced { snow: true, .. }
+                        )
+                    })
+                })
+            })
+            .map(|portion| portion.amounts.into_iter().map(u64::from).sum::<u64>())
+            .sum();
+        if snow_spent < u64::from(price.snow) {
+            return Err(invalid());
+        }
     }
     match (price.life, choice.life_payment) {
         (0, None) => Ok(()),
@@ -378,11 +593,19 @@ fn available_price_slots(
     let mut slots = Vec::new();
     let mut options = Vec::new();
     for &choice in &spec.requirements.price_options {
-        if !price_is_available(state, choice, player)? {
+        if !price_is_available(state, catalog, choice, player)? {
             continue;
         }
-        let window =
-            window_for_price(state, player, catalog, card, spec, &choice.mana, discovered)?;
+        let window = window_for_price(
+            state,
+            player,
+            catalog,
+            card,
+            spec,
+            &choice.mana,
+            choice.snow,
+            discovered,
+        )?;
         if window.payable() {
             options.push(price_value(choice));
             super::declaration::merge_payment_slots(&mut slots, window.slots()?);
@@ -430,9 +653,10 @@ pub(super) fn quote_stack_payment(
             updates: Vec::new(),
         });
     }
-    let choice = selected_price(state, spec, player, prefix)?;
+    let choice = selected_price(state, catalog, spec, player, prefix)?;
     let mana = resolve_price_mana(spec, &choice);
-    window_for_price(state, player, catalog, card, spec, mana, discovered)?.quote(
+    let snow = choice.map_or(0, |option| option.snow);
+    window_for_price(state, player, catalog, card, spec, mana, snow, discovered)?.quote(
         prefix,
         &offer.choices,
         required,
@@ -498,12 +722,8 @@ pub(super) fn offer_choices(
                 return Ok(None);
             };
             let context = TargetContext::announcing(player.id, card.reference());
-            let target_options = if ability.modes.is_empty() {
-                target_slots_in(frame, context, ability)?
-            } else {
-                modal_targets::offer(frame, context, ability)?
-            };
-            let Some(mut choices) = target_options else {
+            let Some(mut choices) = modal_targets::offer_ability_targets(frame, context, ability)?
+            else {
                 return Ok(None);
             };
             if let Some(costs) = ability.costs.as_ref() {
@@ -513,6 +733,29 @@ pub(super) fn offer_choices(
                     return Ok(None);
                 };
                 choices.extend(slots);
+            }
+            if let Some(required_power) = spec.cost.crew_power {
+                let candidates = crew_candidates(frame, player.id, card.reference())?;
+                if candidates.is_empty()
+                    || !can_crew(state, catalog, player.id, card.reference(), required_power)?
+                {
+                    return Ok(None);
+                }
+                let max = u16::try_from(candidates.len()).map_err(|_| {
+                    Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "Too many simultaneous crew candidates",
+                    )
+                })?;
+                choices.push(ChoiceSlot {
+                    id: CREW_SLOT.into(),
+                    min: 1,
+                    max,
+                    options: candidates
+                        .into_iter()
+                        .map(|(object, _)| ChoiceValue::CostObject { object })
+                        .collect(),
+                });
             }
             choices.extend(payment);
             choices.extend(super::stack_note_slot(state));
@@ -579,6 +822,17 @@ fn activate_mana(
     } else {
         None
     };
+    if spec.cost.life_payment > 0 {
+        pay_activation_life(state, catalog, actor, source, &ability.id, spec.cost.life_payment)?;
+    }
+    if spec.requirements.mana_self_damage.is_some()
+        && (catalog.schema_version() < 6 || spec.cost.sacrifice_source)
+    {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "Mana self-damage requires schema version 6 and cannot accompany source sacrifice",
+        ));
+    }
     let event = produce(
         state,
         catalog,
@@ -591,6 +845,7 @@ fn activate_mana(
             restriction: spec.spend_restriction,
             bundle,
             quoted_lots: None,
+            self_damage: spec.requirements.mana_self_damage.unwrap_or(0),
         },
         paid_input,
         true,
@@ -617,23 +872,28 @@ fn declare_stack_targets_and_costs(
     selection: &Selection,
 ) -> Result<(Vec<crate::game::wire::Target>, Vec<crate::game::artifacts::cost::ModeId>, crate::game::artifacts::cost::CostDeclaration), Error> {
     let target_context = TargetContext::announcing(actor, source);
-    let (modes, targets) = if ability.modes.is_empty() {
-        (
-            Vec::new(),
-            announced_targets(state, catalog, target_context, ability, selection)?,
-        )
-    } else {
-        let chosen = modal_targets::declare(state, catalog, target_context, ability, selection)?;
-        (chosen.modes, chosen.targets)
-    };
+    let frame = CharacteristicRead::new(state, catalog);
+    let (modes, targets, group) = modal_targets::declare_ability_targets(
+        state,
+        catalog,
+        &frame,
+        target_context,
+        ability,
+        &[],
+        selection,
+    )?;
     let mut declaration = super::object_payment::declare(
-        &CharacteristicRead::new(state, catalog),
+        &frame,
         actor,
         source,
         ability.costs.as_ref(),
         selection,
         super::declaration::Terms::default(),
     )?;
+    if let Some(group) = group {
+        declaration.target_groups = group.groups;
+        declaration.damage_shares = group.shares;
+    }
     modal_targets::record_modes(&mut declaration, ability, modes.clone());
     Ok((targets, modes, declaration))
 }
@@ -652,9 +912,11 @@ fn commit_stack_source_costs(
         .object(source)
         .map_err(|_| reject("Activation source is stale"))?;
     let funding = super::funding::discover(state, catalog, player)?;
-    let price = selected_price(state, spec, player, selection)?;
+    let price = selected_price(state, catalog, spec, player, selection)?;
     let mana = resolve_price_mana(spec, &price);
-    let plan = window_for_price(state, player, catalog, card, spec, mana, &funding)?.plan(selection)?;
+    let snow = price.map_or(0, |option| option.snow);
+    let plan = window_for_price(state, player, catalog, card, spec, mana, snow, &funding)?
+        .plan(selection)?;
     state.clear_mana_reversibility(actor).map_err(Error::from)?;
     if spec.cost.tap_source {
         state.set_tapped(source, true).map_err(Error::from)?;
@@ -686,17 +948,106 @@ fn commit_stack_source_costs(
             })
         })
         .transpose()?;
-    let counter = super::activation_requirements::pay_source_counter(
+    if spec.cost.life_payment > 0 {
+        pay_activation_life(state, catalog, actor, source, &ability.id, spec.cost.life_payment)?;
+    }
+    if let Some(required_power) = spec.cost.crew_power {
+        let chosen: Vec<ObjectRef> = choice_values(selection, CREW_SLOT)
+            .iter()
+            .map(|value| match value {
+                ChoiceValue::CostObject { object } => Ok(*object),
+                _ => Err(reject("Expected an issued creature to tap for Crew")),
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        super::object_payment::validate_crew_tap(
+            &CharacteristicRead::new(state, catalog),
+            actor,
+            source,
+            required_power,
+            &chosen,
+        )?;
+        for (occurrence, object) in chosen.into_iter().enumerate() {
+            if catalog.schema_version() >= 6 {
+                let occ = u16::try_from(occurrence).map_err(|_| {
+                    Error::new(ErrorCode::InvalidSelection, "Crew creature count overflow")
+                })?;
+                pay_selected_tap(state, catalog, object, actor, &ability.id, CostSlotId::SOURCE, occ)?;
+            } else {
+                state.set_tapped(object, true).map_err(Error::from)?;
+            }
+        }
+    }
+    let mut counter = super::activation_requirements::pay_source_counter(
         state,
         actor,
         source,
         &ability.id,
         spec.requirements.source_counter,
     )?;
-    if spec.requirements.limit.is_some()
-        || (spec.access == ActivationAccess::BattlefieldController && is_loyalty_ability(spec))
-    {
-        state.record_activation_use(source, &ability.id)?;
+    if let Some(delta) = spec.cost.loyalty_delta {
+        if delta < 0 {
+            let amount = delta.unsigned_abs();
+            let exact = prepare_counter_payment(
+                state,
+                &PaidCounterRemoval {
+                    payer: actor,
+                    ability: ability.id.clone(),
+                    slot: CostSlotId::SOURCE,
+                    subject: source,
+                    counter: CounterKind::Loyalty,
+                    amount,
+                },
+            )?;
+            let results = commit_counters(state, exact)?;
+            let [actual] = results.as_slice() else {
+                return Err(Error::new(
+                    ErrorCode::InvalidState,
+                    "Loyalty counter payment did not publish a removal receipt",
+                ));
+            };
+            if counter.is_none() {
+                counter = Some(crate::game::artifacts::activation_requirements::PaidCounterCost {
+                    object: source,
+                    counter: CounterKind::Loyalty,
+                    amount,
+                    removal: actual.event,
+                });
+            }
+        } else if delta > 0 {
+            let prepared = prepare_resolved_counters(
+                state,
+                vec![ResolvedCounterLeg {
+                    object: source,
+                    counter: CounterKind::Loyalty,
+                    direction: CounterDirection::Place,
+                    amount: delta as u32,
+                    cause: None,
+                }],
+            )?;
+            commit_counters(state, prepared)?;
+        }
+    }
+    let usage_cap = spec.requirements.usage_cap();
+    let is_battlefield_loyalty =
+        spec.access == ActivationAccess::BattlefieldController && is_loyalty_ability(spec);
+    if let Some(cap) = match (is_battlefield_loyalty, usage_cap) {
+        (true, Some(cap)) => Some(cap.min(1)),
+        (true, None) => Some(1),
+        (false, cap) => cap,
+    } {
+        if cap == 2
+            && !activation_limit_permits(
+                ActivationLimitWindow::TwicePerTurn,
+                state.activation_uses_this_turn(source, &ability.id),
+                None,
+                false,
+            )
+        {
+            return Err(reject(
+                "Twice-per-turn activation limit already reached this turn",
+            ));
+        }
+        state.record_activation_use_with_limit(source, &ability.id, cap)?;
     }
     if catalog.schema_version() >= 3 && spec.access == ActivationAccess::BattlefieldController {
         state
@@ -836,6 +1187,7 @@ fn activate_stack(
         effective: catalog.schema_version() >= 4 && !targets.is_empty(),
         ..DepartureDemand::default()
     };
+    super::object_payment::commit_life_payments(state, catalog, actor, source, ability)?;
     let source_payment =
         commit_source_departure(state, catalog, actor, source, ability, spec, &demand)?;
     let objects =
@@ -940,6 +1292,9 @@ fn basic_fixed_mana(
                     && activation.cost.tap_source
                     && !activation.cost.sacrifice_source
                     && !activation.cost.costs_mana()
+                    && !activation.cost.has_non_mana_payment()
+                    && activation.requirements.is_empty()
+                    && activation.spend_restriction.is_none()
                     && matches!(&activation.result, ActivationResult::Mana(ManaOutput::FixedBundle(produced))
                         if *produced == bundle)
         ))
@@ -1231,10 +1586,22 @@ pub(super) fn commit_payment_with_receipt(
     let sources = if state.rules_profile().edition()
         == crate::game::rules_profile::RulesEdition::StateAuthority
     {
-        state.spend_mana_with_receipt(actor, plan.spent, plan.restricted_spent)?
+        state.spend_mana_with_snow_receipt(
+            actor,
+            plan.spent,
+            plan.restricted_spent,
+            plan.snow_unrestricted,
+            plan.snow_creature_only,
+        )?
     } else if catalog.schema_version() >= 4 {
         state
-            .spend_mana(actor, plan.spent, plan.restricted_spent)
+            .spend_mana_with_snow(
+                actor,
+                plan.spent,
+                plan.restricted_spent,
+                plan.snow_unrestricted,
+                plan.snow_creature_only,
+            )
             .map_err(Error::from)?;
         Vec::new()
     } else {
@@ -1245,4 +1612,71 @@ pub(super) fn commit_payment_with_receipt(
         amounts: plan.spent,
         sources,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::activation::ActivationCost;
+    use crate::game::artifacts::ManaCost;
+
+    fn zero_mana() -> ManaCost {
+        ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        }
+    }
+
+    fn loyalty_spec(delta: i32) -> ActivationSpec {
+        ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Sorcery,
+            cost: ActivationCost {
+                mana: zero_mana(),
+                tap_source: false,
+                sacrifice_source: false,
+                life_payment: 0,
+                loyalty_delta: Some(delta),
+                crew_power: None,
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: crate::game::artifacts::activation_requirements::ActivationRequirements::default(),
+        }
+    }
+
+    #[test]
+    fn loyalty_ability_and_removal_cost_handle_negative_zero_positive_and_min() {
+        assert!(is_loyalty_ability(&loyalty_spec(1)));
+        assert!(is_loyalty_ability(&loyalty_spec(0)));
+        assert!(is_loyalty_ability(&loyalty_spec(-3)));
+        assert_eq!(loyalty_removal_cost(&loyalty_spec(2)), 0);
+        assert_eq!(loyalty_removal_cost(&loyalty_spec(0)), 0);
+        assert_eq!(loyalty_removal_cost(&loyalty_spec(-3)), 3);
+        assert_eq!(loyalty_removal_cost(&loyalty_spec(i32::MIN)), i32::MIN.unsigned_abs());
+    }
+
+    #[test]
+    fn activation_limit_windows_enforce_turn_sorcery_combat_and_use_counts() {
+        let own_main_empty = PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        };
+        let opp_combat = PriorityContext {
+            is_active_player: false,
+            in_main_phase: false,
+            stack_is_empty: true,
+        };
+        assert!(activation_limit_permits(ActivationLimitWindow::OncePerTurn, 0, Some(own_main_empty), false));
+        assert!(!activation_limit_permits(ActivationLimitWindow::OncePerTurn, 1, Some(own_main_empty), false));
+        assert!(activation_limit_permits(ActivationLimitWindow::TwicePerTurn, 1, Some(own_main_empty), false));
+        assert!(!activation_limit_permits(ActivationLimitWindow::TwicePerTurn, 2, Some(own_main_empty), false));
+        assert!(activation_limit_permits(ActivationLimitWindow::YourTurnOnly, 0, Some(own_main_empty), false));
+        assert!(!activation_limit_permits(ActivationLimitWindow::YourTurnOnly, 0, Some(opp_combat), true));
+        assert!(activation_limit_permits(ActivationLimitWindow::SorceryOnly, 0, Some(own_main_empty), false));
+        assert!(!activation_limit_permits(ActivationLimitWindow::SorceryOnly, 0, Some(opp_combat), true));
+        assert!(activation_limit_permits(ActivationLimitWindow::CombatOnly, 0, Some(opp_combat), true));
+        assert!(!activation_limit_permits(ActivationLimitWindow::CombatOnly, 0, Some(own_main_empty), false));
+    }
 }

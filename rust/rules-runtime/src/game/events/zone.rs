@@ -1,16 +1,18 @@
 use super::departures::{DepartureRequests, capture_batch, record_captured};
-use super::entry_precommit::{EntryPlan, EntryResult, prepare_entry_plan};
+use super::entry_precommit::{EntryPlan, EntryResult, merge_entry_counters, prepare_entry_plan};
 use super::occurrences::{capture_entry, capture_zone_before, publish_zone_subscriptions};
 use super::replacement_order::{
     self, Candidate, EventPath, IntrinsicRule, ReplacementClass, RuleOccurrence,
 };
 use super::{DepartureCause, DepartureDemand};
-use super::{EventError, EventId, EventKind, emit, tail};
+use super::{EventError, EventId, EventKind, emit};
 use crate::game::artifacts::attachment::AuraEnchant;
 use crate::game::artifacts::{CardId, Catalog, ManaColor};
 use crate::game::attachments::{PreparedAuraAttachment, validate_prepared_aura_attachment};
 use crate::game::scheduler::apnap_order;
-use crate::game::state::{CommanderDesignationId, ObjectRef, PhysicalCardId, SeatId, State, Zone};
+use crate::game::state::{
+    CommanderDesignationId, ObjectRef, PhysicalCardId, SeatId, SiegeMode, State, Zone,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,9 +65,21 @@ impl ZoneProposal {
             && self.destination == Zone::Graveyard
             && self.discard_actor.is_some_and(|actor| actor != self.owner)
     }
+
+    /// True when this proposal is a hand-to-graveyard discard eligible for madness redirection (CR 702.35a).
+    #[allow(dead_code)]
+    pub fn is_madness_candidate(&self) -> bool {
+        self.origin == Zone::Hand && self.destination == Zone::Graveyard
+    }
+
+    /// True when this proposal is a battlefield-to-graveyard move eligible for CR 122.1h finality replacement.
+    #[allow(dead_code)]
+    pub fn is_finality_candidate(&self) -> bool {
+        self.origin == Zone::Battlefield && self.destination == Zone::Graveyard
+    }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneSelection {
     Normal,
@@ -73,9 +87,14 @@ pub enum ZoneSelection {
     PayLife,
     EnterTapped,
     ChooseColor { color: ManaColor },
+    ChooseSiegeMode { mode: SiegeMode },
+    ChooseCreatureType { creature_type: String },
+    ChoosePlayer { seat: SeatId },
+    ChooseOpponent { seat: SeatId },
+    RevealFromHand { object: Option<ObjectRef> },
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneChoiceKind {
     #[default]
@@ -86,28 +105,68 @@ pub enum ZoneChoiceKind {
     EntryColor {
         colors: [ManaColor; 5],
     },
+    EntrySiegeMode,
+    EntryCreatureType {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<String>,
+    },
+    EntryPlayer {
+        candidates: Vec<SeatId>,
+    },
+    EntryOpponent {
+        candidates: Vec<SeatId>,
+    },
+    RevealFromHand {
+        candidates: Vec<ObjectRef>,
+    },
 }
 
 impl ZoneChoiceKind {
     fn is_commander(&self) -> bool {
-        *self == Self::CommanderDestination
+        matches!(self, Self::CommanderDestination)
     }
 
-    fn accepts(self, selection: ZoneSelection) -> bool {
+    fn accepts(&self, selection: &ZoneSelection) -> bool {
         match (self, selection) {
             (Self::CommanderDestination, ZoneSelection::Normal | ZoneSelection::Command)
             | (Self::EntryPayLife { .. }, ZoneSelection::PayLife | ZoneSelection::EnterTapped) => {
                 true
             }
             (Self::EntryColor { colors }, ZoneSelection::ChooseColor { color }) => {
-                colors.contains(&color)
+                colors.contains(color)
+            }
+            (Self::EntrySiegeMode, ZoneSelection::ChooseSiegeMode { .. }) => true,
+            (
+                Self::EntryCreatureType { options },
+                ZoneSelection::ChooseCreatureType { creature_type },
+            ) => {
+                let normalized = creature_type.trim();
+                !normalized.is_empty()
+                    && normalized.chars().count() <= 256
+                    && !normalized.chars().any(char::is_control)
+                    && (options.is_empty()
+                        || options
+                            .iter()
+                            .any(|option| option.eq_ignore_ascii_case(normalized)))
+            }
+            (Self::EntryPlayer { candidates }, ZoneSelection::ChoosePlayer { seat }) => {
+                candidates.contains(seat)
+            }
+            (Self::EntryOpponent { candidates }, ZoneSelection::ChooseOpponent { seat }) => {
+                candidates.contains(seat)
+            }
+            (Self::RevealFromHand { candidates }, ZoneSelection::RevealFromHand { object }) => {
+                match object {
+                    Some(card) => candidates.contains(card),
+                    None => true,
+                }
             }
             _ => false,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneChoice {
     pub actor: SeatId,
@@ -167,7 +226,8 @@ pub struct MadnessRedirect {
 }
 
 /// Inspect a card definition for an authored madness discard replacement cost.
-/// Fails closed on zero mana costs, duplicate madness rules, or entry/cast cost mismatch.
+/// Accepts zero-cost madness (`{0}`) per CR 702.35; fails closed on duplicate
+/// madness rules, missing discard replacement, or entry/cast cost mismatch.
 #[allow(dead_code)]
 pub fn madness_discard_redirect(
     definition: &crate::game::artifacts::CardDefinition,
@@ -183,11 +243,6 @@ pub fn madness_discard_redirect(
             AbilityKind::Entry {
                 rule: EntryRule::MadnessDiscard { mana },
             } => {
-                if mana.generic == 0 && mana.colored == [0; 6] {
-                    return Err(EventError::Invalid(
-                        "madness discard replacement requires a positive mana cost",
-                    ));
-                }
                 if entry_rule.replace((*mana, ability.id.as_str())).is_some() {
                     return Err(EventError::Unsupported(
                         "competing madness discard replacements on card",
@@ -197,11 +252,6 @@ pub fn madness_discard_redirect(
             AbilityKind::CastPermission {
                 permission: CastPermission::Madness { mana },
             } => {
-                if mana.generic == 0 && mana.colored == [0; 6] {
-                    return Err(EventError::Invalid(
-                        "madness cast permission requires a positive mana cost",
-                    ));
-                }
                 if cast_perm.replace((*mana, ability.id.as_str())).is_some() {
                     return Err(EventError::Unsupported(
                         "competing madness cast permissions on card",
@@ -244,12 +294,16 @@ pub fn redirect_madness_discard(
     before: &ZoneDeparture,
     proposal: ZoneProposal,
 ) -> Result<Option<(ZoneProposal, MadnessRedirect)>, EventError> {
-    if before.object != proposal.object || before.origin != proposal.origin {
+    if before.object != proposal.object
+        || before.origin != proposal.origin
+        || before.owner != proposal.owner
+        || before.discard_actor != proposal.discard_actor
+    {
         return Err(EventError::Invalid(
             "madness discard departure does not match its proposal",
         ));
     }
-    if proposal.origin != Zone::Hand || proposal.destination != Zone::Graveyard {
+    if !proposal.is_madness_candidate() {
         return Ok(None);
     }
     let definition = catalog
@@ -268,6 +322,42 @@ pub fn redirect_madness_discard(
     )))
 }
 
+/// CR 704.5d / 704.5e: determine whether a synthetic object (token or copy) ceases
+/// to exist as a state-based action outside its legal zone(s).
+/// Note: `state::ObjectKind` currently models copies via `ObjectKind::Token` and
+/// `State::copied_token_form` rather than a separate `ObjectKind::Copy` variant.
+#[allow(dead_code)]
+pub fn ceases_outside_legal_zone(
+    kind: crate::game::state::ObjectKind,
+    is_copy: bool,
+    destination: Zone,
+) -> bool {
+    if is_copy {
+        !matches!(destination, Zone::Battlefield | Zone::Stack)
+    } else if kind == crate::game::state::ObjectKind::Token {
+        destination != Zone::Battlefield
+    } else {
+        false
+    }
+}
+
+/// CR 903.9b: a commander moving into its owner's hand or library offers a
+/// replacement choice to put it into the command zone instead.
+#[allow(dead_code)]
+pub fn requires_commander_zone_choice(before: &ZoneDeparture, destination: Zone) -> bool {
+    before.commander.is_some() && matches!(destination, Zone::Hand | Zone::Library)
+}
+
+/// Verify whether a captured departure represents a physical permanent card
+/// for `EffectCondition::PriorZonePermanentCard`.
+#[allow(dead_code)]
+pub fn is_permanent_card_departure(
+    catalog: &Catalog,
+    departure: &ZoneDeparture,
+) -> Result<bool, EventError> {
+    departure.is_permanent_card(catalog)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ZoneArrival {
     pub previous: ObjectRef,
@@ -284,6 +374,36 @@ struct ZoneBasis {
     apnap: Vec<SeatId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     entries: Vec<EntryPlan>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    finality_exile: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    madness_redirects: Vec<(ObjectRef, MadnessRedirect)>,
+}
+
+fn resolve_zone_destination(
+    proposal: &ZoneProposal,
+    enters_command: bool,
+    finality_exile: bool,
+    madness_redirected: bool,
+) -> Zone {
+    if enters_command {
+        Zone::Command
+    } else if finality_exile
+        && proposal.origin == Zone::Battlefield
+        && proposal.destination == Zone::Graveyard
+    {
+        // CR 122.1h: a permanent with a finality counter put into a graveyard
+        // from the battlefield is exiled instead.
+        Zone::Exile
+    } else if madness_redirected
+        && proposal.origin == Zone::Hand
+        && proposal.destination == Zone::Graveyard
+    {
+        // CR 702.35a: discarding a card with madness exiles it instead.
+        Zone::Exile
+    } else {
+        proposal.destination
+    }
 }
 
 impl ZoneBasis {
@@ -344,10 +464,38 @@ impl ZoneBasis {
                     "commander movement requires a physical card",
                 ));
             }
+            if card.kind == crate::game::state::ObjectKind::Token
+                && card.has_left_battlefield
+                && proposal.destination != Zone::Outside
+            {
+                return Err(EventError::Invalid(
+                    "a departed token cannot move to another zone",
+                ));
+            }
+            // CR 704.5e: copies currently use ObjectKind::Token + copied_token_form.
+            // Reject attempts to move a copy that has already ceased outside battlefield/stack.
+            if state.copied_token_form(proposal.object).is_some()
+                && !matches!(proposal.origin, Zone::Battlefield | Zone::Stack)
+                && proposal.destination != Zone::Outside
+            {
+                return Err(EventError::Invalid(
+                    "a copy outside the battlefield or stack has ceased to exist",
+                ));
+            }
             prior.push(ZoneDeparture::from_card(card, proposal.discard_actor));
         }
         let mut entries = Vec::new();
+        let mut finality_exile = Vec::new();
+        let mut madness_redirects = Vec::new();
         for (proposal, before) in proposals.iter().zip(&prior) {
+            // CR 122.1h: track battlefield->graveyard moves of permanents with finality counters.
+            if proposal.is_finality_candidate() && state.has_finality_counter(proposal.object) {
+                finality_exile.push(proposal.object);
+            }
+            // CR 702.35a: capture validated madness discard-to-exile redirects.
+            if let Some((_, redirect)) = redirect_madness_discard(catalog, before, *proposal)? {
+                madness_redirects.push((proposal.object, redirect));
+            }
             if let Some(entry) = prepare_entry_plan(state, catalog, proposal, before)? {
                 if entry.extended {
                     entries.push(entry);
@@ -358,6 +506,8 @@ impl ZoneBasis {
             prior,
             apnap,
             entries,
+            finality_exile,
+            madness_redirects,
         })
     }
 
@@ -369,11 +519,11 @@ impl ZoneBasis {
         let mut reserved = BTreeMap::<SeatId, u32>::new();
         for receipt in accepted {
             if let (ZoneChoiceKind::EntryPayLife { amount }, ZoneSelection::PayLife) =
-                (receipt.choice.kind, receipt.selected)
+                (&receipt.choice.kind, &receipt.selected)
             {
                 let paid = reserved.entry(receipt.choice.actor).or_default();
                 *paid = paid
-                    .checked_add(amount)
+                    .checked_add(*amount)
                     .ok_or(EventError::Invalid("entry payment total overflow"))?;
             }
         }
@@ -407,9 +557,8 @@ impl ZoneBasis {
                     choice,
                 ));
             };
-            if prior.commander.is_some()
-                && self.apnap.contains(&prior.owner)
-                && matches!(proposal.destination, Zone::Hand | Zone::Library)
+            if self.apnap.contains(&prior.owner)
+                && requires_commander_zone_choice(prior, proposal.destination)
             {
                 add(
                     prior.owner,
@@ -429,6 +578,10 @@ impl ZoneBasis {
                 for (ability, kind) in
                     entry.choices(reserved.get(&entry.controller).copied().unwrap_or(0))
                 {
+                    let optional = matches!(
+                        kind,
+                        ZoneChoiceKind::EntryPayLife { .. } | ZoneChoiceKind::RevealFromHand { .. }
+                    );
                     add(
                         entry.controller,
                         kind,
@@ -436,7 +589,7 @@ impl ZoneBasis {
                             provider: entry.subject,
                             ability: ability.clone(),
                         },
-                        matches!(kind, ZoneChoiceKind::EntryPayLife { .. }),
+                        optional,
                     );
                 }
             }
@@ -457,7 +610,7 @@ impl ZoneBasis {
             .application;
         all.iter()
             .find_map(|(candidate, choice)| {
-                (&candidate.application == application).then_some(*choice)
+                (&candidate.application == application).then(|| choice.clone())
             })
             .map(Some)
             .ok_or(EventError::Invalid(
@@ -471,8 +624,8 @@ impl ZoneBasis {
         accepted: &[DecisionReceipt],
     ) -> Result<(), EventError> {
         for (index, receipt) in accepted.iter().enumerate() {
-            if self.next_choice(proposals, &accepted[..index])? != Some(receipt.choice)
-                || !receipt.choice.kind.accepts(receipt.selected)
+            if self.next_choice(proposals, &accepted[..index])?.as_ref() != Some(&receipt.choice)
+                || !receipt.choice.kind.accepts(&receipt.selected)
             {
                 return Err(EventError::Invalid(
                     "zone replacement choice prefix diverged",
@@ -483,7 +636,7 @@ impl ZoneBasis {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DecisionReceipt {
     choice: ZoneChoice,
@@ -512,6 +665,11 @@ impl ZoneContinuation {
 
     pub fn options(&self) -> &ZoneOptions {
         &self.options
+    }
+
+    #[allow(dead_code)]
+    pub fn is_commander_choice(&self) -> bool {
+        self.choice.kind.is_commander()
     }
 }
 
@@ -603,6 +761,34 @@ impl ZoneDraft {
     pub(super) fn options(&self) -> &ZoneOptions {
         &self.options
     }
+
+    #[allow(dead_code)]
+    pub fn madness_redirect_for(&self, object: ObjectRef) -> Option<&MadnessRedirect> {
+        self.basis
+            .madness_redirects
+            .iter()
+            .find_map(|(subject, redirect)| (*subject == object).then_some(redirect))
+    }
+
+    #[allow(dead_code)]
+    pub fn madness_redirects(&self) -> &[(ObjectRef, MadnessRedirect)] {
+        &self.basis.madness_redirects
+    }
+
+    #[allow(dead_code)]
+    pub fn finality_exile_objects(&self) -> &[ObjectRef] {
+        &self.basis.finality_exile
+    }
+
+    #[allow(dead_code)]
+    pub fn is_finality_exile(&self, object: ObjectRef) -> bool {
+        self.basis.finality_exile.contains(&object)
+    }
+
+    #[allow(dead_code)]
+    pub fn was_redirected_to_exile(&self, object: ObjectRef) -> bool {
+        self.is_finality_exile(object) || self.madness_redirect_for(object).is_some()
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -691,11 +877,15 @@ fn progress(
             .map(|(proposal, prior)| ResolvedZoneMove {
                 commander: prior.commander,
                 proposal: *proposal,
-                destination: if command.contains(&proposal.object) {
-                    Zone::Command
-                } else {
-                    proposal.destination
-                },
+                destination: resolve_zone_destination(
+                    proposal,
+                    command.contains(&proposal.object),
+                    basis.finality_exile.contains(&proposal.object),
+                    basis
+                        .madness_redirects
+                        .iter()
+                        .any(|(subject, _)| *subject == proposal.object),
+                ),
                 play_permission: None,
             })
             .collect(),
@@ -746,7 +936,7 @@ pub fn validate_zone_continuation(
     }
     basis.verify_prefix(&continuation.proposals, &continuation.accepted)?;
     if basis.next_choice(&continuation.proposals, &continuation.accepted)?
-        != Some(continuation.choice)
+        != Some(continuation.choice.clone())
     {
         return Err(EventError::Invalid(
             "zone continuation does not reproduce its offer",
@@ -762,7 +952,7 @@ pub fn resume_zone_change(
     selection: ZoneSelection,
 ) -> Result<ZoneProgress, EventError> {
     validate_zone_continuation(state, catalog, &continuation)?;
-    if !continuation.choice.kind.accepts(selection) {
+    if !continuation.choice.kind.accepts(&selection) {
         return Err(EventError::Invalid(
             "zone answer is outside the actual choice",
         ));
@@ -889,6 +1079,8 @@ impl ZonePublication {
         } else {
             None
         };
+        let face_up_exile = self.destination == Zone::Exile
+            && state.object(to).is_ok_and(|card| !card.face_down);
         let kind = EventKind::ZoneChanged {
             from: if public_object_zone(self.origin) {
                 self.from
@@ -896,7 +1088,7 @@ impl ZonePublication {
                 None
             },
             origin: self.origin,
-            to: public_object_zone(self.destination).then_some(to),
+            to: (public_object_zone(self.destination) || face_up_exile).then_some(to),
             destination: self.destination,
             entry,
             details: Some(super::ZoneDetails {
@@ -925,13 +1117,7 @@ fn public_object_zone(zone: Zone) -> bool {
 }
 
 fn reserve_publications(state: &State, publications: &[ZonePublication]) -> Result<(), EventError> {
-    let count = u64::try_from(publications.len())
-        .map_err(|_| EventError::Invalid("too many zone publications"))?;
-    tail(state)
-        .0
-        .checked_add(count)
-        .ok_or(EventError::Invalid("event ID exhausted"))?;
-    Ok(())
+    super::history::reserve_event_ids(state, publications.len(), "event ID exhausted")
 }
 
 /// Commit every final move before publishing the simultaneous batch in its
@@ -1072,27 +1258,6 @@ pub(super) fn commit_zone_change_before_publication(
     )
 }
 
-fn merge_entry_counters(
-    placed: &mut Vec<super::entry_precommit::EntryCounters>,
-    incoming: super::entry_precommit::EntryCounters,
-) -> Result<(), EventError> {
-    if incoming.amount == 0 {
-        return Ok(());
-    }
-    if let Some(existing) = placed
-        .iter_mut()
-        .find(|existing| existing.kind == incoming.kind)
-    {
-        existing.amount = existing
-            .amount
-            .checked_add(incoming.amount)
-            .ok_or(EventError::Invalid("entry counter result overflow"))?;
-    } else {
-        placed.push(incoming);
-    }
-    Ok(())
-}
-
 fn build_entry_counter_updates(
     state: &State,
     object: ObjectRef,
@@ -1191,7 +1356,7 @@ fn commit_zone_transaction(
         let result = if let Some(plan) = &plan {
             plan.result(draft.accepted.iter().filter_map(|receipt| {
                 (receipt.choice.object == proposal.object && !receipt.choice.kind.is_commander())
-                    .then_some(receipt.selected)
+                    .then(|| receipt.selected.clone())
             }))?
         } else {
             EntryResult::default()
@@ -1210,10 +1375,18 @@ fn commit_zone_transaction(
             if before.origin == Zone::Battlefield {
                 publication.departing_controller = Some(before.controller);
             }
-            if matches!(before.origin, Zone::Hand | Zone::Library | Zone::Exile)
+            if catalog.schema_version() >= 5
+                && matches!(before.origin, Zone::Hand | Zone::Library | Zone::Exile)
                 && matches!(movement.destination(), Zone::Hand | Zone::Library | Zone::Exile)
+                && (super::has_event_time(state)
+                    || draft
+                        .basis
+                        .madness_redirects
+                        .iter()
+                        .any(|(subject, _)| *subject == before.object))
             {
-                requests.entry(before.object)
+                requests
+                    .entry(before.object)
                     .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()));
             }
         }
@@ -1232,7 +1405,7 @@ fn commit_zone_transaction(
     let mut observations = capture_zone_before(state, catalog, &draft.basis.prior)?;
     let mut captures = capture_batch(state, catalog, &draft.basis.prior, requests)?;
     let mut paid = Vec::with_capacity(entries.len());
-    for &(controller, result, _) in &entries {
+    for (controller, result, _) in &entries {
         let event = if result.life_paid > 0 {
             let controller =
                 controller.ok_or(EventError::Invalid("entry payment has no authorized actor"))?;
@@ -1252,7 +1425,7 @@ fn commit_zone_transaction(
     if arrived.len() != publications.len() {
         return Err(EventError::Invalid("zone commit is missing an arrival"));
     }
-    if let Some((_, prepared)) = attachment {
+    let committed_attachment = if let Some((_, prepared)) = attachment {
         let [object] = arrived.as_slice() else {
             return Err(EventError::Invalid("Aura has no actual new incarnation"));
         };
@@ -1260,9 +1433,12 @@ fn commit_zone_transaction(
             crate::game::state::AttachmentTarget::Object(target) => state.attach_to_object(*object, target)?,
             crate::game::state::AttachmentTarget::Player(target) => state.attach_to_player(catalog, *object, target)?,
         }
-    }
+        Some((*object, prepared.recipient))
+    } else {
+        None
+    };
     let mut installed_counters = Vec::with_capacity(arrived.len());
-    for ((&object, &(_, entry, keyword_counter)), movement) in
+    for ((&object, (_, entry, keyword_counter)), movement) in
         arrived.iter().zip(&entries).zip(draft.resolved.movements())
     {
         if entry.tapped
@@ -1274,12 +1450,40 @@ fn commit_zone_transaction(
         if let Some(color) = entry.color {
             state.install_entry_color(object, color)?;
         }
+        if let Some(creature_type) = entry.creature_type.as_deref() {
+            state.install_entry_creature_type(object, creature_type)?;
+        }
+        if let Some(player) = entry.player {
+            state.install_entry_player(object, player)?;
+        }
+        if let Some(opponent) = entry.opponent {
+            state.install_entry_opponent(object, opponent)?;
+        }
+        if let Some(mode) = entry.siege_mode {
+            state.install_entry_siege_mode(object, mode)?;
+        }
+        if let Some(revealed) = entry.revealed_card {
+            let controller = state.object(object)?.controller;
+            let live_opponents: Vec<SeatId> = state
+                .players()
+                .iter()
+                .filter(|player| player.in_game && player.id != controller)
+                .map(|player| player.id)
+                .collect();
+            let hand_card = state.object_mut(revealed)?;
+            if hand_card.zone != Zone::Hand || hand_card.owner != controller {
+                return Err(EventError::Invalid(
+                    "revealed entry card is no longer in its controller's hand",
+                ));
+            }
+            hand_card.revealed_to.extend(live_opponents);
+        }
         let mut placed = Vec::with_capacity(3);
         if let Some(counters) = entry.counters {
             merge_entry_counters(&mut placed, counters)?;
         }
         // Slice 7C: carry kicked keyword counters into the same multi-counter entry commit.
-        if let Some(keyword) = keyword_counter {
+        if let Some(keyword) = *keyword_counter {
             merge_entry_counters(&mut placed, keyword)?;
         }
         if let Some(counter) = draft
@@ -1307,22 +1511,39 @@ fn commit_zone_transaction(
         if !updates.is_empty() {
             state.commit_counter_amounts(&updates)?;
         }
-        installed_counters.push(placed);
+        installed_counters.push((placed, entry.opponent));
     }
     crate::game::layers::prune_stale_modifiers(state);
     together(state)?;
     super::destruction_regeneration::prune_regeneration_shields(state);
 
     let mut results = Vec::with_capacity(arrived.len());
-    for (((((object, departure), publication), counters), payment), movement) in arrived
-        .into_iter()
-        .zip(draft.basis.prior)
-        .zip(publications)
-        .zip(installed_counters)
-        .zip(paid)
-        .zip(draft.resolved.movements())
+    for (((((object, departure), publication), (counters, chosen_opponent)), payment), movement) in
+        arrived
+            .into_iter()
+            .zip(draft.basis.prior)
+            .zip(publications)
+            .zip(installed_counters)
+            .zip(paid)
+            .zip(draft.resolved.movements())
     {
         let destination = publication.destination;
+        if destination == Zone::Exile
+            && departure.origin == Zone::Hand
+            && draft
+                .basis
+                .madness_redirects
+                .iter()
+                .any(|(subject, _)| *subject == departure.object)
+            && state.turn_sequence() > 0
+            && state.exile_designation(object).is_none()
+        {
+            state.mark_exile_designation(
+                departure.owner,
+                object,
+                crate::game::state::ExileDesignationKind::Madness,
+            )?;
+        }
         let cause = payment
             .or_else(|| movement.play_permission().map(|grant| grant.cause()))
             .or(draft.options.cause);
@@ -1336,9 +1557,77 @@ fn commit_zone_transaction(
             before_equipped,
             cause,
         )?;
-        for counters in counters {
-            super::entry::record_entry_counters(
+        if let Some((attached_obj, recipient)) = committed_attachment
+            && attached_obj == object
+        {
+            let (attach_kind, target_is_player) = match recipient {
+                crate::game::state::AttachmentTarget::Object(target) => (
+                    EventKind::AttachmentChanged {
+                        source: attached_obj,
+                        target,
+                        previous: None,
+                    },
+                    false,
+                ),
+                crate::game::state::AttachmentTarget::Player(target) => (
+                    EventKind::PlayerAttachmentChanged {
+                        source: attached_obj,
+                        target,
+                        previous: None,
+                    },
+                    true,
+                ),
+            };
+            let attach_event = super::emit_caused(state, event, attach_kind)?;
+            super::occurrences::discover_attachment_changed(
                 state,
+                catalog,
+                attach_event,
+                attached_obj,
+                target_is_player,
+            )?;
+        }
+        if destination == Zone::Battlefield && catalog.schema_version() >= 6 {
+            let battle_controller = {
+                let card = state.object(object)?;
+                (!card.phased_out
+                    && !card.face_down
+                    && card.face_state() == crate::game::state::FaceState::Front
+                    && card.battle_protector.is_none()
+                    && catalog
+                        .card(&card.definition)
+                        .is_some_and(|def| def.has_type(crate::game::artifacts::CardType::Battle)))
+                .then_some(card.controller)
+            };
+            if let Some(controller) = battle_controller {
+                let protector = chosen_opponent
+                    .filter(|&seat| {
+                        seat != controller && state.player(seat).is_ok_and(|player| player.in_game)
+                    })
+                    .or_else(|| {
+                        let mut live_opponents = state
+                            .players()
+                            .iter()
+                            .filter(|player| player.in_game && player.id != controller)
+                            .map(|player| player.id);
+                        let first = live_opponents.next()?;
+                        live_opponents.next().is_none().then_some(first)
+                    });
+                if let Some(protector) = protector {
+                    super::entry::assign_battle_entry_protector(
+                        state,
+                        catalog,
+                        object,
+                        event,
+                        protector,
+                    )?;
+                }
+            }
+        }
+        for counters in counters {
+            super::entry::record_entry_counters_with_catalog(
+                state,
+                catalog,
                 object,
                 event,
                 counters.kind,
@@ -1867,13 +2156,109 @@ mod tests {
 
         let zero = card_with_abilities(
             "zero",
-            vec![ability(
-                "madness-entry",
-                AbilityKind::Entry {
-                    rule: EntryRule::MadnessDiscard { mana: zero_cost },
-                },
-            )],
+            vec![
+                ability(
+                    "madness-entry",
+                    AbilityKind::Entry {
+                        rule: EntryRule::MadnessDiscard { mana: zero_cost },
+                    },
+                ),
+                ability(
+                    "madness-cast",
+                    AbilityKind::CastPermission {
+                        permission: CastPermission::Madness { mana: zero_cost },
+                    },
+                ),
+            ],
         );
-        assert!(madness_discard_redirect(&zero).is_err());
+        let zero_redirect = madness_discard_redirect(&zero).unwrap().unwrap();
+        assert_eq!(zero_redirect.mana, zero_cost);
+        assert_eq!(zero_redirect.entry_ability, "madness-entry");
+        assert_eq!(zero_redirect.cast_ability.as_deref(), Some("madness-cast"));
+    }
+
+    #[test]
+    fn resolve_zone_destination_applies_commander_finality_and_madness_redirects() {
+        let object = ObjectRef {
+            id: ObjectId(8),
+            incarnation: 1,
+        };
+        let owner = SeatId(0);
+        let die = ZoneProposal {
+            object,
+            origin: Zone::Battlefield,
+            owner,
+            destination: Zone::Graveyard,
+            controller: None,
+            discard_actor: None,
+        };
+        assert_eq!(
+            resolve_zone_destination(&die, false, false, false),
+            Zone::Graveyard
+        );
+        assert_eq!(
+            resolve_zone_destination(&die, false, true, false),
+            Zone::Exile
+        );
+        assert_eq!(
+            resolve_zone_destination(&die, true, true, false),
+            Zone::Command
+        );
+
+        let discard = ZoneProposal {
+            origin: Zone::Hand,
+            discard_actor: Some(SeatId(1)),
+            ..die
+        };
+        assert_eq!(
+            resolve_zone_destination(&discard, false, false, false),
+            Zone::Graveyard
+        );
+        assert_eq!(
+            resolve_zone_destination(&discard, false, false, true),
+            Zone::Exile
+        );
+        // Finality only applies from the battlefield, not from hand discards.
+        assert_eq!(
+            resolve_zone_destination(&discard, false, true, false),
+            Zone::Graveyard
+        );
+    }
+
+    #[test]
+    fn ceases_outside_legal_zone_and_commander_choice_match_cr_rules() {
+        use crate::game::state::ObjectKind;
+
+        assert!(!ceases_outside_legal_zone(ObjectKind::Card, false, Zone::Graveyard));
+        assert!(!ceases_outside_legal_zone(ObjectKind::Token, false, Zone::Battlefield));
+        assert!(ceases_outside_legal_zone(ObjectKind::Token, false, Zone::Graveyard));
+        assert!(ceases_outside_legal_zone(ObjectKind::Token, false, Zone::Stack));
+        assert!(!ceases_outside_legal_zone(ObjectKind::Token, true, Zone::Battlefield));
+        assert!(!ceases_outside_legal_zone(ObjectKind::Token, true, Zone::Stack));
+        assert!(ceases_outside_legal_zone(ObjectKind::Token, true, Zone::Graveyard));
+        assert!(ceases_outside_legal_zone(ObjectKind::Token, true, Zone::Exile));
+
+        let commander_departure = ZoneDeparture {
+            object: ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            },
+            origin: Zone::Battlefield,
+            definition: "cmdr".into(),
+            owner: SeatId(0),
+            controller: SeatId(0),
+            physical: Some(PhysicalCardId(2)),
+            commander: Some(CommanderDesignationId(PhysicalCardId(2))),
+            discard_actor: None,
+        };
+        assert!(requires_commander_zone_choice(&commander_departure, Zone::Hand));
+        assert!(requires_commander_zone_choice(&commander_departure, Zone::Library));
+        assert!(!requires_commander_zone_choice(&commander_departure, Zone::Graveyard));
+        assert!(!requires_commander_zone_choice(&commander_departure, Zone::Exile));
+        let non_commander = ZoneDeparture {
+            commander: None,
+            ..commander_departure
+        };
+        assert!(!requires_commander_zone_choice(&non_commander, Zone::Hand));
     }
 }

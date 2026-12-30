@@ -1,4 +1,5 @@
 use super::policies::{PriorityControls, PriorityEditReceipt, PriorityWindowOutcome};
+use super::turn_agenda::ScheduledEndCleanupQueue;
 use crate::priority::yield_policy::{OpenGrant, YieldInvalidation};
 use serde::{Deserialize, Serialize};
 
@@ -390,6 +391,18 @@ pub struct SchedulerState {
     pub(crate) turn_agenda: Option<super::turn_agenda::TurnAgenda>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) beginning_phases: Option<super::phase_insertion::BeginningInsertions>,
+    #[serde(default, skip_serializing_if = "ScheduledEndCleanupQueue::is_empty")]
+    pub(crate) end_cleanups: ScheduledEndCleanupQueue,
+}
+
+impl SchedulerState {
+    #[allow(dead_code)]
+    pub(crate) fn validate(
+        &self,
+        known: impl Fn(SeatId) -> bool,
+    ) -> Result<(), crate::game::wire::Error> {
+        self.end_cleanups.validate(known)
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

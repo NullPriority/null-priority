@@ -23,11 +23,76 @@ pub(super) struct TurnOccurrences {
 }
 
 fn is_upkeep_step(state: &State, event: EventId, owner: SeatId) -> bool {
-    matches!(
-        event_kind_at(state, event),
-        Some(EventKind::Scheduler(SchedulerEvent::StepBegan { active, step: Step::Upkeep }))
-            if *active == owner
+    is_step_begin(state, event, owner, Step::Upkeep)
+}
+
+/// Extract `(active_seat, step)` from a committed `StepBegan` journal event.
+pub(crate) fn step_began_event(state: &State, event: EventId) -> Option<(SeatId, Step)> {
+    match event_kind_at(state, event)? {
+        EventKind::Scheduler(SchedulerEvent::StepBegan { active, step }) => Some((*active, *step)),
+        _ => None,
+    }
+}
+
+/// Whether `event` is an actual committed `StepBegan` for `(active, step)`.
+pub(crate) fn is_step_begin(state: &State, event: EventId, active: SeatId, step: Step) -> bool {
+    step_began_event(state, event) == Some((active, step))
+}
+
+/// Whether `event` matches the scheduler's current active player and `step`.
+pub(crate) fn is_current_step_begin(state: &State, event: EventId, step: Step) -> bool {
+    let current = crate::game::scheduler::turn(state);
+    current.step == step && is_step_begin(state, event, current.active, step)
+}
+
+/// Validate a `Timing::Step` subscription against an actual committed `StepBegan` event.
+pub(crate) fn step_begin_matches_subscription(
+    state: &State,
+    event: EventId,
+    subscription: &super::Subscription,
+    observer: super::subscriptions::Observer,
+    turn: u64,
+) -> Result<bool, EventError> {
+    let Some((active, step)) = step_began_event(state, event) else {
+        return Ok(false);
+    };
+    Ok(
+        super::subscriptions::match_actual_step(subscription, observer, event, turn, active, step)?
+            .is_some(),
     )
+}
+
+/// Last committed upkeep anchor event for `seat`, if any.
+pub(crate) fn last_upkeep_anchor(state: &State, seat: SeatId) -> Option<EventId> {
+    state.events.turn_occurrences.last_upkeeps.get(&seat).copied()
+}
+
+/// CR 714.3b: whether `event` is the beginning of `controller`'s draw step
+/// (when a lore counter is placed on each Saga they control).
+pub(crate) fn saga_lore_step_due(state: &State, event: EventId, controller: SeatId) -> bool {
+    is_step_begin(state, event, controller, Step::Draw)
+        && state.player(controller).is_ok_and(|player| player.in_game)
+}
+
+/// CR 702.40a (Storm): count committed `SpellCast` events on the same turn
+/// strictly before `event`. Requires event-time history.
+pub(crate) fn spells_cast_before_event(state: &State, event: EventId) -> Result<u32, EventError> {
+    let Some(target_time) = super::event_time(state, event) else {
+        return Err(EventError::Unsupported(
+            "storm count requires event-time history",
+        ));
+    };
+    let turn_sequence = target_time.turn_sequence;
+    let count = super::journal(state)
+        .iter()
+        .take_while(|row| row.id < event)
+        .filter(|row| {
+            matches!(row.kind, EventKind::SpellCast { .. })
+                && super::event_time(state, row.id)
+                    .is_some_and(|ts| ts.turn_sequence == turn_sequence)
+        })
+        .count();
+    u32::try_from(count).map_err(|_| EventError::Invalid("storm count overflow"))
 }
 
 fn upkeep_anchor_timestamp(state: &State, event: EventId, owner: SeatId) -> Option<u64> {
@@ -197,28 +262,32 @@ pub(super) fn record_upkeep(
         }
     }
     let mut echo_eligible = Vec::new();
-    for &id in state.objects_in(owner, Zone::Battlefield) {
-        let card = state
-            .card(id)
-            .ok_or(EventError::Invalid("upkeep roster contains a stale member"))?;
-        let source = card.reference();
-        if !controlled_since_previous_upkeep(
-            state,
-            source,
-            owner,
-            actual.previous_control_clock(),
-        ) {
-            continue;
-        }
-        let definition = catalog.card(&card.definition).ok_or(EventError::Invalid(
-            "upkeep source is absent from the catalog",
-        ))?;
-        if definition.abilities.iter().any(|ability| {
-            matches!(&ability.kind,
-            crate::game::artifacts::AbilityKind::Triggered { event }
-                if event.subscriptions().iter().any(|scope| scope.timing == super::Timing::Echo))
-        }) {
-            echo_eligible.push(source);
+    {
+        let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+        for &id in state.objects_in(owner, Zone::Battlefield) {
+            let card = state
+                .card(id)
+                .ok_or(EventError::Invalid("upkeep roster contains a stale member"))?;
+            let source = card.reference();
+            if !controlled_since_previous_upkeep(
+                state,
+                source,
+                owner,
+                actual.previous_control_clock(),
+            ) {
+                continue;
+            }
+            let Some((_, programs)) = super::occurrences::source_programs(&read, catalog, card)?
+            else {
+                continue;
+            };
+            if programs.iter().any(|ability| {
+                matches!(&ability.kind,
+                crate::game::artifacts::AbilityKind::Triggered { event }
+                    if event.subscriptions().iter().any(|scope| scope.timing == super::Timing::Echo))
+            }) {
+                echo_eligible.push(source);
+            }
         }
     }
     let boundary = emit_caused(
@@ -244,13 +313,19 @@ pub(super) fn record_upkeep(
     Ok(())
 }
 
+pub(super) fn echo_upkeep_eligible(state: &State, step: EventId, owner: SeatId) -> &[ObjectRef] {
+    echo_upkeep(state, step, owner)
+        .map(|(_, eligible)| eligible)
+        .unwrap_or(&[])
+}
+
 pub(super) fn echo_upkeep_qualified(
     state: &State,
     step: EventId,
     owner: SeatId,
     source: ObjectRef,
 ) -> bool {
-    echo_upkeep(state, step, owner).is_some_and(|(_, eligible)| eligible.contains(&source))
+    echo_upkeep_eligible(state, step, owner).contains(&source)
 }
 
 pub(super) fn echo_upkeep_condition_holds(

@@ -26,13 +26,16 @@ pub use continuity::{
 };
 pub use forms::{
     CopyValues, FaceDownPreset, FaceDownValues, NameStickerEdit, TextBoxSnapshot,
-    TextTransferMode, add_oracle_names, insert_name_sticker, name_with_sticker,
+    TextTransferMode, add_oracle_names, apply_color_add, apply_color_remove, apply_color_set,
+    apply_subtype_add, apply_subtype_remove, apply_subtype_set, apply_type_add, apply_type_remove,
+    apply_type_set, insert_name_sticker, is_changeling_label, name_with_sticker,
     set_captured_text_box, transfer_text,
 };
 pub use influence::{InfluenceOrigin, InfluenceSnapshot, InfluenceTurn};
 pub use keyword_order::{
-    add_rules_text_line, is_defensive_keyword, is_defensive_keyword_label,
-    remove_color_protection, remove_defensive_ability_labels, remove_defensive_keyword_families,
+    add_rules_text_line, format_keyword_labels, is_defensive_keyword, is_defensive_keyword_label,
+    keyword_from_label, remove_color_protection, remove_defensive_ability_labels,
+    remove_defensive_keyword_families,
 };
 pub use phasing::{
     LayersRuleModes, PhaseReturn, PhaseStatusUpdate, PhasingLifecycle, PhasingRecord,
@@ -46,19 +49,24 @@ pub use facts::{
 pub(crate) use facts::{CharacteristicRead, activation_available, active_source_abilities};
 pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub use modifiers::{
-    Duration, LayerOperation, LinkedExileModifierScope, Modifier, RecipientQuantityKind,
-    RecipientQuantityOperand, TimedModifier, add_declaration_restriction_until_end_of_turn,
-    add_quantity_until_end_of_turn, add_quantity_until_end_of_turn_set,
-    add_until_end_of_turn, add_until_end_of_turn_set, apply_modify_if_no_abilities,
-    evaluate_recipient_quantity_delta, expire_end_of_combat, expire_end_of_turn,
-    expire_on_turn_advance, expire_on_upkeep, prune_stale_modifiers,
-    remove_keywords_until_end_of_turn_set, resolve_linked_exile_stats,
-    resolve_linked_exile_subtypes, validate_journal,
+    Duration, LayerOperation, LayerStep, LinkedExileModifierScope, Modifier,
+    RecipientQuantityKind, RecipientQuantityOperand, TimedModifier,
+    add_declaration_restriction_until_end_of_turn, add_quantity_until_end_of_turn,
+    add_quantity_until_end_of_turn_set, add_until_end_of_turn, add_until_end_of_turn_set,
+    apply_modify_if_no_abilities, evaluate_layer7_stats, evaluate_recipient_quantity_delta,
+    expire_end_of_combat, expire_end_of_turn, expire_on_turn_advance, expire_on_upkeep,
+    order_layer_effects, prune_stale_modifiers, remove_keywords_until_end_of_turn_set,
+    resolve_linked_exile_stats, resolve_linked_exile_subtypes, validate_journal,
 };
-pub use predicates::{MatchContext, matches, matches_any, matches_source_facts, select_battlefield, select_battlefield_any};
+pub use predicates::{
+    ExtendedObjectFilters, MatchContext, matches, matches_any, matches_source_facts,
+    select_battlefield, select_battlefield_any, select_battlefield_extended,
+};
 pub use quantities::{
-    ReadStage, count_controlled_type, object_exceeds_reference_stats, public_condition_holds,
-    quantity_stat_deltas, read_quantity, read_quantity_wide, read_source_stat, read_target_stat,
+    BASIC_LAND_TYPES, ExtendedReduction, ReadStage, count_controlled_distinct_basic_land_types,
+    count_controlled_type, count_devotion, count_graveyard_distinct_types, count_zone_objects,
+    object_exceeds_reference_stats, public_condition_holds, quantity_stat_deltas, read_quantity,
+    read_quantity_wide, read_source_stat, read_target_stat, reduce_extended,
 };
 pub use state_marks::{PermanentStatusChange, PermanentStatuses};
 pub use soulbond::{PreparedSoulbond, SoulbondMember, SoulbondPair};

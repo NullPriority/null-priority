@@ -6,9 +6,11 @@ use super::constraints::{DeclarationProblem, Edge, Restriction};
 use super::declaration_rules::{
     BlockPairInput, MENACE_MIN_BLOCKERS, attacker_allows_own_declaration,
     bands::{band_facts_from_characteristics, is_band_leader, validate_bands},
-    blocker_allows_own_declaration, defender_land_subtypes, evaluate_block_pair, menace_satisfied,
+    blocker_allows_own_declaration, blocker_count_cap, blocker_count_satisfied,
+    defender_land_subtypes, evaluate_block_pair, flanking_trigger_count, menace_satisfied,
     requires_another_attacker,
 };
+use super::restrictions::{AttackTaxSource, attack_tax_per_attacker, unrestricted_mana_total};
 use super::stabilization::live_battlefield_creature;
 use super::{
     Attack, AttackAssignment, AttackBand, AttackRecipient, Block, BlockAssignment, CombatError,
@@ -43,6 +45,8 @@ fn evaluate_attacker_candidate(
     card: &Card,
     aims: &[AttackRecipient],
     required_attackers: &BTreeSet<ObjectRef>,
+    taxes: &[AttackTaxSource],
+    available_mana: u32,
 ) -> Result<Option<AttackOption>, CombatError> {
     let attacker = card.reference();
     let Some(creature) = live_battlefield_creature(read, attacker, Some(actor))? else {
@@ -53,21 +57,69 @@ fn evaluate_attacker_candidate(
             "A current creature lacks combat power or toughness",
         ));
     }
-    if creature.has_keyword(Keyword::Defender)
-        || !creature_can_attack_or_use_tap(state, actor, card, creature.has_keyword(Keyword::Haste))?
+    if !creature_can_attack_or_use_tap(state, actor, card, creature.has_keyword(Keyword::Haste))?
         || !attacker_allows_own_declaration(read, &creature)?
     {
         return Ok(None);
     }
     let duties = required_attack_duties(card, required_attackers.contains(&attacker));
-    let objective = attack_objective(attacker, aims, duties);
-    let (aims, required) = best_independent_attack_aims(attacker, aims, &objective);
+    let (aims, required) = if taxes.is_empty() {
+        let objective = attack_objective(attacker, aims, duties);
+        best_independent_attack_aims(attacker, aims, &objective)
+    } else {
+        let affordable: Vec<AttackRecipient> = aims
+            .iter()
+            .copied()
+            .filter(|&aim| attack_tax_per_attacker(taxes, aim) <= available_mana)
+            .collect();
+        if affordable.is_empty() {
+            return Ok(None);
+        }
+        let free: Vec<AttackRecipient> = affordable
+            .iter()
+            .copied()
+            .filter(|&aim| attack_tax_per_attacker(taxes, aim) == 0)
+            .collect();
+        // CR 508.1d / 508.1h: a player is never forced to pay an attack tax to
+        // satisfy an attack requirement, so evaluate mandatory duty optima only
+        // on untaxed aims while keeping affordable taxed aims selectable.
+        let objective = attack_objective(attacker, &free, duties);
+        let (best_free, required) = best_independent_attack_aims(attacker, &free, &objective);
+        let best_free_set: BTreeSet<_> = best_free.into_iter().collect();
+        let offered: Vec<AttackRecipient> = affordable
+            .into_iter()
+            .filter(|aim| {
+                attack_tax_per_attacker(taxes, *aim) > 0 || best_free_set.contains(aim)
+            })
+            .collect();
+        (offered, required)
+    };
     Ok(Some(AttackOption {
         attacker,
         aims,
         required,
         band_leader: is_band_leader(&creature),
     }))
+}
+
+fn costed_attack_edges(
+    taxes: &[AttackTaxSource],
+    options: &[AttackOption],
+) -> BTreeSet<Edge<AttackRecipient>> {
+    if taxes.is_empty() {
+        return BTreeSet::new();
+    }
+    options
+        .iter()
+        .flat_map(|option| {
+            option.aims.iter().copied().filter_map(move |opponent| {
+                (attack_tax_per_attacker(taxes, opponent) > 0).then_some(Edge {
+                    source: option.attacker,
+                    opponent,
+                })
+            })
+        })
+        .collect()
 }
 
 pub fn attacker_offers(
@@ -89,14 +141,27 @@ pub fn attacker_offers(
     if aims.is_empty() {
         return Ok(Vec::new());
     }
+    let taxes = combat.attack_taxes();
+    let available_mana = if taxes.is_empty() {
+        0
+    } else {
+        unrestricted_mana_total(state, actor)?
+    };
     let mut offers = Vec::new();
     for card in state
         .battlefield()
         .filter(|card| card.controller == actor && !card.tapped && !combat.is_attacking(card.reference()))
     {
-        if let Some(option) =
-            evaluate_attacker_candidate(&read, state, actor, card, &aims, &combat.required_attackers)?
-        {
+        if let Some(option) = evaluate_attacker_candidate(
+            &read,
+            state,
+            actor,
+            card,
+            &aims,
+            &combat.required_attackers,
+            taxes,
+            available_mana,
+        )? {
             offers.push(option);
         }
     }
@@ -107,7 +172,8 @@ pub fn attacker_offers(
             .current(offers[0].attacker)?
             .is_some_and(|facts| requires_another_attacker(&facts))
     {
-        let possible = attack_problem_with_costs(catalog, state, &offers, BTreeSet::new())?
+        let costed = costed_attack_edges(taxes, &offers);
+        let possible = attack_problem_with_costs(catalog, state, &offers, costed)?
             .optimum(&BTreeSet::new())?
             .possible_edges;
         for option in &mut offers {
@@ -161,7 +227,16 @@ pub(super) fn attack_problem_with_costs(
     }
     let mut requirements = Vec::new();
     for option in options {
-        if option.required {
+        if !costed.is_empty() {
+            let card = state.object(option.attacker)?;
+            let duties = required_attack_duties(
+                card,
+                state.combat.required_attackers.contains(&option.attacker),
+            );
+            if !duties.is_empty() {
+                requirements.extend(attack_objective(option.attacker, &option.aims, duties));
+            }
+        } else if option.required {
             let acceptable: BTreeSet<_> = option
                 .aims
                 .iter()
@@ -337,6 +412,8 @@ pub(super) fn commit_attackers(
             to_tap.push(assignment.attacker);
         }
     }
+    let taxes = state.combat.attack_taxes().to_vec();
+    let costed = costed_attack_edges(&taxes, options);
     let mut has_requires_another = false;
     for option in options {
         if read
@@ -347,16 +424,17 @@ pub(super) fn commit_attackers(
             break;
         }
     }
-    if has_requires_another {
-        let chosen = assignments
+    if has_requires_another || !costed.is_empty() {
+        let chosen: BTreeSet<_> = assignments
             .iter()
             .map(|row| Edge {
                 source: row.attacker,
                 opponent: row.recipient(),
             })
             .collect();
-        attack_problem_with_costs(catalog, state, options, BTreeSet::new())?
-            .validate_selection(&chosen, &BTreeSet::new())?;
+        let authorized_paid: BTreeSet<_> = chosen.intersection(&costed).copied().collect();
+        attack_problem_with_costs(catalog, state, options, costed)?
+            .validate_selection(&chosen, &authorized_paid)?;
     } else {
         super::attack_obligations::required_attack_is_satisfied(
             options
@@ -370,6 +448,9 @@ pub(super) fn commit_attackers(
     let declared_required =
         declared_required_attackers_snapshot(&read, actor, &state.combat.required_attackers)?;
     drop(read);
+    if !taxes.is_empty() {
+        super::restrictions::validate_and_pay_attack_tax(state, actor, &taxes, &assignments)?;
+    }
     state.combat.declared_required_attackers = declared_required;
     to_tap.sort_unstable();
     let record_taps = state.combat.beginning.is_some();
@@ -481,7 +562,10 @@ pub fn blocker_offers(
                 .get(&attacker.reference)
                 .copied()
                 .unwrap_or_default();
-            !menace_satisfied(attacker, count)
+            let cap_conflicts_with_menace = attacker.has_keyword(Keyword::Menace)
+                && blocker_count_cap(attacker)
+                    .is_some_and(|max| usize::from(max) < MENACE_MIN_BLOCKERS);
+            !menace_satisfied(attacker, count) || cap_conflicts_with_menace
         })
         .map(|(attacker, _)| attacker.reference)
         .collect();
@@ -520,13 +604,16 @@ pub(super) fn blocking_problem_with_costs(
     let mut restrictions = Vec::new();
     let attackers: BTreeSet<_> = edges.iter().map(|edge| edge.opponent).collect();
     for opponent in attackers {
-        if live_battlefield_creature(&read, opponent, None)?
-            .is_some_and(|creature| creature.has_keyword(Keyword::Menace))
-        {
-            restrictions.push(Restriction::MinimumWhenUsed {
-                opponent,
-                minimum: MENACE_MIN_BLOCKERS as u16,
-            });
+        if let Some(creature) = live_battlefield_creature(&read, opponent, None)? {
+            if creature.has_keyword(Keyword::Menace) {
+                restrictions.push(Restriction::MinimumWhenUsed {
+                    opponent,
+                    minimum: MENACE_MIN_BLOCKERS as u16,
+                });
+            }
+            if let Some(maximum) = blocker_count_cap(&creature) {
+                restrictions.push(Restriction::Maximum { opponent, maximum });
+            }
         }
     }
     let requirements = state
@@ -582,12 +669,17 @@ pub(super) fn commit_blockers(
     {
         let read = CharacteristicRead::new(state, catalog);
         for (&attacker, &count) in &block_counts {
-            if live_battlefield_creature(&read, attacker, None)?
-                .is_some_and(|creature| !menace_satisfied(&creature, count))
-            {
-                return Err(invalid_selection(
-                    "A creature with menace requires at least two blockers",
-                ));
+            if let Some(creature) = live_battlefield_creature(&read, attacker, None)? {
+                if !menace_satisfied(&creature, count) {
+                    return Err(invalid_selection(
+                        "A creature with menace requires at least two blockers",
+                    ));
+                }
+                if !blocker_count_satisfied(&creature, count) {
+                    return Err(invalid_selection(
+                        "A creature cannot be blocked by more than its maximum allowed blockers",
+                    ));
+                }
             }
         }
     }
@@ -602,6 +694,33 @@ pub(super) fn commit_blockers(
             .collect();
         blocking_problem_with_costs(catalog, state, options, BTreeSet::new())?
             .validate_selection(&chosen, &BTreeSet::new())?;
+    }
+    let effective_pairs: Vec<BlockAssignment> = if !state.combat.attack_bands.is_empty() {
+        let live: BTreeSet<_> = state.combat.attacks().map(|row| row.attacker).collect();
+        super::declaration_rules::bands::expand_block_edges(
+            &assignments,
+            &state.combat.attack_bands,
+            &live,
+        )
+    } else {
+        assignments.clone()
+    };
+    let mut flanking_penalties = BTreeMap::<ObjectRef, u32>::new();
+    {
+        let read = CharacteristicRead::new(state, catalog);
+        for pair in &effective_pairs {
+            let Some(attacker) = live_battlefield_creature(&read, pair.attacker, None)? else {
+                continue;
+            };
+            let Some(blocker) = live_battlefield_creature(&read, pair.blocker, None)? else {
+                continue;
+            };
+            let triggers = flanking_trigger_count(&attacker, &blocker);
+            if triggers > 0 {
+                let entry = flanking_penalties.entry(pair.blocker).or_default();
+                *entry = entry.saturating_add(triggers as u32);
+            }
+        }
     }
     assignments.sort_by_key(|assignment| assignment.blocker);
     state.combat.blockers_declared.insert(actor);
@@ -620,6 +739,20 @@ pub(super) fn commit_blockers(
         for attack in &mut state.combat.attacks {
             attack.was_blocked |= blocked.contains(&attack.assignment.attacker);
         }
+    }
+    for (blocker, count) in flanking_penalties {
+        let delta = i32::try_from(count)
+            .map_err(|_| invalid_state("Flanking trigger count exceeded supported range"))?;
+        crate::game::layers::add_until_end_of_turn(
+            state,
+            catalog,
+            blocker,
+            crate::game::layers::Modifier {
+                power: -delta,
+                toughness: -delta,
+                keywords: Vec::new(),
+            },
+        )?;
     }
     emit(
         state,

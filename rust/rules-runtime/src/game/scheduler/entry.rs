@@ -9,9 +9,9 @@ use crate::game::artifacts::{Catalog, ManaColor};
 use crate::game::events::{
     self, EventId, EventKind, ZoneChoice, ZoneChoiceKind, ZoneContinuation, ZoneSelection,
 };
-use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::state::{ObjectRef, SeatId, SiegeMode, StackId, State, Zone};
 use crate::game::wire::{
-    Action, ChoiceSlot, ChoiceValue, DecisionId, Error, ErrorCode, Offer, Selection,
+    Action, ChoiceSlot, ChoiceValue, DecisionId, Error, ErrorCode, Offer, Selection, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -240,18 +240,86 @@ impl EntryFrame {
 pub(crate) fn zone_choice_slot(choice: &ZoneChoice) -> Result<ChoiceSlot, Error> {
     let options = match &choice.kind {
         ZoneChoiceKind::CommanderDestination => return Ok(super::choices::zone_replacement_slot()),
-        ZoneChoiceKind::EntryPayLife { amount } if *amount > 0 => life_options().into(),
+        ZoneChoiceKind::EntryPayLife { amount } if *amount > 0 => life_options()
+            .into_iter()
+            .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
+            .collect(),
         ZoneChoiceKind::EntryColor { colors } if !colors.is_empty() => {
             let mut options = Vec::with_capacity(colors.len());
+            let mut seen = Vec::with_capacity(colors.len());
             for &color in colors {
                 let id = color_id(color)
                     .ok_or_else(|| invalid_state("Entry designates a color, not colorless mana"))?;
-                if options.iter().any(|(prior, _)| *prior == id) {
+                if seen.contains(&id) {
                     return Err(invalid_state("Entry choice duplicated an offered color"));
                 }
-                options.push((id, ZoneSelection::ChooseColor { color }));
+                seen.push(id);
+                options.push(ChoiceValue::Option { id: id.to_owned() });
             }
             options
+        }
+        ZoneChoiceKind::EntrySiegeMode => siege_mode_options()
+            .into_iter()
+            .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
+            .collect(),
+        ZoneChoiceKind::EntryCreatureType { options } if options.is_empty() => {
+            vec![ChoiceValue::NonEmptyText]
+        }
+        ZoneChoiceKind::EntryCreatureType { options } => {
+            let mut values = Vec::with_capacity(options.len());
+            let mut seen: Vec<String> = Vec::with_capacity(options.len());
+            for option in options {
+                let normalized = option.trim();
+                if normalized.is_empty()
+                    || normalized.chars().count() > 256
+                    || normalized.chars().any(char::is_control)
+                {
+                    return Err(invalid_state("Entry creature type option is invalid"));
+                }
+                if seen
+                    .iter()
+                    .any(|prior| prior.eq_ignore_ascii_case(normalized))
+                {
+                    return Err(invalid_state("Entry choice duplicated a creature type"));
+                }
+                seen.push(normalized.to_owned());
+                values.push(ChoiceValue::Option {
+                    id: normalized.to_owned(),
+                });
+            }
+            values
+        }
+        ZoneChoiceKind::EntryPlayer { candidates }
+        | ZoneChoiceKind::EntryOpponent { candidates }
+            if !candidates.is_empty() =>
+        {
+            let mut values = Vec::with_capacity(candidates.len());
+            let mut seen = Vec::with_capacity(candidates.len());
+            for &seat in candidates {
+                if seen.contains(&seat) {
+                    return Err(invalid_state("Entry choice duplicated an offered player"));
+                }
+                seen.push(seat);
+                values.push(ChoiceValue::Target {
+                    target: Target::Player { seat },
+                });
+            }
+            values
+        }
+        ZoneChoiceKind::RevealFromHand { candidates } => {
+            let mut values = Vec::with_capacity(candidates.len() + 1);
+            let mut seen = Vec::with_capacity(candidates.len());
+            for &object in candidates {
+                if seen.contains(&object) {
+                    return Err(invalid_state("Entry choice duplicated an offered card"));
+                }
+                seen.push(object);
+                values.push(ChoiceValue::CostObject { object });
+            }
+            values.push(ChoiceValue::Option {
+                id: "decline".to_owned(),
+            });
+            values
         }
         _ => return Err(invalid_state("Entry choice has an empty domain")),
     };
@@ -259,10 +327,7 @@ pub(crate) fn zone_choice_slot(choice: &ZoneChoice) -> Result<ChoiceSlot, Error>
         id: slot_id(&choice.kind).to_owned(),
         min: 1,
         max: 1,
-        options: options
-            .into_iter()
-            .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
-            .collect(),
+        options,
     })
 }
 
@@ -274,27 +339,104 @@ pub(crate) fn decode_zone_choice(
         return super::choices::decode_zone_replacement(reply);
     }
     let slot = zone_choice_slot(choice)?;
-    let [input] = reply.choices.as_slice() else {
-        return Err(invalid_reply());
-    };
-    let [selected @ ChoiceValue::Option { id }] = input.values.as_slice() else {
-        return Err(invalid_reply());
-    };
-    if slot.id != input.slot || !slot.accepts(selected) {
-        return Err(invalid_reply());
-    }
     match &choice.kind {
-        ZoneChoiceKind::EntryPayLife { .. } => life_options()
-            .into_iter()
-            .find_map(|(candidate, answer)| (candidate == id.as_str()).then_some(answer)),
-        ZoneChoiceKind::EntryColor { colors } => colors
-            .iter()
-            .copied()
-            .find(|&color| color_id(color) == Some(id.as_str()))
-            .map(|color| ZoneSelection::ChooseColor { color }),
-        ZoneChoiceKind::CommanderDestination => None,
+        ZoneChoiceKind::EntryCreatureType { options } if options.is_empty() => {
+            let value = super::choices::exact_single_value(reply, &slot.id)
+                .map_err(|_| invalid_reply())?;
+            if !slot.accepts(value) {
+                return Err(invalid_reply());
+            }
+            let ChoiceValue::Text { text } = value else {
+                return Err(invalid_reply());
+            };
+            let normalized = text.trim();
+            if normalized.is_empty()
+                || normalized.chars().count() > 256
+                || normalized.chars().any(char::is_control)
+            {
+                return Err(invalid_reply());
+            }
+            Ok(ZoneSelection::ChooseCreatureType {
+                creature_type: normalized.to_owned(),
+            })
+        }
+        ZoneChoiceKind::EntryPlayer { candidates } => {
+            let value = super::choices::exact_single_value(reply, &slot.id)
+                .map_err(|_| invalid_reply())?;
+            if !slot.accepts(value) {
+                return Err(invalid_reply());
+            }
+            match value {
+                ChoiceValue::Target {
+                    target: Target::Player { seat },
+                } if candidates.contains(seat) => Ok(ZoneSelection::ChoosePlayer { seat: *seat }),
+                _ => Err(invalid_reply()),
+            }
+        }
+        ZoneChoiceKind::EntryOpponent { candidates } => {
+            let value = super::choices::exact_single_value(reply, &slot.id)
+                .map_err(|_| invalid_reply())?;
+            if !slot.accepts(value) {
+                return Err(invalid_reply());
+            }
+            match value {
+                ChoiceValue::Target {
+                    target: Target::Player { seat },
+                } if candidates.contains(seat) => Ok(ZoneSelection::ChooseOpponent { seat: *seat }),
+                _ => Err(invalid_reply()),
+            }
+        }
+        ZoneChoiceKind::RevealFromHand { candidates } => {
+            let value = super::choices::exact_single_value(reply, &slot.id)
+                .map_err(|_| invalid_reply())?;
+            if !slot.accepts(value) {
+                return Err(invalid_reply());
+            }
+            match value {
+                ChoiceValue::Option { id } if id == "decline" => {
+                    Ok(ZoneSelection::RevealFromHand { object: None })
+                }
+                ChoiceValue::CostObject { object } if candidates.contains(object) => {
+                    Ok(ZoneSelection::RevealFromHand {
+                        object: Some(*object),
+                    })
+                }
+                _ => Err(invalid_reply()),
+            }
+        }
+        kind => {
+            let id =
+                super::choices::exact_option_id(reply, &slot.id).map_err(|_| invalid_reply())?;
+            if !slot.accepts(&ChoiceValue::Option { id: id.to_owned() }) {
+                return Err(invalid_reply());
+            }
+            match kind {
+                ZoneChoiceKind::EntryPayLife { .. } => life_options()
+                    .into_iter()
+                    .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
+                ZoneChoiceKind::EntryColor { colors } => colors
+                    .iter()
+                    .copied()
+                    .find(|&color| color_id(color) == Some(id))
+                    .map(|color| ZoneSelection::ChooseColor { color }),
+                ZoneChoiceKind::EntrySiegeMode => siege_mode_options()
+                    .into_iter()
+                    .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
+                ZoneChoiceKind::EntryCreatureType { options } => options
+                    .iter()
+                    .map(|option| option.trim())
+                    .find(|&allowed| allowed == id)
+                    .map(|creature_type| ZoneSelection::ChooseCreatureType {
+                        creature_type: creature_type.to_owned(),
+                    }),
+                ZoneChoiceKind::CommanderDestination
+                | ZoneChoiceKind::EntryPlayer { .. }
+                | ZoneChoiceKind::EntryOpponent { .. }
+                | ZoneChoiceKind::RevealFromHand { .. } => None,
+            }
+            .ok_or_else(invalid_reply)
+        }
     }
-    .ok_or_else(invalid_reply)
 }
 
 fn slot_id(kind: &ZoneChoiceKind) -> &'static str {
@@ -302,6 +444,11 @@ fn slot_id(kind: &ZoneChoiceKind) -> &'static str {
         ZoneChoiceKind::CommanderDestination => "replacement",
         ZoneChoiceKind::EntryPayLife { .. } => "entry_life",
         ZoneChoiceKind::EntryColor { .. } => "entry_color",
+        ZoneChoiceKind::EntrySiegeMode => "siege_mode",
+        ZoneChoiceKind::EntryCreatureType { .. } => "entry_creature_type",
+        ZoneChoiceKind::EntryPlayer { .. } => "entry_player",
+        ZoneChoiceKind::EntryOpponent { .. } => "entry_opponent",
+        ZoneChoiceKind::RevealFromHand { .. } => "reveal_from_hand",
     }
 }
 
@@ -309,6 +456,23 @@ fn life_options() -> [(&'static str, ZoneSelection); 2] {
     [
         ("pay_life", ZoneSelection::PayLife),
         ("enter_tapped", ZoneSelection::EnterTapped),
+    ]
+}
+
+fn siege_mode_options() -> [(&'static str, ZoneSelection); 2] {
+    [
+        (
+            "khans",
+            ZoneSelection::ChooseSiegeMode {
+                mode: SiegeMode::Khans,
+            },
+        ),
+        (
+            "dragons",
+            ZoneSelection::ChooseSiegeMode {
+                mode: SiegeMode::Dragons,
+            },
+        ),
     ]
 }
 

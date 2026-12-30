@@ -135,6 +135,7 @@ fn clock_non_decreasing(previous: TimeSegment, next: TimeSegment) -> bool {
     previous.first < next.first
         && previous.time.revision <= next.time.revision
         && previous.time.turn_sequence <= next.time.turn_sequence
+        && previous.time.step_occurrence <= next.time.step_occurrence
 }
 
 /// One row per changed tuple, rather than one repeated timestamp per event.
@@ -211,14 +212,29 @@ impl EventTimeIndex {
         }
 
         let mut segments = self.segments.iter().peekable();
+        let mut previous_id: Option<EventId> = None;
         let mut turn = 0_u64;
         let mut active = None;
         let mut step = Step::Opening;
         let mut occurrence = 0_u64;
-        let mut stamp = None;
+        let mut stamp: Option<TimeKey> = None;
         for row in rows {
+            if previous_id.is_some_and(|prior| prior >= row.id) {
+                return Err(EventError::Invalid(
+                    "event journal IDs must be strictly increasing",
+                ));
+            }
+            previous_id = Some(row.id);
             if segments.peek().is_some_and(|segment| segment.first == row.id) {
-                stamp = segments.next().map(|segment| segment.time);
+                let next = segments.next().map(|segment| segment.time);
+                if let (Some(prev), Some(curr)) = (stamp, next)
+                    && prev.revision > curr.revision
+                {
+                    return Err(EventError::Invalid(
+                        "event time revision regressed within journal",
+                    ));
+                }
+                stamp = next;
             }
             match row.kind {
                 EventKind::Scheduler(SchedulerEvent::TurnBegan { active: owner, number }) => {
@@ -249,6 +265,12 @@ impl EventTimeIndex {
             return Err(EventError::Invalid("event time does not reach the current step clock"));
         }
         Ok(())
+    }
+
+    /// Return the number of compressed time segments currently retained.
+    #[allow(dead_code)]
+    pub(super) fn segment_count(&self) -> usize {
+        self.segments.len()
     }
 
     pub(super) fn validate(
@@ -323,5 +345,80 @@ mod tests {
         index.append(EventId(22), other_branch).unwrap();
         assert_eq!(index.time(EventId(22)), Some(other_branch));
         assert_eq!(index.time(EventId(21)), Some(opening));
+    }
+
+    #[test]
+    fn step_occurrence_regression_and_full_truncation_are_enforced() {
+        let mut index = EventTimeIndex::start();
+        let later = EventTimeStamp {
+            revision: 2,
+            turn_sequence: 1,
+            active_player: Some(SeatId(0)),
+            phase: EventTimePhase::Beginning,
+            step: Step::Draw,
+            step_occurrence: 3,
+        };
+        let regressed = EventTimeStamp {
+            revision: 2,
+            turn_sequence: 1,
+            active_player: Some(SeatId(0)),
+            phase: EventTimePhase::Beginning,
+            step: Step::Upkeep,
+            step_occurrence: 2,
+        };
+        index.append(EventId(10), later).unwrap();
+        assert!(index.append(EventId(11), regressed).is_err());
+        assert_eq!(index.time(EventId(10)), Some(later));
+        assert_eq!(index.time(EventId(11)), Some(later));
+        index.truncate_after(None);
+        assert!(index.segments.is_empty());
+        assert_eq!(index.time(EventId(10)), None);
+    }
+
+    #[test]
+    fn journal_validation_detects_missing_turn_and_step_clock_mismatch() {
+        let mut index = EventTimeIndex::start();
+        let turn_stamp = EventTimeStamp {
+            revision: 1,
+            turn_sequence: 1,
+            active_player: Some(SeatId(0)),
+            phase: EventTimePhase::Setup,
+            step: Step::Opening,
+            step_occurrence: 0,
+        };
+        let step_stamp = EventTimeStamp {
+            revision: 1,
+            turn_sequence: 1,
+            active_player: Some(SeatId(0)),
+            phase: EventTimePhase::Beginning,
+            step: Step::Upkeep,
+            step_occurrence: 1,
+        };
+        index.append(EventId(1), turn_stamp).unwrap();
+        index.append(EventId(2), step_stamp).unwrap();
+        let rows = [
+            Event {
+                id: EventId(1),
+                cause: None,
+                kind: EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                    active: SeatId(0),
+                    number: 1,
+                }),
+            },
+            Event {
+                id: EventId(2),
+                cause: Some(EventId(1)),
+                kind: EventKind::Scheduler(SchedulerEvent::StepBegan {
+                    active: SeatId(0),
+                    step: Step::Upkeep,
+                }),
+            },
+        ];
+        index.validate_journal(&rows, 1).unwrap();
+        assert!(index.validate_journal(&rows, 2).is_err());
+        let bad_rows = [rows[1].clone()];
+        assert!(index.validate_journal(&bad_rows, 1).is_err());
+        let dup_rows = [rows[0].clone(), rows[0].clone()];
+        assert!(index.validate_journal(&dup_rows, 0).is_err());
     }
 }

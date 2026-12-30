@@ -16,6 +16,7 @@ mod c8_turn_results;
 mod c9_reveal_partition;
 pub mod canonical_wire;
 pub mod capability_closure;
+#[cfg(any(feature = "python", test))]
 mod cast_locked_quantity;
 #[cfg(feature = "python")]
 mod cast_origin_conditions;
@@ -193,18 +194,22 @@ mod ultimatum_search;
 mod ward_waterbend;
 #[rustfmt::skip]
 pub mod generated_decoders;
+#[cfg(any(feature = "python", test))]
 mod activation_restriction_text;
 mod affected_player_damage_multiplier;
 mod announced_creature_sacrifice;
+#[cfg(any(feature = "python", test))]
 mod cast_amass;
 mod cast_spell_color_counters;
 mod coin_stack_control;
 mod combat_cast_window;
 mod command_storm_grant;
 pub mod committed_damage_riders;
+#[cfg(feature = "python")]
 mod control_layer;
 mod convoked_connive;
 mod counter_power_tax;
+#[cfg(any(feature = "python", test))]
 mod delayed_death_returns;
 #[cfg(any(feature = "python", test))]
 mod event_player_draw_templates;
@@ -227,6 +232,7 @@ pub mod layer_order;
 mod legendary_play_draw_life;
 pub mod linked_emblem_play;
 pub mod locked_effects;
+#[cfg(any(feature = "python", test))]
 mod main_phase_attack_untap;
 pub mod mana_search;
 pub mod mana_solver;
@@ -244,8 +250,10 @@ mod opponents_attacked;
 pub mod ordered_mana;
 mod own_combat_free_cast;
 mod own_turn_life_loss_replacement;
+#[cfg(any(feature = "python", test))]
 mod owned_graveyard_land_arrivals;
 mod owner_bottom_batch;
+#[cfg(any(feature = "python", test))]
 mod paired_counter_sets;
 pub mod paired_kicker;
 mod plot_cost_reduction;
@@ -267,9 +275,13 @@ mod revealed_land_or_draw;
 mod ring_legendary_color_search;
 mod sacrifice_lesser_return;
 mod sacrifice_source_power;
+#[cfg(any(feature = "python", test))]
 mod selected_draw_life_rules;
+#[cfg(any(feature = "python", test))]
 mod small_cardinal;
+#[cfg(any(feature = "python", test))]
 mod source_attack_power_stats;
+#[cfg(any(feature = "python", test))]
 mod source_counter_cast;
 #[cfg(feature = "python")]
 mod source_counter_damage_quantity;
@@ -288,9 +300,11 @@ mod target_player_sequences;
 #[cfg(feature = "python")]
 mod terminal_spell_move;
 mod time_travel;
+#[cfg(any(feature = "python", test))]
 mod treasure_cast_results;
 pub mod triggered_mana_variants;
 mod turn_retained_color;
+#[cfg(any(feature = "python", test))]
 mod type_cast_grant;
 
 #[cfg(feature = "python")]

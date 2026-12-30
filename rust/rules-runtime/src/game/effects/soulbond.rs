@@ -5,7 +5,7 @@ use crate::game::artifacts::Catalog;
 use crate::game::events::{self, EventId};
 use crate::game::layers::{self, CharacteristicRead};
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{ObjectRef, SeatId, State};
+use crate::game::state::{ControlHistoryMode, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,16 @@ impl SoulbondRequest {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<Option<Self>, Error> {
+        if !entry.targets_checked {
+            return Err(invalid_state(
+                "soulbond has not passed resolution preflight",
+            ));
+        }
+        if state.rules_profile().state_modes().control_history != ControlHistoryMode::Continuity {
+            return Err(invalid_state(
+                "soulbond requires current continuity rules",
+            ));
+        }
         let entered = events::bound_soulbond_entry(state, entry)
             .map_err(|error| effect_error(entry, error))?;
         let cause = entry
@@ -41,6 +51,12 @@ impl SoulbondRequest {
         let read = CharacteristicRead::new(state, catalog);
         let mut candidates = layers::soulbond_candidates(&read, source, controller, entered)?;
         candidates.sort_unstable();
+        candidates.dedup();
+        if candidates.iter().any(|candidate| candidate.id == source.id) {
+            return Err(invalid_state(
+                "soulbond cannot offer its source as its own partner",
+            ));
+        }
         Ok((!candidates.is_empty()).then_some(Self {
             controller,
             cause,
@@ -125,4 +141,63 @@ impl SoulbondRequest {
             .map_err(|error| effect_error(entry, error))?;
         Ok(true)
     }
+}
+
+/// Fail-closed check that `candidate` is still an eligible, unpaired creature
+/// controlled by `controller` that can legally pair with `source` (CR 702.95a).
+#[allow(dead_code)]
+pub(crate) fn candidate_still_unpaired(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    controller: SeatId,
+    candidate: ObjectRef,
+) -> Result<bool, Error> {
+    if state.rules_profile().state_modes().control_history != ControlHistoryMode::Continuity {
+        return Err(invalid_state(
+            "soulbond unpaired check requires continuity rules",
+        ));
+    }
+    if source.id == candidate.id {
+        return Ok(false);
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    Ok(!layers::soulbond_candidates(&read, source, controller, Some(candidate))?.is_empty())
+}
+
+/// Fail-closed continuity verification for an already-formed `SoulbondPair`.
+/// Returns `Err` if continuity rules are inactive or a member lacks its
+/// recorded `SourceContinuityHistory`; returns `Ok(false)` if control, zone,
+/// phasing, or controller survival broke the pairing (CR 702.95e).
+#[allow(dead_code)]
+pub(crate) fn pair_still_continuous(
+    state: &State,
+    pair: &layers::SoulbondPair,
+) -> Result<bool, Error> {
+    if state.rules_profile().state_modes().control_history != ControlHistoryMode::Continuity {
+        return Err(invalid_state(
+            "soulbond continuity check requires continuity rules",
+        ));
+    }
+    if !state.player(pair.controller)?.in_game {
+        return Ok(false);
+    }
+    for member in pair.members() {
+        let Ok(card) = state.object(member.object) else {
+            return Ok(false);
+        };
+        if card.zone != Zone::Battlefield
+            || card.phased_out
+            || card.controller != pair.controller
+        {
+            return Ok(false);
+        }
+        let history = card.source_continuity.ok_or_else(|| {
+            invalid_state("retained soulbond member lacks continuity history")
+        })?;
+        if !history.control_continues(member.history) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

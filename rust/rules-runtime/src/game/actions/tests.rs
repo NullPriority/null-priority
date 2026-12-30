@@ -1186,3 +1186,747 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
     );
     assert!(game.state.object(own).unwrap().attachments.contains(&axe));
 }
+
+fn v6_card(
+    id: &str,
+    name: &str,
+    kind: CardType,
+    color: ManaColor,
+    mana_cost: Option<ManaCost>,
+) -> CardDefinition {
+    let mut def = card(id, name, kind, color);
+    def.mana_cost = mana_cost;
+    def
+}
+
+fn v6_game(definitions: Vec<CardDefinition>, cards: Vec<FixtureCard>) -> Game {
+    use crate::game::artifacts::fixture_catalog_v6;
+
+    let catalog = fixture_catalog_v6(definitions).unwrap();
+    Game::from_checked_fixture(
+        Arc::new(catalog),
+        Fixture {
+            game_id: "native-actions-v6".into(),
+            seed: 950,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .to_vec(),
+            cards,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn escape_slot_emits_only_with_enough_other_graveyard_cards() {
+    use crate::game::artifacts::cast_permissions::CastPermission;
+    use crate::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
+
+    const ESCAPE_CARD: &str = "40000000-0000-0000-0000-000000000001";
+    const FODDER: &str = "40000000-0000-0000-0000-000000000002";
+
+    let escape_mana = ManaCost {
+        generic: 1,
+        colored: [0, 0, 0, 1, 0, 0],
+    };
+    let mut escaper = v6_card(
+        ESCAPE_CARD,
+        "Escape Test Sorcery",
+        CardType::Sorcery,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    escaper.abilities[0].instructions = vec![Operation::GainLife { amount: 2 }];
+    escaper.abilities.push(AbilityDefinition {
+        id: format!("{ESCAPE_CARD}:escape"),
+        kind: AbilityKind::CastPermission {
+            permission: CastPermission::Escape {
+                mana: escape_mana,
+                exile_other_count: 2,
+            },
+        },
+        targets: Vec::new(),
+        instructions: Vec::new(),
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
+    });
+    let fodder = v6_card(
+        FODDER,
+        "Graveyard Fodder",
+        CardType::Creature,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 1,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    let mountain = card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red);
+
+    // Check SelectedCost helper directly matches Escape semantics.
+    let term = SelectedCost {
+        operation: SelectedOperation::Exile,
+        access: PayerAccess::OwnGraveyard,
+        source_relation: SourceRelation::Another,
+        count: 2,
+        predicate: None,
+    };
+    assert!(term.is_escape_graveyard_exile());
+
+    // Only 1 other card in graveyard: Escape offer must NOT be emitted.
+    let short_game = v6_game(
+        vec![escaper.clone(), fodder.clone(), mountain.clone()],
+        vec![
+            fixture_card(ESCAPE_CARD, A, Zone::Graveyard),
+            fixture_card(FODDER, A, Zone::Graveyard),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+        ],
+    );
+    assert!(
+        !decision(&short_game, A)
+            .offers
+            .iter()
+            .any(|offer| offered_cast_route(offer) == Some(OfferedCastRoute::Escape))
+    );
+
+    // 2 other physical cards in graveyard: Escape offer IS emitted.
+    let full_game = v6_game(
+        vec![escaper, fodder, mountain],
+        vec![
+            fixture_card(ESCAPE_CARD, A, Zone::Graveyard),
+            fixture_card(FODDER, A, Zone::Graveyard),
+            fixture_card(FODDER, A, Zone::Graveyard),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+        ],
+    );
+    assert!(
+        decision(&full_game, A)
+            .offers
+            .iter()
+            .any(|offer| offered_cast_route(offer) == Some(OfferedCastRoute::Escape))
+    );
+}
+
+#[test]
+fn mana_spend_rule_and_snow_tiers_enforce_exact_intersections() {
+    use super::resources::{
+        Funds, ManaSpendRule, SpendContext, card_type_bit, mana_color_bit, zone_bit,
+    };
+    use crate::game::artifacts::ManaSpendRestriction;
+
+    // Total pool: 2G unrestricted (1 snow, 1 non-snow), 1G creature-only snow.
+    let total = [0, 0, 0, 0, 3, 0];
+    let restricted = [0, 0, 0, 0, 1, 0];
+    let snow_unrestricted = [0, 0, 0, 0, 1, 0];
+    let snow_restricted = [0, 0, 0, 0, 1, 0];
+    let funds =
+        Funds::from_pool_with_snow(total, restricted, snow_unrestricted, snow_restricted).unwrap();
+    assert_eq!(funds.snow_total(), [0, 0, 0, 0, 2, 0]);
+
+    // Over-attribution must fail closed.
+    assert!(Funds::from_pool_with_snow([0, 0, 0, 0, 1, 0], [0; 6], [0, 0, 0, 0, 2, 0], [0; 6]).is_err());
+
+    let green_creature_from_hand = SpendScope::Context(SpendContext::spell(
+        [CardType::Creature],
+        [ManaColor::Green],
+        Zone::Hand,
+        true,
+    ));
+    let blue_instant_from_graveyard = SpendScope::Context(SpendContext::spell(
+        [CardType::Instant],
+        [ManaColor::Blue],
+        Zone::Graveyard,
+        false,
+    ));
+
+    assert!(green_creature_from_hand.permits_rule(ManaSpendRule::CreatureSpellOnly));
+    assert!(
+        green_creature_from_hand.permits_rule(ManaSpendRule::SpellTypesAny(card_type_bit(
+            CardType::Creature
+        )))
+    );
+    assert!(
+        green_creature_from_hand.permits_rule(ManaSpendRule::SpellColorsAny(mana_color_bit(
+            ManaColor::Green
+        )))
+    );
+    assert!(
+        green_creature_from_hand.permits_rule(ManaSpendRule::CastFromZonesAny(zone_bit(Zone::Hand)))
+    );
+    assert!(green_creature_from_hand.permits_rule(ManaSpendRule::SnowOnly));
+    assert!(!green_creature_from_hand.permits_rule(ManaSpendRule::ActivatedAbilityOnly));
+
+    assert!(!blue_instant_from_graveyard.permits_rule(ManaSpendRule::CreatureSpellOnly));
+    assert!(!blue_instant_from_graveyard.permits_rule(ManaSpendRule::SnowOnly));
+    assert_eq!(
+        funds.spendable_for_rule(
+            blue_instant_from_graveyard,
+            ManaSpendRule::CreatureSpellOnly,
+            [0; 6],
+        ),
+        Some([0; 6])
+    );
+    assert_eq!(
+        funds.spendable(green_creature_from_hand, [0; 6]),
+        Some([0, 0, 0, 0, 2, 0])
+    );
+    assert_eq!(
+        funds.restricted_range(green_creature_from_hand, ManaColor::Green.index(), 2),
+        Some((1, 1))
+    );
+    let spent = funds
+        .allocate(
+            green_creature_from_hand,
+            [0, 0, 0, 0, 2, 0],
+            [0; 6],
+            [None; 6],
+        )
+        .unwrap();
+    assert_eq!(spent.total, [0, 0, 0, 0, 2, 0]);
+    assert_eq!(spent.creature_only, [0, 0, 0, 0, 1, 0]);
+
+    // Paying 1G unrestricted consumes non-snow before snow so snow stays preserved.
+    let after = funds
+        .after_lots(Some(ManaColor::Green), [( [0; 6], Option::<ManaSpendRestriction>::None, false )])
+        .unwrap();
+    assert_eq!(after.snow_total(), [0, 0, 0, 0, 2, 0]);
+}
+
+#[test]
+fn payment_window_for_player_respects_schema_version_for_restricted_mana() {
+    use crate::game::artifacts::{ManaSpendRestriction, fixture_catalog_v6};
+
+    let mut green_spell = v6_card(
+        "40000000-0000-0000-0000-000000000003",
+        "Green Spell",
+        CardType::Instant,
+        ManaColor::Green,
+        Some(ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 0, 1, 0],
+        }),
+    );
+    green_spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    let green_forest = card(FOREST, "Forest", CardType::Land, ManaColor::Green);
+    let v3_catalog = fixture_catalog(vec![green_spell.clone(), green_forest.clone()]).unwrap();
+    let v6_catalog = fixture_catalog_v6(vec![green_spell, green_forest]).unwrap();
+    let mut state = State::from_fixture(
+        &v6_catalog,
+        Fixture {
+            game_id: "payment-window-for-player".into(),
+            seed: 951,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .map(|seat| FixturePlayer {
+                    label: format!("P{}", seat.0),
+                    life: 40,
+                })
+                .to_vec(),
+            cards: vec![fixture_card(FOREST, A, Zone::Battlefield)],
+        },
+    )
+    .unwrap();
+    let source = state.card(state.objects_in(A, Zone::Battlefield)[0]).unwrap().reference();
+    let green = [0, 0, 0, 0, 1, 0];
+    state
+        .commit_mana_production(
+            A,
+            Some(source),
+            &[crate::game::state::ManaSourceLot {
+                source,
+                bundle: green,
+                snow: false,
+                production_event: None,
+                restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+                reversible: None,
+            }],
+        )
+        .unwrap();
+    let price = Price::new(
+        &ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 0, 1, 0],
+        },
+        0,
+    );
+    let player = state.player(A).unwrap();
+    let v3_window =
+        PaymentWindow::for_player(&state, player, &v3_catalog, SpendScope::Other, price, &[], None, false)
+            .unwrap();
+    let v6_other =
+        PaymentWindow::for_player(&state, player, &v6_catalog, SpendScope::Other, price, &[], None, false)
+            .unwrap();
+    let v6_creature = PaymentWindow::for_player(
+        &state,
+        player,
+        &v6_catalog,
+        SpendScope::CreatureSpell,
+        price,
+        &[],
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(v3_window.payable());
+    assert!(!v6_other.payable());
+    assert!(v6_creature.payable());
+}
+
+#[test]
+fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
+    use crate::game::artifacts::activation_requirements::SourceCounterCost;
+    use crate::game::artifacts::CounterKind;
+
+    const WALKER: &str = "40000000-0000-0000-0000-000000000004";
+    let mut walker = v6_card(
+        WALKER,
+        "Test Planeswalker",
+        CardType::Planeswalker,
+        ManaColor::Blue,
+        Some(ManaCost {
+            generic: 2,
+            colored: [0, 1, 0, 0, 0, 0],
+        }),
+    );
+    walker.abilities.push(AbilityDefinition {
+        id: format!("{WALKER}:plus_one"),
+        kind: AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Sorcery,
+                cost: ActivationCost {
+                    mana: fixed_cost(0),
+                    tap_source: false,
+                    sacrifice_source: false,
+                    life_payment: 0,
+                    loyalty_delta: Some(1),
+                    crew_power: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: crate::game::artifacts::ActivationRequirements {
+                    source_counter: Some(SourceCounterCost {
+                        counter: CounterKind::Loyalty,
+                        amount: 1,
+                    }),
+                    ..Default::default()
+                },
+            },
+        },
+        targets: Vec::new(),
+        instructions: vec![Operation::GainLife { amount: 1 }],
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
+    });
+    walker.abilities.push(AbilityDefinition {
+        id: format!("{WALKER}:minus_two"),
+        kind: AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Sorcery,
+                cost: ActivationCost {
+                    mana: fixed_cost(0),
+                    tap_source: false,
+                    sacrifice_source: false,
+                    life_payment: 0,
+                    loyalty_delta: Some(-2),
+                    crew_power: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: crate::game::artifacts::ActivationRequirements {
+                    source_counter: Some(SourceCounterCost {
+                        counter: CounterKind::Loyalty,
+                        amount: 2,
+                    }),
+                    ..Default::default()
+                },
+            },
+        },
+        targets: Vec::new(),
+        instructions: vec![Operation::Draw { amount: 1 }],
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
+    });
+
+    let catalog = Arc::new(
+        crate::game::artifacts::fixture_catalog_v6(vec![
+            walker,
+            card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+        ])
+        .unwrap(),
+    );
+    let mut state = State::from_fixture(
+        &catalog,
+        Fixture {
+            game_id: "native-actions-v6".into(),
+            seed: 950,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .to_vec(),
+            cards: vec![
+                fixture_card(WALKER, A, Zone::Battlefield),
+                fixture_card(FOREST, A, Zone::Library),
+            ],
+        },
+    )
+    .unwrap();
+    let walker_ref = state
+        .cards()
+        .find(|card| card.definition == WALKER)
+        .unwrap()
+        .reference();
+    state.add_counters(walker_ref, "loyalty", 3).unwrap();
+    let mut game =
+        Game::initialize(catalog, state, crate::game::scheduler::initialize_fixture).unwrap();
+
+    // Both loyalty abilities offered during A's empty main phase.
+    let offers_before: Vec<_> = decision(&game, A)
+        .offers
+        .into_iter()
+        .filter(|offer| matches!(offer.action, Action::Activate { source, .. } if source == walker_ref))
+        .collect();
+    assert_eq!(offers_before.len(), 2);
+
+    // Activate one loyalty ability; both are suppressed for the rest of the turn (CR 606.3).
+    let plus_one = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Activate { source, ability } if *source == walker_ref && ability.ends_with(":plus_one")),
+        Vec::new(),
+    );
+    game.submit(&plus_one).unwrap();
+    assert!(
+        !decision(&game, A)
+            .offers
+            .iter()
+            .any(|offer| matches!(offer.action, Action::Activate { source, .. } if source == walker_ref))
+    );
+    pass(&mut game, A);
+    pass(&mut game, B);
+    assert!(
+        !decision(&game, A)
+            .offers
+            .iter()
+            .any(|offer| matches!(offer.action, Action::Activate { source, .. } if source == walker_ref))
+    );
+}
+
+#[test]
+fn crew_validator_enforces_cr_702_122_power_distinctness_control_and_summoning_sickness() {
+    use super::object_payment::validate_crew_tap;
+
+    const VEHICLE: &str = "40000000-0000-0000-0000-000000000005";
+    const PILOT: &str = "40000000-0000-0000-0000-000000000006";
+
+    let mut vehicle = v6_card(
+        VEHICLE,
+        "Test Vehicle",
+        CardType::Artifact,
+        ManaColor::Colorless,
+        Some(fixed_cost(2)),
+    );
+    vehicle.subtypes = vec!["vehicle".into()];
+    let mut pilot = v6_card(
+        PILOT,
+        "Test Pilot",
+        CardType::Creature,
+        ManaColor::White,
+        Some(ManaCost {
+            generic: 0,
+            colored: [1, 0, 0, 0, 0, 0],
+        }),
+    );
+    pilot.power = Some(2);
+    pilot.toughness = Some(2);
+    let mut game = v6_game(
+        vec![vehicle, pilot],
+        vec![
+            fixture_card(VEHICLE, A, Zone::Battlefield),
+            fixture_card(PILOT, A, Zone::Battlefield),
+            fixture_card(PILOT, A, Zone::Battlefield),
+            fixture_card(PILOT, B, Zone::Battlefield),
+        ],
+    );
+    let vehicle_ref = stable_object(&game, VEHICLE);
+    let a_pilots: Vec<_> = game
+        .state
+        .objects_in(A, Zone::Battlefield)
+        .iter()
+        .filter_map(|&id| game.state.card(id))
+        .filter(|card| card.definition == PILOT)
+        .map(Card::reference)
+        .collect();
+    let b_pilot = game
+        .state
+        .objects_in(B, Zone::Battlefield)
+        .iter()
+        .filter_map(|&id| game.state.card(id))
+        .find(|card| card.definition == PILOT)
+        .unwrap()
+        .reference();
+    // Simulate summoning sickness on A's pilots: Crew uses "tap", not {T} (CR 702.122a).
+    let frame = CharacteristicRead::new(&game.state, &game.catalog);
+    assert_eq!(
+        validate_crew_tap(&frame, A, vehicle_ref, 3, &a_pilots).unwrap(),
+        4
+    );
+    assert!(validate_crew_tap(&frame, A, vehicle_ref, 3, &a_pilots[..1]).is_err());
+    assert!(validate_crew_tap(&frame, A, vehicle_ref, 2, &[vehicle_ref]).is_err());
+    assert!(validate_crew_tap(&frame, A, vehicle_ref, 4, &[a_pilots[0], a_pilots[0]]).is_err());
+    assert!(validate_crew_tap(&frame, A, vehicle_ref, 2, &[b_pilot]).is_err());
+
+    game.state.set_tapped(a_pilots[0], true).unwrap();
+    let frame = CharacteristicRead::new(&game.state, &game.catalog);
+    assert!(validate_crew_tap(&frame, A, vehicle_ref, 2, &[a_pilots[0]]).is_err());
+}
+
+#[test]
+fn activation_life_payment_and_mana_self_damage_validation() {
+    use crate::game::artifacts::activation_requirements::{ActivationRequirements, AttachmentActivation};
+
+    let life_cost = ActivationCost {
+        mana: fixed_cost(0),
+        tap_source: false,
+        sacrifice_source: false,
+        life_payment: 2,
+        loyalty_delta: None,
+        crew_power: None,
+    };
+    assert!(life_cost.has_non_mana_payment());
+    assert!(life_cost.requires_v6());
+
+    let crew_cost = ActivationCost {
+        crew_power: Some(3),
+        ..life_cost
+    };
+    assert!(crew_cost.requires_v6());
+
+    let valid_damage = ActivationRequirements {
+        mana_self_damage: Some(1),
+        ..Default::default()
+    };
+    assert!(valid_damage.requires_v6());
+    assert!(valid_damage.validate().is_ok());
+
+    let zero_damage = ActivationRequirements {
+        mana_self_damage: Some(0),
+        ..Default::default()
+    };
+    assert!(zero_damage.validate().is_err());
+
+    let conflict = ActivationRequirements {
+        attachment: Some(AttachmentActivation::Equip),
+        mana_self_damage: Some(1),
+        ..Default::default()
+    };
+    assert!(conflict.validate().is_err());
+}
+
+#[test]
+fn target_count_up_to_and_distinct_controllers_grouped_targets() {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+
+    const GROUP_SPELL: &str = "40000000-0000-0000-0000-000000000007";
+    let mut spell = v6_card(
+        GROUP_SPELL,
+        "Distinct Up-To Spell",
+        CardType::Instant,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    spell.abilities[0].target_groups = vec![TargetGroup {
+        distinct_controllers: true,
+        ..TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::Creature,
+            TargetCount::up_to(2),
+        )
+    }];
+    spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    let mut game = v6_game(
+        vec![
+            spell,
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+            card(ISAMARU, "Isamaru, Hound of Konda", CardType::Creature, ManaColor::White),
+        ],
+        vec![
+            fixture_card(GROUP_SPELL, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(ISAMARU, A, Zone::Battlefield),
+            fixture_card(ISAMARU, A, Zone::Battlefield),
+            fixture_card(ISAMARU, B, Zone::Battlefield),
+        ],
+    );
+    let a_creatures: Vec<_> = game
+        .state
+        .objects_in(A, Zone::Battlefield)
+        .iter()
+        .filter_map(|&id| game.state.card(id))
+        .filter(|card| card.definition == ISAMARU)
+        .map(Card::reference)
+        .collect();
+    let b_creature = game
+        .state
+        .objects_in(B, Zone::Battlefield)
+        .iter()
+        .filter_map(|&id| game.state.card(id))
+        .find(|card| card.definition == ISAMARU)
+        .unwrap()
+        .reference();
+
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    // Reject two creatures with the same controller.
+    let same_controller = command(
+        &game,
+        A,
+        cast,
+        vec![choice(
+            "target_group_0",
+            a_creatures
+                .iter()
+                .map(|&object| ChoiceValue::Target {
+                    target: Target::Object { object },
+                })
+                .collect(),
+        )],
+    );
+    reject_unchanged(&mut game, &same_controller, ErrorCode::InvalidSelection);
+
+    // Accept two creatures with distinct controllers (A and B).
+    let distinct = command(
+        &game,
+        A,
+        cast,
+        vec![choice(
+            "target_group_0",
+            vec![
+                ChoiceValue::Target {
+                    target: Target::Object {
+                        object: a_creatures[0],
+                    },
+                },
+                ChoiceValue::Target {
+                    target: Target::Object { object: b_creature },
+                },
+            ],
+        )],
+    );
+    game.submit(&distinct).unwrap();
+}
+
+#[test]
+fn modal_spell_with_mode_count_greater_than_one_resolves_selected_modes() {
+    use crate::game::artifacts::cost::ModeId;
+    use crate::game::artifacts::ModeDefinition;
+
+    const MODAL_SPELL: &str = "40000000-0000-0000-0000-000000000008";
+    let mut modal = v6_card(
+        MODAL_SPELL,
+        "Dual Choice Charm",
+        CardType::Instant,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    modal.abilities[0].mode_count = Some(2);
+    modal.abilities[0].modes = vec![
+        ModeDefinition {
+            id: ModeId(0),
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            target_groups: Vec::new(),
+        },
+        ModeDefinition {
+            id: ModeId(1),
+            targets: Vec::new(),
+            instructions: vec![Operation::GainLife { amount: 3 }],
+            target_groups: Vec::new(),
+        },
+        ModeDefinition {
+            id: ModeId(2),
+            targets: vec![TargetRequirement::Player],
+            instructions: vec![Operation::Damage {
+                amount: 2,
+                target: 0,
+            }],
+            target_groups: Vec::new(),
+        },
+    ];
+    let mut game = v6_game(
+        vec![
+            modal,
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+            card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+        ],
+        vec![
+            fixture_card(MODAL_SPELL, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(FOREST, A, Zone::Library),
+        ],
+    );
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    // Choosing only 1 mode when mode_count == 2 fails closed.
+    let too_few = command(
+        &game,
+        A,
+        cast,
+        vec![choice(
+            "mode",
+            vec![ChoiceValue::Option {
+                id: "mode_0".into(),
+            }],
+        )],
+    );
+    reject_unchanged(&mut game, &too_few, ErrorCode::InvalidSelection);
+
+    // Choose modes 0 (Draw 1) and 1 (Gain 3 life); mode 2 (Damage 2) must not run.
+    let both = command(
+        &game,
+        A,
+        cast,
+        vec![choice(
+            "mode",
+            vec![
+                ChoiceValue::Option {
+                    id: "mode_0".into(),
+                },
+                ChoiceValue::Option {
+                    id: "mode_1".into(),
+                },
+            ],
+        )],
+    );
+    game.submit(&both).unwrap();
+    pass(&mut game, A);
+    pass(&mut game, B);
+    assert_eq!(game.state.objects_in(A, Zone::Hand).len(), 1);
+    assert_eq!(game.state.player(A).unwrap().life, 43);
+    assert_eq!(game.state.player(B).unwrap().life, 40);
+}

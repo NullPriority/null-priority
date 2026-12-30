@@ -1,5 +1,6 @@
 //! Bounded strategic replies over current, explicitly issued V5 domains.
 
+use super::super::artifacts::instruction::{PublicZoneSelection, RecipientRef};
 use super::super::artifacts::library::LibraryInstruction;
 use super::super::artifacts::private_selection::{
     HandSelection, LandPlacement, LandSearch, LibrarySelection,
@@ -37,19 +38,23 @@ pub(super) fn selection(
         {
             return Some(None);
         }
-        let ordered = matches!(
-            advice.operand,
+        let ordered = match advice.operand {
             PrivateOperand::Library(
                 LibrarySelection::OrderTop { .. }
                     | LibrarySelection::TopToHand { look: 3 }
                     | LibrarySelection::SearchLand {
-                        search: LandSearch {
-                            placement: LandPlacement::FirstTappedSecondToHand,
-                            ..
-                        },
-                    }
-            )
-        );
+                        search:
+                            LandSearch {
+                                placement: LandPlacement::FirstTappedSecondToHand,
+                                ..
+                            },
+                    },
+            ) => true,
+            PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { count }) => {
+                advice.options.len().min(usize::from(count)) > 1
+            }
+            _ => false,
+        };
         if advice.ordered != ordered {
             return Some(None);
         }
@@ -64,14 +69,14 @@ pub(super) fn selection(
         let [slot] = offer.choices.as_slice() else {
             return Some(None);
         };
-        let selected = match advice.kind {
+        let selected = match &advice.kind {
             ZoneChoiceKind::EntryColor { .. } if slot.id == "entry_color" => {
                 entry_color(view, seat, slot)
             }
             ZoneChoiceKind::EntryPayLife { .. } if slot.id == "entry_life" => {
                 // Paying requires a supported immediate benefit. A normal tapped
                 // entry preserves life when the current scope cannot establish one.
-                super::option(slot, "enter_tapped")
+                super::option(slot, "enter_tapped").or_else(|| super::forced_value(slot))
             }
             _ => None,
         };
@@ -88,16 +93,10 @@ pub(super) fn selection(
     {
         return Some(optional_effect(view, seat, offer, slot));
     }
-    offer
-        .choices
-        .iter()
-        .any(|slot| {
-            matches!(
-                slot.id.as_str(),
-                "entry_color" | "entry_life" | "selection_cards"
-            )
-        })
-        .then_some(None)
+    // Unannotated `entry_color`, `entry_life`, and `selection_cards` (such as
+    // controlled attachment sets or revealed Aura entries) fall through to
+    // `Policy::selection` rather than stalling on a missing advice record.
+    None
 }
 
 fn optional_effect(
@@ -127,6 +126,54 @@ fn optional_effect(
                 instruction: LibraryInstruction::Shuffle,
             },
         ] => false,
+        [
+            Operation::DrawFor {
+                amount,
+                recipient: RecipientRef::Controller,
+            },
+        ] => *amount > 0 && (*amount as usize) < player.library_count,
+        [Operation::DrawEachPlayer { amount }] => {
+            *amount > 0 && player.hand_count <= 3 && (*amount as usize) < player.library_count
+        }
+        [Operation::AdditionalLandPlay] => {
+            view.turn.active == seat && super::land_count(&player.hand) > 0
+        }
+        [Operation::AddOneMana]
+        | [Operation::UntapSource]
+        | [Operation::ReanimateSourceTapped]
+        | [Operation::CreateTokenAttackThisCombat { .. }]
+        | [Operation::CreateTokenThenAttachSource { .. }]
+        | [Operation::CreateTokenFightOpponents { .. }] => true,
+        [
+            Operation::CreateToken {
+                count,
+                recipient: None | Some(RecipientRef::Controller),
+                ..
+            },
+        ] => *count > 0,
+        [Operation::MovePublicZoneSet { selection }] => match selection {
+            PublicZoneSelection::OpponentsGraveyardsToExile => view
+                .players
+                .iter()
+                .any(|other| other.seat != seat && !other.eliminated && !other.graveyard.is_empty()),
+            PublicZoneSelection::BattlefieldCreaturesToHand => {
+                let creature_total = |cards: &[super::super::view::CardView]| -> i32 {
+                    cards
+                        .iter()
+                        .filter(|card| card.card_types.contains(&CardType::Creature))
+                        .map(super::priority::card_value)
+                        .sum()
+                };
+                let own = creature_total(&player.battlefield);
+                let enemies: i32 = view
+                    .players
+                    .iter()
+                    .filter(|other| other.seat != seat && !other.eliminated)
+                    .map(|other| creature_total(&other.battlefield))
+                    .sum();
+                enemies > own
+            }
+        },
         [
             Operation::Draw { amount },
             Operation::SelectFromHand {
@@ -180,7 +227,7 @@ pub(super) fn singleton(slot: &ChoiceSlot, choice: ChoiceValue) -> Option<Select
     })
 }
 
-fn entry_color(view: &Observation, seat: SeatId, slot: &ChoiceSlot) -> Option<ChoiceValue> {
+pub(super) fn entry_color(view: &Observation, seat: SeatId, slot: &ChoiceSlot) -> Option<ChoiceValue> {
     let player = view.player(seat)?;
     slot.options
         .iter()

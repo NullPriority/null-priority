@@ -1,11 +1,14 @@
 use super::departed_turns::{self, TurnDeparture};
 use super::turn_agenda::{
-    BoundarySkipEntry, OptionalUntapPlan, OptionalUntapSource, SkippableBoundary, TurnAgenda,
-    TurnBoundary, TurnEntry, TurnEntryId, TurnGrantSource, TurnSkipResumeKind,
-    validate_boundary_skip_entry, validate_optional_untap_entries,
+    BoundarySkipEntry, DelayedCleanupKind, OptionalUntapPlan, OptionalUntapSource,
+    ScheduledEndCleanupQueue, SkippableBoundary, TurnAgenda, TurnBoundary, TurnEntry, TurnEntryId,
+    TurnGrantSource, TurnSkipResumeKind, validate_boundary_skip_entry,
+    validate_optional_untap_entries,
 };
 use super::{Direction, SchedulerEvent, StackEntry, Step, TurnState, invalid_state, live, stack};
-use crate::game::artifacts::{Catalog, InstructionPath};
+use crate::game::artifacts::cast_permissions::{CastMethod, CastPermission};
+use crate::game::artifacts::instruction::TokenCleanup;
+use crate::game::artifacts::{Catalog, CounterKind, InstructionPath};
 use crate::game::effects;
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::state::{ObjectRef, Player, SeatId, State, Zone};
@@ -180,6 +183,9 @@ pub(crate) fn reverse_turn_order(
     path: &InstructionPath,
 ) -> Result<(), Error> {
     resolving_turn_source(state, entry, path)?;
+    // When an authored reversal effect is admitted, update
+    // `state.scheduler.turn.direction = agenda.direction()` atomically with
+    // the committed `SchedulerEvent::TurnOrderReversed` event.
     Err(Error::unsupported(
         "turn_order.reverse.effect",
         "scheduler",
@@ -696,4 +702,308 @@ pub fn apply_optional_untap_plan(
     plan.validate(actor, step_occurrence(state))?;
     validate_optional_untap_sources(state, actor, &plan.decisions)?;
     Ok(plan.filter_untapping(candidates))
+}
+
+/// CR 702.62a: Return `(object, time_counters)` for every live exiled card
+/// owned by `active` carrying a Suspend designation and at least one time
+/// counter, in deterministic exile zone order.
+pub(crate) fn suspend_upkeep_candidates(state: &State, active: SeatId) -> Vec<(ObjectRef, u32)> {
+    if !live(state, active) {
+        return Vec::new();
+    }
+    state
+        .objects_in(active, Zone::Exile)
+        .iter()
+        .filter_map(|&id| {
+            let object = state.card(id)?.reference();
+            if !state.has_live_suspended(active, object) {
+                return None;
+            }
+            let count = state.counter_kind_count(object, CounterKind::Time).ok()?;
+            (count > 0).then_some((object, count))
+        })
+        .collect()
+}
+
+/// Return live exiled cards owned by `active` currently carrying a Warp
+/// designation whose play permission expires at cleanup.
+pub(crate) fn warp_cleanup_candidates(state: &State, active: SeatId) -> Vec<ObjectRef> {
+    if !live(state, active) {
+        return Vec::new();
+    }
+    state
+        .objects_in(active, Zone::Exile)
+        .iter()
+        .filter_map(|&id| {
+            let object = state.card(id)?.reference();
+            state.has_live_warped(active, object).then_some(object)
+        })
+        .collect()
+}
+
+/// Exact mapping from `TokenCleanup` to the turn agenda's delayed cleanup queue.
+pub(crate) const fn delayed_cleanup_for_token(cleanup: TokenCleanup) -> DelayedCleanupKind {
+    match cleanup {
+        TokenCleanup::SacrificeAtEndStep => DelayedCleanupKind::TokenSacrificeAtEndStep,
+        TokenCleanup::ExileAtEndStep => DelayedCleanupKind::TokenExileAtEndStep,
+        TokenCleanup::ExileAtEndOfCombat => DelayedCleanupKind::TokenExileAtEndOfCombat,
+        TokenCleanup::SacrificeAtEndOfCombat => DelayedCleanupKind::TokenSacrificeAtEndOfCombat,
+    }
+}
+
+/// Exact mapping from Dash / Blitz / Warp printed cast permissions to their
+/// delayed end-step cleanup action.
+pub(crate) const fn delayed_cleanup_for_cast_permission(
+    permission: &CastPermission,
+) -> Option<DelayedCleanupKind> {
+    match permission {
+        CastPermission::Dash { .. } => Some(DelayedCleanupKind::DashReturnToHand),
+        CastPermission::Blitz { .. } => Some(DelayedCleanupKind::BlitzSacrifice),
+        CastPermission::Warp { .. } => Some(DelayedCleanupKind::WarpExile),
+        _ => None,
+    }
+}
+
+/// Exact mapping from a sealed `CastMethod` to its delayed end-step cleanup action.
+pub(crate) const fn delayed_cleanup_for_cast_method(
+    method: CastMethod,
+) -> Option<DelayedCleanupKind> {
+    match method {
+        CastMethod::Warp => Some(DelayedCleanupKind::WarpExile),
+        _ => None,
+    }
+}
+
+/// Retire all scheduled Dash/Blitz/Warp/token-cleanup entries owned by an
+/// eliminated seat so multiplayer eliminations leave no dangling grants.
+pub(crate) fn retire_scheduled_cleanups_on_elimination(
+    queue: &mut ScheduledEndCleanupQueue,
+    owner: SeatId,
+) -> Vec<u64> {
+    queue.retire_owner(owner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_with_tokens,
+    };
+    use crate::game::state::{Fixture, FixturePlayer, GameConfig};
+
+    fn dummy_card(id: &str) -> CardDefinition {
+        let pin = "1".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: "Dummy".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: vec![],
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn players_state(count: usize) -> State {
+        let catalog = fixture_catalog_with_tokens(
+            vec![dummy_card("30000000-0000-0000-0000-000000000001")],
+            vec![],
+        )
+        .unwrap();
+        let players = (0..count)
+            .map(|i| FixturePlayer {
+                label: format!("P{i}"),
+                life: 40,
+            })
+            .collect();
+        State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "turn-order-test".into(),
+                seed: 2,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players,
+                cards: vec![],
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn turn_reversal_and_apnap_order_for_two_and_four_players() {
+        let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+
+        let two = players_state(2);
+        assert_eq!(
+            directed_roster(two.players(), a, false, Direction::Forward, |p| p.in_game),
+            vec![b, a]
+        );
+        assert_eq!(
+            directed_roster(two.players(), a, false, Direction::Reverse, |p| p.in_game),
+            vec![b, a]
+        );
+        assert_eq!(
+            directed_roster(two.players(), a, true, Direction::Reverse, |p| p.in_game),
+            vec![a, b]
+        );
+
+        let mut four = players_state(4);
+        assert_eq!(
+            directed_roster(four.players(), a, false, Direction::Forward, |p| p.in_game),
+            vec![b, c, d, a]
+        );
+        assert_eq!(
+            directed_roster(four.players(), a, false, Direction::Reverse, |p| p.in_game),
+            vec![d, c, b, a]
+        );
+        assert_eq!(
+            directed_roster(four.players(), b, true, Direction::Forward, |p| p.in_game),
+            vec![b, c, d, a]
+        );
+        assert_eq!(
+            directed_roster(four.players(), b, true, Direction::Reverse, |p| p.in_game),
+            vec![b, a, d, c]
+        );
+
+        four.eliminate_many(&[d]).unwrap();
+        assert_eq!(
+            directed_roster(four.players(), a, false, Direction::Reverse, |p| p.in_game),
+            vec![c, b, a]
+        );
+    }
+
+    #[test]
+    fn step_skip_resolution_and_resume_classification() {
+        let [a, b] = [SeatId(0), SeatId(1)];
+        assert_eq!(
+            classify_skip_resume(SkippableBoundary::NextTurn),
+            TurnSkipResumeKind::TurnStartSkip
+        );
+        for boundary in [
+            SkippableBoundary::UntapStep,
+            SkippableBoundary::UpkeepStep,
+            SkippableBoundary::DrawStep,
+            SkippableBoundary::CombatPhase,
+        ] {
+            assert_eq!(
+                classify_skip_resume(boundary),
+                TurnSkipResumeKind::TurnBoundarySkip
+            );
+        }
+
+        let draw_skip = BoundarySkipEntry {
+            id: 1,
+            player: a,
+            boundary: SkippableBoundary::DrawStep,
+            remaining: 1,
+            source: None,
+        };
+        let combat_skip = BoundarySkipEntry {
+            id: 2,
+            player: a,
+            boundary: SkippableBoundary::CombatPhase,
+            remaining: 1,
+            source: None,
+        };
+        let other_player = BoundarySkipEntry {
+            id: 3,
+            player: b,
+            boundary: SkippableBoundary::DrawStep,
+            remaining: 1,
+            source: None,
+        };
+        assert_eq!(
+            resolve_step_skip(Step::Draw, &[draw_skip.clone(), other_player], a).unwrap(),
+            Some(Step::PrecombatMain)
+        );
+        assert_eq!(
+            resolve_step_skip(Step::Upkeep, &[draw_skip.clone()], a).unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve_step_skip(Step::BeginningCombat, &[combat_skip], a).unwrap(),
+            Some(Step::PostcombatMain)
+        );
+        let competing = BoundarySkipEntry {
+            id: 4,
+            ..draw_skip.clone()
+        };
+        assert!(resolve_step_skip(Step::Draw, &[draw_skip.clone(), competing], a).is_err());
+        let dup_id = BoundarySkipEntry {
+            player: b,
+            ..draw_skip.clone()
+        };
+        assert!(resolve_step_skip(Step::Draw, &[draw_skip, dup_id], a).is_err());
+    }
+
+    #[test]
+    fn token_and_cast_permission_cleanup_mappings_are_exact() {
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        assert_eq!(
+            delayed_cleanup_for_token(TokenCleanup::SacrificeAtEndStep),
+            DelayedCleanupKind::TokenSacrificeAtEndStep
+        );
+        assert_eq!(
+            delayed_cleanup_for_token(TokenCleanup::ExileAtEndStep),
+            DelayedCleanupKind::TokenExileAtEndStep
+        );
+        assert_eq!(
+            delayed_cleanup_for_token(TokenCleanup::ExileAtEndOfCombat),
+            DelayedCleanupKind::TokenExileAtEndOfCombat
+        );
+        assert_eq!(
+            delayed_cleanup_for_token(TokenCleanup::SacrificeAtEndOfCombat),
+            DelayedCleanupKind::TokenSacrificeAtEndOfCombat
+        );
+        assert_eq!(
+            delayed_cleanup_for_cast_permission(&CastPermission::Dash { mana: zero }),
+            Some(DelayedCleanupKind::DashReturnToHand)
+        );
+        assert_eq!(
+            delayed_cleanup_for_cast_permission(&CastPermission::Blitz { mana: zero }),
+            Some(DelayedCleanupKind::BlitzSacrifice)
+        );
+        assert_eq!(
+            delayed_cleanup_for_cast_permission(&CastPermission::Warp { mana: zero }),
+            Some(DelayedCleanupKind::WarpExile)
+        );
+        assert_eq!(
+            delayed_cleanup_for_cast_permission(&CastPermission::Rebound),
+            None
+        );
+        assert_eq!(
+            delayed_cleanup_for_cast_method(CastMethod::Warp),
+            Some(DelayedCleanupKind::WarpExile)
+        );
+        assert_eq!(delayed_cleanup_for_cast_method(CastMethod::Printed), None);
+    }
 }

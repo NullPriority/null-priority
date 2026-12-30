@@ -1,6 +1,6 @@
 //! Shared public reductions at the requested layer boundary.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::facts::battlefield_card;
 use super::forms::{EarlyFacts, early_facts};
@@ -11,18 +11,49 @@ use super::{
 };
 use crate::game::artifacts::quantity::{
     ConditionSubject, EffectiveStat, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
-    QueryReduction,
+    QueryReduction, ZoneScope,
 };
-use crate::game::artifacts::{AbilityKind, CardType, Catalog};
+use crate::game::artifacts::{AbilityKind, CardType, Catalog, ManaColor, ObjectPredicate};
 use crate::game::attachments::current_object_attachment;
 use crate::game::events::{controller_created_token_this_turn, counter_name};
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
+/// Canonical five basic land subtypes for Domain (CR 305.6).
+pub const BASIC_LAND_TYPES: [&str; 5] = ["plains", "island", "swamp", "mountain", "forest"];
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadStage {
     StablePublic,
     Complete,
+}
+
+/// Extended reduction vocabulary matching `QueryReduction`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtendedReduction {
+    Count,
+    MaximumNameCount,
+    Maximum(EffectiveStat),
+    Minimum(EffectiveStat),
+    Sum(EffectiveStat),
+    DistinctTypes,
+    DistinctSubtypes,
+    DistinctColors,
+}
+
+impl From<QueryReduction> for ExtendedReduction {
+    fn from(reduction: QueryReduction) -> Self {
+        match reduction {
+            QueryReduction::Count => Self::Count,
+            QueryReduction::MaximumNameCount => Self::MaximumNameCount,
+            QueryReduction::Maximum(stat) => Self::Maximum(stat),
+            QueryReduction::Minimum(stat) => Self::Minimum(stat),
+            QueryReduction::Sum(stat) => Self::Sum(stat),
+            QueryReduction::DistinctTypes => Self::DistinctTypes,
+            QueryReduction::DistinctSubtypes => Self::DistinctSubtypes,
+            QueryReduction::DistinctColors => Self::DistinctColors,
+        }
+    }
 }
 
 /// Read the exact live battlefield source. Effects own permitted LKI fallback.
@@ -76,10 +107,13 @@ pub fn read_quantity_wide(
     context: MatchContext,
     stage: ReadStage,
 ) -> Result<Option<i64>, Error> {
-    if (quantity.domain != QueryDomain::ControllerHandCount
-        && quantity.predicate.zones.as_slice() != [Zone::Battlefield])
-        || (stage == ReadStage::StablePublic && quantity.needs_completed_stats())
-    {
+    let zone_ok = match quantity.domain {
+        QueryDomain::ControllerHandCount | QueryDomain::TurnHistory(_) => true,
+        domain => domain
+            .expected_zone()
+            .is_some_and(|expected| quantity.predicate.zones.as_slice() == [expected]),
+    };
+    if !zone_ok || (stage == ReadStage::StablePublic && quantity.needs_completed_stats()) {
         return Err(unsupported(
             "quantity is outside its admitted zone or fact stage",
         ));
@@ -93,28 +127,108 @@ pub fn read_quantity_wide(
     match quantity.domain {
         QueryDomain::ControllerDevotion(color) => {
             quantity.validate()?;
-            let Some(controller) =
-                active_controller(state, context.controller, "devotion requires a known controller")?
-            else {
-                return Ok(None);
-            };
-            state
-                .battlefield()
-                .filter(|card| {
-                    card.controller == controller && !card.phased_out && !card.face_down
-                })
-                .try_fold(0i64, |total, card| {
-                    let symbols = definition(catalog, card)?
-                        .mana_cost
-                        .map_or(0, |cost| cost.colored[color.index()]);
-                    checked_add_i64(
-                        total,
-                        i64::from(symbols),
-                        "devotion exceeds the supported integer range",
-                    )
-                })
-                .map(Some)
+            count_devotion(state, catalog, context.controller, &[color])
         }
+        QueryDomain::ControllerDevotionColors(colors) => {
+            quantity.validate()?;
+            count_devotion(state, catalog, context.controller, &colors.to_colors())
+        }
+        QueryDomain::BasicLandTypes { scope } => {
+            quantity.validate()?;
+            match scope {
+                ZoneScope::Controller => {
+                    count_controlled_distinct_basic_land_types(state, catalog, context.controller)
+                }
+                ZoneScope::Opponent | ZoneScope::AllPlayers => Err(unsupported(
+                    "basic land types query currently supports only controller scope",
+                )),
+            }
+        }
+        QueryDomain::Graveyard {
+            scope: ZoneScope::Controller,
+        } if quantity.reduction == QueryReduction::DistinctTypes
+            && quantity.predicate
+                == ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                } =>
+        {
+            quantity.validate()?;
+            count_graveyard_distinct_types(state, catalog, context.controller)
+        }
+        QueryDomain::Graveyard { scope }
+        | QueryDomain::Exile { scope }
+        | QueryDomain::Library { scope }
+        | QueryDomain::Hand { scope } => {
+            quantity.validate()?;
+            let zone = quantity
+                .domain
+                .expected_zone()
+                .ok_or_else(|| invalid_state("zone domain lacks expected zone"))?;
+            if quantity.reduction != QueryReduction::Count {
+                return Err(unsupported(
+                    "non-count zone reduction requires an admitted helper",
+                ));
+            }
+            match scope {
+                ZoneScope::Controller => count_zone_objects(
+                    state,
+                    catalog,
+                    Some(context.controller),
+                    zone,
+                    &quantity.predicate,
+                    context,
+                    stage,
+                ),
+                ZoneScope::AllPlayers => count_zone_objects(
+                    state,
+                    catalog,
+                    None,
+                    zone,
+                    &quantity.predicate,
+                    context,
+                    stage,
+                ),
+                ZoneScope::Opponent => {
+                    let Some(controller) = active_controller(
+                        state,
+                        context.controller,
+                        "zone count requires a known active seat",
+                    )?
+                    else {
+                        return Ok(None);
+                    };
+                    let opponents: Vec<SeatId> = state
+                        .players()
+                        .iter()
+                        .filter(|player| player.in_game && player.id != controller)
+                        .map(|player| player.id)
+                        .collect();
+                    let mut total = 0i64;
+                    for opponent in opponents {
+                        if let Some(count) = count_zone_objects(
+                            state,
+                            catalog,
+                            Some(opponent),
+                            zone,
+                            &quantity.predicate,
+                            context,
+                            stage,
+                        )? {
+                            total = checked_add_i64(
+                                total,
+                                count,
+                                "zone count exceeds the supported integer range",
+                            )?;
+                        }
+                    }
+                    Ok(Some(total))
+                }
+            }
+        }
+        QueryDomain::TurnHistory(_) => Err(unsupported(
+            "turn-history quantities are not yet evaluated in layers",
+        )),
         QueryDomain::ControllerHandCount => {
             quantity.validate()?;
             let Some(controller) = active_controller(
@@ -129,9 +243,10 @@ pub fn read_quantity_wide(
                 .map(Some)
                 .map_err(|_| invalid_state("hand count exceeds the supported integer range"))
         }
-        QueryDomain::Battlefield => reduce(
+        QueryDomain::Battlefield => reduce_extended(
             &frame,
-            quantity,
+            &quantity.predicate,
+            ExtendedReduction::from(quantity.reduction),
             context,
             stage,
             state
@@ -161,9 +276,180 @@ pub fn read_quantity_wide(
                 }
                 Ok(Some(card))
             });
-            reduce(&frame, quantity, context, stage, attached).map(Some)
+            reduce_extended(
+                &frame,
+                &quantity.predicate,
+                ExtendedReduction::from(quantity.reduction),
+                context,
+                stage,
+                attached,
+            )
+            .map(Some)
         }
     }
+}
+
+/// CR 700.5: Count single- or multi-color devotion across phased-in, face-up
+/// battlefield permanents controlled by `controller`. Each colored mana symbol
+/// counts at most once even when multiple colors are requested.
+pub fn count_devotion(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    colors: &[ManaColor],
+) -> Result<Option<i64>, Error> {
+    let mut color_mask = [false; 5];
+    for &color in colors {
+        if color != ManaColor::Colorless {
+            color_mask[color.index()] = true;
+        }
+    }
+    let Some(controller) =
+        active_controller(state, controller, "devotion requires a known controller")?
+    else {
+        return Ok(None);
+    };
+    state
+        .battlefield()
+        .filter(|card| card.controller == controller && !card.phased_out && !card.face_down)
+        .try_fold(0i64, |total, card| {
+            let symbols: u64 = definition(catalog, card)?.mana_cost.map_or(0, |cost| {
+                color_mask
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, included)| **included)
+                    .map(|(index, _)| u64::from(cost.colored[index]))
+                    .sum()
+            });
+            let delta = i64::try_from(symbols)
+                .map_err(|_| invalid_state("devotion exceeds the supported integer range"))?;
+            checked_add_i64(total, delta, "devotion exceeds the supported integer range")
+        })
+        .map(Some)
+}
+
+/// Unified zone object count for battlefield, hand, graveyard, exile, and command.
+/// Pass `seat = None` to aggregate across all in-game seats.
+pub fn count_zone_objects(
+    state: &State,
+    catalog: &Catalog,
+    seat: Option<SeatId>,
+    zone: Zone,
+    predicate: &ObjectPredicate,
+    context: MatchContext,
+    stage: ReadStage,
+) -> Result<Option<i64>, Error> {
+    if matches!(zone, Zone::Stack | Zone::Outside) {
+        return Err(unsupported(
+            "zone count requires an indexed game zone (battlefield/hand/graveyard/exile/command)",
+        ));
+    }
+    if stage == ReadStage::StablePublic && predicate.needs_completed_facts() {
+        return Err(unsupported(
+            "zone count cannot read completed characteristics at stable public stage",
+        ));
+    }
+    let frame = CharacteristicRead::new(state, catalog);
+    let seats: Vec<SeatId> = match seat {
+        Some(target) => {
+            let Some(active) = active_controller(
+                state,
+                target,
+                "zone count requires a known active seat",
+            )?
+            else {
+                return Ok(None);
+            };
+            vec![active]
+        }
+        None => state
+            .players()
+            .iter()
+            .filter(|player| player.in_game)
+            .map(|player| player.id)
+            .collect(),
+    };
+    let mut total = 0i64;
+    for seat_id in seats {
+        let members = state.objects_in(seat_id, zone).iter().map(|&id| {
+            let Some(card) = state.card(id) else {
+                return Ok(None);
+            };
+            if zone == Zone::Battlefield && card.phased_out {
+                return Ok(None);
+            }
+            Ok(Some(card))
+        });
+        let count = reduce_extended(
+            &frame,
+            predicate,
+            ExtendedReduction::Count,
+            context,
+            stage,
+            members,
+        )?;
+        total = checked_add_i64(total, count, "zone count exceeds the supported integer range")?;
+    }
+    Ok(Some(total))
+}
+
+/// Delirium helper: count distinct `CardType` values (including `CardType::Kindred`)
+/// among cards in `owner`'s graveyard (CR 308.1).
+pub fn count_graveyard_distinct_types(
+    state: &State,
+    catalog: &Catalog,
+    owner: SeatId,
+) -> Result<Option<i64>, Error> {
+    let Some(owner) = active_controller(state, owner, "delirium requires a known graveyard owner")?
+    else {
+        return Ok(None);
+    };
+    let mut distinct = BTreeSet::<CardType>::new();
+    for &id in state.objects_in(owner, Zone::Graveyard) {
+        let Some(card) = state.card(id) else {
+            continue;
+        };
+        let early = early_facts(state, catalog, card)?;
+        for &kind in early.types.iter() {
+            distinct.insert(kind);
+        }
+    }
+    i64::try_from(distinct.len())
+        .map(Some)
+        .map_err(|_| invalid_state("distinct graveyard type count overflow"))
+}
+
+/// Domain helper (CR 305.6): count distinct basic land types among phased-in
+/// lands controlled by `controller`.
+pub fn count_controlled_distinct_basic_land_types(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+) -> Result<Option<i64>, Error> {
+    let Some(controller) =
+        active_controller(state, controller, "domain requires a known controller")?
+    else {
+        return Ok(None);
+    };
+    let mut found = [false; 5];
+    for card in state
+        .battlefield()
+        .filter(|card| card.controller == controller && !card.phased_out)
+    {
+        let early = early_facts(state, catalog, card)?;
+        if !early.has_type(CardType::Land) {
+            continue;
+        }
+        for (slot, land_type) in found.iter_mut().zip(BASIC_LAND_TYPES.iter()) {
+            if !*slot && early.has_subtype(land_type) {
+                *slot = true;
+            }
+        }
+        if found.iter().all(|present| *present) {
+            break;
+        }
+    }
+    Ok(Some(found.into_iter().filter(|present| *present).count() as i64))
 }
 
 fn active_controller(
@@ -175,8 +461,13 @@ fn active_controller(
     Ok(player.in_game.then_some(player.id))
 }
 
-fn checked_add_i64(lhs: i64, rhs: i64, detail: &'static str) -> Result<i64, Error> {
+pub(crate) fn checked_add_i64(lhs: i64, rhs: i64, detail: &'static str) -> Result<i64, Error> {
     lhs.checked_add(rhs).ok_or_else(|| invalid_state(detail))
+}
+
+#[allow(dead_code)]
+pub(crate) fn checked_mul_i64(lhs: i64, rhs: i64, detail: &'static str) -> Result<i64, Error> {
+    lhs.checked_mul(rhs).ok_or_else(|| invalid_state(detail))
 }
 
 fn battlefield_object(state: &State, reference: ObjectRef) -> Result<Option<&Card>, Error> {
@@ -196,71 +487,103 @@ fn live_creature_stats(
         .map(Some)
 }
 
-fn reduce<'a>(
+pub fn reduce_extended<'a>(
     frame: &CharacteristicRead<'a>,
-    quantity: &QueryQuantity,
+    predicate: &ObjectPredicate,
+    reduction: ExtendedReduction,
     context: MatchContext,
     stage: ReadStage,
     members: impl Iterator<Item = Result<Option<&'a Card>, Error>>,
 ) -> Result<i64, Error> {
     let mut count = 0i64;
     let mut maximum: Option<i32> = None;
+    let mut minimum: Option<i32> = None;
     let mut sum = 0i64;
     let mut name_counts = BTreeMap::<String, i64>::new();
     let mut largest_group = 0i64;
+    let mut distinct_types = BTreeSet::<CardType>::new();
+    let mut distinct_subtypes = BTreeSet::<String>::new();
+    let mut distinct_colors = [false; 5];
     for member in members {
         let Some(card) = member? else { continue };
-        let (completed, stable_name) = match stage {
+        let (completed, stable) = match stage {
             ReadStage::StablePublic => {
-                let Some(card) = battlefield_object(frame.state(), card.reference())? else {
-                    continue;
-                };
                 let early = early_facts(frame.state(), frame.catalog(), card)?;
-                if !PredicateFacts::before_modifiers(card, &early)
-                    .matches(&quantity.predicate, context)
-                {
+                if !PredicateFacts::before_modifiers(card, &early).matches(predicate, context) {
                     continue;
                 }
-                (None, Some(early.name()))
+                (None, Some(early))
             }
             ReadStage::Complete => {
                 let Some(facts) = frame.current(card.reference())? else {
                     continue;
                 };
-                if !matches(&facts, &quantity.predicate, context) {
+                if !matches(&facts, predicate, context) {
                     continue;
                 }
                 (Some(facts), None)
             }
         };
-        match quantity.reduction {
-            QueryReduction::Count => {
+        match reduction {
+            ExtendedReduction::Count => {
                 count = checked_add_i64(
                     count,
                     1,
                     "selected quantity exceeds the supported integer range",
                 )?;
             }
-            QueryReduction::MaximumNameCount => {
-                let name = stable_name
+            ExtendedReduction::MaximumNameCount => {
+                let name = stable
+                    .as_ref()
+                    .map(EarlyFacts::name)
                     .or_else(|| completed.as_ref().map(|facts| facts.name.as_str()))
                     .ok_or_else(|| invalid_state("name group requires an available object name"))?;
                 if name.is_empty() {
                     continue;
                 }
-                let count = match name_counts.get_mut(name) {
-                    Some(count) => {
-                        *count = checked_add_i64(*count, 1, "name group count overflow")?;
-                        *count
+                let next_count = match name_counts.get_mut(name) {
+                    Some(entry) => {
+                        *entry = checked_add_i64(*entry, 1, "name group count overflow")?;
+                        *entry
                     }
                     None => {
                         name_counts.insert(name.to_owned(), 1);
                         1
                     }
                 };
-                largest_group = largest_group.max(count);
+                largest_group = largest_group.max(next_count);
             }
-            QueryReduction::Maximum(characteristic) | QueryReduction::Sum(characteristic) => {
+            ExtendedReduction::DistinctTypes => {
+                if let Some(early) = &stable {
+                    distinct_types.extend(early.types.iter().copied());
+                } else if let Some(facts) = &completed {
+                    distinct_types.extend(facts.types.iter().copied());
+                }
+            }
+            ExtendedReduction::DistinctSubtypes => {
+                if let Some(early) = &stable {
+                    distinct_subtypes
+                        .extend(early.subtypes.iter().map(|subtype| subtype.to_ascii_lowercase()));
+                } else if let Some(facts) = &completed {
+                    distinct_subtypes
+                        .extend(facts.subtypes.iter().map(|subtype| subtype.to_ascii_lowercase()));
+                }
+            }
+            ExtendedReduction::DistinctColors => {
+                let colors = stable
+                    .as_ref()
+                    .map(|early| early.colors.as_ref())
+                    .or_else(|| completed.as_ref().map(|facts| facts.colors.as_slice()))
+                    .unwrap_or(&[]);
+                for &color in colors {
+                    if color != ManaColor::Colorless {
+                        distinct_colors[color.index()] = true;
+                    }
+                }
+            }
+            ExtendedReduction::Maximum(characteristic)
+            | ExtendedReduction::Minimum(characteristic)
+            | ExtendedReduction::Sum(characteristic) => {
                 let facts = completed
                     .ok_or_else(|| unsupported("stat reduction requires completed facts"))?;
                 let value = match characteristic {
@@ -268,19 +591,41 @@ fn reduce<'a>(
                     EffectiveStat::Toughness => facts.toughness,
                 }
                 .ok_or_else(|| unsupported("selected object has no admitted creature P/T"))?;
-                if matches!(quantity.reduction, QueryReduction::Sum(_)) {
-                    sum = checked_add_i64(sum, i64::from(value), "stat sum overflow")?;
-                } else {
-                    maximum = Some(maximum.map_or(value, |prior| prior.max(value)));
+                match reduction {
+                    ExtendedReduction::Sum(_) => {
+                        sum = checked_add_i64(sum, i64::from(value), "stat sum overflow")?;
+                    }
+                    ExtendedReduction::Maximum(_) => {
+                        maximum = Some(maximum.map_or(value, |prior| prior.max(value)));
+                    }
+                    ExtendedReduction::Minimum(_) => {
+                        minimum = Some(minimum.map_or(value, |prior| prior.min(value)));
+                    }
+                    ExtendedReduction::Count
+                    | ExtendedReduction::MaximumNameCount
+                    | ExtendedReduction::DistinctTypes
+                    | ExtendedReduction::DistinctSubtypes
+                    | ExtendedReduction::DistinctColors => {
+                        unreachable!()
+                    }
                 }
             }
         }
     }
-    Ok(match quantity.reduction {
-        QueryReduction::Count => count,
-        QueryReduction::MaximumNameCount => largest_group,
-        QueryReduction::Maximum(_) => i64::from(maximum.unwrap_or(0)),
-        QueryReduction::Sum(_) => sum,
+    Ok(match reduction {
+        ExtendedReduction::Count => count,
+        ExtendedReduction::MaximumNameCount => largest_group,
+        ExtendedReduction::Maximum(_) => i64::from(maximum.unwrap_or(0)),
+        ExtendedReduction::Minimum(_) => i64::from(minimum.unwrap_or(0)),
+        ExtendedReduction::Sum(_) => sum,
+        ExtendedReduction::DistinctTypes => i64::try_from(distinct_types.len())
+            .map_err(|_| invalid_state("distinct type count overflow"))?,
+        ExtendedReduction::DistinctSubtypes => i64::try_from(distinct_subtypes.len())
+            .map_err(|_| invalid_state("distinct subtype count overflow"))?,
+        ExtendedReduction::DistinctColors => {
+            i64::try_from(distinct_colors.into_iter().filter(|present| *present).count())
+                .map_err(|_| invalid_state("distinct color count overflow"))?
+        }
     })
 }
 
@@ -323,7 +668,14 @@ pub fn public_condition_holds(
             let source = match quantity.domain {
                 QueryDomain::Battlefield
                 | QueryDomain::ControllerHandCount
-                | QueryDomain::ControllerDevotion(_) => context.source,
+                | QueryDomain::ControllerDevotion(_)
+                | QueryDomain::ControllerDevotionColors(_)
+                | QueryDomain::Graveyard { .. }
+                | QueryDomain::Exile { .. }
+                | QueryDomain::Library { .. }
+                | QueryDomain::Hand { .. }
+                | QueryDomain::BasicLandTypes { .. }
+                | QueryDomain::TurnHistory(_) => context.source,
                 QueryDomain::AttachedToSource => Some(
                     subject_ref(*subject)
                         .ok_or_else(|| invalid_state("attached condition has no bound receiver"))?,
@@ -422,14 +774,103 @@ pub fn quantity_stat_deltas(
     modifier: &QuantityModifier,
     context: MatchContext,
 ) -> Result<Option<(i32, i32)>, Error> {
-    let Some(quantity) = read_quantity(
-        state,
-        catalog,
-        &modifier.quantity,
-        context,
-        ReadStage::StablePublic,
-    )?
-    else {
+    quantity_stat_deltas_excluding_recipient(state, catalog, modifier, context, None)
+}
+
+/// Compute checked `(power, toughness)` deltas while optionally excluding the
+/// recipient permanent itself without clobbering `context.source` / `exclude_source`.
+pub(super) fn quantity_stat_deltas_excluding_recipient(
+    state: &State,
+    catalog: &Catalog,
+    modifier: &QuantityModifier,
+    context: MatchContext,
+    excluded_recipient: Option<ObjectRef>,
+) -> Result<Option<(i32, i32)>, Error> {
+    let quantity_opt = match (excluded_recipient, modifier.quantity.domain) {
+        (Some(excluded), QueryDomain::Battlefield) => {
+            if modifier.quantity.predicate.zones.as_slice() != [Zone::Battlefield]
+                || modifier.quantity.needs_completed_stats()
+            {
+                return Err(unsupported(
+                    "quantity is outside its admitted zone or fact stage",
+                ));
+            }
+            if modifier.quantity.predicate.exclude_source && context.source.is_none() {
+                return Err(invalid_state(
+                    "quantity exclusion requires an exact bound source",
+                ));
+            }
+            let frame = CharacteristicRead::new(state, catalog);
+            let wide = reduce_extended(
+                &frame,
+                &modifier.quantity.predicate,
+                ExtendedReduction::from(modifier.quantity.reduction),
+                context,
+                ReadStage::StablePublic,
+                state
+                    .battlefield()
+                    .filter(|card| !card.phased_out && card.reference() != excluded)
+                    .map(|card| Ok(Some(card))),
+            )?;
+            Some(
+                i32::try_from(wide)
+                    .map_err(|_| invalid_state("quantity exceeds the supported operand range"))?,
+            )
+        }
+        (Some(excluded), QueryDomain::AttachedToSource) => {
+            if modifier.quantity.predicate.zones.as_slice() != [Zone::Battlefield]
+                || modifier.quantity.needs_completed_stats()
+            {
+                return Err(unsupported(
+                    "quantity is outside its admitted zone or fact stage",
+                ));
+            }
+            let source = context.source.ok_or_else(|| {
+                invalid_state("attached quantity requires an exact bound receiver")
+            })?;
+            let Some(receiver) = battlefield_object(state, source)? else {
+                return Ok(None);
+            };
+            let frame = CharacteristicRead::new(state, catalog);
+            let attached = receiver.attachments.iter().map(|&reference| {
+                if reference == excluded {
+                    return Ok(None);
+                }
+                let Some(card) = battlefield_object(state, reference)? else {
+                    return Ok(None);
+                };
+                let Some(link) = current_object_attachment(state, reference)? else {
+                    return Err(invalid_state("live attachment lost its reciprocal link"));
+                };
+                if link.recipient != source {
+                    return Err(invalid_state(
+                        "attachment quantity has a different receiver",
+                    ));
+                }
+                Ok(Some(card))
+            });
+            let wide = reduce_extended(
+                &frame,
+                &modifier.quantity.predicate,
+                ExtendedReduction::from(modifier.quantity.reduction),
+                context,
+                ReadStage::StablePublic,
+                attached,
+            )?;
+            Some(
+                i32::try_from(wide)
+                    .map_err(|_| invalid_state("quantity exceeds the supported operand range"))?,
+            )
+        }
+        _ => read_quantity(
+            state,
+            catalog,
+            &modifier.quantity,
+            context,
+            ReadStage::StablePublic,
+        )?,
+    };
+    let Some(quantity) = quantity_opt else {
         return Ok(None);
     };
     let multiply = |coefficient: i32| {
@@ -490,4 +931,267 @@ fn invalid_state(detail: &'static str) -> Error {
 
 fn unsupported(detail: &'static str) -> Error {
     Error::new(ErrorCode::UnsupportedCapability, detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        ActivationSpec, CardDefinition, CardProvenance, ManaCost, fixture_ability, fixture_catalog,
+    };
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+    const DUAL_LAND: &str = "30000000-0000-0000-0000-000000000001";
+    const CREATURE_UG: &str = "30000000-0000-0000-0000-000000000002";
+    const SMALL_CREATURE: &str = "30000000-0000-0000-0000-000000000003";
+    const ENCHANTMENT_CARD: &str = "30000000-0000-0000-0000-000000000004";
+
+    fn def(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        subtypes: Vec<&str>,
+        colors: Vec<ManaColor>,
+        mana_cost: Option<ManaCost>,
+        pt: Option<(i32, i32)>,
+        ability: AbilityKind,
+    ) -> CardDefinition {
+        let pin = "2".repeat(64);
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: subtypes.into_iter().map(str::to_owned).collect(),
+            power: pt.map(|(p, _)| p),
+            toughness: pt.map(|(_, t)| t),
+            keywords: Vec::new(),
+            color_identity: colors.clone(),
+            colors,
+            mana_cost,
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:main"),
+                ability,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    #[test]
+    fn devotion_domain_delirium_and_extended_reductions_work_with_checked_math() {
+        let catalog = fixture_catalog(vec![
+            def(
+                DUAL_LAND,
+                "Breeding Pool",
+                vec![CardType::Land],
+                vec!["forest", "island"],
+                vec![],
+                None,
+                None,
+                AbilityKind::Activated {
+                    activation: ActivationSpec::from_v1(ManaColor::Green),
+                },
+            ),
+            def(
+                CREATURE_UG,
+                "Simic Hybrid",
+                vec![CardType::Creature],
+                vec!["elf"],
+                vec![ManaColor::Blue, ManaColor::Green],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 2, 0],
+                }),
+                Some((4, 5)),
+                AbilityKind::Spell,
+            ),
+            def(
+                SMALL_CREATURE,
+                "Grizzly",
+                vec![CardType::Creature],
+                vec!["bear"],
+                vec![ManaColor::Green],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 0, 0, 0, 1, 0],
+                }),
+                Some((2, 2)),
+                AbilityKind::Spell,
+            ),
+            def(
+                ENCHANTMENT_CARD,
+                "Study",
+                vec![CardType::Enchantment],
+                vec![],
+                vec![ManaColor::Blue],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                }),
+                None,
+                AbilityKind::Spell,
+            ),
+        ])
+        .unwrap();
+        let make = |id: &str, zone: Zone| FixtureCard {
+            definition: id.into(),
+            owner: A,
+            controller: A,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "quantities-test".into(),
+                seed: 3,
+                first_player: A,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(DUAL_LAND, Zone::Battlefield),
+                    make(CREATURE_UG, Zone::Battlefield),
+                    make(SMALL_CREATURE, Zone::Battlefield),
+                    make(DUAL_LAND, Zone::Graveyard),
+                    make(CREATURE_UG, Zone::Graveyard),
+                    make(ENCHANTMENT_CARD, Zone::Graveyard),
+                    make(ENCHANTMENT_CARD, Zone::Exile),
+                ],
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            count_devotion(&state, &catalog, A, &[ManaColor::Green]).unwrap(),
+            Some(3)
+        );
+        assert_eq!(
+            count_devotion(&state, &catalog, A, &[ManaColor::Blue, ManaColor::Green]).unwrap(),
+            Some(4)
+        );
+        assert_eq!(
+            count_controlled_distinct_basic_land_types(&state, &catalog, A).unwrap(),
+            Some(2)
+        );
+        assert_eq!(
+            count_graveyard_distinct_types(&state, &catalog, A).unwrap(),
+            Some(3)
+        );
+        let ctx = MatchContext {
+            controller: A,
+            source: None,
+        };
+        let any_exile = ObjectPredicate {
+            zones: vec![Zone::Exile],
+            ..ObjectPredicate::default()
+        };
+        assert_eq!(
+            count_zone_objects(
+                &state,
+                &catalog,
+                Some(A),
+                Zone::Exile,
+                &any_exile,
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            count_zone_objects(
+                &state,
+                &catalog,
+                Some(B),
+                Zone::Exile,
+                &any_exile,
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap(),
+            Some(0)
+        );
+        assert!(
+            count_zone_objects(
+                &state,
+                &catalog,
+                Some(A),
+                Zone::Stack,
+                &any_exile,
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .is_err()
+        );
+
+        let creatures = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let members = || state.battlefield().map(|card| Ok(Some(card)));
+        assert_eq!(
+            reduce_extended(
+                &frame,
+                &creatures,
+                ExtendedReduction::Minimum(EffectiveStat::Power),
+                ctx,
+                ReadStage::Complete,
+                members(),
+            )
+            .unwrap(),
+            2
+        );
+        assert_eq!(
+            reduce_extended(
+                &frame,
+                &creatures,
+                ExtendedReduction::Maximum(EffectiveStat::Toughness),
+                ctx,
+                ReadStage::Complete,
+                members(),
+            )
+            .unwrap(),
+            5
+        );
+        assert_eq!(
+            reduce_extended(
+                &frame,
+                &creatures,
+                ExtendedReduction::Sum(EffectiveStat::Power),
+                ctx,
+                ReadStage::Complete,
+                members(),
+            )
+            .unwrap(),
+            6
+        );
+        assert!(checked_add_i64(i64::MAX, 1, "overflow").is_err());
+        assert!(checked_mul_i64(i64::MAX, 2, "overflow").is_err());
+    }
 }

@@ -1,14 +1,58 @@
 //! Exact recipient sets and single-target resolution modifiers.
 
-use super::{bindings, effect_error, invalid_state};
-use crate::game::artifacts::quantity::QuantityModifier;
-use crate::game::artifacts::{Catalog, Keyword, ObjectPredicate};
+use super::{amounts, bindings, effect_error, invalid_artifact, invalid_state};
+use crate::game::artifacts::quantity::{
+    AmountExpr, ObjectRead, QuantityModifier, QueryReduction,
+};
+use crate::game::artifacts::{CardType, Catalog, Keyword, ObjectPredicate};
 use crate::game::attachments::{self, AttachmentPurpose};
-use crate::game::events::{self, EventKind};
-use crate::game::layers::{self, MatchContext, Modifier};
+use crate::game::events::{self, EventId, EventKind};
+use crate::game::layers::{self, CharacteristicRead, LayerStep, MatchContext, Modifier};
 use crate::game::scheduler::{StackEntry, StackKind};
-use crate::game::state::{ObjectRef, State};
+use crate::game::state::{AttachmentTarget, ObjectRef, State, Zone};
 use crate::game::wire::Error;
+
+/// Metadata for a continuous modifier batch registered until end of turn.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(dead_code)]
+pub(super) struct RegisteredModifierBatch {
+    pub(super) recipients: Vec<ObjectRef>,
+    pub(super) applied_turn: u64,
+    pub(super) timestamp: Option<u64>,
+    pub(super) layers: Vec<LayerStep>,
+}
+
+fn modifier_layer_steps(modifier: &Modifier) -> Vec<LayerStep> {
+    let mut steps = Vec::new();
+    if !modifier.keywords.is_empty() {
+        // CR 613.1f: Layer 6 ability grants.
+        steps.push(LayerStep::Ability);
+    }
+    if modifier.power != 0 || modifier.toughness != 0 {
+        // CR 613.4c: Layer 7c power/toughness modifications.
+        steps.push(LayerStep::PowerToughnessModify);
+    }
+    steps
+}
+
+fn resolve_amount_delta(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    amount: &AmountExpr,
+) -> Result<i32, Error> {
+    let magnitude = match amount {
+        AmountExpr::PublicQuery {
+            quantity,
+            read: ObjectRead::Current,
+        } if matches!(quantity.reduction, QueryReduction::Maximum(_)) => {
+            amounts::snapshot_maximum_stat(state, catalog, entry, quantity)?.magnitude
+        }
+        _ => amounts::magnitude(state, catalog, entry, amount)?,
+    };
+    i32::try_from(magnitude)
+        .map_err(|_| invalid_state("dynamic modifier amount exceeds i32 range"))
+}
 
 enum EotPayload<'a> {
     Fixed(&'a Modifier),
@@ -41,6 +85,60 @@ fn target_matches_condition(
     Ok(layers::matches(&facts, predicate, context(entry)))
 }
 
+fn register_eot_modifiers(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    recipients: &[ObjectRef],
+    payload: EotPayload<'_>,
+) -> Result<Option<RegisteredModifierBatch>, Error> {
+    if recipients.is_empty() {
+        return Ok(None);
+    }
+    match payload {
+        EotPayload::Fixed(modifier) => {
+            let before_timestamp = state.timestamp();
+            let applied_turn = state.turn_sequence();
+            layers::add_until_end_of_turn_set(state, catalog, recipients, modifier.clone())?;
+            let timestamp = (state.timestamp() != before_timestamp).then_some(state.timestamp());
+            Ok(Some(RegisteredModifierBatch {
+                recipients: recipients.to_vec(),
+                applied_turn,
+                timestamp,
+                layers: modifier_layer_steps(modifier),
+            }))
+        }
+        EotPayload::Quantity { quantity, keywords } => {
+            if !keywords_unique(keywords) {
+                return Err(invalid_artifact("duplicate keywords in temporary modifier"));
+            }
+            let Some((power, toughness)) =
+                layers::quantity_stat_deltas(state, catalog, quantity, context(entry))?
+            else {
+                return Ok(None);
+            };
+            let modifier = Modifier {
+                power,
+                toughness,
+                keywords: keywords.to_vec(),
+            };
+            if modifier.is_empty() {
+                return Ok(None);
+            }
+            let before_timestamp = state.timestamp();
+            let applied_turn = state.turn_sequence();
+            layers::add_until_end_of_turn_set(state, catalog, recipients, modifier.clone())?;
+            let timestamp = (state.timestamp() != before_timestamp).then_some(state.timestamp());
+            Ok(Some(RegisteredModifierBatch {
+                recipients: recipients.to_vec(),
+                applied_turn,
+                timestamp,
+                layers: modifier_layer_steps(&modifier),
+            }))
+        }
+    }
+}
+
 fn apply_eot_modifiers(
     state: &mut State,
     catalog: &Catalog,
@@ -48,33 +146,7 @@ fn apply_eot_modifiers(
     recipients: &[ObjectRef],
     payload: EotPayload<'_>,
 ) -> Result<bool, Error> {
-    if recipients.is_empty() {
-        return Ok(false);
-    }
-    match payload {
-        EotPayload::Fixed(modifier) => {
-            layers::add_until_end_of_turn_set(state, catalog, recipients, modifier.clone())?;
-            Ok(true)
-        }
-        EotPayload::Quantity { quantity, keywords } => match recipients {
-            [target] => layers::add_quantity_until_end_of_turn(
-                state,
-                catalog,
-                *target,
-                quantity,
-                keywords.to_vec(),
-                context(entry),
-            ),
-            _ => layers::add_quantity_until_end_of_turn_set(
-                state,
-                catalog,
-                recipients,
-                quantity,
-                keywords.to_vec(),
-                context(entry),
-            ),
-        },
-    }
+    Ok(register_eot_modifiers(state, catalog, entry, recipients, payload)?.is_some())
 }
 
 pub(super) fn modify_target(
@@ -113,7 +185,13 @@ pub(super) fn modify_target_quantity(
     )
 }
 
-#[allow(dead_code)]
+pub(super) fn keywords_unique(keywords: &[Keyword]) -> bool {
+    keywords
+        .iter()
+        .enumerate()
+        .all(|(index, keyword)| !keywords[..index].contains(keyword))
+}
+
 pub(super) fn modify_source(
     state: &mut State,
     catalog: &Catalog,
@@ -146,6 +224,28 @@ pub(super) fn modify_source_quantity(
     )
 }
 
+/// Execute `apply_source_characteristics_until_end_of_turn` (CR 611.2c, CR 613),
+/// registering a continuous until-EOT modifier on the live battlefield source with
+/// its exact timestamp and affected CR 613 layer steps.
+///
+/// Validates `modifier` upfront even when the source has left play. Returns `Ok(None)`
+/// if the source is no longer a live battlefield permanent.
+#[allow(dead_code)]
+pub(super) fn apply_source_characteristics_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    modifier: &Modifier,
+) -> Result<Option<RegisteredModifierBatch>, Error> {
+    if !modifier.is_valid() {
+        return Err(invalid_artifact("invalid source characteristic modifier"));
+    }
+    let Some(source) = bindings::live_battlefield_source(state, entry) else {
+        return Ok(None);
+    };
+    register_eot_modifiers(state, catalog, entry, &[source], EotPayload::Fixed(modifier))
+}
+
 pub(super) fn modify_selection(
     state: &mut State,
     catalog: &Catalog,
@@ -155,6 +255,115 @@ pub(super) fn modify_selection(
 ) -> Result<bool, Error> {
     let recipients = layers::select_battlefield(state, catalog, predicate, context(entry))?;
     apply_eot_modifiers(state, catalog, entry, &recipients, EotPayload::Fixed(modifier))
+}
+
+/// Execute `modify_all_matching_permanents_until_end_of_turn` for a fixed modifier
+/// (CR 611.2c, CR 613), registering one continuous until-EOT batch across every
+/// currently matching battlefield permanent with one shared timestamp and exact
+/// CR 613 layer steps.
+///
+/// Validates `modifier` upfront even when no permanent matches. Returns `Ok(None)`
+/// when the matching recipient set is empty.
+#[allow(dead_code)]
+pub(super) fn modify_all_matching_permanents_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &ObjectPredicate,
+    modifier: &Modifier,
+) -> Result<Option<RegisteredModifierBatch>, Error> {
+    if !modifier.is_valid() {
+        return Err(invalid_artifact("invalid selection characteristic modifier"));
+    }
+    let recipients = layers::select_battlefield(state, catalog, predicate, context(entry))?;
+    if recipients.is_empty() {
+        return Ok(None);
+    }
+    register_eot_modifiers(
+        state,
+        catalog,
+        entry,
+        &recipients,
+        EotPayload::Fixed(modifier),
+    )
+}
+
+/// Execute `modify_all_matching_permanents_until_end_of_turn` for dynamic (paired
+/// or asymmetric) `AmountExpr` operands (CR 611.2c, CR 613), registering one shared
+/// continuous until-EOT batch with exact timestamp and CR 613 layer steps.
+///
+/// Returns `Ok(None)` when the resolved modifier is empty or no permanent matches.
+#[allow(dead_code)]
+pub(super) fn modify_all_matching_permanents_dynamic_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &ObjectPredicate,
+    power_amount: &AmountExpr,
+    toughness_amount: &AmountExpr,
+    keywords: &[Keyword],
+) -> Result<Option<RegisteredModifierBatch>, Error> {
+    if !keywords_unique(keywords) {
+        return Err(invalid_artifact(
+            "duplicate keywords in dynamic selection modifier",
+        ));
+    }
+    let power = resolve_amount_delta(state, catalog, entry, power_amount)?;
+    let toughness = if toughness_amount == power_amount {
+        power
+    } else {
+        resolve_amount_delta(state, catalog, entry, toughness_amount)?
+    };
+    let modifier = Modifier {
+        power,
+        toughness,
+        keywords: keywords.to_vec(),
+    };
+    if modifier.is_empty() {
+        return Ok(None);
+    }
+    if !modifier.is_valid() {
+        return Err(invalid_artifact("invalid dynamic selection modifier"));
+    }
+    let recipients = layers::select_battlefield(state, catalog, predicate, context(entry))?;
+    if recipients.is_empty() {
+        return Ok(None);
+    }
+    register_eot_modifiers(
+        state,
+        catalog,
+        entry,
+        &recipients,
+        EotPayload::Fixed(&modifier),
+    )
+}
+
+fn is_live_equipment(facts: &layers::CharacteristicFacts) -> bool {
+    facts.zone == Zone::Battlefield
+        && facts.has_type(CardType::Artifact)
+        && !facts.has_type(CardType::Battle)
+        && facts
+            .subtypes
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case("equipment"))
+}
+
+fn emit_attachment_event(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    kind: EventKind,
+    source: ObjectRef,
+    target_is_player: bool,
+) -> Result<EventId, Error> {
+    let event = match super::cause(entry) {
+        Some(cause) => events::emit_caused(state, cause, kind),
+        None => events::emit(state, kind),
+    }
+    .map_err(|error| effect_error(entry, error))?;
+    events::discover_attachment_changed(state, catalog, event, source, target_is_player)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(event)
 }
 
 #[allow(dead_code)]
@@ -214,16 +423,439 @@ pub(super) fn attach_source(
         return Ok(false);
     };
     state
-        .attach_to_object(prepared.source, prepared.recipient)
+        .attach_to_object_with_effect(prepared.source, prepared.recipient, prepared.effect)
         .map_err(|error| effect_error(entry, error))?;
-    events::emit(
+    emit_attachment_event(
         state,
+        catalog,
+        entry,
         EventKind::AttachmentChanged {
             source: prepared.source,
             target: prepared.recipient,
             previous: prepared.previous,
         },
-    )
-    .map_err(|error| effect_error(entry, error))?;
+        prepared.source,
+        false,
+    )?;
     Ok(true)
+}
+
+/// Resolve `Operation::UnattachSource` (CR 702.151b Reconfigure unattach).
+///
+/// Validates source presence, effective controller ownership, live battlefield
+/// Equipment state, current reciprocal attachment link, and live Creature state
+/// on the attached recipient before detaching and emitting `AttachmentChanged`.
+///
+/// Note on events: `EventKind::AttachmentChanged` currently requires a non-optional
+/// `target: ObjectRef`; until `W13`/`W28` extends `EventKind` (e.g. `AttachmentDetached`
+/// or `target: Option<ObjectRef>`), this emits `EventKind::AttachmentChanged` with
+/// `target = link.recipient` and `previous = Some(link.recipient)`.
+#[allow(dead_code)]
+pub(super) fn unattach_source(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let source = entry
+        .object
+        .source
+        .ok_or_else(|| invalid_state("reconfigure unattach lost its source"))?;
+    if entry.object.kind == StackKind::ActivatedAbility && !entry.object.targets.is_empty() {
+        return Err(invalid_state(
+            "reconfigure unattach must not carry targets",
+        ));
+    }
+    let Ok(card) = state.object(source) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+        return Ok(false);
+    }
+    let Some(link) = attachments::prepare_reconfigure_detach(state, source)? else {
+        return Ok(false);
+    };
+    let legal = {
+        let read = CharacteristicRead::new(state, catalog);
+        let Some(source_facts) = read.current(source)? else {
+            return Ok(false);
+        };
+        if source_facts.controller != entry.object.controller || !is_live_equipment(&source_facts) {
+            return Ok(false);
+        }
+        let Some(recipient_facts) = read.current(link.recipient)? else {
+            return Ok(false);
+        };
+        recipient_facts.has_type(CardType::Creature)
+    };
+    if !legal {
+        return Ok(false);
+    }
+    let detached = state
+        .detach(link.source)
+        .map_err(|error| effect_error(entry, error))?;
+    if detached != Some(AttachmentTarget::Object(link.recipient)) {
+        return Err(invalid_state(
+            "reconfigure unattach endpoint changed before commit",
+        ));
+    }
+    emit_attachment_event(
+        state,
+        catalog,
+        entry,
+        EventKind::AttachmentChanged {
+            source: link.source,
+            target: link.recipient,
+            previous: Some(link.recipient),
+        },
+        link.source,
+        false,
+    )?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
+        ManaCost, fixture_catalog_v6,
+    };
+    use crate::game::scheduler::{ProgramRef, StackObject};
+    use crate::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, StackId, Zone,
+    };
+
+    const CREATURE_ID: &str = "40000000-0000-0000-0000-000000000001";
+
+    fn creature_def() -> CardDefinition {
+        let pin = "1".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: CREATURE_ID.into(),
+            name: "Dynamic Bear".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["bear".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{CREATURE_ID}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn test_entry(controller: SeatId, source: Option<ObjectRef>) -> StackEntry {
+        StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller,
+                kind: StackKind::TriggeredAbility,
+                source,
+                program: ProgramRef {
+                    card: CREATURE_ID.into(),
+                    ability: Some(format!("{CREATURE_ID}:spell")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+        }
+    }
+
+    #[test]
+    fn keywords_unique_rejects_duplicates() {
+        assert!(keywords_unique(&[]));
+        assert!(keywords_unique(&[Keyword::Flying, Keyword::Trample]));
+        assert!(!keywords_unique(&[Keyword::Trample, Keyword::Trample]));
+    }
+
+    #[test]
+    fn modify_source_applies_live_and_skips_departed_source() {
+        let catalog = fixture_catalog_v6(vec![creature_def()]).unwrap();
+        let owner = SeatId(0);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "modifier-source-test".into(),
+                seed: 3,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let bear = state
+            .card(state.objects_in(owner, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let entry = test_entry(owner, Some(bear));
+        let boost = Modifier {
+            power: 3,
+            toughness: 3,
+            keywords: vec![Keyword::Trample],
+        };
+        assert!(modify_source(&mut state, &catalog, &entry, &boost).unwrap());
+        let facts = layers::current_characteristics(&state, &catalog, bear)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(5), Some(5)));
+        assert!(facts.has_keyword(Keyword::Trample));
+
+        state.move_object(bear, Zone::Graveyard, None).unwrap();
+        assert!(!modify_source(&mut state, &catalog, &entry, &boost).unwrap());
+    }
+
+    const EQUIPMENT_ID: &str = "40000000-0000-0000-0000-000000000002";
+
+    fn equipment_def() -> CardDefinition {
+        let pin = "2".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: EQUIPMENT_ID.into(),
+            name: "Reconfigure Blade".into(),
+            card_types: vec![CardType::Artifact],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["equipment".into()],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![],
+            color_identity: vec![],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{EQUIPMENT_ID}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    #[test]
+    fn source_and_selection_eot_batches_record_exact_timestamps_and_layers() {
+        let catalog = fixture_catalog_v6(vec![creature_def()]).unwrap();
+        let owner = SeatId(0);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "modifier-batch-test".into(),
+                seed: 5,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let bears: Vec<ObjectRef> = state
+            .objects_in(owner, Zone::Battlefield)
+            .iter()
+            .copied()
+            .map(|id| state.card(id).unwrap().reference())
+            .collect();
+        let entry = test_entry(owner, Some(bears[0]));
+
+        let stats_only = Modifier {
+            power: 1,
+            toughness: 2,
+            keywords: vec![],
+        };
+        let source_batch =
+            apply_source_characteristics_until_end_of_turn(&mut state, &catalog, &entry, &stats_only)
+                .unwrap()
+                .unwrap();
+        assert_eq!(source_batch.recipients, vec![bears[0]]);
+        assert_eq!(source_batch.applied_turn, state.turn_sequence());
+        assert_eq!(source_batch.timestamp, None);
+        assert_eq!(source_batch.layers, vec![LayerStep::PowerToughnessModify]);
+
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let with_kw = Modifier {
+            power: 2,
+            toughness: 2,
+            keywords: vec![Keyword::Trample],
+        };
+        let stamp_before = state.timestamp();
+        let selection_batch = modify_all_matching_permanents_until_end_of_turn(
+            &mut state,
+            &catalog,
+            &entry,
+            &predicate,
+            &with_kw,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(selection_batch.recipients, bears);
+        assert_eq!(selection_batch.timestamp, Some(stamp_before + 1));
+        assert_eq!(
+            selection_batch.layers,
+            vec![LayerStep::Ability, LayerStep::PowerToughnessModify]
+        );
+        layers::validate_journal(&state, &catalog).unwrap();
+    }
+
+    #[test]
+    fn unattach_source_validates_ownership_and_emits_attachment_changed() {
+        let catalog = fixture_catalog_v6(vec![creature_def(), equipment_def()]).unwrap();
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "unattach-source-test".into(),
+                seed: 7,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: EQUIPMENT_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let ids = state.objects_in(owner, Zone::Battlefield);
+        let bear = state.card(ids[0]).unwrap().reference();
+        let equipment = state.card(ids[1]).unwrap().reference();
+        state.attach_to_object(equipment, bear).unwrap();
+
+        let wrong_controller = test_entry(opponent, Some(equipment));
+        assert!(!unattach_source(&mut state, &catalog, &wrong_controller).unwrap());
+        assert!(attachments::current_object_attachment(&state, equipment).unwrap().is_some());
+
+        let valid = test_entry(owner, Some(equipment));
+        assert!(unattach_source(&mut state, &catalog, &valid).unwrap());
+        assert!(attachments::current_object_attachment(&state, equipment).unwrap().is_none());
+        assert!(events::journal(&state).iter().any(|event| matches!(
+            event.kind,
+            EventKind::AttachmentChanged {
+                source,
+                target,
+                previous: Some(prev),
+            } if source == equipment && target == bear && prev == bear
+        )));
+        assert!(!unattach_source(&mut state, &catalog, &valid).unwrap());
+    }
 }

@@ -7,7 +7,7 @@ use super::{
     occurrences::{enqueue_discoveries, source_programs},
 };
 use crate::game::artifacts::{AbilityKind, Catalog, TriggerEvent};
-use crate::game::combat::{CombatEvent, DeclaredBlockPair};
+use crate::game::combat::{AttackRecipient, CombatEvent, DeclaredAttack, DeclaredBlockPair};
 use crate::game::layers::CharacteristicRead;
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use std::collections::BTreeSet;
@@ -94,9 +94,49 @@ struct CommittedHit<'a> {
     source: Option<ObjectRef>,
     controller: SeatId,
     target: DamageTarget,
+    affected: Option<SeatId>,
     dealt: u32,
     creature: bool,
     subtypes: &'a [String],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct CommittedDamageFacts {
+    pub event: EventId,
+    pub source: Option<ObjectRef>,
+    pub controller: SeatId,
+    pub target: DamageTarget,
+    pub affected: Option<SeatId>,
+    pub dealt: u32,
+    pub combat: bool,
+}
+
+/// Read authoritative committed damage facts from one journal event.
+/// Returns `None` if `event` is absent, not a damage event, or dealt 0 damage (CR 120.8).
+pub(crate) fn damage_event_facts(
+    state: &State,
+    event: EventId,
+) -> Option<CommittedDamageFacts> {
+    let EventKind::Damage {
+        source,
+        target,
+        dealt,
+        combat,
+        affected,
+        ..
+    } = event_kind_at(state, event)?
+    else {
+        return None;
+    };
+    (*dealt > 0).then_some(CommittedDamageFacts {
+        event,
+        source: source.object,
+        controller: source.controller,
+        target: *target,
+        affected: *affected,
+        dealt: *dealt,
+        combat: *combat,
+    })
 }
 
 /// Keep all successfully dealt combat damage events after redirection and
@@ -115,6 +155,7 @@ fn committed_hits(state: &State, event: EventId) -> Result<Vec<CommittedHit<'_>>
             dealt,
             combat: true,
             combat_source,
+            affected,
             ..
         }) = event_kind_at(state, id)
         else {
@@ -133,6 +174,7 @@ fn committed_hits(state: &State, event: EventId) -> Result<Vec<CommittedHit<'_>>
             source: source.object,
             controller: source.controller,
             target: *target,
+            affected: *affected,
             dealt: *dealt,
             creature: facts.creature,
             subtypes: &facts.subtypes,
@@ -157,9 +199,8 @@ fn hits(state: &State, event: EventId) -> Result<Vec<PlayerHit<'_>>, EventError>
         .collect())
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct SourceCombatHit {
+pub(crate) struct SourceCombatHit {
     pub event: EventId,
     pub source: ObjectRef,
     pub controller: SeatId,
@@ -167,7 +208,6 @@ pub(super) struct SourceCombatHit {
     pub dealt: u32,
 }
 
-#[allow(dead_code)]
 fn matches_source_hit(
     row: &CommittedHit<'_>,
     source: ObjectRef,
@@ -177,11 +217,13 @@ fn matches_source_hit(
     row.source == Some(source)
         && match row.target {
             DamageTarget::Player(recipient) => !opponents_only || recipient != row.controller,
-            DamageTarget::Object(_) => include_object_targets,
+            DamageTarget::Object(_) => {
+                include_object_targets
+                    && (!opponents_only || row.affected.is_some_and(|seat| seat != row.controller))
+            }
         }
 }
 
-#[allow(dead_code)]
 fn filter_source_hits(
     rows: &[CommittedHit<'_>],
     source: ObjectRef,
@@ -201,9 +243,9 @@ fn filter_source_hits(
 }
 
 /// Scope committed combat hits to one source object, optionally keeping object
-/// targets (for caller-checked planeswalker recipients) or excluding self hits.
-#[allow(dead_code)]
-pub(super) fn source_hits(
+/// targets (for caller-checked planeswalker/battle recipients) and enforcing
+/// `opponents_only` against both player seats and permanent controllers.
+pub(crate) fn source_hits(
     state: &State,
     event: EventId,
     source: ObjectRef,
@@ -220,8 +262,7 @@ pub(super) fn source_hits(
 }
 
 /// Total combat damage actually dealt by `source` to `recipient` in one step.
-#[allow(dead_code)]
-pub(super) fn source_player_hit_amount(
+pub(crate) fn source_player_hit_amount(
     state: &State,
     event: EventId,
     source: ObjectRef,
@@ -238,6 +279,195 @@ pub(super) fn source_player_hit_amount(
         }
     }
     Ok(total)
+}
+
+/// Total combat damage actually dealt by `source` in one damage step.
+pub(crate) fn total_source_damage_in_step(
+    state: &State,
+    event: EventId,
+    source: ObjectRef,
+    opponents_only: bool,
+) -> Result<u32, EventError> {
+    let mut total = 0_u32;
+    for row in committed_hits(state, event)? {
+        if matches_source_hit(&row, source, opponents_only, true) {
+            total = total
+                .checked_add(row.dealt)
+                .ok_or(EventError::Invalid("combat damage total overflow"))?;
+        }
+    }
+    Ok(total)
+}
+
+/// Total combat damage actually dealt to `target` in one damage step.
+pub(crate) fn damage_dealt_to_target_in_step(
+    state: &State,
+    event: EventId,
+    target: DamageTarget,
+) -> Result<u32, EventError> {
+    let mut total = 0_u32;
+    for row in committed_hits(state, event)? {
+        if row.target == target {
+            total = total
+                .checked_add(row.dealt)
+                .ok_or(EventError::Invalid("combat damage total overflow"))?;
+        }
+    }
+    Ok(total)
+}
+
+fn attack_declaration_members(
+    state: &State,
+    declaration: EventId,
+) -> Result<(SeatId, &[DeclaredAttack]), EventError> {
+    let Some(EventKind::Combat(CombatEvent::AttackersDeclared {
+        player,
+        declaration: Some(decl),
+        ..
+    })) = event_kind_at(state, declaration)
+    else {
+        return Err(EventError::Invalid(
+            "attack observer requires an admitted AttackersDeclared event",
+        ));
+    };
+    Ok((*player, &decl.members))
+}
+
+/// Number of creatures declared in `declaration`.
+pub(crate) fn declared_attack_count(
+    state: &State,
+    declaration: EventId,
+) -> Result<usize, EventError> {
+    Ok(attack_declaration_members(state, declaration)?.1.len())
+}
+
+/// Creatures declared by `seat` in `declaration`.
+pub(crate) fn declared_attackers_for_seat(
+    state: &State,
+    declaration: EventId,
+    seat: SeatId,
+) -> Result<Vec<ObjectRef>, EventError> {
+    let (_, members) = attack_declaration_members(state, declaration)?;
+    Ok(members
+        .iter()
+        .filter(|member| member.facts.controller == seat)
+        .map(|member| member.facts.reference)
+        .collect())
+}
+
+/// CR 702.83a (Exalted): whether `attacker` was the sole creature declared.
+pub(crate) fn is_solo_attack(
+    state: &State,
+    declaration: EventId,
+    attacker: ObjectRef,
+) -> Result<bool, EventError> {
+    let (_, members) = attack_declaration_members(state, declaration)?;
+    Ok(members.len() == 1 && members[0].facts.reference == attacker)
+}
+
+/// Other creatures declared alongside `attacker` (Battle Cry, Battalion, Training).
+pub(crate) fn other_declared_attackers(
+    state: &State,
+    declaration: EventId,
+    attacker: ObjectRef,
+) -> Result<Vec<ObjectRef>, EventError> {
+    let (_, members) = attack_declaration_members(state, declaration)?;
+    if !members
+        .iter()
+        .any(|member| member.facts.reference == attacker)
+    {
+        return Err(EventError::Invalid(
+            "attacker is absent from the committed declaration",
+        ));
+    }
+    Ok(members
+        .iter()
+        .filter(|member| member.facts.reference != attacker)
+        .map(|member| member.facts.reference)
+        .collect())
+}
+
+/// CR 702.121a (Melee): distinct players directly attacked in `declaration`.
+pub(crate) fn distinct_defending_players_attacked(
+    state: &State,
+    declaration: EventId,
+) -> Result<usize, EventError> {
+    let (_, members) = attack_declaration_members(state, declaration)?;
+    let players: BTreeSet<SeatId> = members
+        .iter()
+        .filter_map(|member| match member.recipient {
+            AttackRecipient::Player(seat) => Some(seat),
+            AttackRecipient::Object(_) => None,
+        })
+        .collect();
+    Ok(players.len())
+}
+
+/// CR 702.116a (Myriad): living opponents other than the defending player.
+pub(crate) fn other_defending_players(
+    state: &State,
+    declaration: EventId,
+    excluded_defender: SeatId,
+) -> Result<Vec<SeatId>, EventError> {
+    let (active, _) = attack_declaration_members(state, declaration)?;
+    Ok(state
+        .live_seats()
+        .filter(|&seat| seat != active && seat != excluded_defender)
+        .collect())
+}
+
+/// CR 702.105a (Dethrone): whether `member` directly attacks a living player
+/// who has the most life or is tied for the most life among living players.
+pub(crate) fn defending_player_has_most_life(
+    state: &State,
+    declaration: EventId,
+    member: u32,
+) -> Result<bool, EventError> {
+    let (_, members) = attack_declaration_members(state, declaration)?;
+    let row = members
+        .get(member as usize)
+        .ok_or(EventError::Invalid("attack member index out of bounds"))?;
+    let AttackRecipient::Player(defender) = row.recipient else {
+        return Ok(false);
+    };
+    let defender_player = state.player(defender)?;
+    if !defender_player.in_game {
+        return Ok(false);
+    }
+    let mut max_life = i32::MIN;
+    for seat in state.live_seats() {
+        let life = state.player(seat)?.life;
+        if life > max_life {
+            max_life = life;
+        }
+    }
+    Ok(defender_player.life == max_life)
+}
+
+/// CR 702.149a (Training): whether `attacker` was declared alongside another
+/// creature with strictly greater power in `declaration`.
+pub(crate) fn has_stronger_co_attacker(
+    state: &State,
+    declaration: EventId,
+    attacker: ObjectRef,
+) -> Result<bool, EventError> {
+    let (_, members) = attack_declaration_members(state, declaration)?;
+    let self_member = members
+        .iter()
+        .find(|member| member.facts.reference == attacker)
+        .ok_or(EventError::Invalid(
+            "attacker is absent from the committed declaration",
+        ))?;
+    let Some(self_power) = self_member.facts.power else {
+        return Ok(false);
+    };
+    Ok(members.iter().any(|member| {
+        member.facts.reference != attacker
+            && member
+                .facts
+                .power
+                .is_some_and(|other_power| other_power > self_power)
+    }))
 }
 
 fn controller_player_hits(
@@ -417,6 +647,7 @@ mod tests {
                 source: Some(source),
                 controller: a,
                 target: DamageTarget::Player(a),
+                affected: Some(a),
                 dealt: 2,
                 creature: true,
                 subtypes: &empty,
@@ -426,6 +657,7 @@ mod tests {
                 source: Some(source),
                 controller: a,
                 target: DamageTarget::Player(b),
+                affected: Some(b),
                 dealt: 4,
                 creature: true,
                 subtypes: &empty,
@@ -435,6 +667,7 @@ mod tests {
                 source: Some(source),
                 controller: a,
                 target: DamageTarget::Object(walker),
+                affected: Some(b),
                 dealt: 3,
                 creature: true,
                 subtypes: &empty,
@@ -444,7 +677,18 @@ mod tests {
                 source: Some(other),
                 controller: a,
                 target: DamageTarget::Player(b),
+                affected: Some(b),
                 dealt: 5,
+                creature: true,
+                subtypes: &empty,
+            },
+            CommittedHit {
+                event: EventId(5),
+                source: Some(source),
+                controller: a,
+                target: DamageTarget::Object(walker),
+                affected: Some(a),
+                dealt: 1,
                 creature: true,
                 subtypes: &empty,
             },
@@ -455,8 +699,13 @@ mod tests {
         assert_eq!(opponents_only[0].event, EventId(2));
         assert_eq!(opponents_only[0].dealt, 4);
 
+        let opponents_with_objects = filter_source_hits(&rows, source, true, true);
+        assert_eq!(opponents_with_objects.len(), 2);
+        assert_eq!(opponents_with_objects[0].event, EventId(2));
+        assert_eq!(opponents_with_objects[1].event, EventId(3));
+
         let players_and_objects = filter_source_hits(&rows, source, false, true);
-        assert_eq!(players_and_objects.len(), 3);
+        assert_eq!(players_and_objects.len(), 4);
         assert_eq!(players_and_objects[2].target, DamageTarget::Object(walker));
     }
 }

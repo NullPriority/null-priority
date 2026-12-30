@@ -1,7 +1,7 @@
 use super::choices::{
-    cleanup_discard_count, decode_damage_replacement, decode_destruction_replacement,
-    objects_for, priority_context, selected_commander_move, selected_sba,
-    selected_trigger_order,
+    action_allowed_under_split_second, cleanup_discard_count, decode_damage_replacement,
+    decode_destruction_replacement, objects_for, priority_context, selected_commander_move,
+    selected_sba, selected_trigger_order, stack_has_split_second,
 };
 use super::entry::{EntryFrame, EntryResume, decode_zone_choice};
 use super::opening::{
@@ -17,7 +17,7 @@ use super::stabilization::{
 use super::turn::{
     directed_from, drive_boundary, initialize_v6_agenda, record_turn_entry, successor_step,
 };
-use super::turn_agenda::TurnBoundary;
+use super::turn_agenda::{DelayedCleanupKind, TurnBoundary};
 use super::types::{AfterChecks, OpeningRound, PendingDecision, PendingKind};
 use super::{
     NativeDecisionReceipt, SchedulerEvent, StackConclusion, StackEntry, StackKind, Step,
@@ -116,8 +116,14 @@ pub(super) fn run_response(
             };
             priority_response(catalog, state, grant, offer, selection, yield_acceptance)
         }
-        PendingKind::CleanupDiscard { .. } => {
-            let proposals = objects_for(selection, "discard")?
+        PendingKind::CleanupDiscard { count } => {
+            let cards = objects_for(selection, "discard")?;
+            if cards.len() != count {
+                return Err(invalid_state(
+                    "Cleanup discard reply differs from the required card count",
+                ));
+            }
+            let proposals = cards
                 .into_iter()
                 .map(|card| ZoneProposal::for_object(state, card, Zone::Graveyard, None))
                 .collect::<Result<Vec<_>, _>>()?;
@@ -240,7 +246,7 @@ fn opening_response(
                 MulliganBottomTiming::AtKeep if mulligan_penalty(state, seat)? > 0 => {
                     return open_bottom_cohort(state, vec![seat]);
                 }
-                MulliganBottomTiming::NativeCombinedKeep => {
+                MulliganBottomTiming::NativeCombinedKeep if mulligan_penalty(state, seat)? > 0 => {
                     let cards = objects_for(selection, BOTTOM)?;
                     validate_objects(state, seat, &cards)?;
                     state.bottom_hand(seat, &cards)?;
@@ -348,6 +354,14 @@ fn priority_response(
         Action::Pass => pass(state, actor, false, yield_acceptance),
         Action::Concede => concede_at_priority(catalog, state, actor),
         _ => {
+            if stack_has_split_second(catalog, state)
+                && !action_allowed_under_split_second(catalog, &offer.action)
+            {
+                return Err(Error::new(
+                    ErrorCode::IllegalAction,
+                    "Split second prevents casting spells or activating non-mana abilities",
+                ));
+            }
             let context = priority_context(state, actor);
             let outcome =
                 actions::apply_priority_offer(state, catalog, &actor, context, offer, selection)?;
@@ -575,9 +589,9 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
         }
         Step::BeginningCombat => {
             if catalog.schema_version() >= 5 {
-                combat::begin_combat_with_receipt(state, step_event)?;
+                combat::begin_combat_with_receipt_and_taxes(catalog, state, step_event)?;
             } else {
-                combat::begin_combat(state);
+                combat::begin_combat_with_taxes(catalog, state)?;
             }
             Ok(check_priority(active))
         }
@@ -612,10 +626,102 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
             }
             finish_cleanup(state)
         }
-        Step::Upkeep | Step::PrecombatMain | Step::EndCombat | Step::PostcombatMain | Step::End => {
+        Step::EndCombat | Step::End => {
+            drain_due_end_cleanups(catalog, state, step, number, step_event)?;
             Ok(check_priority(active))
         }
+        Step::Upkeep | Step::PrecombatMain | Step::PostcombatMain => Ok(check_priority(active)),
     }
+}
+
+fn drain_due_end_cleanups(
+    catalog: &Catalog,
+    state: &mut State,
+    step: Step,
+    number: u64,
+    step_event: events::EventId,
+) -> Result<(), Error> {
+    if !matches!(step, Step::EndCombat | Step::End) || state.scheduler.end_cleanups.is_empty() {
+        return Ok(());
+    }
+    let live_seats = apnap_order(state);
+    let due = state
+        .scheduler
+        .end_cleanups
+        .drain_due_for_step(step, number, |seat| live_seats.contains(&seat));
+    if due.is_empty() {
+        return Ok(());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut proposals = Vec::new();
+    let mut warp_objects = Vec::new();
+    for entry in due {
+        let Ok(card) = state.object(entry.object) else {
+            continue;
+        };
+        if card.zone != Zone::Battlefield || card.phased_out {
+            continue;
+        }
+        let (destination, is_sacrifice, is_warp) = match entry.kind {
+            DelayedCleanupKind::DashReturnToHand => (Zone::Hand, false, false),
+            DelayedCleanupKind::BlitzSacrifice => (Zone::Graveyard, true, false),
+            DelayedCleanupKind::WarpExile => (Zone::Exile, false, true),
+            DelayedCleanupKind::TokenSacrificeAtEndStep
+            | DelayedCleanupKind::TokenSacrificeAtEndOfCombat => (Zone::Graveyard, true, false),
+            DelayedCleanupKind::TokenExileAtEndStep
+            | DelayedCleanupKind::TokenExileAtEndOfCombat => (Zone::Exile, false, false),
+        };
+        if is_sacrifice && card.controller != entry.controller {
+            continue;
+        }
+        if !seen.insert(entry.object) {
+            continue;
+        }
+        let proposal = ZoneProposal::for_object(state, entry.object, destination, None)?;
+        if is_warp {
+            warp_objects.push(entry.object);
+        }
+        proposals.push(proposal);
+    }
+    if proposals.is_empty() {
+        return Ok(());
+    }
+    let options = events::ZoneOptions {
+        cause: Some(step_event),
+        ..events::ZoneOptions::default()
+    };
+    let ZoneProgress::Complete(draft) =
+        events::prepare_zone_with_options(state, catalog, proposals, options)?
+    else {
+        return Err(invalid_state(
+            "Scheduled cleanup encountered an unresolved zone replacement choice",
+        ));
+    };
+    let arrivals = events::commit_zone_change_with_demands(
+        state,
+        catalog,
+        draft,
+        std::collections::BTreeMap::new(),
+    )?;
+    for arrival in arrivals {
+        if warp_objects.contains(&arrival.previous) && arrival.destination == Zone::Exile {
+            let mark = state.object(arrival.object).ok().and_then(|card| {
+                (card.kind == crate::game::state::ObjectKind::Card
+                    && !card.face_down
+                    && state.exile_designation(arrival.object).is_none()
+                    && state.player(card.owner).is_ok_and(|player| player.in_game))
+                .then_some(card.owner)
+            });
+            if let Some(owner) = mark {
+                state.mark_exile_designation(
+                    owner,
+                    arrival.object,
+                    crate::game::state::ExileDesignationKind::Warp,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn draw_step(
@@ -759,28 +865,40 @@ fn clear_all_mana(state: &mut State) -> Result<(), Error> {
     Ok(())
 }
 
-fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Result<(), Error> {
-    let battlefield = zone_refs(state, active, Zone::Battlefield)?;
+fn partition_untap_targets(
+    state: &State,
+    battlefield: Vec<ObjectRef>,
+) -> Result<(Vec<ObjectRef>, Vec<ObjectRef>), Error> {
     let mut untapping = Vec::new();
-    let mut stun_legs = Vec::new();
+    let mut stun_removals = Vec::new();
     for object in battlefield {
         let card = state.object(object)?;
         if card.tapped && !card.phased_out {
             // CR 122.1d: if a tapped permanent with a stun counter would untap,
             // instead remove one stun counter from it.
             if state.has_stun_counter(object) {
-                stun_legs.push(events::ResolvedCounterLeg {
-                    object,
-                    counter: CounterKind::Stun,
-                    direction: events::CounterDirection::Remove,
-                    amount: 1,
-                    cause: None,
-                });
+                stun_removals.push(object);
             } else {
                 untapping.push(object);
             }
         }
     }
+    Ok((untapping, stun_removals))
+}
+
+fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Result<(), Error> {
+    let battlefield = zone_refs(state, active, Zone::Battlefield)?;
+    let (untapping, stun_removals) = partition_untap_targets(state, battlefield)?;
+    let stun_legs = stun_removals
+        .into_iter()
+        .map(|object| events::ResolvedCounterLeg {
+            object,
+            counter: CounterKind::Stun,
+            direction: events::CounterDirection::Remove,
+            amount: 1,
+            cause: None,
+        })
+        .collect::<Vec<_>>();
     if !stun_legs.is_empty() {
         let prepared = events::prepare_resolved_counters(state, stun_legs)?;
         events::commit_counters(state, prepared)?;
@@ -1233,5 +1351,101 @@ fn enter_aura_spell(
         _ => Err(invalid_state(
             "A targeted Aura spell cannot open a second entry choice",
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_with_tokens,
+    };
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    fn creature_def(id: &str) -> CardDefinition {
+        let pin = "1".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: "Bear".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    #[test]
+    fn stun_counter_untap_partition_follows_cr_122_1d() {
+        let id = "20000000-0000-0000-0000-000000000001";
+        let catalog = fixture_catalog_with_tokens(vec![creature_def(id)], vec![]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let card = |tapped| FixtureCard {
+            definition: id.into(),
+            owner: a,
+            controller: a,
+            zone: Zone::Battlefield,
+            tapped,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "stun-partition".into(),
+                seed: 1,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![card(true), card(true), card(false), card(false)],
+            },
+        )
+        .unwrap();
+        let refs = zone_refs(&state, a, Zone::Battlefield).unwrap();
+        assert_eq!(refs.len(), 4);
+        let [tapped_stun, tapped_plain, untapped_stun, untapped_plain] =
+            [refs[0], refs[1], refs[2], refs[3]];
+        state.add_counters(tapped_stun, "stun", 2).unwrap();
+        state.add_counters(untapped_stun, "stun", 1).unwrap();
+        assert!(state.object(tapped_plain).unwrap().tapped);
+        assert!(!state.object(untapped_plain).unwrap().tapped);
+        let (untapping, stun_removals) = partition_untap_targets(&state, refs).unwrap();
+        assert_eq!(untapping, vec![tapped_plain]);
+        assert_eq!(stun_removals, vec![tapped_stun]);
+        assert!(zone_refs(&state, b, Zone::Battlefield).unwrap().is_empty());
     }
 }

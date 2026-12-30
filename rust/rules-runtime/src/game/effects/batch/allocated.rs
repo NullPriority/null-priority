@@ -1,13 +1,156 @@
 //! Bind declared damage shares to the existing canonical simultaneous batch.
 
 use super::super::{amounts, bindings, invalid_state};
-use super::{damage_proposals_from_targets, damage_source_or, damage_target_from_wire};
+use super::{
+    checked_damage_total, damage_proposals_from_targets, damage_source_or,
+    damage_target_from_wire, validate_damageable_target,
+};
 use crate::game::artifacts::Catalog;
+use crate::game::artifacts::action_targets::{DamageShare, TargetGroup, TargetGroupId};
 use crate::game::artifacts::allocated_damage::AllocatedDamage;
+use crate::game::artifacts::cost::CostDeclaration;
+use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::events::{DamageProposal, DamageSource, DamageTarget};
 use crate::game::scheduler::StackEntry;
 use crate::game::state::State;
-use crate::game::wire::Error;
+use crate::game::wire::{Error, ErrorCode, Target};
+use std::collections::BTreeSet;
+
+fn invalid_selection(detail: &'static str) -> Error {
+    Error::new(ErrorCode::InvalidSelection, detail)
+}
+
+/// Enforce CR 115.3 distinctness within a target group and validate any
+/// `distinct_controllers` seat snapshot recorded at cast time.
+fn validate_distinct_targets(
+    group: &TargetGroup,
+    declaration: &CostDeclaration,
+    announced: &[Target],
+) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    for target in announced {
+        if !seen.insert(*target) {
+            return Err(invalid_selection(
+                "allocated damage targets must be distinct",
+            ));
+        }
+    }
+    let [declared] = declaration.target_groups.as_slice() else {
+        return Err(invalid_selection(
+            "allocated damage requires its exact declared target group",
+        ));
+    };
+    if declared.group != group.id || usize::from(declared.count) != announced.len() {
+        return Err(invalid_selection(
+            "allocated damage has a different announced target cohort",
+        ));
+    }
+    if group.distinct_controllers {
+        if declared.controllers.len() != announced.len() {
+            return Err(invalid_selection(
+                "allocated damage lost its distinct controller declaration",
+            ));
+        }
+        let mut controllers = BTreeSet::new();
+        for seat in &declared.controllers {
+            if !controllers.insert(*seat) {
+                return Err(invalid_selection(
+                    "allocated damage requires distinct target controllers",
+                ));
+            }
+        }
+    } else if !declared.controllers.is_empty() {
+        return Err(invalid_selection(
+            "allocated damage carries unexpected controller constraints",
+        ));
+    }
+    Ok(())
+}
+
+/// Verify exact split-share conservation: every occurrence in `0..count` carries
+/// a positive share belonging to `group`, and their checked sum equals `expected_total`.
+fn validate_split_shares(
+    group: TargetGroupId,
+    count: u16,
+    expected_total: u32,
+    shares: &[DamageShare],
+) -> Result<Vec<u32>, Error> {
+    if expected_total == 0 {
+        return Err(invalid_selection("allocated damage total must be positive"));
+    }
+    if shares.len() != usize::from(count) {
+        return Err(invalid_selection(
+            "allocated damage shares do not match declared target count",
+        ));
+    }
+    let mut amounts = Vec::with_capacity(shares.len());
+    let mut sum = 0u32;
+    for (index, share) in shares.iter().enumerate() {
+        if share.group != group || usize::from(share.occurrence) != index {
+            return Err(invalid_selection(
+                "allocated damage shares do not match declared target occurrences",
+            ));
+        }
+        if share.amount == 0 {
+            return Err(invalid_selection(
+                "each allocated damage share must be positive",
+            ));
+        }
+        sum = sum
+            .checked_add(share.amount)
+            .ok_or_else(|| invalid_selection("allocated damage share sum overflowed"))?;
+        amounts.push(share.amount);
+    }
+    if sum != expected_total {
+        return Err(invalid_selection(
+            "allocated damage shares do not match declared total",
+        ));
+    }
+    Ok(amounts)
+}
+
+/// Validate exact conservation across every `AllocatedDamage` variant before
+/// binding surviving recipients.
+fn checked_doses(
+    operand: &AllocatedDamage,
+    declaration: &CostDeclaration,
+    count: u16,
+    resolve_amount: impl FnOnce(&AmountExpr) -> Result<u32, Error>,
+) -> Result<Vec<u32>, Error> {
+    let [declared] = declaration.target_groups.as_slice() else {
+        return Err(invalid_selection(
+            "allocated damage requires its exact declared target group",
+        ));
+    };
+    if declared.group != operand.group() || declared.count != count {
+        return Err(invalid_selection(
+            "allocated damage has a different announced target cohort",
+        ));
+    }
+    let doses = match operand {
+        AllocatedDamage::Split { group, total } => {
+            validate_split_shares(*group, count, *total, &declaration.damage_shares)?
+        }
+        AllocatedDamage::SplitAmount { group, total } => {
+            let expected = resolve_amount(total)?;
+            validate_split_shares(*group, count, expected, &declaration.damage_shares)?
+        }
+        AllocatedDamage::MultiKickerEach { .. } | AllocatedDamage::EachTarget { .. } => {
+            let doses = operand.doses(declaration, count, resolve_amount)?;
+            if doses.len() != usize::from(count) {
+                return Err(invalid_selection(
+                    "uniform allocated damage does not match declared target count",
+                ));
+            }
+            doses
+        }
+    };
+    doses
+        .iter()
+        .try_fold(0u32, |acc, &amount| acc.checked_add(amount))
+        .ok_or_else(|| invalid_selection("allocated damage total overflowed"))?;
+    Ok(doses)
+}
 
 /// The action owner supplies the exact original group and a positionally
 /// retained current validity result. No vanished target donates its share.
@@ -40,6 +183,7 @@ pub(crate) fn prepare(
         &entry.object.targets,
         group.id,
     )?;
+    validate_distinct_targets(group, &receipt.declaration, announced)?;
     let view = bindings::target_context(entry);
     let surviving = announced
         .iter()
@@ -53,19 +197,23 @@ pub(crate) fn prepare(
             )? {
                 return Ok(None);
             }
-            damage_target_from_wire(*target, "allocated damage has a non-damageable target")
-                .map(Some)
+            let damage_target =
+                damage_target_from_wire(*target, "allocated damage has a non-damageable target")?;
+            validate_damageable_target(state, catalog, damage_target)?;
+            Ok(Some(damage_target))
         })
         .collect::<Result<Vec<_>, Error>>()?;
     let count = u16::try_from(surviving.len())
         .map_err(|_| invalid_state("announced target group exceeds its compiled limit"))?;
-    let doses = operand.doses(&receipt.declaration, count, |amount| {
+    let doses = checked_doses(operand, &receipt.declaration, count, |amount| {
         amounts::magnitude(state, catalog, entry, amount)
     })?;
     let source = damage_source_or(state, catalog, entry, || {
         invalid_state("allocated damage lost its exact source facts")
     })?;
-    Ok(proposals(source, &surviving, &doses))
+    let result = proposals(source, &surviving, &doses);
+    checked_damage_total(&result)?;
+    Ok(result)
 }
 
 fn proposals(
@@ -103,5 +251,195 @@ mod tests {
         assert_eq!(proposed[0].target, target);
         assert_eq!(proposed[0].amount, 2);
         assert!(proposals(source, &[None, None], &[1, 2]).is_empty());
+    }
+
+    #[test]
+    fn zero_amount_shares_are_omitted_and_multikicker_doses_match_uniform_proposals() {
+        let source = DamageSource {
+            object: None,
+            controller: SeatId(0),
+            keywords: DamageKeywords::default(),
+            colors: Default::default(),
+            protection_creature: None,
+        };
+        let p1 = DamageTarget::Player(SeatId(1));
+        let p2 = DamageTarget::Player(SeatId(2));
+        let filtered = proposals(source, &[Some(p1), Some(p2)], &[0, 3]);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!((filtered[0].target, filtered[0].amount), (p2, 3));
+
+        let uniform = super::super::uniform_damage_proposals(source, [p1, p2], 2);
+        assert_eq!(uniform, proposals(source, &[Some(p1), Some(p2)], &[2, 2]));
+        assert!(super::super::uniform_damage_proposals(source, [p1, p2], 0).is_empty());
+    }
+
+    fn declared_group(
+        group: TargetGroupId,
+        count: u16,
+        controllers: Vec<SeatId>,
+        damage_shares: Vec<DamageShare>,
+    ) -> CostDeclaration {
+        use crate::game::artifacts::action_targets::DeclaredTargetGroup;
+        CostDeclaration {
+            target_groups: vec![DeclaredTargetGroup {
+                group,
+                count,
+                controllers,
+            }],
+            damage_shares,
+            ..CostDeclaration::default()
+        }
+    }
+
+    #[test]
+    fn split_amount_enforces_exact_conservation_and_occurrence_identity() {
+        use crate::game::artifacts::quantity::BoundAmountRef;
+        let group = TargetGroupId(0);
+        let op = AllocatedDamage::SplitAmount {
+            group,
+            total: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+        };
+        let exact = declared_group(
+            group,
+            2,
+            Vec::new(),
+            vec![
+                DamageShare {
+                    group,
+                    occurrence: 0,
+                    amount: 2,
+                },
+                DamageShare {
+                    group,
+                    occurrence: 1,
+                    amount: 3,
+                },
+            ],
+        );
+        assert_eq!(checked_doses(&op, &exact, 2, |_| Ok(5)).unwrap(), vec![2, 3]);
+        // Under-allocation and over-allocation both fail closed.
+        assert!(checked_doses(&op, &exact, 2, |_| Ok(6)).is_err());
+        assert!(checked_doses(&op, &exact, 2, |_| Ok(4)).is_err());
+        // Zero declared total fails closed.
+        assert!(checked_doses(&op, &exact, 2, |_| Ok(0)).is_err());
+
+        // Zero share violates CR 601.2d.
+        let with_zero = declared_group(
+            group,
+            2,
+            Vec::new(),
+            vec![
+                DamageShare {
+                    group,
+                    occurrence: 0,
+                    amount: 5,
+                },
+                DamageShare {
+                    group,
+                    occurrence: 1,
+                    amount: 0,
+                },
+            ],
+        );
+        assert!(checked_doses(&op, &with_zero, 2, |_| Ok(5)).is_err());
+
+        // Wrong group id or out-of-order occurrence fails closed.
+        let wrong_occ = declared_group(
+            group,
+            2,
+            Vec::new(),
+            vec![
+                DamageShare {
+                    group,
+                    occurrence: 1,
+                    amount: 2,
+                },
+                DamageShare {
+                    group,
+                    occurrence: 0,
+                    amount: 3,
+                },
+            ],
+        );
+        assert!(checked_doses(&op, &wrong_occ, 2, |_| Ok(5)).is_err());
+
+        let wrong_group = declared_group(
+            group,
+            1,
+            Vec::new(),
+            vec![DamageShare {
+                group: TargetGroupId(1),
+                occurrence: 0,
+                amount: 5,
+            }],
+        );
+        assert!(checked_doses(&op, &wrong_group, 1, |_| Ok(5)).is_err());
+
+        // Overflowing share sum fails closed.
+        let overflow = declared_group(
+            group,
+            2,
+            Vec::new(),
+            vec![
+                DamageShare {
+                    group,
+                    occurrence: 0,
+                    amount: u32::MAX,
+                },
+                DamageShare {
+                    group,
+                    occurrence: 1,
+                    amount: 1,
+                },
+            ],
+        );
+        assert!(checked_doses(&op, &overflow, 2, |_| Ok(u32::MAX)).is_err());
+    }
+
+    #[test]
+    fn each_target_doses_uniformly_rejects_shares_and_checks_distinct_targets() {
+        use crate::game::artifacts::action_targets::{TargetCount, TargetRequirement};
+        let group_id = TargetGroupId(0);
+        let op = AllocatedDamage::EachTarget {
+            group: group_id,
+            amount: AmountExpr::Fixed(3),
+        };
+        let decl = declared_group(group_id, 2, Vec::new(), Vec::new());
+        assert_eq!(checked_doses(&op, &decl, 2, |_| Ok(3)).unwrap(), vec![3, 3]);
+
+        // Zero targets produce empty doses cleanly.
+        let empty = declared_group(group_id, 0, Vec::new(), Vec::new());
+        assert!(checked_doses(&op, &empty, 0, |_| Ok(3)).unwrap().is_empty());
+
+        // Uniform per-target damage cannot carry split shares.
+        let bad = declared_group(
+            group_id,
+            2,
+            Vec::new(),
+            vec![DamageShare {
+                group: group_id,
+                occurrence: 0,
+                amount: 3,
+            }],
+        );
+        assert!(checked_doses(&op, &bad, 2, |_| Ok(3)).is_err());
+
+        // Total overflow across uniform targets fails closed.
+        assert!(checked_doses(&op, &decl, 2, |_| Ok(u32::MAX)).is_err());
+
+        let group = TargetGroup::new(group_id, TargetRequirement::AnyTarget, TargetCount::UpTo(2));
+        let p1 = Target::Player { seat: SeatId(1) };
+        let p2 = Target::Player { seat: SeatId(2) };
+        assert!(validate_distinct_targets(&group, &decl, &[p1, p2]).is_ok());
+        assert!(validate_distinct_targets(&group, &decl, &[p1, p1]).is_err());
+
+        let distinct_ctrl = TargetGroup {
+            distinct_controllers: true,
+            ..group
+        };
+        let distinct_decl = declared_group(group_id, 2, vec![SeatId(1), SeatId(2)], Vec::new());
+        assert!(validate_distinct_targets(&distinct_ctrl, &distinct_decl, &[p1, p2]).is_ok());
+        let dup_ctrl_decl = declared_group(group_id, 2, vec![SeatId(1), SeatId(1)], Vec::new());
+        assert!(validate_distinct_targets(&distinct_ctrl, &dup_ctrl_decl, &[p1, p2]).is_err());
     }
 }

@@ -6,7 +6,7 @@ use crate::game::artifacts::instruction_path::{
 };
 use crate::game::artifacts::{Catalog, Operation};
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{State, Zone};
+use crate::game::state::State;
 use crate::game::wire::Error;
 
 fn children(operation: &Operation, branch: InstructionBranch) -> Result<&[Operation], Error> {
@@ -75,34 +75,29 @@ fn conditional_branch(
     entry: &StackEntry,
     condition: EffectCondition,
 ) -> Result<InstructionBranch, Error> {
-    let EffectCondition::PriorZoneCardType {
-        slot,
-        origin,
-        card_type,
-    } = condition
-    else {
-        return paid_kicker_branch(catalog, entry);
-    };
-    let receipt = super::bindings::prior_zone_target_in(state, entry, usize::from(slot), origin)?;
-    let public = matches!(
-        receipt.destination,
-        Zone::Battlefield | Zone::Graveyard | Zone::Exile | Zone::Command | Zone::Stack
-    );
-    let current = if public
-        && state
-            .object(receipt.arrival)
-            .is_ok_and(|card| !card.face_down)
-    {
-        crate::game::layers::current_characteristics(state, catalog, receipt.arrival)?
-    } else {
-        None
-    };
-    let matches = match current {
-        Some(facts) => facts.has_type(card_type),
-        None => catalog
-            .card(&receipt.before.definition)
-            .ok_or_else(|| invalid_state("committed target has no actual prior card type"))?
-            .has_type(card_type),
+    let matches = match condition {
+        EffectCondition::PaidKicker => return paid_kicker_branch(catalog, entry),
+        EffectCondition::PriorZoneCardType {
+            slot,
+            origin,
+            card_type,
+        } => super::zone_results::prior_zone_has_card_type(
+            state,
+            catalog,
+            entry,
+            usize::from(slot),
+            origin,
+            card_type,
+        )?,
+        EffectCondition::PriorZonePermanentCard { slot, origin } => {
+            super::zone_results::prior_zone_is_permanent_card(
+                state,
+                catalog,
+                entry,
+                usize::from(slot),
+                origin,
+            )?
+        }
     };
     Ok(if matches {
         InstructionBranch::Then
@@ -131,6 +126,7 @@ pub(super) fn validate_held_conditions(
             .child(step.branch, usize::from(step.slot))
             .ok_or_else(|| invalid_state("invalid held child"))?;
     }
+    let _ = operation_at(catalog, entry, active)?;
     Ok(())
 }
 
@@ -161,6 +157,27 @@ pub(super) fn enter_branch(
     path.child(branch, 0)
         .map(Some)
         .ok_or_else(|| invalid_state("authored child exceeds the admitted continuation depth"))
+}
+
+/// Enter the `Then` or `Else` branch of `Operation::OfferOptionalManaPayment`
+/// only after the player's payment decision has been validated and consumed.
+#[allow(dead_code)]
+pub(super) fn enter_optional_mana_branch(
+    operation: &Operation,
+    path: &InstructionPath,
+    paid: bool,
+) -> Result<Option<InstructionPath>, Error> {
+    if !matches!(operation, Operation::OfferOptionalManaPayment { .. }) {
+        return Err(invalid_state(
+            "optional mana branch requires OfferOptionalManaPayment",
+        ));
+    }
+    let branch = if paid {
+        InstructionBranch::Then
+    } else {
+        InstructionBranch::Else
+    };
+    enter_branch(operation, path, branch)
 }
 
 /// Advance only after the ordinary executor reports Applied or Skipped.

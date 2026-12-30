@@ -36,8 +36,8 @@ mod zone;
 
 pub use counters::{
     CounterAmountUpdate, CounterDirection, CounterPaymentCause, CounterReceipt, PaidCounterRemoval,
-    PreparedCounters, ResolvedCounterLeg, commit_counters, counter_name, prepare_counter_payment,
-    prepare_resolved_counters, validate_paid_counter_removal,
+    PreparedCounters, ResolvedCounterLeg, commit_counters, commit_counters_with_catalog,
+    counter_name, prepare_counter_payment, prepare_resolved_counters, validate_paid_counter_removal,
 };
 pub use damage::{
     CombatDamageSourceFacts, DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
@@ -86,12 +86,14 @@ pub use life::{
     lose_life_batch, pay_life, pay_life_with_event,
 };
 pub use replacement_order::{
-    ReplacementResumeKind, ReplacementResumeTarget, next_offer_for_resume,
+    ReplacementClass, ReplacementResumeKind, ReplacementResumeTarget, next_offer_for_resume,
     validate_resume_candidates,
 };
 pub(crate) use life::pay_activation_life;
 pub(crate) use mana_production::mana_modes;
-pub(crate) use mana_production::{produce_effect_mana, publish_resolution_mana_paid};
+pub(crate) use mana_production::{
+    produce_effect_mana, publish_resolution_mana_paid, publish_resolution_mana_paid_with_catalog,
+};
 pub use mana_production::{
     ManaLotSpec, ManaProductionProposal, ManaProductionReceipt, PreparedManaProduction,
     commit_mana_production, commit_mana_production_with_undo, final_mana_sources,
@@ -108,11 +110,13 @@ pub use occurrences::{
     publish_committed_draw, publish_soulbond, publish_step,
     validate_trigger_receipt, validate_waiting_trigger_receipts,
 };
+pub(crate) use occurrences::discover_attachment_changed;
 pub use owner::change_permanent_control;
 pub use subscriptions::{
-    AttackSubject, BlockSubject, BoundMember, Cardinality, DrawFacts, DrawMode,
-    InterveningCondition, SelfCombatDamageRecipient, SourceRoster, StepPlayer, SubjectRelation,
-    Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
+    AttachmentTargetKind, AttackSubject, BlockSubject, BoundMember, Cardinality,
+    DamageRecipientKind, DrawFacts, DrawMode, InterveningCondition, SelfCombatDamageRecipient,
+    SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, UsageLimit, ZoneDetails,
+    ZoneTiming,
 };
 pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
 pub(crate) use tap::{pay_selected_tap, validate_selected_tap_payment};
@@ -125,13 +129,13 @@ pub use triggers::{
 pub use turn_occurrences::controller_created_token_this_turn;
 
 pub use zone::{
-    ConditionalEntryCounter, ZoneArrival, ZoneChoice, ZoneChoiceKind, ZoneContinuation,
-    ZoneDeparture, ZoneDraft, ZoneOptions, ZoneProgress, ZoneProposal, ZoneSelection,
-    commit_zone_change, commit_zone_change_attached, commit_zone_change_with_demands,
-    move_stack_spell_zone, move_zone, move_zone_attached, move_zone_for_cost, move_zones, move_zones_for_cost,
-    prepare_zone_change, prepare_zone_with_options, publish_created_token_entries,
-    publish_token_entries, publish_token_entry, publish_zone_change, resume_zone_change,
-    validate_zone_continuation,
+    ConditionalEntryCounter, MadnessRedirect, ZoneArrival, ZoneChoice, ZoneChoiceKind,
+    ZoneContinuation, ZoneDeparture, ZoneDraft, ZoneOptions, ZoneProgress, ZoneProposal,
+    ZoneSelection, commit_zone_change, commit_zone_change_attached,
+    commit_zone_change_with_demands, madness_discard_redirect, move_stack_spell_zone, move_zone,
+    move_zone_attached, move_zone_for_cost, move_zones, move_zones_for_cost, prepare_zone_change,
+    prepare_zone_with_options, publish_created_token_entries, publish_token_entries,
+    publish_token_entry, publish_zone_change, resume_zone_change, validate_zone_continuation,
 };
 pub(crate) use zone::{
     ResolvedZoneMoves, commit_permitted_zone_change, commit_stack_spell_zone,

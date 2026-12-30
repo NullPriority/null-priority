@@ -200,14 +200,14 @@ pub fn prepare_aura_entry(
     match entry {
         AuraEntry::SpellTargetPlayer(_) | AuraEntry::EffectPlayer(_) => Ok(no_aura_entry(origin)),
         AuraEntry::SpellTarget(recipient) => {
-            let legal =
-                target_is_legal(
-                    state,
-                    catalog,
-                    target_context(controller, source),
-                    &spec.target_requirement(),
-                    &Target::Object { object: recipient },
-                )? && attachment_allowed_by_protection(&read, protection_source, recipient)?;
+            let legal = target_is_legal(
+                state,
+                catalog,
+                target_context(controller, source),
+                &spec.target_requirement(),
+                &Target::Object { object: recipient },
+            )? && attachment_allowed_by_protection(&read, protection_source, recipient)?
+                && !state.attachment_chain_cycles(source, recipient)?;
             Ok(if legal {
                 prepared(AttachmentTarget::Object(recipient), AuraPlacement::Spell)
             } else {
@@ -215,7 +215,7 @@ pub fn prepare_aura_entry(
             })
         }
         AuraEntry::EffectRecipient(recipient) => {
-            let legal = eligible_object(&read, &facts, controller, recipient, predicate)?;
+            let legal = eligible_attachment_recipient(&read, &facts, controller, recipient, predicate)?;
             Ok(if legal {
                 prepared(AttachmentTarget::Object(recipient), AuraPlacement::Effect)
             } else {
@@ -233,7 +233,10 @@ pub fn prepare_aura_entry(
                     source: Some(source),
                 },
             )? {
-                if attachment_allowed_by_protection(&read, protection_source, recipient)? {
+                if recipient != source
+                    && attachment_allowed_by_protection(&read, protection_source, recipient)?
+                    && !state.attachment_chain_cycles(source, recipient)?
+                {
                     candidates.push(recipient);
                 }
             }
@@ -543,9 +546,16 @@ pub(crate) fn ongoing_attachment_is_legal_in(
             ));
     }
     if has_subtype(facts, "equipment") {
+        let creature = creature_predicate(ControllerRelation::Any, false);
         return Ok(equipment_can_attach(facts)?
-            && recipient.zone == Zone::Battlefield
-            && recipient.has_type(CardType::Creature));
+            && matches(
+                &recipient,
+                &creature,
+                MatchContext {
+                    controller: facts.controller,
+                    source: Some(link.source),
+                },
+            ));
     }
     Ok(has_subtype(facts, "fortification")
         && recipient.zone == Zone::Battlefield
@@ -579,7 +589,7 @@ pub(crate) fn prepare_controlled_attachments(
             aura_can_attach(&facts)? && match recipient {
                 AttachmentTarget::Object(object) => {
                     if let Some(predicate) = &enchant.predicate {
-                        eligible_attachment_recipient(&read, &facts, actor, object, predicate, true)?
+                        eligible_attachment_recipient(&read, &facts, actor, object, predicate)?
                     } else {
                         false
                     }
@@ -593,15 +603,16 @@ pub(crate) fn prepare_controlled_attachments(
             let Some(attach_effect) = resolve_equipment_mode(&read, &facts)? else { continue; };
             effect = attach_effect;
             eligible_attachment_recipient(
-                &read, &facts, actor, object, &creature_predicate(ControllerRelation::Any, false), true,
+                &read,
+                &facts,
+                actor,
+                object,
+                &creature_predicate(ControllerRelation::Any, false),
             )?
         } else {
             false
         };
-        if legal && match recipient {
-            AttachmentTarget::Object(object) => !state.attachment_chain_cycles(reference, object)?,
-            AttachmentTarget::Player(_) => true,
-        } {
+        if legal {
             result.insert(reference, PreparedControlledAttachment {
                 source: reference, recipient, previous: source.attached_to, effect,
             });
@@ -651,9 +662,9 @@ pub fn prepare_equipment_attachment(
                 &read,
                 ProtectionSource::from_facts(&facts),
                 recipient,
-            )?
+            )? && !state.attachment_chain_cycles(source, recipient)?
         }
-        AttachmentPurpose::Effect => eligible_object(
+        AttachmentPurpose::Effect => eligible_attachment_recipient(
             &read,
             &facts,
             facts.controller,
@@ -722,13 +733,22 @@ fn validate_equip_requirement(
     requirement: &TargetRequirement,
 ) -> Result<(), Error> {
     let ordinary = creature_predicate(ControllerRelation::ContextController, false);
+    let other_creature = creature_predicate(ControllerRelation::ContextController, true);
     let legendary = ObjectPredicate {
         legendary: Some(true),
         ..ordinary.clone()
     };
-    if matches!(requirement, TargetRequirement::Object { predicate } if
-        *predicate == ordinary || catalog.schema_version() >= 6 && *predicate == legendary)
-    {
+    let artifact_creature = ObjectPredicate {
+        types_all: vec![CardType::Creature, CardType::Artifact],
+        ..ordinary.clone()
+    };
+    let valid = matches!(requirement, TargetRequirement::Object { predicate } if
+        *predicate == ordinary
+            || catalog.schema_version() >= 6
+                && (*predicate == legendary
+                    || *predicate == other_creature
+                    || *predicate == artifact_creature));
+    if valid {
         Ok(())
     } else {
         Err(Error::new(
@@ -738,14 +758,8 @@ fn validate_equip_requirement(
     }
 }
 
-fn eligible_object(
-    read: &CharacteristicRead<'_>,
-    source: &CharacteristicFacts,
-    controller: SeatId,
-    recipient: ObjectRef,
-    predicate: &ObjectPredicate,
-) -> Result<bool, Error> {
-    eligible_attachment_recipient(read, source, controller, recipient, predicate, false)
+fn is_public_battlefield_face_down(read: &CharacteristicRead<'_>, recipient: ObjectRef) -> bool {
+    read.catalog().schema_version() >= 6 && read.state().face_down_form(recipient).is_some()
 }
 
 fn eligible_attachment_recipient(
@@ -754,12 +768,14 @@ fn eligible_attachment_recipient(
     controller: SeatId,
     recipient: ObjectRef,
     predicate: &ObjectPredicate,
-    public_face_down_allowed: bool,
 ) -> Result<bool, Error> {
     if source.reference == recipient
         || !read.state().object(recipient).is_ok_and(|card| {
-            card.zone == Zone::Battlefield && !card.phased_out && (!card.face_down || public_face_down_allowed)
+            card.zone == Zone::Battlefield
+                && !card.phased_out
+                && (!card.face_down || is_public_battlefield_face_down(read, recipient))
         })
+        || read.state().attachment_chain_cycles(source.reference, recipient)?
     {
         return Ok(false);
     }
@@ -790,14 +806,25 @@ fn attachment_allowed_by_protection(
     Ok(!protected_from(&facts.protection, Some(source))?)
 }
 
-fn aura_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {
-    if has_subtype(source, "aura")
-        && (has_subtype(source, "equipment") || has_subtype(source, "fortification"))
-    {
-        return Err(unsupported(
-            "An Aura with multiple attachment kinds requires a separate profile",
-        ));
+fn validate_single_attachment_kind(
+    source: &CharacteristicFacts,
+    expected: &str,
+    others: &[&str],
+    message: &'static str,
+) -> Result<(), Error> {
+    if has_subtype(source, expected) && others.iter().any(|other| has_subtype(source, other)) {
+        return Err(unsupported(message));
     }
+    Ok(())
+}
+
+fn aura_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {
+    validate_single_attachment_kind(
+        source,
+        "aura",
+        &["equipment", "fortification"],
+        "An Aura with multiple attachment kinds requires a separate profile",
+    )?;
     Ok(source.has_type(CardType::Enchantment)
         && has_subtype(source, "aura")
         && !source.has_type(CardType::Creature)
@@ -809,13 +836,12 @@ fn equipment_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {
 }
 
 fn equipment_kind_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {
-    if has_subtype(source, "equipment")
-        && (has_subtype(source, "aura") || has_subtype(source, "fortification"))
-    {
-        return Err(unsupported(
-            "Equipment with multiple attachment kinds requires a separate profile",
-        ));
-    }
+    validate_single_attachment_kind(
+        source,
+        "equipment",
+        &["aura", "fortification"],
+        "Equipment with multiple attachment kinds requires a separate profile",
+    )?;
     Ok(source.has_type(CardType::Artifact)
         && has_subtype(source, "equipment")
         && !source.has_type(CardType::Battle))
@@ -868,4 +894,188 @@ fn invalid_state(error: impl std::fmt::Display) -> Error {
 
 fn unsupported(detail: &str) -> Error {
     Error::new(ErrorCode::UnsupportedCapability, detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{CardDefinition, CardProvenance, fixture_catalog_v6};
+    use crate::game::state::{FaceDownForm, Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    fn card_def(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        subtypes: Vec<&str>,
+        aura_enchant: Option<AuraEnchant>,
+    ) -> CardDefinition {
+        let targets = aura_enchant
+            .as_ref()
+            .map(|spec| vec![spec.target_requirement()])
+            .unwrap_or_default();
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            legendary: false,
+            world: false,
+            basic: false,
+            snow: false,
+            token: false,
+            subtypes: subtypes.into_iter().map(Into::into).collect(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant,
+            abilities: vec![crate::game::artifacts::AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets,
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                card_program_fingerprint: "0".repeat(64),
+                commander_legal: true,
+            },
+        }
+    }
+
+    #[test]
+    fn equip_requirement_accepts_v6_controlled_variants_and_rejects_foreign_targets() {
+        let catalog = fixture_catalog_v6(Vec::new()).unwrap();
+        let ordinary = TargetRequirement::Object {
+            predicate: creature_predicate(ControllerRelation::ContextController, false),
+        };
+        let other = TargetRequirement::Object {
+            predicate: creature_predicate(ControllerRelation::ContextController, true),
+        };
+        let legendary = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                legendary: Some(true),
+                ..creature_predicate(ControllerRelation::ContextController, false)
+            },
+        };
+        let artifact_creature = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                types_all: vec![CardType::Creature, CardType::Artifact],
+                ..creature_predicate(ControllerRelation::ContextController, false)
+            },
+        };
+        let any_creature = TargetRequirement::Object {
+            predicate: creature_predicate(ControllerRelation::Any, false),
+        };
+        assert!(validate_equip_requirement(&catalog, &ordinary).is_ok());
+        assert!(validate_equip_requirement(&catalog, &other).is_ok());
+        assert!(validate_equip_requirement(&catalog, &legendary).is_ok());
+        assert!(validate_equip_requirement(&catalog, &artifact_creature).is_ok());
+        assert!(validate_equip_requirement(&catalog, &any_creature).is_err());
+    }
+
+    #[test]
+    fn aura_unspecified_and_effect_entry_agree_on_public_face_down_creatures_and_equipment_effects() {
+        let aura_id = "60000000-0000-4000-8000-000000000050";
+        let equip_id = "60000000-0000-4000-8000-000000000051";
+        let morph_id = "60000000-0000-4000-8000-000000000052";
+        let spec = AuraEnchant {
+            ability: format!("{aura_id}:static:front:n1"),
+            predicate: Some(creature_predicate(ControllerRelation::ContextController, true)),
+            player: None,
+        };
+        let mut morph_def = card_def(morph_id, "Face Down Bear", vec![CardType::Creature], vec!["bear"], None);
+        morph_def.power = Some(2);
+        morph_def.toughness = Some(2);
+        let catalog = fixture_catalog_v6(vec![
+            card_def(aura_id, "Fixture Aura", vec![CardType::Enchantment], vec!["aura"], Some(spec.clone())),
+            card_def(equip_id, "Fixture Equipment", vec![CardType::Artifact], vec!["equipment"], None),
+            morph_def,
+        ])
+        .unwrap();
+        let owner = SeatId(0);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "attachment-legality".into(),
+                seed: 23,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    FixtureCard {
+                        definition: aura_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: equip_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: morph_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let refs: Vec<ObjectRef> = state.cards().map(|card| card.reference()).collect();
+        let aura = refs[0];
+        let equip = refs[1];
+        let morph = state
+            .move_object(refs[2], Zone::Battlefield, Some(owner))
+            .unwrap();
+        state
+            .install_face_down_form(
+                &catalog,
+                morph,
+                FaceDownForm::Morph,
+                Some(crate::game::artifacts::ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                }),
+            )
+            .unwrap();
+
+        let progress = prepare_aura_entry(&state, &catalog, &spec, aura, owner, AuraEntry::Unspecified).unwrap();
+        let AuraEntryProgress::Choose(choice) = progress else {
+            panic!("expected face-down creature aura choice");
+        };
+        assert_eq!(choice.candidates, vec![morph]);
+        let prepared = resume_aura_entry(&state, &catalog, &spec, &choice, morph).unwrap();
+        assert!(validate_prepared_aura_attachment(&state, &catalog, &spec, &prepared).is_ok());
+
+        let equip_prepared =
+            prepare_equipment_attachment(&state, &catalog, equip, morph, AttachmentPurpose::Effect)
+                .unwrap()
+                .expect("equipment effect can attach to public face-down creature");
+        assert_eq!(equip_prepared.recipient, morph);
+    }
 }

@@ -37,10 +37,12 @@ pub use attack_events::{
 pub use attack_obligations::{BlockingRequirement, install_created_attack_grants};
 pub use declaration_rules::bands::{AttackBand, BandQuality};
 pub use damage::{
-    DamageAssignment, DamageAssignmentOption, DamageStageFacts, assign_damage, automatic_damage,
-    begin_damage_step, damage_actors, damage_offers, damage_proposals, damage_stage_facts,
-    finish_damage_step, finish_damage_step_with_receipt, has_second_damage_step,
-    in_first_strike_step, pending_damage_actor, public_damage_step,
+    CombatDamageTraits, DamageAssignment, DamageAssignmentOption, DamageOutcomeBreakdown,
+    DamageRecipientKind, DamageStageFacts, assign_damage, automatic_damage, begin_damage_step,
+    compute_damage_outcome_breakdown, compute_damage_outcome_for_recipient, damage_actors,
+    damage_offers, damage_proposals, damage_stage_facts, finish_damage_step,
+    finish_damage_step_with_receipt, has_second_damage_step, in_first_strike_step,
+    pending_damage_actor, public_damage_step,
 };
 pub use declarations::{
     AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers, declare_blockers, enlist_candidates,
@@ -115,6 +117,8 @@ pub struct CombatState {
     attacks: Vec<Attack>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attack_bands: Vec<AttackBand>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attack_taxes: Vec<restrictions::AttackTaxSource>,
     blocks: Vec<Block>,
     ordinary_second_damage: BTreeSet<ObjectRef>,
     damage: Option<damage::DamageStepState>,
@@ -135,6 +139,10 @@ impl CombatState {
 
     pub fn attack_bands(&self) -> &[AttackBand] {
         &self.attack_bands
+    }
+
+    pub fn attack_taxes(&self) -> &[restrictions::AttackTaxSource] {
+        &self.attack_taxes
     }
 
     /// The actual blocker relationships include members joined by the
@@ -250,6 +258,119 @@ pub enum CombatEvent {
         attackers: usize,
         blockers: usize,
     },
+}
+
+/// Install one active per-attacker generic-mana tax for the current combat
+/// before attackers are declared (CR 508.1h).
+pub fn install_attack_tax(
+    state: &mut State,
+    tax: restrictions::AttackTaxSource,
+) -> Result<(), CombatError> {
+    if state.combat.attacking_player.is_none() || state.combat.attackers_declared {
+        return Err(invalid_state(
+            "Attack taxes can only be installed before attackers are declared",
+        ));
+    }
+    if state.player(tax.defender).is_err() {
+        return Err(invalid_state(
+            "Attack tax names a defending seat outside this match",
+        ));
+    }
+    if tax.generic_mana_per_attacker > 0 {
+        state.combat.attack_taxes.push(tax);
+    }
+    Ok(())
+}
+
+/// Collect and install live unphased battlefield `AbilityKind::AttackTax`
+/// sources into `state.combat.attack_taxes` before attackers are declared.
+///
+/// Replaces any previously installed entries so repeated calls before
+/// declaration stay idempotent.
+pub fn install_battlefield_attack_taxes(
+    catalog: &Catalog,
+    state: &mut State,
+) -> Result<usize, CombatError> {
+    if state.combat.attacking_player.is_none() || state.combat.attackers_declared {
+        return Err(invalid_state(
+            "Attack taxes can only be installed before attackers are declared",
+        ));
+    }
+    let collected = {
+        let read = super::layers::CharacteristicRead::new(state, catalog);
+        let mut enchantment_counts = BTreeMap::<SeatId, u32>::new();
+        let mut taxes = Vec::new();
+        for card in state.battlefield().filter(|card| !card.phased_out) {
+            let Some(facts) = read.current(card.reference())? else {
+                continue;
+            };
+            let definition = catalog.card(&card.definition).ok_or_else(|| {
+                invalid_state("A battlefield permanent is missing its definition")
+            })?;
+            let defender = facts.controller;
+            for ability in &definition.abilities {
+                let super::artifacts::AbilityKind::AttackTax {
+                    scope,
+                    generic_per_attacker,
+                    enchantment_count,
+                } = ability.kind
+                else {
+                    continue;
+                };
+                let mut amount = generic_per_attacker.unwrap_or(0);
+                if enchantment_count {
+                    let count = match enchantment_counts.get(&defender) {
+                        Some(&cached) => cached,
+                        None => {
+                            let count =
+                                restrictions::count_controlled_enchantments(&read, defender)?;
+                            enchantment_counts.insert(defender, count);
+                            count
+                        }
+                    };
+                    amount = amount.saturating_add(count);
+                }
+                if amount > 0 {
+                    taxes.push(restrictions::AttackTaxSource {
+                        defender,
+                        scope,
+                        generic_mana_per_attacker: amount,
+                    });
+                }
+            }
+        }
+        taxes
+    };
+    state.combat.attack_taxes.clear();
+    let mut installed = 0usize;
+    for tax in collected {
+        install_attack_tax(state, tax)?;
+        installed += 1;
+    }
+    Ok(installed)
+}
+
+/// Open combat and immediately install live battlefield `AbilityKind::AttackTax`
+/// sources into `combat.attack_taxes`.
+pub fn begin_combat_with_taxes(
+    catalog: &Catalog,
+    state: &mut State,
+) -> Result<(), CombatError> {
+    begin_combat(state);
+    install_battlefield_attack_taxes(catalog, state)?;
+    Ok(())
+}
+
+/// Open combat with its beginning-of-combat receipt and immediately install
+/// live battlefield `AbilityKind::AttackTax` sources into `combat.attack_taxes`.
+pub fn begin_combat_with_receipt_and_taxes(
+    catalog: &Catalog,
+    state: &mut State,
+    beginning: events::EventId,
+) -> Result<(), CombatError> {
+    begin_combat_with_receipt(state, beginning)?;
+    install_battlefield_attack_taxes(catalog, state)?;
+    Ok(())
 }
 
 pub fn begin_combat(state: &mut State) {
@@ -461,6 +582,13 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
     {
         return Err(invalid_state(
             "Invalid restored combat anchor or declaration state",
+        ));
+    }
+    if combat.attack_taxes.iter().any(|tax| {
+        tax.generic_mana_per_attacker == 0 || state.player(tax.defender).is_err()
+    }) {
+        return Err(invalid_state(
+            "Invalid restored attack tax source on combat state",
         ));
     }
     attack_obligations::validate_grants(state, active)?;
@@ -902,5 +1030,41 @@ mod tests {
             .map(AttackAssignment::recipient),
             Some(single_pw_aim)
         );
+    }
+
+    #[test]
+    fn battle_and_planeswalker_attack_assignment_round_trips() {
+        let attacker = test_obj(5, 1);
+        let battle_obj = test_obj(50, 2);
+        let pw_obj = test_obj(60, 1);
+
+        let player_aim = AttackRecipient::Player(SeatId(1));
+        let pw_aim = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: pw_obj,
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: SeatId(1),
+        });
+        let battle_aim = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: battle_obj,
+                kind: AttackedPermanentKind::Battle,
+            },
+            defending_player: SeatId(2),
+        });
+
+        for (aim, expected_seat, expected_damage) in [
+            (player_aim, SeatId(1), events::DamageTarget::Player(SeatId(1))),
+            (pw_aim, SeatId(1), events::DamageTarget::Object(pw_obj)),
+            (battle_aim, SeatId(2), events::DamageTarget::Object(battle_obj)),
+        ] {
+            let assignment = AttackAssignment::for_recipient(attacker, aim);
+            assert_eq!(assignment.attacker, attacker);
+            assert_eq!(assignment.defender, expected_seat);
+            assert_eq!(assignment.recipient(), aim);
+            assert_eq!(aim.defending_player(), expected_seat);
+            assert_eq!(aim.damage_target(), expected_damage);
+        }
     }
 }

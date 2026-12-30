@@ -1,12 +1,13 @@
 //! Timing, prospective spell facts and frozen total cost.
 
-use super::cast_paths::{CastPath, offered_cast_route, source_paths};
+use super::cast_paths::{AdditionalCastDiscount, CastPath, offered_cast_route, source_paths};
 use super::payment::Price;
-use super::resources::SpendScope;
+use super::resources::{SpendContext, SpendScope};
 use super::{PriorityContext, definition};
-use crate::game::artifacts::cost::DeclaredAddon;
+use crate::game::artifacts::cost::CostPaymentModifier;
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, CastCostModifier, ManaCost,
+    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, CastCostModifier,
+    CastPermission, ManaCost, ObjectPredicate,
 };
 use crate::game::layers::{
     CastingSubject, CharacteristicRead, MatchContext, ReadStage, casting_characteristics, matches,
@@ -36,7 +37,7 @@ pub(super) fn cast_quotes<'a>(
     card: &Card,
     printed: &'a CardDefinition,
 ) -> Result<Vec<CastQuote<'a>>, Error> {
-    let paths = source_paths(state, player, context, card, printed)?;
+    let paths = source_paths(state, catalog, player, context, card, printed)?;
     if paths.is_empty() {
         return Ok(Vec::new());
     }
@@ -84,9 +85,10 @@ pub(super) fn cast_quotes<'a>(
                     })?,
             };
             let before_reduction = Price::new(&path.base, prior);
+            let price = ordered_total_mana_price(&path.base, prior, 0, reduction, None);
             Ok(CastQuote {
                 ability,
-                price: apply_generic_reduction(before_reduction, reduction),
+                price,
                 before_reduction,
                 reduction,
                 spend_scope,
@@ -121,86 +123,68 @@ pub(super) fn offered_quote<'a>(
     .find(|quote| quote.ability.id == ability && quote.path.offered_route() == route))
 }
 
-/// Apply only generic cost reductions, leaving every colored mana pip strictly intact.
+/// Apply only generic cost reductions, clamping at `{0}` generic so
+/// `Price.generic` never goes negative and every colored mana pip stays intact.
+#[allow(dead_code)]
 pub(super) fn apply_generic_reduction(price: Price, reduction: i64) -> Price {
-    price.reduce_generic(reduction.max(0))
+    let current_generic = i64::try_from(price.advice().1).unwrap_or(i64::MAX);
+    price.reduce_generic(reduction.max(0).min(current_generic))
 }
 
-/// Compute the total non-reducible colored mana floor across a base (printed or
-/// alternate) mana cost plus any committed kicker or repeatable add-on costs.
-pub(super) fn required_colored_mana(
+/// Full CR 601.2f total-cost ordering:
+/// 1. Base or chosen alternate mana cost
+/// 2. Additional fixed mana costs (e.g. Kicker, Buyback, addons)
+/// 3. Commander tax and other generic increases
+/// 4. Generic reductions (clamped so generic >= 0 and colored pips stay intact)
+/// 5. Minimum total mana floor (e.g. Trinisphere), clamped >= 0.
+pub(super) fn ordered_total_mana_price_with_additional(
+    base_or_alternate: &ManaCost,
+    additional: Option<&ManaCost>,
+    prior_commander_casts: u32,
+    additional_generic: i64,
+    reduction: i64,
+    minimum_total_floor: Option<i64>,
+) -> Price {
+    let mut price = Price::new(base_or_alternate, prior_commander_casts);
+    if let Some(extra) = additional {
+        price = price.add_fixed(extra);
+    }
+    price = price.add_generic(additional_generic.max(0));
+    let current_generic = i64::try_from(price.advice().1).unwrap_or(i64::MAX);
+    price = price.reduce_generic(reduction.max(0).min(current_generic));
+    if let Some(floor) = minimum_total_floor {
+        let clamped_floor = floor.max(0);
+        let current = price.advice();
+        let colored_sum = current
+            .0
+            .iter()
+            .fold(0i64, |sum, &v| sum.saturating_add(i64::from(v)));
+        let total = colored_sum.saturating_add(i64::try_from(current.1).unwrap_or(i64::MAX));
+        if total < clamped_floor {
+            price = price.add_generic(clamped_floor.saturating_sub(total));
+        }
+    }
+    price
+}
+
+/// CR 601.2f total-cost ordering helper: base/alternate cost -> commander tax &
+/// generic increases -> generic reductions (never lowering colored pips) ->
+/// optional minimum total floor (e.g. Trinisphere).
+pub(super) fn ordered_total_mana_price(
     base: &ManaCost,
-    ability: &AbilityDefinition,
-    kicker_paid: bool,
-    addons: &[DeclaredAddon],
-    label: &str,
-) -> Result<[u32; 6], Error> {
-    let invalid = |detail| Error::new(ErrorCode::InvalidState, detail);
-    let mut required = [0u32; 6];
-    for (slot, added) in required.iter_mut().zip(base.colored) {
-        *slot = slot
-            .checked_add(u32::from(added))
-            .ok_or_else(|| invalid(format!("{label} colored mana requirement overflowed")))?;
-    }
-    if kicker_paid {
-        let Some(kicker) = ability.costs.as_ref().and_then(|spec| spec.kicker.as_ref()) else {
-            return Err(invalid(format!(
-                "{label} kicker payment lacks its authored kicker price"
-            )));
-        };
-        for (slot, added) in required.iter_mut().zip(kicker.colored) {
-            *slot = slot
-                .checked_add(u32::from(added))
-                .ok_or_else(|| {
-                    invalid(format!(
-                        "{label} kicker colored mana requirement overflowed"
-                    ))
-                })?;
-        }
-    }
-    for declared in addons {
-        let Some(approved) = ability
-            .costs
-            .as_ref()
-            .and_then(|spec| spec.addons.iter().find(|addon| addon.slot == declared.slot))
-        else {
-            return Err(invalid(format!(
-                "{label} repeatable addon receipt lacks its authored price slot"
-            )));
-        };
-        for (slot, unit) in required.iter_mut().zip(approved.mana.colored) {
-            let term = u32::from(unit)
-                .checked_mul(declared.repetitions)
-                .ok_or_else(|| {
-                    invalid(format!("{label} repeatable addon colored mana overflowed"))
-                })?;
-            *slot = slot.checked_add(term).ok_or_else(|| {
-                invalid(format!(
-                    "{label} repeatable addon colored mana total overflowed"
-                ))
-            })?;
-        }
-    }
-    Ok(required)
-}
-
-/// Fail-closed check ensuring committed mana payment satisfies every colored pip.
-pub(super) fn validate_colored_mana_floor(
-    mana_spent: &[u32; 6],
-    required_colored: [u32; 6],
-    label: &str,
-) -> Result<(), Error> {
-    if mana_spent
-        .iter()
-        .zip(required_colored)
-        .any(|(&spent, required)| spent < required)
-    {
-        return Err(Error::new(
-            ErrorCode::InvalidState,
-            format!("{label} cast paid less colored mana than its alternate cost requires"),
-        ));
-    }
-    Ok(())
+    prior_commander_casts: u32,
+    additional_generic: i64,
+    reduction: i64,
+    minimum_total_floor: Option<i64>,
+) -> Price {
+    ordered_total_mana_price_with_additional(
+        base,
+        None,
+        prior_commander_casts,
+        additional_generic,
+        reduction,
+        minimum_total_floor,
+    )
 }
 
 fn evaluate_modifier_reduction(
@@ -255,13 +239,14 @@ fn generic_reduction(
             spell_destination(|kind| printed.has_type(kind))
         }
     };
-    let spend_scope = if subject
-        .as_ref()
-        .is_some_and(|facts| facts.has_type(CardType::Creature))
-    {
-        SpendScope::CreatureSpell
-    } else {
-        SpendScope::Other
+    let spend_scope = match subject.as_ref() {
+        Some(facts) => SpendScope::Context(SpendContext::spell(
+            facts.types.iter().copied(),
+            facts.colors.iter().copied(),
+            card.zone,
+            false,
+        )),
+        None => SpendScope::Other,
     };
     let mut total = 0i64;
     let ambient = state
@@ -287,6 +272,42 @@ fn generic_reduction(
                 let reduction = evaluate_modifier_reduction(state, catalog, modifier, context)?;
                 total = total.saturating_add(reduction);
             }
+        }
+    }
+    // CR 702.41: Affinity reduces only generic cost by {1} for each controlled
+    // non-phased-out permanent matching its structured predicate. Deduplicate
+    // identical predicates across CastPermission::Affinity and CostSpec.payment_modifiers.
+    let mut affinity_predicates: Vec<&ObjectPredicate> = Vec::new();
+    for ability in &definition(catalog, card)?.abilities {
+        if let AbilityKind::CastPermission {
+            permission: CastPermission::Affinity { predicate, .. },
+        } = &ability.kind
+            && !affinity_predicates.contains(&predicate)
+        {
+            affinity_predicates.push(predicate);
+        }
+        if matches!(ability.kind, AbilityKind::Spell)
+            && let Some(spec) = &ability.costs
+        {
+            for modifier in &spec.payment_modifiers {
+                if let CostPaymentModifier::Affinity { predicate, .. } = modifier
+                    && !affinity_predicates.contains(&predicate)
+                {
+                    affinity_predicates.push(predicate);
+                }
+            }
+        }
+    }
+    if !affinity_predicates.is_empty() {
+        let frame = CharacteristicRead::new(state, catalog);
+        for predicate in affinity_predicates {
+            let discount = AdditionalCastDiscount::affinity_for_predicate(
+                &frame,
+                player.id,
+                card.reference(),
+                predicate,
+            )?;
+            total = total.saturating_add(discount.generic_reduction);
         }
     }
     Ok((total, spend_scope, default_destination))
@@ -348,10 +369,56 @@ pub(crate) fn spell_default_destination(
     Ok(spell_destination(|kind| printed.has_type(kind)))
 }
 
+/// Single authoritative candidate check shared by Escape offering,
+/// announcement validation, and commitment.
+pub(super) fn escape_candidate_is_valid(
+    state: &State,
+    actor: SeatId,
+    source: ObjectRef,
+    candidate: ObjectRef,
+) -> bool {
+    if candidate.id == source.id {
+        return false;
+    }
+    let Ok(card) = state.object(candidate) else {
+        return false;
+    };
+    card.zone == Zone::Graveyard
+        && card.owner == actor
+        && card.physical.is_some()
+        && !card.face_down
+        && card.known_to.contains(&actor)
+}
+
+pub(super) fn can_pay_escape_graveyard_cost(
+    state: &State,
+    actor: SeatId,
+    source: ObjectRef,
+    exile_other_count: u16,
+) -> bool {
+    let needed = usize::from(exile_other_count);
+    if needed == 0 {
+        return false;
+    }
+    let mut candidates = Vec::with_capacity(needed);
+    for &id in state.objects_in(actor, Zone::Graveyard) {
+        let Some(card) = state.card(id) else {
+            continue;
+        };
+        let candidate = card.reference();
+        if escape_candidate_is_valid(state, actor, source, candidate) {
+            candidates.push(candidate);
+            if candidates.len() == needed {
+                break;
+            }
+        }
+    }
+    validate_escape_graveyard_cost(state, actor, source, exile_other_count, &candidates).is_ok()
+}
+
 /// Fail-closed validator for Escape's alternate cast origin and "exile N other
 /// cards from your graveyard" payment (CR 702.138a). Rejects missing, zero,
 /// underpaid, overpaid, duplicate, self-exiling, hidden, or foreign-zone cards.
-#[allow(dead_code)]
 pub(crate) fn validate_escape_graveyard_cost(
     state: &State,
     actor: SeatId,
@@ -396,8 +463,7 @@ pub(crate) fn validate_escape_graveyard_cost(
                 "Escape exile payment requires distinct graveyard cards",
             ));
         }
-        let card = state.object(chosen)?;
-        if card.zone != Zone::Graveyard || card.owner != actor || !card.known_to.contains(&actor) {
+        if !escape_candidate_is_valid(state, actor, source, chosen) {
             return Err(Error::new(
                 ErrorCode::InvalidSelection,
                 "Escape exile payment must choose known cards from the actor's own graveyard",
@@ -405,4 +471,50 @@ pub(crate) fn validate_escape_graveyard_cost(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordered_total_mana_price_follows_cr_601_2f_without_reducing_colored_pips() {
+        let base = ManaCost {
+            generic: 1,
+            colored: [0, 2, 0, 0, 0, 0],
+        };
+        // {1}{U}{U} + commander tax {2} + increase {1} - reduction {3} = {1}{U}{U}
+        let price = ordered_total_mana_price(&base, 1, 1, 3, None);
+        assert_eq!(price.advice(), ([0, 2, 0, 0, 0, 0], 1));
+
+        // Large reduction reduces generic to 0, leaving {U}{U} strictly intact.
+        let reduced = ordered_total_mana_price(&base, 0, 0, 100, None);
+        assert_eq!(reduced.advice(), ([0, 2, 0, 0, 0, 0], 0));
+
+        // Trinisphere floor raises total to 3 after reductions.
+        let floored = ordered_total_mana_price(&base, 0, 0, 100, Some(3));
+        assert_eq!(floored.advice(), ([0, 2, 0, 0, 0, 0], 1));
+
+        // Huge negative reduction is ignored.
+        let neg = ordered_total_mana_price(&base, 0, -5, -10, None);
+        assert_eq!(neg.advice(), ([0, 2, 0, 0, 0, 0], 1));
+
+        // Additional cost is added before reductions, and reductions never create negative debt.
+        let extra = ManaCost {
+            generic: 2,
+            colored: [0, 0, 0, 1, 0, 0],
+        };
+        let with_extra =
+            ordered_total_mana_price_with_additional(&base, Some(&extra), 0, 1, 2, Some(3));
+        assert_eq!(with_extra.advice(), ([0, 2, 0, 1, 0, 0], 2));
+
+        // Trinisphere floor of 3 does not add generic mana when colored total is already 3.
+        let already_three =
+            ordered_total_mana_price_with_additional(&base, Some(&extra), 0, 0, 100, Some(3));
+        assert_eq!(already_three.advice(), ([0, 2, 0, 1, 0, 0], 0));
+
+        // Negative floor is clamped to 0.
+        let neg_floor = ordered_total_mana_price(&base, 0, 0, 100, Some(-4));
+        assert_eq!(neg_floor.advice(), ([0, 2, 0, 0, 0, 0], 0));
+    }
 }

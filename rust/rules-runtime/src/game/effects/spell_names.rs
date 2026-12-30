@@ -4,7 +4,7 @@ use crate::game::artifacts::Catalog;
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::layers;
 use crate::game::scheduler::{self, StackEntry, StackKind};
-use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::state::{ObjectId, ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +32,14 @@ struct CastNameHistory {
     last_cast: Option<EventId>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CardNameDesignation {
+    pub(crate) object: ObjectRef,
+    pub(crate) name: String,
+    pub(crate) controller: SeatId,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SpellNameLedger {
@@ -41,6 +49,9 @@ pub(crate) struct SpellNameLedger {
     // Omitted for original resolution-only mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     casts: Option<CastNameHistory>,
+    // Per-incarnation chosen card name designations (e.g. "as ~ enters, choose a card name").
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    designations: BTreeMap<ObjectId, CardNameDesignation>,
 }
 
 impl SpellNameLedger {
@@ -221,6 +232,22 @@ impl SpellNameLedger {
                 ));
             }
         }
+        for (&object_id, designation) in &self.designations {
+            if designation.object.id != object_id
+                || designation.object.incarnation == 0
+                || !valid_name(&designation.name)
+                || state.player(designation.controller).is_err()
+            {
+                return Err(invalid_state("invalid retained card name designation"));
+            }
+            if let Some(current) = state.card(object_id)
+                && designation.object.incarnation > current.incarnation
+            {
+                return Err(invalid_state(
+                    "card name designation references a future incarnation",
+                ));
+            }
+        }
         Ok(())
     }
 }
@@ -325,9 +352,16 @@ fn read_object_names(
     if facts.name.is_empty() {
         return Ok(BTreeSet::new());
     }
-    facts
-        .name
-        .split(" // ")
+    split_canonical_names(&facts.name)
+}
+
+/// Split a canonical card name (including split cards joined by `" // "`) into
+/// its validated individual names (CR 201.2 / 201.4).
+pub(crate) fn split_canonical_names(raw: &str) -> Result<BTreeSet<String>, Error> {
+    if raw.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    raw.split(" // ")
         .map(|name| {
             if !valid_name(name) {
                 return Err(invalid_state("invalid canonical spell name"));
@@ -337,6 +371,152 @@ fn read_object_names(
         .collect()
 }
 
+/// True when two canonical name sets share at least one name (CR 201.2).
+/// Nameless/face-down objects have empty sets and never match each other.
+#[allow(dead_code)]
+pub(crate) fn names_intersect(left: &BTreeSet<String>, right: &BTreeSet<String>) -> bool {
+    !left.is_empty() && left.iter().any(|name| right.contains(name))
+}
+
+/// Check whether a live face-up object currently has `target_name` among its
+/// canonical names. Returns `Ok(false)` for stale, outside, phased-out, or
+/// face-down objects; fails closed on an invalid `target_name`.
+#[allow(dead_code)]
+pub(crate) fn object_matches_name(
+    state: &State,
+    catalog: &Catalog,
+    object: ObjectRef,
+    target_name: &str,
+) -> Result<bool, Error> {
+    if !valid_name(target_name) {
+        return Err(invalid_state("name match requires a valid canonical card name"));
+    }
+    let Ok(card) = state.object(object) else {
+        return Ok(false);
+    };
+    if card.zone == Zone::Outside || card.phased_out || card.face_down {
+        return Ok(false);
+    }
+    let Some(facts) = layers::current_characteristics(state, catalog, object)? else {
+        return Ok(false);
+    };
+    Ok(split_canonical_names(&facts.name)?.contains(target_name))
+}
+
+/// Check whether the currently resolving stack spell matches `name`.
+#[allow(dead_code)]
+pub(crate) fn resolving_matches_name(state: &State, stack: StackId, name: &str) -> bool {
+    valid_name(name)
+        && state
+            .spell_name_ledger()
+            .and_then(|ledger| ledger.resolving(stack))
+            .is_some_and(|fact| fact.names.contains(name))
+}
+
+/// Returns `Some(true/false)` when cast-name history is active, or `None` when
+/// the ledger does not track cast history (fail-closed, never guesses `false`).
+#[allow(dead_code)]
+pub(crate) fn has_name_cast_before(state: &State, caster: SeatId, name: &str) -> Option<bool> {
+    if !valid_name(name) {
+        return None;
+    }
+    state
+        .spell_name_ledger()?
+        .casts_of(caster, name)
+        .map(|count| count > 0)
+}
+
+/// Record a chosen card-name designation on an exact face-up battlefield
+/// permanent incarnation (e.g. Pithing Needle, Meddling Mage, Nevermore).
+#[allow(dead_code)]
+pub(crate) fn designate_card_name(
+    state: &mut State,
+    object: ObjectRef,
+    name: &str,
+) -> Result<CardNameDesignation, Error> {
+    if !valid_name(name) {
+        return Err(invalid_state(
+            "chosen card name must be nonempty, trimmed, and free of control characters",
+        ));
+    }
+    let card = state.object(object)?;
+    if object.incarnation == 0
+        || card.zone != Zone::Battlefield
+        || card.face_down
+        || card.phased_out
+    {
+        return Err(invalid_state(
+            "card name designation requires a live face-up battlefield incarnation",
+        ));
+    }
+    let controller = card.controller;
+    if !state.player(controller)?.in_game {
+        return Err(invalid_state(
+            "card name designation controller is not in the game",
+        ));
+    }
+    let ledger = state
+        .spell_name_ledger_mut()
+        .ok_or_else(|| invalid_state("card name designations require an active spell name ledger"))?;
+    if ledger
+        .designations
+        .get(&object.id)
+        .is_some_and(|existing| existing.object == object)
+    {
+        return Err(invalid_state(
+            "permanent incarnation already has a chosen card name",
+        ));
+    }
+    let designation = CardNameDesignation {
+        object,
+        name: name.to_owned(),
+        controller,
+    };
+    ledger.designations.insert(object.id, designation.clone());
+    Ok(designation)
+}
+
+/// Read the active chosen card name for an exact face-up battlefield incarnation.
+#[allow(dead_code)]
+pub(crate) fn designated_card_name(state: &State, object: ObjectRef) -> Option<&str> {
+    let card = state.object(object).ok()?;
+    if card.zone != Zone::Battlefield || card.face_down || card.phased_out {
+        return None;
+    }
+    let designation = state.spell_name_ledger()?.designations.get(&object.id)?;
+    (designation.object == object).then_some(designation.name.as_str())
+}
+
+/// Clear a chosen card-name designation only if it still names `object`.
+#[allow(dead_code)]
+pub(crate) fn clear_card_name_designation(
+    state: &mut State,
+    object: ObjectRef,
+) -> Option<CardNameDesignation> {
+    let ledger = state.spell_name_ledger_mut()?;
+    let matches = ledger
+        .designations
+        .get(&object.id)
+        .is_some_and(|designation| designation.object == object);
+    matches
+        .then(|| ledger.designations.remove(&object.id))
+        .flatten()
+}
+
+/// Check whether `candidate` currently matches the card name designated on `source`.
+#[allow(dead_code)]
+pub(crate) fn object_matches_designated_name(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    candidate: ObjectRef,
+) -> Result<bool, Error> {
+    let Some(name) = designated_card_name(state, source) else {
+        return Ok(false);
+    };
+    object_matches_name(state, catalog, candidate, name)
+}
+
 fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.trim() == name
+    !name.is_empty() && name.trim() == name && !name.chars().any(char::is_control)
 }

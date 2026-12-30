@@ -153,17 +153,24 @@ impl State {
         parcel: PreparedLibraryParcel,
         actual_arrivals: &[ObjectRef],
     ) -> Result<(), StateError> {
+        self.require_live_seat(parcel.owner, "library parcel owner is out of the game")?;
         if parcel.removals.len() != actual_arrivals.len() {
             return Err(StateError::InvalidMutation(
                 "library parcel has missing actual departures",
             ));
         }
+        let mut seen_arrivals = BTreeSet::new();
         for (&before, &arrival) in parcel.removals.iter().zip(actual_arrivals) {
+            if !seen_arrivals.insert(arrival) {
+                return Err(StateError::InvalidMutation(
+                    "library parcel repeats an actual departure",
+                ));
+            }
             let card = self.object(arrival)?;
             if before.id != arrival.id
                 || before.incarnation.checked_add(1) != Some(arrival.incarnation)
                 || card.owner != parcel.owner
-                || card.zone == Zone::Library
+                || matches!(card.zone, Zone::Library | Zone::Outside)
             {
                 return Err(StateError::InvalidMutation(
                     "library parcel has a foreign or uncommitted departure",
@@ -261,5 +268,37 @@ mod tests {
         assert!(state.library_known_to(a, bottom));
         assert!(!state.library_known_to(SeatId(1), bottom));
         assert!(!state.library_known_to(a, untouched));
+    }
+
+    #[test]
+    fn parcel_rejects_wrong_scope_incomplete_partition_and_outside_arrival() {
+        let mut state = super::super::tests::match_state(37, 2);
+        let a = SeatId(0);
+        let _hand_card = place(&mut state, a, Zone::Hand);
+        let hand_domain = state
+            .inspect_private_domain(a, a, PrivateZoneScope::Hand)
+            .unwrap();
+        let json = serde_json::to_string(&hand_domain).unwrap();
+        let round: PrivateDomain = serde_json::from_str(&json).unwrap();
+        assert_eq!(round, hand_domain);
+        assert!(state.prepare_library_parcel(&hand_domain, &[], &[], &[]).is_err());
+
+        let bottom = place(&mut state, a, Zone::Library);
+        let top = place(&mut state, a, Zone::Library);
+        let top_domain = state
+            .inspect_private_domain(a, a, PrivateZoneScope::LibraryTop { requested: 2 })
+            .unwrap();
+        assert!(state.prepare_library_parcel(&top_domain, &[top], &[], &[]).is_err());
+        assert!(
+            state
+                .prepare_library_parcel(&top_domain, &[top], &[top], &[bottom])
+                .is_err()
+        );
+
+        let prepared = state
+            .prepare_library_parcel(&top_domain, &[top], &[], &[bottom])
+            .unwrap();
+        let outside = state.move_object(top, Zone::Outside, None).unwrap();
+        assert!(state.finish_library_parcel(prepared, &[outside]).is_err());
     }
 }

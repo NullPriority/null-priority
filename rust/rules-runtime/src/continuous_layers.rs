@@ -75,6 +75,83 @@ pub const EXTENDED_LAYER_OPERATIONS: &[(&str, u8)] = &[
     ),
 ];
 
+/// Single authoritative opcode lookup across both base (`0..=30`) and extended (`31..=44`) tables.
+pub fn operation_code(name: &str) -> Option<u8> {
+    all_layer_operations().find_map(|(known, code)| (known == name).then_some(code))
+}
+
+/// Reverse lookup from opcode byte to canonical operation name across base and extended tables.
+pub fn operation_name(code: u8) -> Option<&'static str> {
+    all_layer_operations().find_map(|(name, known)| (known == code).then_some(name))
+}
+
+/// Iterates every layer operation across CR 613 layers 1–7d in canonical opcode order.
+pub fn all_layer_operations() -> impl Iterator<Item = (&'static str, u8)> {
+    LAYER_OPERATIONS
+        .iter()
+        .chain(EXTENDED_LAYER_OPERATIONS.iter())
+        .copied()
+}
+
+fn is_colorless_term(term: &str) -> bool {
+    term.eq_ignore_ascii_case("colorless") || term.eq_ignore_ascii_case("c")
+}
+
+fn is_actual_color_name(color: &str) -> bool {
+    matches!(color, "white" | "blue" | "black" | "red" | "green")
+}
+
+fn sync_row_category(row: &mut Row, categories: &[BTreeSet<String>; 4], field: usize) -> Option<()> {
+    let set = categories.get(field)?;
+    match field {
+        0 => row.1 = lower(set),
+        1 => row.2 = lower(set),
+        2 => row.3 = lower(set),
+        3 => row.4 = set.iter().map(|s| s.to_ascii_uppercase()).collect(),
+        _ => return None,
+    }
+    Some(())
+}
+
+fn remove_matching_fragments(
+    fragments: &mut Vec<Fragment>,
+    removals: &BTreeMap<usize, Vec<usize>>,
+    frag_index: usize,
+) -> Option<()> {
+    let matching = removals.get(&frag_index)?;
+    fragments.retain(|(_, id)| !matching.contains(id));
+    Some(())
+}
+
+fn replace_creature_subtypes(
+    row: &mut Row,
+    categories: &mut [BTreeSet<String>; 4],
+    vocab: &VocabularyWire,
+    words: &[String],
+    preserve_non_creature_only: bool,
+) {
+    if !row
+        .1
+        .iter()
+        .any(|kind| matches!(kind.as_str(), "creature" | "kindred"))
+    {
+        return;
+    }
+    if preserve_non_creature_only {
+        let other_types: Vec<String> = row
+            .1
+            .iter()
+            .filter(|kind| !matches!(kind.as_str(), "creature" | "kindred"))
+            .cloned()
+            .collect();
+        categories[1].retain(|term| correlated(term, &other_types, vocab));
+    } else {
+        categories[1].retain(|term| !vocab.creature_subtypes.contains(&normalized_subtype(term)));
+    }
+    categories[1].extend(words.iter().cloned());
+    row.2 = lower(&categories[1]);
+}
+
 type Stats = (Option<i64>, Option<i64>);
 type Categories<T> = (T, T, T, T);
 type Fragment = (String, usize);
@@ -877,8 +954,11 @@ fn evaluate_mask(
                     added_fragment = true;
                 }
                 REMOVE_FRAGMENT => {
-                    let matching = base.fragment_removals.get(&fragment.as_ref()?.1)?;
-                    fragments.retain(|(_, id)| !matching.contains(id));
+                    remove_matching_fragments(
+                        &mut fragments,
+                        &base.fragment_removals,
+                        fragment.as_ref()?.1,
+                    )?;
                     if let Some(key) = words.first() {
                         removed_static_activations.insert(key.clone());
                     }
@@ -908,8 +988,13 @@ fn evaluate_mask(
                 SET_CONTROLLER => controller = Some(words.first()?.clone()),
                 SET_NAME => name = words.first()?.clone(),
                 REPLACE_TEXT => {
-                    text = text.replace(words.first()?, words.get(1)?);
-                    executable_text = executable_text.replace(words.first()?, words.get(1)?);
+                    let needle = words.first()?;
+                    if needle.is_empty() {
+                        return None;
+                    }
+                    let replacement = words.get(1)?;
+                    text = text.replace(needle, replacement);
+                    executable_text = executable_text.replace(needle, replacement);
                     clear_printed_activations = true;
                 }
                 ADD_ABILITY => {
@@ -956,31 +1041,28 @@ fn evaluate_mask(
                         .iter()
                         .any(|kind| matches!(kind.as_str(), "creature" | "kindred"))
                     {
-                        let borg_entry = *op == SET_CREATURE_SUBTYPES
-                            && words.len() == 1
-                            && words[0].eq_ignore_ascii_case("borg");
-                        if borg_entry {
-                            let other_types: Vec<String> = row
-                                .1
-                                .iter()
-                                .filter(|kind| !matches!(kind.as_str(), "creature" | "kindred"))
-                                .cloned()
-                                .collect();
-                            categories[1].retain(|term| correlated(term, &other_types, vocab));
-                        } else {
-                            categories[1].retain(|term| {
-                                !vocab.creature_subtypes.contains(&normalized_subtype(term))
-                            });
-                        }
                         if *op == SET_CREATURE_SUBTYPE_SET {
                             if words.first()? == "all" {
-                                categories[1]
-                                    .extend(vocab.all_creature_subtypes_title.iter().cloned());
+                                replace_creature_subtypes(
+                                    &mut row,
+                                    &mut categories,
+                                    vocab,
+                                    &vocab.all_creature_subtypes_title,
+                                    false,
+                                );
                             }
                         } else {
-                            categories[1].extend(words.iter().cloned());
+                            let borg_entry = *op == SET_CREATURE_SUBTYPES
+                                && words.len() == 1
+                                && words[0].eq_ignore_ascii_case("borg");
+                            replace_creature_subtypes(
+                                &mut row,
+                                &mut categories,
+                                vocab,
+                                words,
+                                borg_entry,
+                            );
                         }
-                        row.2 = lower(&categories[1]);
                     }
                 }
                 REMOVE_CREATURE | REMOVE_PLANESWALKER => {
@@ -1043,18 +1125,10 @@ fn evaluate_mask(
                         }
                         _ => set.retain(|term| !words.contains(term)),
                     }
-                    match field {
-                        0 => {
-                            row.1 = lower(set);
-                            if matches!(*op, SET_TYPES | REMOVE_TYPES) {
-                                categories[1].retain(|term| correlated(term, &row.1, vocab));
-                                row.2 = lower(&categories[1]);
-                            }
-                        }
-                        1 => row.2 = lower(set),
-                        2 => row.3 = lower(set),
-                        3 => row.4 = set.iter().map(|s| s.to_ascii_uppercase()).collect(),
-                        _ => return None,
+                    sync_row_category(&mut row, &categories, field)?;
+                    if field == 0 && matches!(*op, SET_TYPES | REMOVE_TYPES) {
+                        categories[1].retain(|term| correlated(term, &row.1, vocab));
+                        row.2 = lower(&categories[1]);
                     }
                 }
                 SET_POWER | SET_TOUGHNESS | SET_PT | SET_MANA_VALUE_PT | DELTA_PT | SWITCH_PT
@@ -1078,13 +1152,7 @@ fn evaluate_mask(
                             let set = categories.get_mut(idx)?;
                             set.clear();
                             set.extend(words.iter().cloned());
-                            match idx {
-                                0 => row.1 = lower(set),
-                                1 => row.2 = lower(set),
-                                2 => row.3 = lower(set),
-                                3 => row.4 = set.iter().map(|s| s.to_ascii_uppercase()).collect(),
-                                _ => return None,
-                            }
+                            sync_row_category(&mut row, &categories, idx)?;
                         }
                         4 => name = words.first()?.clone(),
                         5 => {
@@ -1164,18 +1232,14 @@ fn evaluate_mask(
                 }
                 REMOVE_COLOR_PROTECTION => {
                     let color = words.first()?.trim().to_ascii_lowercase();
-                    if !matches!(
-                        color.as_str(),
-                        "white" | "blue" | "black" | "red" | "green"
-                    ) {
+                    if !is_actual_color_name(&color) {
                         return None;
                     }
                     let target = format!("protection from {color}");
                     let prior_len = abilities.len();
                     abilities.retain(|ability| !ability.eq_ignore_ascii_case(&target));
                     if let Some(frag) = fragment {
-                        let matching = base.fragment_removals.get(&frag.1)?;
-                        fragments.retain(|(_, id)| !matching.contains(id));
+                        remove_matching_fragments(&mut fragments, &base.fragment_removals, frag.1)?;
                     }
                     if abilities.len() < prior_len
                         && !abilities
@@ -1186,10 +1250,12 @@ fn evaluate_mask(
                     }
                 }
                 REMOVE_DEFENSIVE_KEYWORD_FAMILIES => {
-                    abilities.retain(|label| !is_defensive_keyword_label(label));
+                    abilities.retain(|label| {
+                        !is_defensive_keyword_label(label)
+                            && !vocab.hexproof.contains(&label.trim().to_ascii_lowercase())
+                    });
                     if let Some(frag) = fragment {
-                        let matching = base.fragment_removals.get(&frag.1)?;
-                        fragments.retain(|(_, id)| !matching.contains(id));
+                        remove_matching_fragments(&mut fragments, &base.fragment_removals, frag.1)?;
                     }
                 }
                 MODIFY_BY_LINKED_EXILE_STATS => {
@@ -1214,10 +1280,7 @@ fn evaluate_mask(
                         0 => {
                             let distinct: HashSet<String> = categories[3]
                                 .iter()
-                                .filter(|term| {
-                                    !term.eq_ignore_ascii_case("colorless")
-                                        && !term.eq_ignore_ascii_case("c")
-                                })
+                                .filter(|term| !is_colorless_term(term))
                                 .map(|term| term.to_ascii_uppercase())
                                 .collect();
                             i64::try_from(distinct.len()).ok()?
@@ -1288,17 +1351,7 @@ fn evaluate_mask(
                     if *field != 1 {
                         return None;
                     }
-                    if row
-                        .1
-                        .iter()
-                        .any(|kind| matches!(kind.as_str(), "creature" | "kindred"))
-                    {
-                        categories[1].retain(|term| {
-                            !vocab.creature_subtypes.contains(&normalized_subtype(term))
-                        });
-                        categories[1].extend(words.iter().cloned());
-                        row.2 = lower(&categories[1]);
-                    }
+                    replace_creature_subtypes(&mut row, &mut categories, vocab, words, false);
                 }
                 // ADD_ORACLE_NAMES and TRANSFER_TEXT require external index / donor snapshots
                 // not present on single-object wire Base/ResultRow; fail closed.
@@ -1340,7 +1393,7 @@ fn evaluate_mask(
 }
 
 pub(crate) fn is_defensive_keyword_label(label: &str) -> bool {
-    let value = label.to_ascii_lowercase();
+    let value = label.trim().to_ascii_lowercase();
     value == "hexproof"
         || value.starts_with("hexproof from ")
         || value == "indestructible"
@@ -1443,16 +1496,13 @@ fn apply_stat(
     types: &[String],
     mana_value: Option<i64>,
 ) -> Option<Stats> {
-    let name = match operation {
-        SET_POWER => "set_power",
-        SET_TOUGHNESS => "set_toughness",
-        SET_PT => "set_power_toughness",
-        SET_MANA_VALUE_PT => "set_power_toughness_to_mana_value",
-        DELTA_PT => "modify_power_toughness",
-        SWITCH_PT => "switch_power_toughness",
-        DEFAULT_PT => "default_creature_stats",
-        _ => return None,
-    };
+    if !matches!(
+        operation,
+        SET_POWER | SET_TOUGHNESS | SET_PT | SET_MANA_VALUE_PT | DELTA_PT | SWITCH_PT | DEFAULT_PT
+    ) {
+        return None;
+    }
+    let name = operation_name(operation)?;
     stat_operations::stat(
         stat_operations::operation_code(name)?,
         value,
@@ -1623,5 +1673,44 @@ mod extended_opcode_tests {
             );
             assert!(evaluate(base_creature(), &closed, &[true], &vocab, false, false).is_none());
         }
+    }
+
+    #[test]
+    fn unified_opcode_lookup_and_face_down_and_empty_replace_text_guard() {
+        assert_eq!(operation_code("set_power"), Some(SET_POWER));
+        assert_eq!(operation_name(SET_POWER), Some("set_power"));
+        assert_eq!(operation_code("face_down"), Some(FACE_DOWN));
+        assert_eq!(operation_name(FACE_DOWN), Some("face_down"));
+        assert_eq!(operation_code("nonexistent_op"), None);
+        assert_eq!(all_layer_operations().count(), 45);
+
+        let vocab = empty_vocab();
+        let fd = LayerProgram::new(
+            vec![make_effect(
+                "fd",
+                1,
+                vec![(FACE_DOWN, 0, Vec::new(), 2, 2, None)],
+            )],
+            true,
+        );
+        let row = evaluate(base_creature(), &fd, &[true], &vocab, false, false).unwrap();
+        assert_eq!(row.0.0, vec!["Creature"]);
+        assert!(row.0.1.is_empty());
+        assert!(row.0.3.is_empty());
+        assert_eq!(row.1, (Some(2), Some(2)));
+        assert!(row.6.0.is_empty());
+        assert!(row.6.4.is_empty());
+        assert!(row.6.6);
+        assert!(row.6.7);
+
+        let bad_replace = LayerProgram::new(
+            vec![make_effect(
+                "rep",
+                3,
+                vec![(REPLACE_TEXT, 0, vec![String::new(), "x".into()], 0, 0, None)],
+            )],
+            true,
+        );
+        assert!(evaluate(base_creature(), &bad_replace, &[true], &vocab, false, false).is_none());
     }
 }

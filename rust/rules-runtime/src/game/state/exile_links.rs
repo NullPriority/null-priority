@@ -24,6 +24,24 @@ pub struct ExileLink {
 }
 
 impl State {
+    pub(crate) fn all_exile_links(&self) -> &[ExileLink] {
+        &self.exile_links
+    }
+
+    pub(crate) fn exile_link_for_subject(&self, subject: ObjectRef) -> Option<&ExileLink> {
+        self.exile_links
+            .iter()
+            .find(|link| link.subject == subject)
+    }
+
+    pub(crate) fn is_exile_link_subject(&self, subject: ObjectRef) -> bool {
+        self.exile_link_for_subject(subject).is_some()
+    }
+
+    pub(crate) fn has_any_exile_links_for_source(&self, source: ObjectRef) -> bool {
+        self.exile_links.iter().any(|link| link.source == source)
+    }
+
     pub(crate) fn exile_links_for_source(
         &self,
         source: ObjectRef,
@@ -73,6 +91,150 @@ impl State {
             .collect()
     }
 
+    /// Strict `ReturnLinkedExiled` query: verifies source occurrence identity,
+    /// distinct subject occurrences, exact exile membership, face-up orientation,
+    /// live owner, and committed `ZoneChanged` arrival event for every matching
+    /// link before returning `(link, owner)` pairs.
+    pub(crate) fn return_linked_exiled_links(
+        &self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+    ) -> Result<Vec<(ExileLink, SeatId)>, StateError> {
+        if !self.recognized_incarnation(source) {
+            return Err(StateError::InvalidMutation(
+                "linked exile query requires a recognized source occurrence",
+            ));
+        }
+        let mut seen_subjects = BTreeSet::new();
+        let mut verified = Vec::new();
+        for link in self.exile_links_for_source(source, lifetime) {
+            if !seen_subjects.insert(link.subject) || !self.valid_exile_link(*link) {
+                return Err(StateError::InvalidSnapshot(
+                    "linked exile return failed occurrence-identity verification",
+                ));
+            }
+            let owner = self.object(link.subject)?.owner;
+            verified.push((*link, owner));
+        }
+        Ok(verified)
+    }
+
+    /// Checked convenience view for `ReturnLinkedExiled` returning verified
+    /// `(subject, owner)` pairs for `(source, lifetime)`.
+    pub(crate) fn linked_exile_return_targets_checked(
+        &self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+    ) -> Result<Vec<(ObjectRef, SeatId)>, StateError> {
+        Ok(self
+            .return_linked_exiled_links(source, lifetime)?
+            .into_iter()
+            .map(|(link, owner)| (link.subject, owner))
+            .collect())
+    }
+
+    /// Atomically verify and drain every link bound to `(source, lifetime)` for
+    /// `ReturnLinkedExiled`. Returns an error without mutating state if any
+    /// matching link fails occurrence-identity verification.
+    pub(crate) fn drain_linked_exiled_for_return(
+        &mut self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+    ) -> Result<Vec<(ExileLink, SeatId)>, StateError> {
+        let verified = self.return_linked_exiled_links(source, lifetime)?;
+        self.exile_links
+            .retain(|link| !(link.source == source && link.lifetime == lifetime));
+        Ok(verified)
+    }
+
+    /// Remove and return the exile link bound to the exact `subject` occurrence.
+    pub(crate) fn drain_exile_link_for_subject(&mut self, subject: ObjectRef) -> Option<ExileLink> {
+        let position = self
+            .exile_links
+            .iter()
+            .position(|link| link.subject == subject)?;
+        Some(self.exile_links.remove(position))
+    }
+
+    /// Atomically verify and drain only the exact requested `subjects` bound to
+    /// `source` (and `lifetime` when provided). Fails closed without mutating
+    /// state on duplicates, stale incarnations, missing links, or invalid proofs.
+    pub(crate) fn drain_exile_links_matching(
+        &mut self,
+        source: ObjectRef,
+        lifetime: Option<ExileLinkLifetime>,
+        subjects: &[ObjectRef],
+    ) -> Result<Vec<ExileLink>, StateError> {
+        if !self.recognized_incarnation(source) {
+            return Err(StateError::InvalidMutation(
+                "scoped exile drain requires a recognized source occurrence",
+            ));
+        }
+        let mut requested = BTreeSet::new();
+        let mut drained = Vec::with_capacity(subjects.len());
+        for &subject in subjects {
+            if !requested.insert(subject) {
+                return Err(StateError::InvalidMutation(
+                    "scoped exile drain repeats a subject occurrence",
+                ));
+            }
+            let link = self
+                .exile_links
+                .iter()
+                .copied()
+                .find(|existing| {
+                    existing.source == source
+                        && existing.subject == subject
+                        && lifetime.is_none_or(|expected| existing.lifetime == expected)
+                })
+                .ok_or(StateError::InvalidMutation(
+                    "scoped exile drain subject is not linked to the requested source",
+                ))?;
+            if !self.valid_exile_link(link) {
+                return Err(StateError::InvalidSnapshot(
+                    "scoped exile drain failed occurrence-identity verification",
+                ));
+            }
+            drained.push(link);
+        }
+        self.exile_links.retain(|link| {
+            !(link.source == source
+                && lifetime.is_none_or(|expected| link.lifetime == expected)
+                && requested.contains(&link.subject))
+        });
+        Ok(drained)
+    }
+
+    /// Verify that an exact `(source, subject, lifetime, arrival_event)` exile
+    /// link is currently live and backed by its committed arrival event.
+    pub(crate) fn verify_exile_link_occurrence(
+        &self,
+        source: ObjectRef,
+        subject: ObjectRef,
+        lifetime: ExileLinkLifetime,
+        arrival_event: EventId,
+    ) -> Result<ExileLink, StateError> {
+        let link = self
+            .exile_links
+            .iter()
+            .copied()
+            .find(|existing| {
+                existing.source == source
+                    && existing.subject == subject
+                    && existing.lifetime == lifetime
+                    && existing.arrival_event == arrival_event
+            })
+            .ok_or(StateError::InvalidMutation(
+                "exact exile link occurrence is absent",
+            ))?;
+        if !self.valid_exile_link(link) {
+            return Err(StateError::InvalidSnapshot(
+                "exile link occurrence failed identity verification",
+            ));
+        }
+        Ok(link)
+    }
+
     pub(crate) fn drain_exile_links_for_source(
         &mut self,
         source: ObjectRef,
@@ -82,6 +244,23 @@ impl State {
         let mut remaining = Vec::with_capacity(self.exile_links.len());
         for link in self.exile_links.drain(..) {
             if link.source == source && link.lifetime == lifetime {
+                drained.push(link);
+            } else {
+                remaining.push(link);
+            }
+        }
+        self.exile_links = remaining;
+        drained
+    }
+
+    /// Remove and return every exile link bound to `source` regardless of lifetime.
+    /// Used after a departing source's return trigger/cleanup completes (e.g.,
+    /// Oblivion Ring / Banishing Light / Fiend Hunter).
+    pub(crate) fn drain_all_exile_links_for_source(&mut self, source: ObjectRef) -> Vec<ExileLink> {
+        let mut drained = Vec::new();
+        let mut remaining = Vec::with_capacity(self.exile_links.len());
+        for link in self.exile_links.drain(..) {
+            if link.source == source {
                 drained.push(link);
             } else {
                 remaining.push(link);
@@ -208,5 +387,255 @@ impl State {
             && matches!(events::event_at(self, link.arrival_event).map(|event| &event.kind),
                 Some(EventKind::ZoneChanged { to: Some(member), destination: Zone::Exile, .. })
                     if *member == link.subject)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::{FixtureCard, ObjectKind};
+
+    fn fixture_card(state: &mut State, owner: SeatId, zone: Zone) -> ObjectRef {
+        state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner,
+                    controller: owner,
+                    zone,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn exile_links_track_source_departure_and_subject_cleanup() {
+        let mut state = super::super::tests::match_state(401, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let source = fixture_card(&mut state, alice, Zone::Battlefield);
+        let victim = fixture_card(&mut state, bob, Zone::Battlefield);
+        let exiled = state.move_object(victim, Zone::Exile, None).unwrap();
+
+        let link = ExileLink {
+            source,
+            subject: exiled,
+            arrival_event: EventId(1),
+            lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+        };
+        let json = serde_json::to_string(&link).unwrap();
+        let round: ExileLink = serde_json::from_str(&json).unwrap();
+        assert_eq!(round, link);
+
+        state.exile_links.push(link);
+        assert!(state.is_exile_link_subject(exiled));
+        assert!(state.has_any_exile_links_for_source(source));
+        assert!(state.has_exile_links_for_source(source, ExileLinkLifetime::ReturnOnSourceDeparture));
+        assert!(!state.has_exile_links_for_source(source, ExileLinkLifetime::LinkedSourceEffect));
+        assert_eq!(
+            state.linked_exile_return_targets(source, ExileLinkLifetime::ReturnOnSourceDeparture),
+            vec![(exiled, bob)]
+        );
+        assert_eq!(
+            state.exile_link_subjects_for_source(source, ExileLinkLifetime::ReturnOnSourceDeparture),
+            vec![exiled]
+        );
+        assert_eq!(state.exile_link_for_subject(exiled), Some(&link));
+
+        // Moving the exiled card out of exile clears the subject link automatically.
+        let returned = state
+            .move_object(exiled, Zone::Battlefield, Some(bob))
+            .unwrap();
+        assert!(!state.is_exile_link_subject(exiled));
+        assert!(!state.is_exile_link_subject(returned));
+        assert!(!state.has_any_exile_links_for_source(source));
+
+        // Drain all links for source regardless of lifetime.
+        let victim2 = fixture_card(&mut state, bob, Zone::Exile);
+        let victim3 = fixture_card(&mut state, bob, Zone::Exile);
+        state.exile_links.push(ExileLink {
+            source,
+            subject: victim2,
+            arrival_event: EventId(2),
+            lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+        });
+        state.exile_links.push(ExileLink {
+            source,
+            subject: victim3,
+            arrival_event: EventId(3),
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+        });
+        let drained = state.drain_all_exile_links_for_source(source);
+        assert_eq!(drained.len(), 2);
+        assert!(state.all_exile_links().is_empty());
+    }
+
+    #[test]
+    fn distinct_opponent_targets_reject_self_duplicates_and_shared_controllers() {
+        let mut state = super::super::tests::match_state(402, 3);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let carol = SeatId(2);
+        let own = fixture_card(&mut state, alice, Zone::Battlefield);
+        let bob_1 = fixture_card(&mut state, bob, Zone::Battlefield);
+        let bob_2 = fixture_card(&mut state, bob, Zone::Battlefield);
+        let carol_1 = fixture_card(&mut state, carol, Zone::Battlefield);
+
+        assert!(
+            state
+                .validate_distinct_opponent_battlefield_targets(alice, &[bob_1, carol_1])
+                .is_ok()
+        );
+        assert!(
+            state
+                .validate_distinct_opponent_battlefield_targets(alice, &[own])
+                .is_err()
+        );
+        assert!(
+            state
+                .validate_distinct_opponent_battlefield_targets(alice, &[bob_1, bob_1])
+                .is_err()
+        );
+        assert!(
+            state
+                .validate_distinct_opponent_battlefield_targets(alice, &[bob_1, bob_2])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn return_linked_exiled_and_scoped_drain_verify_exact_occurrences() {
+        let mut state = super::super::tests::match_state(403, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let source = fixture_card(&mut state, alice, Zone::Battlefield);
+        let other_source = fixture_card(&mut state, alice, Zone::Battlefield);
+        let victim_a = fixture_card(&mut state, bob, Zone::Battlefield);
+        let victim_b = fixture_card(&mut state, bob, Zone::Battlefield);
+        let exiled_a = state.move_object(victim_a, Zone::Exile, None).unwrap();
+        let exiled_b = state.move_object(victim_b, Zone::Exile, None).unwrap();
+
+        let event_a = events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: Some(victim_a),
+                origin: Zone::Battlefield,
+                to: Some(exiled_a),
+                destination: Zone::Exile,
+                entry: None,
+                details: None,
+            },
+        )
+        .unwrap();
+        let event_b = events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: Some(victim_b),
+                origin: Zone::Battlefield,
+                to: Some(exiled_b),
+                destination: Zone::Exile,
+                entry: None,
+                details: None,
+            },
+        )
+        .unwrap();
+
+        state.exile_links.push(ExileLink {
+            source,
+            subject: exiled_a,
+            arrival_event: event_a,
+            lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+        });
+        state.exile_links.push(ExileLink {
+            source,
+            subject: exiled_b,
+            arrival_event: event_b,
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+        });
+
+        // Strict query verifies occurrence identity and arrival event.
+        assert!(
+            state
+                .verify_exile_link_occurrence(
+                    source,
+                    exiled_a,
+                    ExileLinkLifetime::ReturnOnSourceDeparture,
+                    event_a,
+                )
+                .is_ok()
+        );
+        assert!(
+            state
+                .verify_exile_link_occurrence(
+                    source,
+                    exiled_a,
+                    ExileLinkLifetime::ReturnOnSourceDeparture,
+                    event_b,
+                )
+                .is_err()
+        );
+        assert!(
+            state
+                .verify_exile_link_occurrence(
+                    source,
+                    victim_a,
+                    ExileLinkLifetime::ReturnOnSourceDeparture,
+                    event_a,
+                )
+                .is_err()
+        );
+        assert_eq!(
+            state
+                .linked_exile_return_targets_checked(
+                    source,
+                    ExileLinkLifetime::ReturnOnSourceDeparture,
+                )
+                .unwrap(),
+            vec![(exiled_a, bob)]
+        );
+
+        // Wrong source, wrong lifetime, stale incarnation, and duplicates fail without mutating.
+        assert!(
+            state
+                .drain_exile_links_matching(other_source, None, &[exiled_a])
+                .is_err()
+        );
+        assert!(
+            state
+                .drain_exile_links_matching(
+                    source,
+                    Some(ExileLinkLifetime::LinkedSourceEffect),
+                    &[exiled_a],
+                )
+                .is_err()
+        );
+        assert!(
+            state
+                .drain_exile_links_matching(source, None, &[victim_a])
+                .is_err()
+        );
+        assert!(
+            state
+                .drain_exile_links_matching(source, None, &[exiled_a, exiled_a])
+                .is_err()
+        );
+        assert_eq!(state.all_exile_links().len(), 2);
+
+        // Return-scoped drain removes only the requested lifetime.
+        let drained = state
+            .drain_linked_exiled_for_return(source, ExileLinkLifetime::ReturnOnSourceDeparture)
+            .unwrap();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].0.subject, exiled_a);
+        assert_eq!(drained[0].1, bob);
+        assert_eq!(state.all_exile_links().len(), 1);
+
+        // Exact subject drain removes the remaining link.
+        let single = state.drain_exile_link_for_subject(exiled_b).unwrap();
+        assert_eq!(single.subject, exiled_b);
+        assert!(state.all_exile_links().is_empty());
     }
 }

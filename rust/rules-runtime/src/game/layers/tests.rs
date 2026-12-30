@@ -652,10 +652,17 @@ fn set_fixture() -> (Catalog, State) {
                     minimum: 1,
                 }),
                 quantity: None,
+                exclude_recipient_from_quantity: false,
+                recipient_quantity: None,
                 protection: Vec::new(),
                 declaration_rules: Vec::new(),
                 form: None,
+                form_changes: Vec::new(),
                 hexproof_from: Vec::new(),
+                hexproof_from_qualities: Vec::new(),
+                granted_abilities: Vec::new(),
+                all_creature_types: false,
+                leveler_bands: None,
             },
         },
         targets: Vec::new(),
@@ -2875,6 +2882,9 @@ fn live_token_selector_does_not_claim_token_status_in_old_receipts() {
         count: 1,
         token: token_id.clone(),
         recipient: None,
+        tapped: false,
+        attacking: false,
+        cleanup: None,
     }];
     let definition = TokenDefinition {
         id: token_id.clone(),
@@ -3344,4 +3354,814 @@ fn native_real_soulbond_uses_exact_entry_and_expires_with_its_pair() {
         let receipt = std::path::PathBuf::from(directory).join("layers-soulbond.json");
         std::fs::write(receipt, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
     }
+}
+
+#[test]
+fn cr613_layer_ordering_combines_types_keywords_counters_and_pt_modifiers() {
+    use super::forms::{apply_type_add, apply_type_set};
+    use super::keyword_order::{KeywordEdit, StampedKeywordEdit, apply_keyword_edits};
+    use crate::game::artifacts::protection::ProtectionQuality;
+
+    // Layer 4: type replacement then type addition (deduplicated).
+    let mut types = vec![CardType::Artifact];
+    apply_type_set(&mut types, &[CardType::Creature, CardType::Artifact]);
+    apply_type_add(&mut types, &[CardType::Enchantment, CardType::Creature]);
+    assert_eq!(
+        types,
+        vec![CardType::Creature, CardType::Artifact, CardType::Enchantment]
+    );
+
+    // Layer 6: timestamp-ordered keyword grants, defensive removal, and color protection removal.
+    let mut keywords = vec![Keyword::Flying, Keyword::Hexproof];
+    let mut edits = [
+        StampedKeywordEdit {
+            timestamp: 10,
+            edit: KeywordEdit::GrantOne(Keyword::Indestructible),
+        },
+        StampedKeywordEdit {
+            timestamp: 20,
+            edit: KeywordEdit::RemoveDefensiveFamilies,
+        },
+        StampedKeywordEdit {
+            timestamp: 30,
+            edit: KeywordEdit::GrantOne(Keyword::Shroud),
+        },
+    ];
+    apply_keyword_edits(&mut keywords, &mut edits);
+    assert_eq!(keywords, vec![Keyword::Flying, Keyword::Shroud]);
+
+    let mut protection = vec![
+        ProtectionQuality::Color(ManaColor::Red),
+        ProtectionQuality::Color(ManaColor::Blue),
+    ];
+    remove_color_protection(&mut protection, ManaColor::Red).unwrap();
+    assert_eq!(protection, vec![ProtectionQuality::Color(ManaColor::Blue)]);
+    assert!(remove_color_protection(&mut protection, ManaColor::Colorless).is_err());
+
+    // Layer 7: anthem (static) + counter (+1/+1) + temporary modifier (+3/+3) on Grizzly Bears.
+    let (catalog, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    assert_eq!(stats(&state, &catalog, bears), (3, 3));
+    state.add_counters(bears, "+1/+1", 2).unwrap();
+    assert_eq!(stats(&state, &catalog, bears), (5, 5));
+    add_until_end_of_turn(
+        &mut state,
+        &catalog,
+        bears,
+        Modifier {
+            power: 3,
+            toughness: 3,
+            keywords: vec![Keyword::Trample],
+        },
+    )
+    .unwrap();
+    let final_bears = effective_creature(&state, &catalog, bears).unwrap().unwrap();
+    assert_eq!((final_bears.power, final_bears.toughness), (8, 8));
+    assert!(final_bears.has_keyword(Keyword::Trample));
+}
+
+#[test]
+fn order_layer_effects_breaks_dependency_cycles_by_timestamp() {
+    use super::modifiers::order_layer_effects;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    struct Item {
+        id: &'static str,
+        ts: u64,
+    }
+
+    // Dependency chain: A(ts=1) depends on B(ts=2) depends on C(ts=3) => [C, B, A].
+    let mut chain = [
+        Item { id: "A", ts: 1 },
+        Item { id: "B", ts: 2 },
+        Item { id: "C", ts: 3 },
+    ];
+    order_layer_effects(&mut chain, |item| item.ts, |a, b| {
+        (a.id, b.id) == ("A", "B") || (a.id, b.id) == ("B", "C")
+    });
+    assert_eq!(chain.map(|item| item.id), ["C", "B", "A"]);
+
+    // Cycle A(ts=2) <-> B(ts=1), plus C(ts=0) depending on A => cycle breaks by timestamp: [B, A, C].
+    let mut cycle = [
+        Item { id: "C", ts: 0 },
+        Item { id: "A", ts: 2 },
+        Item { id: "B", ts: 1 },
+    ];
+    order_layer_effects(&mut cycle, |item| item.ts, |a, b| {
+        matches!((a.id, b.id), ("A", "B") | ("B", "A") | ("C", "A"))
+    });
+    assert_eq!(cycle.map(|item| item.id), ["B", "A", "C"]);
+}
+
+#[test]
+fn counter_absence_predicate_tracks_live_counter_placement_and_removal() {
+    let (catalog, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    let drake = permanent(&state, DRAKE);
+    let without_finality = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        counter_absence: Some("finality".into()),
+        ..ObjectPredicate::default()
+    };
+    let context = MatchContext {
+        controller: A,
+        source: None,
+    };
+    assert_eq!(
+        select_battlefield(&state, &catalog, &without_finality, context).unwrap(),
+        vec![bears, drake]
+    );
+
+    state.add_counters(bears, "finality", 1).unwrap();
+    assert_eq!(
+        select_battlefield(&state, &catalog, &without_finality, context).unwrap(),
+        vec![drake]
+    );
+    state.add_counters(bears, "+1/+1", 1).unwrap();
+    assert_eq!(
+        select_battlefield(&state, &catalog, &without_finality, context).unwrap(),
+        vec![drake]
+    );
+
+    // Clear finality counter; Bears qualifies again.
+    state
+        .object_mut(bears)
+        .unwrap()
+        .counters
+        .remove("finality");
+    assert_eq!(
+        select_battlefield(&state, &catalog, &without_finality, context).unwrap(),
+        vec![bears, drake]
+    );
+}
+
+#[test]
+fn mana_value_reads_printed_lands_face_down_and_filters() {
+    use super::predicates::mana_value_of;
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::object_predicate::ManaValueFilter;
+    use crate::game::rules_profile::RulesProfile;
+    use crate::game::state::FaceDownForm;
+
+    let catalog = fixture_catalog_v6(witness_cards()).unwrap();
+    let mut state = State::from_fixture(
+        &catalog,
+        Fixture {
+            config: GameConfig {
+                rules_profile: RulesProfile::for_catalog_schema(6),
+                ..GameConfig::default()
+            },
+            ..fixture()
+        },
+    )
+    .unwrap();
+    let anthem = permanent(&state, ANTHEM);
+    let bears = permanent(&state, BEARS);
+    let forest = permanent(&state, FOREST);
+
+    assert_eq!(printed_mana_value(catalog.card(ANTHEM).unwrap()), 3);
+    assert_eq!(printed_mana_value(catalog.card(BEARS).unwrap()), 2);
+    assert_eq!(printed_mana_value(catalog.card(FOREST).unwrap()), 0);
+    assert_eq!(mana_value_of(&state, &catalog, anthem).unwrap(), Some(3));
+    assert_eq!(mana_value_of(&state, &catalog, bears).unwrap(), Some(2));
+    assert_eq!(mana_value_of(&state, &catalog, forest).unwrap(), Some(0));
+
+    // Face-down permanents have mana value 0 (CR 708.2).
+    let mut face_down_fixture = fixture();
+    face_down_fixture.config = GameConfig {
+        rules_profile: RulesProfile::for_catalog_schema(6),
+        ..GameConfig::default()
+    };
+    face_down_fixture.cards = vec![FixtureCard {
+        definition: ANTHEM.into(),
+        owner: A,
+        controller: A,
+        zone: Zone::Hand,
+        tapped: false,
+        commander: false,
+    }];
+    let mut face_down_state = State::from_fixture(&catalog, face_down_fixture).unwrap();
+    let hand_anthem = face_down_state
+        .cards()
+        .find(|card| card.definition == ANTHEM)
+        .unwrap()
+        .reference();
+    let fresh_anthem = face_down_state
+        .move_object(hand_anthem, Zone::Battlefield, Some(A))
+        .unwrap();
+    face_down_state
+        .install_face_down_form(
+            &catalog,
+            fresh_anthem,
+            FaceDownForm::Morph,
+            Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        mana_value_of(&face_down_state, &catalog, fresh_anthem).unwrap(),
+        Some(0)
+    );
+
+    assert!(ManaValueFilter::Equal(2).matches(2));
+    assert!(!ManaValueFilter::Equal(2).matches(3));
+    assert!(ManaValueFilter::AtMost(2).matches(2));
+    assert!(!ManaValueFilter::AtMost(2).matches(3));
+    assert!(ManaValueFilter::AtLeast(3).matches(3));
+    assert!(!ManaValueFilter::AtLeast(3).matches(2));
+}
+
+#[test]
+fn face_down_presets_grant_ward_two_only_on_disguise_and_cloak() {
+    use crate::game::state::FaceDownForm;
+
+    let cases = [
+        (FaceDownPreset::Manifest2x2, FaceDownForm::Manifest, false),
+        (FaceDownPreset::Morph2x2, FaceDownForm::Morph, false),
+        (FaceDownPreset::Disguise2x2Ward2, FaceDownForm::Disguise, true),
+        (FaceDownPreset::Cloak2x2Ward2, FaceDownForm::Cloak, true),
+        (FaceDownPreset::Megamorph2x2, FaceDownForm::Megamorph, false),
+    ];
+
+    for (preset, expected_form, expects_ward) in cases {
+        assert_eq!(preset.face_down_form(), expected_form);
+        let values = FaceDownValues::from_preset(preset);
+        assert_eq!(values, FaceDownValues::from_face_down_form(expected_form));
+        assert_eq!(values.power, 2);
+        assert_eq!(values.toughness, 2);
+        assert_eq!(values.card_types, vec![CardType::Creature]);
+        assert!(values.subtypes.is_empty());
+        assert!(values.colors.is_empty());
+        assert_eq!(values.grants_ward_two(), expects_ward);
+
+        let mut snapshot = TextBoxSnapshot {
+            name: "Original Name".into(),
+            mana_value: Some(5),
+            abilities: vec!["Flying".into()],
+            power: Some(5),
+            toughness: Some(5),
+            ..TextBoxSnapshot::default()
+        };
+        values.apply_to_snapshot(&mut snapshot).unwrap();
+        assert_eq!(snapshot.name, "");
+        assert_eq!(snapshot.mana_value, Some(0));
+        assert_eq!((snapshot.power, snapshot.toughness), (Some(2), Some(2)));
+        assert_eq!(
+            snapshot.abilities,
+            if expects_ward {
+                vec!["Ward {2}".to_owned()]
+            } else {
+                Vec::<String>::new()
+            }
+        );
+
+        if expects_ward {
+            let mut labels = snapshot.abilities.clone();
+            assert!(is_defensive_keyword_label(&labels[0]));
+            remove_defensive_ability_labels(&mut labels);
+            assert!(labels.is_empty());
+        }
+    }
+}
+
+#[test]
+fn unlimited_hand_size_overrides_fixed_deltas_and_floors_and_tracks_presence() {
+    use super::hand_limit::{HandLimit, hand_limit, hand_limit_with_modifiers};
+    use crate::game::artifacts::fixture_catalog_v6;
+
+    const TOWER: &str = "30000000-0000-0000-0000-000000000001";
+    let mut tower = card(
+        TOWER,
+        "Reliquary Tower",
+        CardType::Land,
+        ManaColor::Colorless,
+        0,
+        0,
+    );
+    tower.mana_cost = None;
+    tower.abilities = vec![
+        AbilityDefinition {
+            id: format!("{TOWER}:fixture:mana"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::Colorless),
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        },
+        AbilityDefinition {
+            id: format!("{TOWER}:fixture:unlimited"),
+            kind: AbilityKind::UnlimitedHandSize,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        },
+    ];
+    let catalog = fixture_catalog_v6(vec![tower]).unwrap();
+    let mut game_fixture = fixture();
+    game_fixture.cards = vec![FixtureCard {
+        definition: TOWER.into(),
+        owner: A,
+        controller: A,
+        zone: Zone::Battlefield,
+        tapped: false,
+        commander: false,
+    }];
+    let mut state = State::from_fixture(&catalog, game_fixture).unwrap();
+    let tower_ref = permanent(&state, TOWER);
+
+    assert_eq!(hand_limit(&state, &catalog, A).unwrap(), HandLimit::Unlimited);
+    assert_eq!(
+        hand_limit(&state, &catalog, B).unwrap(),
+        HandLimit::Limited(state.player(B).unwrap().max_hand_size)
+    );
+    assert_eq!(
+        super::hand_limit::hand_limit_with_modifiers(&state, &catalog, A, Some(0), &[-10], &[0])
+            .unwrap(),
+        HandLimit::Unlimited
+    );
+    assert_eq!(
+        super::hand_limit::hand_limit_with_modifiers(&state, &catalog, B, Some(5), &[-3], &[4])
+            .unwrap(),
+        HandLimit::Limited(4)
+    );
+
+    // Leaving the battlefield restores the standard hand limit.
+    state.move_object(tower_ref, Zone::Graveyard, None).unwrap();
+    assert_eq!(
+        hand_limit(&state, &catalog, A).unwrap(),
+        HandLimit::Limited(state.player(A).unwrap().max_hand_size)
+    );
+}
+
+#[test]
+fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order() {
+    use crate::game::artifacts::continuous::{
+        AttachedFormChange, GrantedAbility, HexproofQuality, LevelerBand, LevelerBands,
+        RecipientQuantityKind, RecipientQuantityModifier,
+    };
+    use crate::game::artifacts::object_predicate::KindredTypeFilter;
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::rules_profile::RulesProfile;
+    use crate::game::state::FaceDownForm;
+
+    let mut world_card = card(
+        "90000000-0000-0000-0000-000000000001",
+        "World Enchantment",
+        CardType::Enchantment,
+        ManaColor::Green,
+        1,
+        1,
+    );
+    world_card.world = true;
+
+    let mut devoid_card = card(
+        "90000000-0000-0000-0000-000000000002",
+        "Eldrazi Drone",
+        CardType::Creature,
+        ManaColor::Red,
+        1,
+        1,
+    );
+    devoid_card.power = Some(2);
+    devoid_card.toughness = Some(2);
+    devoid_card.keywords = vec![Keyword::Devoid];
+
+    let mut changeling_kindred = card(
+        "90000000-0000-0000-0000-000000000003",
+        "Shapeshifter Kindred",
+        CardType::Kindred,
+        ManaColor::Blue,
+        2,
+        1,
+    );
+    changeling_kindred.card_types.push(CardType::Artifact);
+    changeling_kindred.keywords = vec![Keyword::Changeling];
+
+    let mut leveler = card(
+        "90000000-0000-0000-0000-000000000004",
+        "Leveler Fixture",
+        CardType::Creature,
+        ManaColor::White,
+        1,
+        1,
+    );
+    leveler.power = Some(1);
+    leveler.toughness = Some(1);
+    leveler.subtypes = vec!["human".into()];
+    leveler.abilities.push(AbilityDefinition {
+        id: format!("{}:leveler:bands", leveler.id),
+        kind: AbilityKind::QualifiedContinuous {
+            modifier: QualifiedContinuousModifier {
+                base: ContinuousModifier {
+                    recipients: RecipientBinding::SourceObject {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    modifier: Modifier {
+                        power: 0,
+                        toughness: 0,
+                        keywords: Vec::new(),
+                    },
+                },
+                condition: None,
+                quantity: None,
+                exclude_recipient_from_quantity: false,
+                recipient_quantity: None,
+                protection: Vec::new(),
+                declaration_rules: Vec::new(),
+                form: None,
+                form_changes: Vec::new(),
+                hexproof_from: Vec::new(),
+                hexproof_from_qualities: Vec::new(),
+                granted_abilities: Vec::new(),
+                all_creature_types: false,
+                leveler_bands: Some(LevelerBands {
+                    bands: [
+                        LevelerBand {
+                            minimum_level: 1,
+                            maximum_level: Some(3),
+                            power: 3,
+                            toughness: 3,
+                            keywords: Vec::new(),
+                            semantic_keys: Vec::new(),
+                        },
+                        LevelerBand {
+                            minimum_level: 4,
+                            maximum_level: None,
+                            power: 6,
+                            toughness: 6,
+                            keywords: vec![Keyword::Flying, Keyword::Vigilance],
+                            semantic_keys: Vec::new(),
+                        },
+                    ],
+                }),
+            },
+        },
+        targets: Vec::new(),
+        instructions: Vec::new(),
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
+    });
+
+    let mut qualifier_anthem = card(
+        "90000000-0000-0000-0000-000000000005",
+        "Qualifier Anthem",
+        CardType::Enchantment,
+        ManaColor::Green,
+        2,
+        1,
+    );
+    qualifier_anthem.abilities.push(AbilityDefinition {
+        id: format!("{}:anthem:qualifiers", qualifier_anthem.id),
+        kind: AbilityKind::QualifiedContinuous {
+            modifier: QualifiedContinuousModifier {
+                base: ContinuousModifier {
+                    recipients: RecipientBinding::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    modifier: Modifier {
+                        power: 0,
+                        toughness: 0,
+                        keywords: Vec::new(),
+                    },
+                },
+                condition: None,
+                quantity: None,
+                exclude_recipient_from_quantity: false,
+                recipient_quantity: Some(RecipientQuantityModifier {
+                    kind: RecipientQuantityKind::ManaSymbols {
+                        color: ManaColor::Red,
+                    },
+                    maximum: None,
+                    power_per: 1,
+                    toughness_per: 1,
+                }),
+                protection: Vec::new(),
+                declaration_rules: Vec::new(),
+                form: None,
+                form_changes: Vec::new(),
+                hexproof_from: Vec::new(),
+                hexproof_from_qualities: vec![
+                    HexproofQuality::Color {
+                        color: ManaColor::Black,
+                    },
+                    HexproofQuality::Colorless,
+                ],
+                granted_abilities: vec![
+                    GrantedAbility::Flash,
+                    GrantedAbility::WardGeneric { mana_cost: 2 },
+                ],
+                all_creature_types: false,
+                leveler_bands: None,
+            },
+        },
+        targets: Vec::new(),
+        instructions: Vec::new(),
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
+    });
+
+    let mut form_equipment = card(
+        "90000000-0000-0000-0000-000000000006",
+        "Form Equipment",
+        CardType::Artifact,
+        ManaColor::Blue,
+        1,
+        1,
+    );
+    form_equipment.subtypes = vec!["equipment".into()];
+    form_equipment.abilities.extend([
+        AbilityDefinition {
+            id: format!("{}:equipment:forms", form_equipment.id),
+            kind: AbilityKind::QualifiedContinuous {
+                modifier: QualifiedContinuousModifier {
+                    base: ContinuousModifier {
+                        recipients: RecipientBinding::AttachedObject {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        modifier: Modifier {
+                            power: 0,
+                            toughness: 0,
+                            keywords: Vec::new(),
+                        },
+                    },
+                    condition: None,
+                    quantity: None,
+                    exclude_recipient_from_quantity: false,
+                    recipient_quantity: None,
+                    protection: Vec::new(),
+                    declaration_rules: Vec::new(),
+                    form: None,
+                    form_changes: vec![
+                        AttachedFormChange::AddColor {
+                            color: ManaColor::Blue,
+                        },
+                        AttachedFormChange::RemoveKeywords {
+                            keywords: vec![Keyword::Flying],
+                        },
+                    ],
+                    hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(),
+                    granted_abilities: Vec::new(),
+                    all_creature_types: false,
+                    leveler_bands: None,
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        },
+        AbilityDefinition {
+            id: format!("{}:fixture:equip", form_equipment.id),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Sorcery,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 1,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: Default::default(),
+                },
+            },
+            targets: vec![TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            }],
+            instructions: vec![Operation::AttachSource { target: 0 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        },
+    ]);
+
+    let catalog = fixture_catalog_v6(vec![
+        world_card.clone(),
+        devoid_card.clone(),
+        changeling_kindred.clone(),
+        leveler.clone(),
+        qualifier_anthem.clone(),
+        form_equipment.clone(),
+    ])
+    .unwrap();
+
+    let mut state = State::from_fixture(
+        &catalog,
+        Fixture {
+            config: GameConfig {
+                rules_profile: RulesProfile::for_catalog_schema(6),
+                ..GameConfig::default()
+            },
+            cards: vec![
+                FixtureCard {
+                    definition: world_card.id.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: devoid_card.id.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: changeling_kindred.id.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Graveyard,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: changeling_kindred.id.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: leveler.id.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: qualifier_anthem.id.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: form_equipment.id.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+            ..fixture()
+        },
+    )
+    .unwrap();
+
+    let world_hand_ref = state
+        .cards()
+        .find(|card| card.definition == world_card.id && card.zone == Zone::Hand)
+        .unwrap()
+        .reference();
+    let world_ref = state
+        .move_object(world_hand_ref, Zone::Battlefield, Some(A))
+        .unwrap();
+    let devoid_ref = permanent(&state, &devoid_card.id);
+    let kindred_ref = permanent(&state, &changeling_kindred.id);
+    let leveler_ref = permanent(&state, &leveler.id);
+    let form_ref = permanent(&state, &form_equipment.id);
+
+    // CharacteristicFacts carries `world` for printed and clears it for face-down.
+    assert!(current_characteristics(&state, &catalog, world_ref).unwrap().unwrap().world);
+    state
+        .install_face_down_form(
+            &catalog,
+            world_ref,
+            FaceDownForm::Morph,
+            Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+        )
+        .unwrap();
+    assert!(!current_characteristics(&state, &catalog, world_ref).unwrap().unwrap().world);
+
+    // Devoid is colorless even with a red mana cost; RecipientQuantity::ManaSymbols still sees {R}.
+    let devoid_facts = current_characteristics(&state, &catalog, devoid_ref)
+        .unwrap()
+        .unwrap();
+    assert!(devoid_facts.colors.is_empty());
+    assert_eq!((devoid_facts.power, devoid_facts.toughness), (Some(3), Some(3)));
+    assert!(devoid_facts.has_keyword(Keyword::Flash));
+    assert!(devoid_facts.has_keyword(Keyword::Ward));
+    assert_eq!(devoid_facts.hexproof_from, vec![ManaColor::Black]);
+
+    // Kindred + Artifact counts as 2 distinct types toward Delirium and matches KindredTypeFilter + Changeling creature types only.
+    assert_eq!(count_graveyard_distinct_types(&state, &catalog, A).unwrap(), Some(2));
+    let ctx = MatchContext {
+        controller: A,
+        source: None,
+    };
+    let kindred_elf = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        kindred: KindredTypeFilter {
+            required: true,
+            ..KindredTypeFilter::default()
+        },
+        subtypes_any: vec!["elf".into()],
+        ..ObjectPredicate::default()
+    };
+    let kindred_equipment = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        kindred: KindredTypeFilter {
+            required: true,
+            ..KindredTypeFilter::default()
+        },
+        subtypes_any: vec!["equipment".into()],
+        ..ObjectPredicate::default()
+    };
+    assert_eq!(select_battlefield(&state, &catalog, &kindred_elf, ctx).unwrap(), vec![kindred_ref]);
+    assert!(select_battlefield(&state, &catalog, &kindred_equipment, ctx).unwrap().is_empty());
+
+    // Leveler bands advance Layer 7b stats and Layer 6 keywords, stacking beneath +1/+1 counters.
+    assert_eq!(effective_creature(&state, &catalog, leveler_ref).unwrap().unwrap().power, 1);
+    state.add_counters(leveler_ref, "level", 2).unwrap();
+    assert_eq!(effective_creature(&state, &catalog, leveler_ref).unwrap().unwrap().power, 3);
+    state.add_counters(leveler_ref, "level", 2).unwrap();
+    state.add_counters(leveler_ref, "+1/+1", 1).unwrap();
+    let leveled = effective_creature(&state, &catalog, leveler_ref).unwrap().unwrap();
+    assert_eq!((leveled.power, leveled.toughness), (7, 7));
+    assert!(leveled.has_keyword(Keyword::Flying));
+    assert!(leveled.has_keyword(Keyword::Vigilance));
+
+    // AttachedFormChange via form_changes adds Blue in Layer 5 and removes Flying in Layer 6.
+    state.attach_to_object(form_ref, leveler_ref).unwrap();
+    let attached_leveler = current_characteristics(&state, &catalog, leveler_ref)
+        .unwrap()
+        .unwrap();
+    assert!(attached_leveler.colors.contains(&ManaColor::White));
+    assert!(attached_leveler.colors.contains(&ManaColor::Blue));
+    assert!(!attached_leveler.has_keyword(Keyword::Flying));
+    assert!(attached_leveler.has_keyword(Keyword::Vigilance));
+
+    // HexproofQuality and GrantedAbility survive on ResultValues.
+    let early = super::forms::early_facts(&state, &catalog, state.object(devoid_ref).unwrap()).unwrap();
+    let sources = super::modifiers::StaticSources::collect(&state, &catalog).unwrap();
+    let raw = super::modifiers::current_values(&state, state.object(devoid_ref).unwrap(), &early, &sources).unwrap();
+    assert_eq!(
+        raw.hexproof_from_qualities,
+        vec![
+            HexproofQuality::Color {
+                color: ManaColor::Black,
+            },
+            HexproofQuality::Colorless,
+        ]
+    );
+    assert_eq!(
+        raw.granted_abilities,
+        vec![
+            GrantedAbility::Flash,
+            GrantedAbility::WardGeneric { mana_cost: 2 },
+        ]
+    );
 }

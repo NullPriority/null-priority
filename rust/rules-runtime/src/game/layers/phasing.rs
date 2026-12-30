@@ -329,3 +329,166 @@ fn in_battlefield(state: &State, object: ObjectRef) -> bool {
 fn invalid(detail: &'static str) -> Error {
     Error::new(ErrorCode::InvalidState, detail)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_v6,
+    };
+    use crate::game::rules_profile::RulesProfile;
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    const CREATURE_ID: &str = "40000000-0000-0000-0000-000000000001";
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+
+    fn phasing_creature_catalog() -> Catalog {
+        let pin = "3".repeat(64);
+        fixture_catalog_v6(vec![CardDefinition {
+            id: CREATURE_ID.into(),
+            name: "Phase Fixture".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![Keyword::Phasing],
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{CREATURE_ID}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }])
+        .unwrap()
+    }
+
+    #[test]
+    fn lifecycle_markers_and_record_validation_fail_closed() {
+        assert_eq!(PhasingLifecycle::from_marker(MarkerPresence::Absent).unwrap(), None);
+        assert_eq!(PhasingLifecycle::from_marker(MarkerPresence::Null).unwrap(), None);
+        assert_eq!(
+            PhasingLifecycle::from_marker(MarkerPresence::Version(1)).unwrap(),
+            Some(PhasingLifecycle::Original)
+        );
+        assert_eq!(
+            PhasingLifecycle::from_marker(MarkerPresence::Version(2)).unwrap(),
+            Some(PhasingLifecycle::TriggerObservers)
+        );
+        assert_eq!(
+            PhasingLifecycle::from_marker(MarkerPresence::Version(3)).unwrap(),
+            Some(PhasingLifecycle::PreparedPhaseIn)
+        );
+        assert!(PhasingLifecycle::from_marker(MarkerPresence::Version(4)).is_err());
+
+        let invalid_follow = PhasingRecord {
+            return_seat: A,
+            remembered_attachment: None,
+            return_rule: PhaseReturn::FollowHost,
+            departed_ready: false,
+        };
+        assert!(invalid_follow.validate().is_err());
+
+        let source = ObjectRef {
+            id: crate::game::state::ObjectId(1),
+            incarnation: 1,
+        };
+        let invalid_departed = PhasingRecord {
+            return_seat: A,
+            remembered_attachment: None,
+            return_rule: PhaseReturn::UntilSourceLeaves {
+                source,
+                tapped: true,
+            },
+            departed_ready: true,
+        };
+        assert!(invalid_departed.validate().is_err());
+    }
+
+    #[test]
+    fn phase_out_and_departure_phase_in_round_trip_with_tap_on_return() {
+        let catalog = phasing_creature_catalog();
+        let make = |owner: SeatId| FixtureCard {
+            definition: CREATURE_ID.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let config = GameConfig {
+            rules_profile: RulesProfile::for_catalog_schema(6),
+            ..GameConfig::default()
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "phasing-round-trip".into(),
+                seed: 5,
+                first_player: A,
+                config,
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![make(A), make(B)],
+            },
+        )
+        .unwrap();
+        let a_ref = state.card(state.objects_in(A, Zone::Battlefield)[0]).unwrap().reference();
+        let b_ref = state.card(state.objects_in(B, Zone::Battlefield)[0]).unwrap().reference();
+
+        let out_plan = plan_phase_out(
+            &state,
+            &[a_ref],
+            PhaseReturn::UntilSourceLeaves {
+                source: b_ref,
+                tapped: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(out_plan.len(), 1);
+        assert_eq!(out_plan[0].object, a_ref);
+        assert!(out_plan[0].after.is_some());
+        state.apply_phase_status_updates(&out_plan).unwrap();
+        assert!(state.object(a_ref).unwrap().phased_out);
+
+        // Moving source off the battlefield enables departure phase-in with tap_on_return.
+        assert!(plan_departure_phase_in(&state, &[b_ref]).unwrap().is_empty());
+        state.move_object(b_ref, Zone::Exile, None).unwrap();
+        let return_plan = plan_departure_phase_in(&state, &[b_ref]).unwrap();
+        assert_eq!(return_plan.len(), 1);
+        assert_eq!(return_plan[0].object, a_ref);
+        assert!(return_plan[0].after.is_none());
+        assert!(return_plan[0].tap_on_return);
+        state.apply_phase_status_updates(&return_plan).unwrap();
+        let returned = state.object(a_ref).unwrap();
+        assert!(!returned.phased_out);
+        assert!(returned.tapped);
+    }
+}

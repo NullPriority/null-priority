@@ -102,8 +102,9 @@ impl ControlledAttachmentChoice {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut changed = false;
+        let cause = super::cause(entry);
         for attach in moves {
-            changed |= commit(state, catalog, attach)?;
+            changed |= commit(state, catalog, cause, attach)?;
         }
         Ok(completed(changed))
     }
@@ -166,9 +167,26 @@ fn options(
     attachments::prepare_controlled_attachments(state, catalog, actor, target)
 }
 
+fn emit_attachment_event(
+    state: &mut State,
+    catalog: &Catalog,
+    cause: Option<events::EventId>,
+    kind: EventKind,
+    source: ObjectRef,
+    target_is_player: bool,
+) -> Result<events::EventId, Error> {
+    let event = match cause {
+        Some(cause) => events::emit_caused(state, cause, kind)?,
+        None => events::emit(state, kind)?,
+    };
+    events::discover_attachment_changed(state, catalog, event, source, target_is_player)?;
+    Ok(event)
+}
+
 fn commit(
     state: &mut State,
     catalog: &Catalog,
+    cause: Option<events::EventId>,
     attach: PreparedControlledAttachment,
 ) -> Result<bool, Error> {
     if attach.previous == Some(attach.recipient) {
@@ -181,13 +199,17 @@ fn commit(
                 AttachmentTarget::Object(object) => Some(object),
                 AttachmentTarget::Player(_) => None,
             });
-            events::emit(
+            emit_attachment_event(
                 state,
+                catalog,
+                cause,
                 EventKind::AttachmentChanged {
                     source: attach.source,
                     target,
                     previous,
                 },
+                attach.source,
+                false,
             )?;
         }
         AttachmentTarget::Player(target) => {
@@ -196,13 +218,17 @@ fn commit(
                 AttachmentTarget::Player(seat) => Some(seat),
                 AttachmentTarget::Object(_) => None,
             });
-            events::emit(
+            emit_attachment_event(
                 state,
+                catalog,
+                cause,
                 EventKind::PlayerAttachmentChanged {
                     source: attach.source,
                     target,
                     previous,
                 },
+                attach.source,
+                true,
             )?;
         }
     }

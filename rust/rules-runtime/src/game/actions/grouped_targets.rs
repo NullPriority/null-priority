@@ -3,10 +3,11 @@
 use std::collections::BTreeSet;
 
 use super::payment::{QuoteDomainUpdate, invalid_selection, number_range_slot, single_number};
-use super::targets::group_candidates;
+use super::targets::{group_candidates, parse_canonical_usize};
 use super::{TargetContext, choice_values};
 use crate::game::artifacts::action_targets::{
-    DamageShare, DeclaredTargetGroup, TargetCount, TargetGroup, TargetGroupId,
+    DamageShare, DeclaredTargetGroup, TargetCount, TargetDivisionKind, TargetDivisionTotal,
+    TargetGroup, TargetGroupId,
 };
 use crate::game::artifacts::cost::{CostSlotId, DeclaredAddon};
 use crate::game::events::Trigger;
@@ -32,13 +33,7 @@ pub enum DeclarationSlot {
 }
 
 pub(super) fn parse_canonical_u16(value: &str) -> Option<u16> {
-    if value.is_empty()
-        || !value.bytes().all(|byte| byte.is_ascii_digit())
-        || (value.len() > 1 && value.starts_with('0'))
-    {
-        return None;
-    }
-    value.parse().ok()
+    u16::try_from(parse_canonical_usize(value)?).ok()
 }
 
 pub fn declaration_slot(slot: &str) -> Option<DeclarationSlot> {
@@ -94,7 +89,9 @@ pub(super) struct GroupQuote {
 fn group_bounds(count: TargetCount, addons: &[DeclaredAddon]) -> Result<Option<(u16, u16)>, Error> {
     match count {
         TargetCount::Fixed(count) => Ok(Some((count, count))),
+        TargetCount::UpTo(maximum) => Ok(Some((0, maximum))),
         TargetCount::Range { minimum, maximum } => Ok(Some((minimum, maximum))),
+        TargetCount::AnnouncedX { .. } | TargetCount::AnyNumber { .. } => Ok(None),
         TargetCount::PaidAddon { slot, base } => {
             let Some(addon) = addons.iter().find(|addon| addon.slot == slot) else {
                 return Ok(None);
@@ -111,7 +108,10 @@ fn group_bounds(count: TargetCount, addons: &[DeclaredAddon]) -> Result<Option<(
 fn group_floor(count: TargetCount) -> u16 {
     match count {
         TargetCount::Fixed(count) => count,
-        TargetCount::Range { minimum, .. } => minimum,
+        TargetCount::UpTo(_) => 0,
+        TargetCount::Range { minimum, .. }
+        | TargetCount::AnnouncedX { minimum, .. }
+        | TargetCount::AnyNumber { minimum } => minimum,
         TargetCount::PaidAddon { base, .. } => base,
     }
 }
@@ -179,11 +179,182 @@ fn targets_choice(
     }
 }
 
-fn share_choice(group: TargetGroupId, occurrence: u16, maximum: u32, required: bool) -> ChoiceSlot {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ResolvedDivision {
+    total: u32,
+    min_per_target: u32,
+    kind: TargetDivisionKind,
+}
+
+fn has_division(group: &TargetGroup) -> bool {
+    group.division.is_some() || group.division_spec.is_some()
+}
+
+fn resolve_division_total(
+    total: &TargetDivisionTotal,
+    announced_x: Option<u32>,
+) -> Result<Option<u32>, Error> {
+    match total {
+        TargetDivisionTotal::Fixed(amount) => Ok(Some(*amount)),
+        TargetDivisionTotal::AnnouncedX {
+            increment,
+            double_from,
+        } => {
+            let Some(x) = announced_x else {
+                return Ok(None);
+            };
+            if let Some(threshold) = double_from {
+                let total = if x >= *threshold {
+                    x.checked_mul(2)
+                        .ok_or_else(|| invalid("Doubled announced-X division overflows"))?
+                } else {
+                    x
+                };
+                Ok(Some(total))
+            } else {
+                x.checked_add(*increment)
+                    .map(Some)
+                    .ok_or_else(|| invalid("Announced-X division total overflows"))
+            }
+        }
+    }
+}
+
+fn resolved_division(
+    group: &TargetGroup,
+    announced_x: Option<u32>,
+) -> Result<Option<ResolvedDivision>, Error> {
+    if group.division.is_some() && group.division_spec.is_some() {
+        return Err(invalid(
+            "A target group cannot declare both legacy division and division_spec",
+        ));
+    }
+    if let Some(total) = group.division {
+        if total == 0 {
+            return Err(invalid("A division requires a positive total"));
+        }
+        return Ok(Some(ResolvedDivision {
+            total,
+            min_per_target: 1,
+            kind: TargetDivisionKind::Damage,
+        }));
+    }
+    let Some(spec) = &group.division_spec else {
+        return Ok(None);
+    };
+    if spec.min_per_target == 0 {
+        return Err(invalid("A division requires a positive per-target minimum"));
+    }
+    let Some(total) = resolve_division_total(&spec.total, announced_x)? else {
+        return Ok(None);
+    };
+    if total == 0 {
+        return Err(invalid("A division requires a positive total"));
+    }
+    Ok(Some(ResolvedDivision {
+        total,
+        min_per_target: spec.min_per_target,
+        kind: spec.kind,
+    }))
+}
+
+fn read_announced_x(selection: &Selection) -> Result<Option<u32>, Error> {
+    single_number(
+        selection,
+        super::declaration::X_SLOT,
+        "An admitted exact X is required",
+    )
+}
+
+fn excluded_targets_for_group(
+    group: &TargetGroup,
+    chosen_by_group: &[(TargetGroupId, Vec<Target>)],
+    globally_locked: &BTreeSet<Target>,
+    all_chosen: &[Target],
+) -> Vec<Target> {
+    let mut excluded: Vec<Target> = globally_locked.iter().copied().collect();
+    if group.globally_distinct {
+        for &target in all_chosen {
+            if !excluded.contains(&target) {
+                excluded.push(target);
+            }
+        }
+    }
+    for &other in &group.different_from_groups {
+        if let Some((_, targets)) = chosen_by_group.iter().find(|(id, _)| *id == other) {
+            for &target in targets {
+                if !excluded.contains(&target) {
+                    excluded.push(target);
+                }
+            }
+        }
+    }
+    excluded
+}
+
+fn validate_division_allocation(
+    legal: &[Target],
+    minimum: u16,
+    maximum: u16,
+    division: ResolvedDivision,
+    allocations: &[AllocatedTarget],
+) -> Result<(), Error> {
+    if division.min_per_target == 1 {
+        return validate_locked_allocation(
+            IssuedAllocation {
+                targets: legal,
+                minimum: minimum.into(),
+                maximum: maximum.into(),
+                quantity: QuantityRule::Divide {
+                    total: division.total,
+                },
+            },
+            allocations,
+            ReplyCompleteness::Complete,
+        )
+        .map(|_| ());
+    }
+    let legal_set: BTreeSet<_> = legal.iter().copied().collect();
+    if legal_set.len() != legal.len() || minimum > maximum || usize::from(minimum) > legal.len() {
+        return Err(invalid("Issued division domain is inconsistent"));
+    }
+    let count =
+        u16::try_from(allocations.len()).map_err(|_| invalid("Allocated target count overflow"))?;
+    if count < minimum || count > maximum {
+        return Err(invalid("Allocated target count is outside group bounds"));
+    }
+    let mut seen = BTreeSet::new();
+    let mut sum = 0u32;
+    for AllocatedTarget { target, amount } in allocations {
+        if !legal_set.contains(target) || !seen.insert(*target) {
+            return Err(invalid("Allocated target was duplicated or not offered"));
+        }
+        if *amount < division.min_per_target {
+            return Err(invalid(
+                "Each divided share must meet the authored per-target minimum",
+            ));
+        }
+        sum = sum
+            .checked_add(*amount)
+            .ok_or_else(|| invalid("Division shares exceed representable total"))?;
+    }
+    if sum != division.total {
+        return Err(invalid("Division shares do not equal the authored total"));
+    }
+    Ok(())
+}
+
+fn share_choice(
+    group: TargetGroupId,
+    occurrence: u16,
+    minimum: u32,
+    maximum: u32,
+    required: bool,
+) -> ChoiceSlot {
     number_range_slot(
         share_slot(group, occurrence),
         u16::from(required),
-        1,
+        minimum,
         maximum,
         Some(maximum),
     )
@@ -196,24 +367,58 @@ pub(super) fn group_slots(
     groups: &[TargetGroup],
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     let mut slots = Vec::new();
+    let mut prior: Vec<(TargetGroupId, u16, bool, BTreeSet<Target>)> = Vec::new();
     for group in groups {
         let options = group_candidates(frame, context, trigger, &group.requirement)?;
         let minimum = group_floor(group.count);
-        let capacity = capacity(frame.state(), group, &options);
+        let group_capacity = capacity(frame.state(), group, &options);
         let maximum = match group.count {
-            TargetCount::Fixed(count) => count.min(capacity),
-            TargetCount::Range { maximum, .. } => maximum.min(capacity),
-            TargetCount::PaidAddon { .. } => capacity,
+            TargetCount::Fixed(count) => count.min(group_capacity),
+            TargetCount::UpTo(maximum) => maximum.min(group_capacity),
+            TargetCount::Range { maximum, .. } => maximum.min(group_capacity),
+            TargetCount::AnnouncedX { .. } | TargetCount::AnyNumber { .. } => return Ok(None),
+            TargetCount::PaidAddon { .. } => group_capacity,
         };
         if maximum < minimum {
             return Ok(None);
         }
-        slots.push(targets_choice(group.id, minimum, maximum, &options));
-        if let Some(total) = group.division {
-            slots.extend(
-                (0..maximum).map(|occurrence| share_choice(group.id, occurrence, total, false)),
-            );
+        // Check exact pairwise disjointness feasibility against referenced or globally
+        // distinct earlier groups before offering the action.
+        let option_set: BTreeSet<Target> = options.iter().copied().collect();
+        for &(other_id, other_min, other_global, ref other_opts) in &prior {
+            let disjoint = group.globally_distinct
+                || other_global
+                || group.different_from_groups.contains(&other_id);
+            if !disjoint {
+                continue;
+            }
+            let exclusive = option_set.difference(other_opts).count();
+            let remaining_shared = other_opts.len().saturating_sub(usize::from(other_min));
+            let usable = exclusive.saturating_add(remaining_shared.min(option_set.intersection(other_opts).count()));
+            if usable < usize::from(minimum) {
+                return Ok(None);
+            }
         }
+        slots.push(targets_choice(group.id, minimum, maximum, &options));
+        if has_division(group) {
+            let Some(division) = resolved_division(group, None)? else {
+                // Announced-X divisions cannot be offered until X is declared.
+                return Ok(None);
+            };
+            if division.total < division.min_per_target {
+                return Ok(None);
+            }
+            slots.extend((0..maximum).map(|occurrence| {
+                share_choice(
+                    group.id,
+                    occurrence,
+                    division.min_per_target,
+                    division.total,
+                    false,
+                )
+            }));
+        }
+        prior.push((group.id, minimum, group.globally_distinct, option_set));
     }
     Ok(Some(slots))
 }
@@ -251,6 +456,8 @@ fn selected_targets(
 
 fn shares_in(
     group: &TargetGroup,
+    division_present: bool,
+    min_per_target: u32,
     count: u16,
     selection: &Selection,
 ) -> Result<Vec<Option<u32>>, Error> {
@@ -260,12 +467,12 @@ fn shares_in(
             occurrence,
         }) = declaration_slot(&input.slot)
         {
-            if id == group.id && (group.division.is_none() || occurrence >= count) {
+            if id == group.id && (!division_present || occurrence >= count) {
                 return Err(invalid("A share names an inactive target occurrence"));
             }
         }
     }
-    if group.division.is_none() {
+    if !division_present {
         return Ok(Vec::new());
     }
     (0..count)
@@ -276,9 +483,9 @@ fn shares_in(
                 "A damage share must be one positive fixed quantity",
             )? {
                 None => Ok(None),
-                Some(value) if value > 0 => Ok(Some(value)),
+                Some(value) if value >= min_per_target => Ok(Some(value)),
                 Some(_) => Err(invalid(
-                    "A damage share must be one positive fixed quantity",
+                    "Each divided share must meet the authored per-target minimum",
                 )),
             }
         })
@@ -293,11 +500,15 @@ pub(super) fn quote_groups(
     addons: &[DeclaredAddon],
     selection: &Selection,
 ) -> Result<GroupQuote, Error> {
+    let announced_x = read_announced_x(selection)?;
     let mut quote = GroupQuote {
         next: Vec::new(),
         updates: Vec::new(),
         complete: true,
     };
+    let mut chosen_by_group: Vec<(TargetGroupId, Vec<Target>)> = Vec::new();
+    let mut globally_locked = BTreeSet::new();
+    let mut all_chosen: Vec<Target> = Vec::new();
     for group in groups {
         let Some((minimum, authored_maximum)) = group_bounds(group.count, addons)? else {
             if !choice_values(selection, &target_slot(group.id)).is_empty() {
@@ -309,9 +520,23 @@ pub(super) fn quote_groups(
                 .push(QuoteDomainUpdate::inactive(target_slot(group.id)));
             continue;
         };
-        let options = group_candidates(frame, context, trigger, &group.requirement)?;
+        let raw_options = group_candidates(frame, context, trigger, &group.requirement)?;
+        let excluded =
+            excluded_targets_for_group(group, &chosen_by_group, &globally_locked, &all_chosen);
+        let options = filter_globally_distinct(&raw_options, &excluded);
         let group_capacity = capacity(frame.state(), group, &options);
         let maximum = authored_maximum.min(group_capacity);
+        // Reject selections that collide with earlier distinct/globally-distinct groups
+        // with an explicit diagnostic before validating against the filtered domain.
+        for value in choice_values(selection, &target_slot(group.id)) {
+            if let ChoiceValue::Target { target } = value
+                && excluded.contains(target)
+            {
+                return Err(invalid(
+                    "A target violates cross-group distinctness constraints",
+                ));
+            }
+        }
         let selected = selected_targets(frame.state(), group, &options, selection)?;
         let count =
             u16::try_from(selected.len()).map_err(|_| invalid("Target count out of range"))?;
@@ -324,26 +549,49 @@ pub(super) fn quote_groups(
             quote.complete = false;
             quote.next.push(offered);
         }
-        let Some(total) = group.division else {
-            shares_in(group, count, selection)?;
+        if group.globally_distinct {
+            globally_locked.extend(selected.iter().copied());
+        }
+        all_chosen.extend(selected.iter().copied());
+        chosen_by_group.push((group.id, selected));
+
+        if !has_division(group) {
+            shares_in(group, false, 1, count, selection)?;
+            continue;
+        }
+        let Some(division) = resolved_division(group, announced_x)? else {
+            // Announced-X division awaits X before shares can be quoted.
+            shares_in(group, false, 1, count, selection)?;
+            quote.complete = false;
             continue;
         };
-        let shares = shares_in(group, count, selection)?;
+        let shares = shares_in(group, true, division.min_per_target, count, selection)?;
         let assigned = shares
             .iter()
             .flatten()
             .try_fold(0u32, |sum, &value| sum.checked_add(value))
             .ok_or_else(|| invalid("Damage shares exceed the fixed total"))?;
         let missing = shares.iter().filter(|value| value.is_none()).count() as u32;
-        let remaining = total
+        let min_needed = missing
+            .checked_mul(division.min_per_target)
+            .ok_or_else(|| invalid("Division minimum exceeds representable range"))?;
+        let remaining = division
+            .total
             .checked_sub(assigned)
-            .filter(|rest| *rest >= missing)
+            .filter(|rest| *rest >= min_needed)
             .ok_or_else(|| invalid("Damage shares cannot complete the fixed total"))?;
         let original_maximum = match group.count {
             TargetCount::Fixed(count) => count,
+            TargetCount::UpTo(maximum) => maximum,
             TargetCount::Range { maximum, .. } => maximum,
-            TargetCount::PaidAddon { .. } => {
-                return Err(invalid("Division groups require fixed authored bounds"));
+            TargetCount::PaidAddon { .. }
+            | TargetCount::AnnouncedX { .. }
+            | TargetCount::AnyNumber { .. } => {
+                if group.division_spec.is_some() {
+                    maximum
+                } else {
+                    return Err(invalid("Division groups require fixed authored bounds"));
+                }
             }
         }
         .min(group_capacity);
@@ -354,11 +602,19 @@ pub(super) fn quote_groups(
                     .push(QuoteDomainUpdate::inactive(share_slot(group.id, occurrence)));
                 continue;
             }
-            let selected = shares[usize::from(occurrence)];
-            let maximum = remaining - missing + selected.unwrap_or(1);
-            let slot = share_choice(group.id, occurrence, maximum, true);
+            let selected_share = shares[usize::from(occurrence)];
+            let slot_maximum = remaining
+                .saturating_sub(min_needed)
+                .saturating_add(selected_share.unwrap_or(division.min_per_target));
+            let slot = share_choice(
+                group.id,
+                occurrence,
+                division.min_per_target,
+                slot_maximum,
+                true,
+            );
             quote.updates.push(QuoteDomainUpdate::constrained(&slot));
-            if selected.is_none() {
+            if selected_share.is_none() {
                 quote.next.push(slot);
             }
         }
@@ -389,19 +645,40 @@ pub(super) fn announce_groups(
     addons: &[DeclaredAddon],
     selection: &Selection,
 ) -> Result<GroupAnnouncement, Error> {
+    let announced_x = read_announced_x(selection)?;
     let mut result = GroupAnnouncement::default();
+    let mut chosen_by_group: Vec<(TargetGroupId, Vec<Target>)> = Vec::new();
+    let mut globally_locked = BTreeSet::new();
     for group in groups {
         let (minimum, maximum) = group_bounds(group.count, addons)?
             .ok_or_else(|| invalid("Missing paid addon target count"))?;
-        let legal = group_candidates(frame, context, trigger, &group.requirement)?;
+        let raw_legal = group_candidates(frame, context, trigger, &group.requirement)?;
+        let excluded = excluded_targets_for_group(
+            group,
+            &chosen_by_group,
+            &globally_locked,
+            &result.targets,
+        );
+        let legal = filter_globally_distinct(&raw_legal, &excluded);
+        for value in choice_values(selection, &target_slot(group.id)) {
+            if let ChoiceValue::Target { target } = value
+                && excluded.contains(target)
+            {
+                return Err(invalid(
+                    "A target violates cross-group distinctness constraints",
+                ));
+            }
+        }
         let targets = selected_targets(frame.state(), group, &legal, selection)?;
         let count =
             u16::try_from(targets.len()).map_err(|_| invalid("Target count out of range"))?;
         if count < minimum || count > maximum {
             return Err(invalid("The required target group is incomplete"));
         }
-        let shares = shares_in(group, count, selection)?;
-        if let Some(total) = group.division {
+        if has_division(group) {
+            let division = resolved_division(group, announced_x)?
+                .ok_or_else(|| invalid("Division requires its announced X value"))?;
+            let shares = shares_in(group, true, division.min_per_target, count, selection)?;
             let allocations = targets
                 .iter()
                 .zip(shares)
@@ -411,16 +688,8 @@ pub(super) fn announce_groups(
                         .ok_or_else(|| invalid("Missing one exact divided share"))
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            validate_locked_allocation(
-                IssuedAllocation {
-                    targets: &legal,
-                    minimum: minimum.into(),
-                    maximum: maximum.into(),
-                    quantity: QuantityRule::Divide { total },
-                },
-                &allocations,
-                ReplyCompleteness::Complete,
-            )?;
+            validate_division_allocation(&legal, minimum, maximum, division, &allocations)?;
+            let _ = division.kind;
             result
                 .shares
                 .extend(
@@ -433,6 +702,8 @@ pub(super) fn announce_groups(
                             amount: share.amount,
                         }),
                 );
+        } else {
+            shares_in(group, false, 1, count, selection)?;
         }
         let controllers = if group.distinct_controllers {
             targets
@@ -445,6 +716,10 @@ pub(super) fn announce_groups(
         } else {
             Vec::new()
         };
+        if group.globally_distinct {
+            globally_locked.extend(targets.iter().copied());
+        }
+        chosen_by_group.push((group.id, targets.clone()));
         result.targets.extend(targets);
         result.groups.push(DeclaredTargetGroup {
             group: group.id,
@@ -462,14 +737,16 @@ pub fn bound_group<'a>(
     targets: &'a [Target],
     wanted: TargetGroupId,
 ) -> Result<&'a [Target], Error> {
-    let mut start = 0;
+    let mut start = 0usize;
     let mut found = None;
     let mut previous = None;
     for group in groups {
         if previous.is_some_and(|id| id >= group.group) {
             return Err(invalid("Target groups do not follow authored order"));
         }
-        let end = start + usize::from(group.count);
+        let end = start
+            .checked_add(usize::from(group.count))
+            .ok_or_else(|| invalid("Target group span overflow"))?;
         let target_slice = targets
             .get(start..end)
             .ok_or_else(|| invalid("Target group lacks its committed occurrences"))?;
@@ -492,23 +769,39 @@ pub(super) fn validate_locked_groups(
     addons: &[DeclaredAddon],
     shares: &[DamageShare],
 ) -> Result<(), Error> {
+    validate_locked_groups_with_x(authored, declared, targets, addons, shares, None)
+}
+
+pub(super) fn validate_locked_groups_with_x(
+    authored: &[TargetGroup],
+    declared: &[DeclaredTargetGroup],
+    targets: &[Target],
+    addons: &[DeclaredAddon],
+    shares: &[DamageShare],
+    announced_x: Option<u32>,
+) -> Result<(), Error> {
     if authored.len() != declared.len() {
         return Err(invalid("Saved cast lacks its exact target group list"));
     }
     let mut ordered_shares = shares.iter();
     let mut target_start = 0usize;
     let mut previous = None;
+    let mut chosen_by_group: Vec<(TargetGroupId, &[Target])> = Vec::with_capacity(authored.len());
+    let mut globally_locked: BTreeSet<Target> = BTreeSet::new();
     for (group, scoped) in authored.iter().zip(declared) {
         if previous.is_some_and(|id| id >= scoped.group) {
             return Err(invalid("Target groups do not follow authored order"));
         }
         let (minimum, maximum) = group_bounds(group.count, addons)?
             .ok_or_else(|| invalid("Saved target group lost its paid count"))?;
-        let target_end = target_start + usize::from(scoped.count);
+        let target_end = target_start
+            .checked_add(usize::from(scoped.count))
+            .ok_or_else(|| invalid("Saved target group span overflow"))?;
         let scoped_targets = targets
             .get(target_start..target_end)
             .ok_or_else(|| invalid("Target group lacks its committed occurrences"))?;
         previous = Some(scoped.group);
+        let prior_targets = &targets[..target_start];
         target_start = target_end;
         if scoped.group != group.id
             || !(minimum..=maximum).contains(&scoped.count)
@@ -523,7 +816,43 @@ pub(super) fn validate_locked_groups(
                 "Saved declaration changed the authored target group",
             ));
         }
-        if let Some(total) = group.division {
+        if group.globally_distinct {
+            let mut combined = Vec::with_capacity(prior_targets.len() + scoped_targets.len());
+            combined.extend_from_slice(prior_targets);
+            combined.extend_from_slice(scoped_targets);
+            validate_globally_distinct(&combined)?;
+        }
+        if scoped_targets
+            .iter()
+            .any(|target| globally_locked.contains(target))
+        {
+            return Err(invalid(
+                "Target groups marked globally distinct cannot repeat a target",
+            ));
+        }
+        for &other in &group.different_from_groups {
+            let Some((_, other_targets)) = chosen_by_group.iter().find(|(id, _)| *id == other)
+            else {
+                return Err(invalid(
+                    "Target group references an unknown earlier group for distinctness",
+                ));
+            };
+            if scoped_targets
+                .iter()
+                .any(|target| other_targets.contains(target))
+            {
+                return Err(invalid(
+                    "Saved target group repeats a target from a distinct referenced group",
+                ));
+            }
+        }
+        if group.globally_distinct {
+            globally_locked.extend(scoped_targets.iter().copied());
+        }
+        chosen_by_group.push((group.id, scoped_targets));
+        if has_division(group) {
+            let division = resolved_division(group, announced_x)?
+                .ok_or_else(|| invalid("Saved division_spec requires its announced X value"))?;
             let alloc = scoped_targets
                 .iter()
                 .zip(0..scoped.count)
@@ -538,16 +867,7 @@ pub(super) fn validate_locked_groups(
                     })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            validate_locked_allocation(
-                IssuedAllocation {
-                    targets: scoped_targets,
-                    minimum: minimum.into(),
-                    maximum: maximum.into(),
-                    quantity: QuantityRule::Divide { total },
-                },
-                &alloc,
-                ReplyCompleteness::Complete,
-            )?;
+            validate_division_allocation(scoped_targets, minimum, maximum, division, &alloc)?;
         }
     }
     if target_start != targets.len() || ordered_shares.next().is_some() {
@@ -556,8 +876,26 @@ pub(super) fn validate_locked_groups(
     Ok(())
 }
 
-fn invalid(detail: &str) -> Error {
-    invalid_selection(detail)
+/// Reject duplicate target occurrences across multiple `TargetGroup`s.
+pub(super) fn validate_globally_distinct(targets: &[Target]) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    for target in targets {
+        if !seen.insert(*target) {
+            return Err(invalid(
+                "Target groups marked globally distinct cannot repeat a target",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Filter `options` to exclude targets already committed in earlier groups.
+pub(super) fn filter_globally_distinct(options: &[Target], already_chosen: &[Target]) -> Vec<Target> {
+    options
+        .iter()
+        .copied()
+        .filter(|target| !already_chosen.contains(target))
+        .collect()
 }
 
 #[cfg(test)]
@@ -603,7 +941,10 @@ mod tests {
             },
             count: TargetCount::up_to(2),
             division: None,
+            division_spec: None,
             distinct_controllers: true,
+            globally_distinct: false,
+            different_from_groups: Vec::new(),
         }];
         let t1 = Target::Object {
             object: ObjectRef {
@@ -678,4 +1019,216 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn globally_distinct_rejects_cross_group_duplicates_and_filters_candidates() {
+        let t1 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+        };
+        let t2 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            },
+        };
+        assert!(validate_globally_distinct(&[t1, t2]).is_ok());
+        assert!(validate_globally_distinct(&[t1, t2, t1]).is_err());
+        assert_eq!(filter_globally_distinct(&[t1, t2], &[t1]), vec![t2]);
+    }
+
+    #[test]
+    fn division_spec_and_two_role_different_from_groups_validate() {
+        use crate::game::artifacts::action_targets::TargetDivision;
+        let t1 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+        };
+        let t2 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            },
+        };
+        let t3 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(3),
+                incarnation: 1,
+            },
+        };
+        // Two-role native damage: group 0 deals divided damage (min 2 each),
+        // group 1 targets a distinct creature.
+        let authored = [
+            TargetGroup {
+                division_spec: Some(TargetDivision {
+                    kind: TargetDivisionKind::Damage,
+                    total: TargetDivisionTotal::Fixed(5),
+                    min_per_target: 2,
+                }),
+                ..TargetGroup::new(
+                    TargetGroupId(0),
+                    TargetRequirement::AnyTarget,
+                    TargetCount::Range {
+                        minimum: 1,
+                        maximum: 2,
+                    },
+                )
+            },
+            TargetGroup {
+                different_from_groups: vec![TargetGroupId(0)],
+                ..TargetGroup::new(
+                    TargetGroupId(1),
+                    TargetRequirement::Creature,
+                    TargetCount::Fixed(1),
+                )
+            },
+        ];
+        let declared = [
+            DeclaredTargetGroup {
+                group: TargetGroupId(0),
+                count: 2,
+                controllers: Vec::new(),
+            },
+            DeclaredTargetGroup {
+                group: TargetGroupId(1),
+                count: 1,
+                controllers: Vec::new(),
+            },
+        ];
+        let ok_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 3,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 2,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(
+                &authored,
+                &declared,
+                &[t1, t2, t3],
+                &[],
+                &ok_shares,
+                None,
+            )
+            .is_ok()
+        );
+        // Repeating a target from group 0 in group 1 violates different_from_groups.
+        assert!(
+            validate_locked_groups_with_x(
+                &authored,
+                &declared,
+                &[t1, t2, t2],
+                &[],
+                &ok_shares,
+                None,
+            )
+            .is_err()
+        );
+        // Share below min_per_target (1 < 2) rejected.
+        let bad_min_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 4,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 1,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(
+                &authored,
+                &declared,
+                &[t1, t2, t3],
+                &[],
+                &bad_min_shares,
+                None,
+            )
+            .is_err()
+        );
+
+        // AnnouncedX division_spec with double_from threshold.
+        let x_group = [TargetGroup {
+            division_spec: Some(TargetDivision {
+                kind: TargetDivisionKind::Damage,
+                total: TargetDivisionTotal::AnnouncedX {
+                    increment: 0,
+                    double_from: Some(4),
+                },
+                min_per_target: 1,
+            }),
+            ..TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::AnyTarget,
+                TargetCount::Fixed(2),
+            )
+        }];
+        let x_decl = [DeclaredTargetGroup {
+            group: TargetGroupId(0),
+            count: 2,
+            controllers: Vec::new(),
+        }];
+        // X=4 doubles to 8.
+        let x_shares_doubled = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 5,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 3,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(
+                &x_group,
+                &x_decl,
+                &[t1, t2],
+                &[],
+                &x_shares_doubled,
+                Some(4),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_locked_groups_with_x(
+                &x_group,
+                &x_decl,
+                &[t1, t2],
+                &[],
+                &x_shares_doubled,
+                Some(3),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_locked_groups_with_x(
+                &x_group,
+                &x_decl,
+                &[t1, t2],
+                &[],
+                &x_shares_doubled,
+                None,
+            )
+            .is_err()
+        );
+    }
+}
+
+fn invalid(detail: &str) -> Error {
+    invalid_selection(detail)
 }

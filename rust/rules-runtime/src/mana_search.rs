@@ -13,6 +13,24 @@ pub(crate) fn is_nonnegative_pool(pool: Pool) -> bool {
     pool.iter().all(|&amount| amount >= 0)
 }
 
+pub(crate) fn pool_sum_i128(pool: Pool) -> i128 {
+    pool.into_iter().map(i128::from).sum()
+}
+
+pub(crate) fn checked_pool_sum(pool: Pool) -> Option<i64> {
+    pool.into_iter().try_fold(0i64, i64::checked_add)
+}
+
+pub(crate) fn pool_color_mask(pool: Pool) -> u8 {
+    let mut bits = 0u8;
+    for (i, &amt) in pool.iter().enumerate() {
+        if amt > 0 {
+            bits |= 1 << i;
+        }
+    }
+    bits
+}
+
 pub(crate) fn checked_add_pools(left: Pool, right: Pool) -> Option<Pool> {
     let mut out = [0i64; 6];
     for i in 0..6 {
@@ -21,7 +39,52 @@ pub(crate) fn checked_add_pools(left: Pool, right: Pool) -> Option<Pool> {
     Some(out)
 }
 
+pub(crate) fn checked_sub_pools(left: Pool, right: Pool) -> Option<Pool> {
+    let mut out = [0i64; 6];
+    for i in 0..6 {
+        out[i] = left[i].checked_sub(right[i])?;
+    }
+    Some(out)
+}
+
+pub(crate) fn pool_satisfies_snow_demand(
+    pool: Pool,
+    snow: Pool,
+    fixed: Pool,
+    reserve: Pool,
+    generic: i64,
+    snow_required: i64,
+) -> Option<bool> {
+    if generic < 0
+        || snow_required < 0
+        || !is_nonnegative_pool(pool)
+        || !is_nonnegative_pool(snow)
+        || !is_nonnegative_pool(fixed)
+        || !is_nonnegative_pool(reserve)
+    {
+        return Some(false);
+    }
+    let mut unreserved = 0i128;
+    let mut eligible_snow = 0i128;
+    for i in 0..6 {
+        let surplus = i128::from(pool[i]) - i128::from(fixed[i]) - i128::from(reserve[i]);
+        if surplus < 0 {
+            return Some(false);
+        }
+        unreserved += surplus;
+        eligible_snow += surplus.min(i128::from(snow[i]));
+    }
+    let snow_req = i128::from(snow_required);
+    let generic_req = i128::from(generic);
+    // With ordinary color permissions, snow units may come from any color
+    // after its fixed costs and reserve. The surplus bounds are independent.
+    Some(eligible_snow >= snow_req && unreserved >= generic_req + snow_req)
+}
+
 pub(crate) fn pool_satisfies_required(pool: Pool, required: Pool, generic: i64) -> bool {
+    if generic < 0 || !is_nonnegative_pool(pool) || !is_nonnegative_pool(required) {
+        return false;
+    }
     let mut surplus = 0i128;
     for (available, needed) in pool.into_iter().zip(required) {
         if available < needed {
@@ -33,16 +96,7 @@ pub(crate) fn pool_satisfies_required(pool: Pool, required: Pool, generic: i64) 
 }
 
 pub(crate) fn pool_satisfies_demand(pool: Pool, fixed: Pool, reserve: Pool, generic: i64) -> bool {
-    let mut surplus = 0i128;
-    for i in 0..6 {
-        let need = i128::from(fixed[i]) + i128::from(reserve[i]);
-        let have = i128::from(pool[i]);
-        if have < need {
-            return false;
-        }
-        surplus += have - need;
-    }
-    surplus >= i128::from(generic)
+    pool_satisfies_snow_demand(pool, [0; 6], fixed, reserve, generic, 0).unwrap_or(false)
 }
 
 pub fn select_unit_sources(
@@ -52,6 +106,13 @@ pub fn select_unit_sources(
     reserve: Pool,
     target_total: i64,
 ) -> Option<Vec<usize>> {
+    if target_total < 0
+        || !is_nonnegative_pool(starting)
+        || !is_nonnegative_pool(fixed)
+        || !is_nonnegative_pool(reserve)
+    {
+        return None;
+    }
     let mut deficits = std::array::from_fn::<_, 6, _>(|index| {
         (i128::from(fixed[index]) + i128::from(reserve[index]) - i128::from(starting[index])).max(0)
     });
@@ -96,6 +157,15 @@ pub fn unrestricted_snow_payment(
     generic: i64,
     required: i64,
 ) -> Option<Pool> {
+    if generic < 0
+        || required < 0
+        || !is_nonnegative_pool(pool)
+        || !is_nonnegative_pool(snowy)
+        || !is_nonnegative_pool(fixed)
+        || !is_nonnegative_pool(reserve)
+    {
+        return None;
+    }
     let surplus = std::array::from_fn::<_, 6, _>(|index| {
         i128::from(pool[index]) - i128::from(fixed[index]) - i128::from(reserve[index])
     });
@@ -126,7 +196,7 @@ pub fn ordinary_mana_payment(
     generic: i64,
     explicit: Option<Pool>,
 ) -> Option<(Pool, Pool)> {
-    if generic < 0 || !is_nonnegative_pool(fixed) {
+    if generic < 0 || !is_nonnegative_pool(fixed) || !is_nonnegative_pool(pool) {
         return None;
     }
     let mut spent = explicit.unwrap_or(fixed);
@@ -278,26 +348,8 @@ fn funding(mode: &Mode, snow_source: bool, mask: u128) -> Option<(Pool, Pool)> {
     Some((paid, snow))
 }
 
-fn sum(pool: Pool) -> Option<i64> {
-    pool.into_iter().try_fold(0i64, i64::checked_add)
-}
-
 fn sufficient(pool: Pool, snow: Pool, need: &Demand) -> Option<bool> {
-    let mut unreserved: i64 = 0;
-    let mut eligible_snow: i64 = 0;
-    for i in 0..6 {
-        let surplus = pool[i]
-            .checked_sub(need.fixed[i])?
-            .checked_sub(need.reserve[i])?;
-        if surplus < 0 {
-            return Some(false);
-        }
-        unreserved = unreserved.checked_add(surplus)?;
-        eligible_snow = eligible_snow.checked_add(surplus.min(snow[i]))?;
-    }
-    // With ordinary color permissions, snow units may come from any color
-    // after its fixed costs and reserve. The surplus bounds are independent.
-    Some(eligible_snow >= need.snow && unreserved >= need.generic.checked_add(need.snow)?)
+    pool_satisfies_snow_demand(pool, snow, need.fixed, need.reserve, need.generic, need.snow)
 }
 
 struct Search<'a> {
@@ -338,7 +390,7 @@ impl Search<'_> {
             for (i, amount) in needed.iter_mut().enumerate() {
                 *amount = pool[i].min(self.demand.fixed[i].checked_add(self.demand.reserve[i])?);
             }
-            (index, needed, [sum(pool)?, 0, 0, 0, 0, 0], mask)
+            (index, needed, [checked_pool_sum(pool)?, 0, 0, 0, 0, 0], mask)
         } else {
             (index, pool, snow, mask)
         };
@@ -354,7 +406,7 @@ impl Search<'_> {
             return Some(());
         }
         if index == self.groups.len()
-            || sum(pool)?.checked_add(self.suffix_capacity[index])? < self.target_total
+            || checked_pool_sum(pool)?.checked_add(self.suffix_capacity[index])? < self.target_total
         {
             return Some(());
         }
@@ -366,7 +418,7 @@ impl Search<'_> {
                 .map(|i| gain[i].min(self.demand.fixed[i]))
                 .try_fold(0i64, i64::checked_add)?;
             projections.push((
-                (fixed, sum(gain)?, !mode.conditional),
+                (fixed, checked_pool_sum(gain)?, !mode.conditional),
                 mode_index,
                 gain,
                 snow_gain,
@@ -375,12 +427,8 @@ impl Search<'_> {
         projections.sort_by(|left, right| right.0.cmp(&left.0));
         for (_, mode_index, gain, snow_gain) in projections {
             let mode = &group.modes[mode_index];
-            let mut next = pool;
-            let mut next_snow = snow;
-            for i in 0..6 {
-                next[i] = next[i].checked_add(gain[i])?;
-                next_snow[i] = next_snow[i].checked_add(snow_gain[i])?;
-            }
+            let next = checked_add_pools(pool, gain)?;
+            let next_snow = checked_add_pools(snow, snow_gain)?;
             chosen.push((index, mode_index));
             self.visit(
                 index + 1,
@@ -408,6 +456,12 @@ pub fn select_mana_sources(
     prefer_lower_life: bool,
 ) -> Option<(bool, Vec<Choice>, usize)> {
     if groups.len() > 128
+        || !is_nonnegative_pool(initial)
+        || !is_nonnegative_pool(snow)
+        || !is_nonnegative_pool(demand.fixed)
+        || !is_nonnegative_pool(demand.reserve)
+        || demand.generic < 0
+        || demand.snow < 0
         || groups.iter().any(|source| {
             source.index >= 128
                 || source.modes.is_empty()
@@ -437,14 +491,14 @@ pub fn select_mana_sources(
                     provider_mask |= 1u128 << id;
                 }
             }
-            upper = upper.max(sum(funding(mode, false, 0)?.0)?);
+            upper = upper.max(checked_pool_sum(funding(mode, false, 0)?.0)?);
         }
         suffix_capacity[index] = suffix_capacity[index + 1].checked_add(upper)?;
     }
-    let target_total = sum(demand.fixed)?
+    let target_total = checked_pool_sum(demand.fixed)?
         .checked_add(demand.generic)?
         .checked_add(demand.snow)?
-        .checked_add(sum(demand.reserve)?)?;
+        .checked_add(checked_pool_sum(demand.reserve)?)?;
     let mut search = Search {
         groups,
         demand,

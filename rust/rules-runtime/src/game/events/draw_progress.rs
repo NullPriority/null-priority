@@ -1,5 +1,6 @@
 //! One actual draw attempt, routed through the ordinary zone replacement hold.
 
+use super::library_disclosure::require_live_seat;
 use super::replacement_order::{apnap_ranks, require_nonzero_event};
 use super::{
     DepartureDemand, DepartureReceipt, DrawFacts, DrawMode, Event, EventError, EventId, EventKind,
@@ -45,17 +46,6 @@ pub enum OpeningDrawReason {
 pub enum DrawReason {
     Opening(OpeningDrawReason),
     Occurrence(Option<EventId>),
-}
-
-fn require_live_seat(
-    state: &State,
-    seat: SeatId,
-    message: &'static str,
-) -> Result<(), EventError> {
-    if !state.player(seat)?.in_game {
-        return Err(EventError::Invalid(message));
-    }
-    Ok(())
 }
 
 fn is_owner_draw_departure(draw: &DepartureReceipt, owner: SeatId, movement: EventId) -> bool {
@@ -172,7 +162,10 @@ pub fn commit_draw_one(
         return Ok(DrawResult::Empty);
     };
     let proposal = current.ok_or(EventError::Invalid("prepared draw lost its library top"))?;
-    if draft.proposals() != [proposal] || !draft.options().enters_tapped.is_empty() {
+    if draft.proposals() != [proposal]
+        || !draft.options().enters_tapped.is_empty()
+        || !draft.options().entry_counters.is_empty()
+    {
         return Err(EventError::Invalid(
             "prepared draw was bound to another move",
         ));
@@ -376,13 +369,18 @@ impl DrawReplacementKind {
         }
     }
 
-    pub fn replacement_resume_tag(self) -> Option<&'static str> {
+    pub fn replacement_resume_kind(self) -> Option<super::replacement_order::ReplacementResumeKind> {
+        use super::replacement_order::ReplacementResumeKind as R;
         match self {
-            Self::Discard | Self::Mill => Some("draw_discard_or_mill"),
-            Self::DredgeMill => Some("draw_dredge_mill"),
-            Self::LibraryBottom | Self::LibraryKind => Some("draw_library_choice_move"),
+            Self::Discard | Self::Mill => Some(R::DrawDiscardOrMill),
+            Self::DredgeMill => Some(R::DrawDredgeMill),
+            Self::LibraryBottom | Self::LibraryKind => Some(R::DrawLibraryChoiceMove),
             Self::MiracleReveal | Self::Reveal => None,
         }
+    }
+
+    pub fn replacement_resume_tag(self) -> Option<&'static str> {
+        self.replacement_resume_kind().map(|kind| kind.tag())
     }
 }
 
@@ -451,6 +449,14 @@ impl DrawReplacementProgress {
                 "draw replacement progress lacks its committed cause",
             ));
         }
+        if self
+            .applied_event
+            .is_some_and(|event| super::event_at(state, event).is_none())
+        {
+            return Err(EventError::Invalid(
+                "draw replacement progress lacks its applied event",
+            ));
+        }
         validate_chosen_objects(state, self.seat, &self.chosen_objects)
     }
 
@@ -460,9 +466,19 @@ impl DrawReplacementProgress {
         objects: Vec<ObjectRef>,
         choice_key: Option<String>,
     ) -> Result<(), EventError> {
+        if self.remaining_draws == 0 {
+            return Err(EventError::Invalid(
+                "draw replacement progress has no remaining draws",
+            ));
+        }
         if self.applied_event.is_some() {
             return Err(EventError::Invalid(
                 "draw replacement choice was already applied",
+            ));
+        }
+        if choice_key.as_deref() == Some("") {
+            return Err(EventError::Invalid(
+                "draw replacement choice key cannot be empty",
             ));
         }
         validate_chosen_objects(state, self.seat, &objects)?;
@@ -478,6 +494,11 @@ impl DrawReplacementProgress {
             event,
             "draw replacement commit requires a real event ID",
         )?;
+        if self.applied_event == Some(event) {
+            return Err(EventError::Invalid(
+                "draw replacement event was already applied",
+            ));
+        }
         self.remaining_draws = self
             .remaining_draws
             .checked_sub(1)
@@ -646,6 +667,9 @@ mod tests {
         );
         assert_eq!(DrawReplacementKind::MiracleReveal.replacement_resume_tag(), None);
         assert_eq!(DrawReplacementKind::Reveal.replacement_resume_tag(), None);
+        assert!(DrawReplacementKind::MiracleReveal.requires_private_disclosure());
+        assert!(DrawReplacementKind::LibraryKind.requires_private_disclosure());
+        assert!(!DrawReplacementKind::Discard.requires_private_disclosure());
     }
 
     #[test]
@@ -656,6 +680,7 @@ mod tests {
         assert!(!progress.advance_after_commit(EventId(10)).unwrap());
         assert_eq!(progress.remaining_draws, 1);
         assert_eq!(progress.applied_event, Some(EventId(10)));
+        assert!(progress.advance_after_commit(EventId(10)).is_err());
         assert!(progress.advance_after_commit(EventId(11)).unwrap());
         assert_eq!(progress.remaining_draws, 0);
         assert!(progress.advance_after_commit(EventId(12)).is_err());

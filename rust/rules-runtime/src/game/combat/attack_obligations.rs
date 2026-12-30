@@ -358,4 +358,148 @@ mod tests {
             [AttackRecipient::Player(SeatId(2))]
         );
     }
+
+    #[test]
+    fn goad_handles_two_player_fallback_multi_goad_and_duties() {
+        let source = ObjectRef {
+            id: ObjectId(1),
+            incarnation: 1,
+        };
+        let pw_b = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(20),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: SeatId(1),
+        });
+        let battle_c = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(21),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Battle,
+            },
+            defending_player: SeatId(2),
+        });
+
+        // 2-player fallback: when only the goader exists, creature must still attack
+        // the goader or the goader's planeswalker.
+        let duel_choices = [AttackRecipient::Player(SeatId(1)), pw_b];
+        let duel_debts = attack_objective(source, &duel_choices, [AttackDuty::GoadedBy(SeatId(1))]);
+        let (duel_aims, duel_required) =
+            best_independent_attack_aims(source, &duel_choices, &duel_debts);
+        assert!(duel_required);
+        assert_eq!(duel_aims, vec![AttackRecipient::Player(SeatId(1)), pw_b]);
+
+        // 3-player single goad: only attacking player C satisfies both requirements.
+        let three_choices = [
+            AttackRecipient::Player(SeatId(1)),
+            AttackRecipient::Player(SeatId(2)),
+            pw_b,
+            battle_c,
+        ];
+        let single_goad =
+            attack_objective(source, &three_choices, [AttackDuty::GoadedBy(SeatId(1))]);
+        let (single_aims, single_required) =
+            best_independent_attack_aims(source, &three_choices, &single_goad);
+        assert!(single_required);
+        assert_eq!(single_aims, vec![AttackRecipient::Player(SeatId(2))]);
+
+        // 3-player double goad (both B and C goaded it): either player ties at score 3.
+        let double_goad = attack_objective(
+            source,
+            &three_choices,
+            [AttackDuty::GoadedBy(SeatId(1)), AttackDuty::GoadedBy(SeatId(2))],
+        );
+        let (double_aims, double_required) =
+            best_independent_attack_aims(source, &three_choices, &double_goad);
+        assert!(double_required);
+        assert_eq!(
+            double_aims,
+            vec![
+                AttackRecipient::Player(SeatId(1)),
+                AttackRecipient::Player(SeatId(2)),
+            ]
+        );
+
+        // Combining goad by B with AttacksPlayerIfAble(B) still allows either player
+        // to hit the maximum score (3 duties met by both B and C).
+        let combined = attack_objective(
+            source,
+            &three_choices,
+            [
+                AttackDuty::GoadedBy(SeatId(1)),
+                AttackDuty::AttacksPlayerIfAble(SeatId(1)),
+            ],
+        );
+        let (combined_aims, combined_required) =
+            best_independent_attack_aims(source, &three_choices, &combined);
+        assert!(combined_required);
+        assert_eq!(
+            combined_aims,
+            vec![
+                AttackRecipient::Player(SeatId(1)),
+                AttackRecipient::Player(SeatId(2)),
+            ]
+        );
+    }
+
+    #[test]
+    fn goad_four_player_pod_targets_non_goaders_and_excludes_planeswalkers() {
+        let source = ObjectRef {
+            id: ObjectId(9),
+            incarnation: 1,
+        };
+        let pw_b = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(30),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: SeatId(1),
+        });
+        let choices = [
+            AttackRecipient::Player(SeatId(1)),
+            AttackRecipient::Player(SeatId(2)),
+            AttackRecipient::Player(SeatId(3)),
+            pw_b,
+        ];
+
+        // Goaded by B and C with D un-goaded: must attack player D.
+        let bc_goad = attack_objective(
+            source,
+            &choices,
+            [AttackDuty::GoadedBy(SeatId(1)), AttackDuty::GoadedBy(SeatId(2))],
+        );
+        let (bc_aims, bc_required) = best_independent_attack_aims(source, &choices, &bc_goad);
+        assert!(bc_required);
+        assert_eq!(bc_aims, vec![AttackRecipient::Player(SeatId(3))]);
+
+        // Goaded by B, C, and D: all three players tie, planeswalker is excluded.
+        let all_goad = attack_objective(
+            source,
+            &choices,
+            [
+                AttackDuty::GoadedBy(SeatId(1)),
+                AttackDuty::GoadedBy(SeatId(2)),
+                AttackDuty::GoadedBy(SeatId(3)),
+            ],
+        );
+        let (all_aims, all_required) = best_independent_attack_aims(source, &choices, &all_goad);
+        assert!(all_required);
+        assert_eq!(
+            all_aims,
+            vec![
+                AttackRecipient::Player(SeatId(1)),
+                AttackRecipient::Player(SeatId(2)),
+                AttackRecipient::Player(SeatId(3)),
+            ]
+        );
+    }
 }

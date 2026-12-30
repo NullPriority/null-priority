@@ -3,7 +3,7 @@
 use crate::game::artifacts::{CardDefinition, EntryRule, ManaColor};
 use serde::{Deserialize, Serialize};
 
-use super::{Card, ObjectRef, State, StateError, Zone};
+use super::{Card, ObjectRef, SeatId, State, StateError, Zone};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -12,10 +12,50 @@ pub enum SiegeMode {
     Dragons,
 }
 
+const MAX_CREATURE_TYPE_LEN: usize = 256;
+
+fn is_fresh_entry_arrival(card: &Card) -> bool {
+    card.zone == Zone::Battlefield
+        && !card.face_down
+        && !card.phased_out
+        && card.manifest_arrival.is_none()
+        && !card.has_left_battlefield
+        && (card.incarnation > 0 || card.kind.is_synthetic())
+}
+
 impl State {
+    pub fn has_entry_designation(&self, occurrence: ObjectRef) -> bool {
+        let Ok(card) = self.require_battlefield_object(occurrence) else {
+            return false;
+        };
+        !card.face_down
+            && (card.chosen_color.is_some()
+                || card.chosen_creature_type.is_some()
+                || card.chosen_player.is_some()
+                || card.chosen_opponent.is_some()
+                || card.chosen_siege_mode.is_some())
+    }
+
     pub fn chosen_color(&self, occurrence: ObjectRef) -> Option<ManaColor> {
         let card = self.require_battlefield_object(occurrence).ok()?;
         (!card.face_down).then_some(card.chosen_color).flatten()
+    }
+
+    pub fn chosen_creature_type(&self, occurrence: ObjectRef) -> Option<&str> {
+        let card = self.require_battlefield_object(occurrence).ok()?;
+        (!card.face_down)
+            .then_some(card.chosen_creature_type.as_deref())
+            .flatten()
+    }
+
+    pub fn chosen_player(&self, occurrence: ObjectRef) -> Option<SeatId> {
+        let card = self.require_battlefield_object(occurrence).ok()?;
+        (!card.face_down).then_some(card.chosen_player).flatten()
+    }
+
+    pub fn chosen_opponent(&self, occurrence: ObjectRef) -> Option<SeatId> {
+        let card = self.require_battlefield_object(occurrence).ok()?;
+        (!card.face_down).then_some(card.chosen_opponent).flatten()
     }
 
     pub fn chosen_siege_mode(&self, occurrence: ObjectRef) -> Option<SiegeMode> {
@@ -37,9 +77,7 @@ impl State {
             "entry color requires a fresh present arrival and one actual color",
         )?;
         if color == ManaColor::Colorless
-            || card.incarnation == 0
-            || card.face_down
-            || card.manifest_arrival.is_some()
+            || !is_fresh_entry_arrival(card)
             || card.chosen_color.is_some()
         {
             return Err(StateError::InvalidMutation(
@@ -47,6 +85,74 @@ impl State {
             ));
         }
         self.object_mut(occurrence)?.chosen_color = Some(color);
+        Ok(())
+    }
+
+    pub(crate) fn install_entry_creature_type(
+        &mut self,
+        occurrence: ObjectRef,
+        creature_type: &str,
+    ) -> Result<(), StateError> {
+        let normalized = creature_type.trim();
+        if normalized.is_empty()
+            || normalized.chars().count() > MAX_CREATURE_TYPE_LEN
+            || normalized.chars().any(char::is_control)
+        {
+            return Err(StateError::InvalidMutation(
+                "entry creature type must be nonempty, bounded, and free of control characters",
+            ));
+        }
+        let card = self.require_present_permanent(
+            occurrence,
+            "entry creature type requires a fresh present arrival",
+        )?;
+        if !is_fresh_entry_arrival(card) || card.chosen_creature_type.is_some() {
+            return Err(StateError::InvalidMutation(
+                "entry creature type requires a fresh present arrival",
+            ));
+        }
+        self.object_mut(occurrence)?.chosen_creature_type = Some(normalized.to_owned());
+        Ok(())
+    }
+
+    pub(crate) fn install_entry_player(
+        &mut self,
+        occurrence: ObjectRef,
+        seat: SeatId,
+    ) -> Result<(), StateError> {
+        self.require_live_seat(seat, "entry chosen player must be in the game")?;
+        let card = self.require_present_permanent(
+            occurrence,
+            "entry chosen player requires a fresh present arrival",
+        )?;
+        if !is_fresh_entry_arrival(card) || card.chosen_player.is_some() {
+            return Err(StateError::InvalidMutation(
+                "entry chosen player requires a fresh present arrival",
+            ));
+        }
+        self.object_mut(occurrence)?.chosen_player = Some(seat);
+        Ok(())
+    }
+
+    pub(crate) fn install_entry_opponent(
+        &mut self,
+        occurrence: ObjectRef,
+        seat: SeatId,
+    ) -> Result<(), StateError> {
+        self.require_live_seat(seat, "entry chosen opponent must be in the game")?;
+        let card = self.require_present_permanent(
+            occurrence,
+            "entry chosen opponent requires a fresh present arrival",
+        )?;
+        if seat == card.controller
+            || !is_fresh_entry_arrival(card)
+            || card.chosen_opponent.is_some()
+        {
+            return Err(StateError::InvalidMutation(
+                "entry chosen opponent requires a fresh present arrival and a live opponent",
+            ));
+        }
+        self.object_mut(occurrence)?.chosen_opponent = Some(seat);
         Ok(())
     }
 
@@ -59,11 +165,7 @@ impl State {
             occurrence,
             "Siege mode requires a fresh exact battlefield arrival",
         )?;
-        if card.incarnation == 0
-            || card.face_down
-            || card.manifest_arrival.is_some()
-            || card.chosen_siege_mode.is_some()
-        {
+        if !is_fresh_entry_arrival(card) || card.chosen_siege_mode.is_some() {
             return Err(StateError::InvalidMutation(
                 "Siege mode requires a fresh exact battlefield arrival",
             ));
@@ -85,7 +187,31 @@ impl State {
             .entry_rules()
             .filter(|rule| matches!(rule, EntryRule::ChooseSiegeMode))
             .count();
-        if color_rules > 1 || siege_mode_rules > 1 {
+        let mut creature_type_options: Option<&[String]> = None;
+        let mut creature_type_rules = 0usize;
+        let mut player_rules = 0usize;
+        let mut opponent_rules = 0usize;
+        for rule in definition.entry_rules() {
+            match rule {
+                EntryRule::ChooseCreatureType { options, .. } => {
+                    creature_type_rules += 1;
+                    creature_type_options = Some(options.as_slice());
+                }
+                EntryRule::ChoosePlayer { .. } => {
+                    player_rules += 1;
+                }
+                EntryRule::ChooseOpponent { .. } => {
+                    opponent_rules += 1;
+                }
+                _ => {}
+            }
+        }
+        if color_rules > 1
+            || siege_mode_rules > 1
+            || creature_type_rules > 1
+            || player_rules > 1
+            || opponent_rules > 1
+        {
             return Err(StateError::InvalidSnapshot(
                 "card definition repeats an entry designation choice",
             ));
@@ -106,6 +232,174 @@ impl State {
                 "battlefield Siege mode differs from the admitted entry choice",
             ));
         }
+        if let Some(creature_type) = &card.chosen_creature_type {
+            if !face_up_entry
+                || creature_type.is_empty()
+                || creature_type.trim() != creature_type
+                || creature_type.chars().count() > MAX_CREATURE_TYPE_LEN
+                || creature_type.chars().any(char::is_control)
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "battlefield chosen creature type is invalid",
+                ));
+            }
+            if let Some(options) = creature_type_options
+                && !options.is_empty()
+                && !options
+                    .iter()
+                    .any(|option| option.eq_ignore_ascii_case(creature_type))
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "battlefield chosen creature type is outside the admitted options",
+                ));
+            }
+        }
+        // Glue note: `ChoosePlayer { count: 2 }` requires upgrading `Card.chosen_player`
+        // from `Option<SeatId>` to a bounded seat list.
+        if let Some(seat) = card.chosen_player {
+            if !face_up_entry || self.player(seat).is_err() {
+                return Err(StateError::InvalidSnapshot(
+                    "battlefield chosen player is invalid",
+                ));
+            }
+        }
+        // Do not reject `seat == card.controller` here: a later control change preserves
+        // the original entry-chosen opponent (enforced at install time).
+        if let Some(seat) = card.chosen_opponent {
+            if !face_up_entry || self.player(seat).is_err() {
+                return Err(StateError::InvalidSnapshot(
+                    "battlefield chosen opponent is invalid",
+                ));
+            }
+        }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::{FixtureCard, ObjectKind};
+
+    fn fresh_permanent(state: &mut State, owner: SeatId) -> ObjectRef {
+        let initial = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        state
+            .move_object(initial, Zone::Battlefield, Some(owner))
+            .unwrap()
+    }
+
+    #[test]
+    fn entry_designations_install_hide_on_face_down_and_clear_on_zone_move() {
+        let mut state = super::super::tests::match_state(701, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let perm = fresh_permanent(&mut state, alice);
+
+        assert!(state.install_entry_color(perm, ManaColor::Colorless).is_err());
+        state.install_entry_color(perm, ManaColor::Blue).unwrap();
+        assert!(state.install_entry_color(perm, ManaColor::Red).is_err());
+        assert_eq!(state.chosen_color(perm), Some(ManaColor::Blue));
+        assert!(state.has_entry_designation(perm));
+
+        assert!(state.install_entry_creature_type(perm, "   ").is_err());
+        assert!(state.install_entry_creature_type(perm, "Wiz\nard").is_err());
+        state
+            .install_entry_creature_type(perm, " Wizard ")
+            .unwrap();
+        assert_eq!(state.chosen_creature_type(perm), Some("Wizard"));
+        assert!(state.install_entry_creature_type(perm, "Goblin").is_err());
+
+        state.install_entry_player(perm, alice).unwrap();
+        assert_eq!(state.chosen_player(perm), Some(alice));
+
+        assert!(state.install_entry_opponent(perm, alice).is_err());
+        state.install_entry_opponent(perm, bob).unwrap();
+        assert_eq!(state.chosen_opponent(perm), Some(bob));
+
+        state.install_entry_siege_mode(perm, SiegeMode::Khans).unwrap();
+        assert_eq!(state.chosen_siege_mode(perm), Some(SiegeMode::Khans));
+        assert!(
+            state
+                .install_entry_siege_mode(perm, SiegeMode::Dragons)
+                .is_err()
+        );
+
+        // Face-down status conceals every designation without erasing it.
+        state.object_mut(perm).unwrap().face_down = true;
+        assert!(!state.has_entry_designation(perm));
+        assert_eq!(state.chosen_color(perm), None);
+        assert_eq!(state.chosen_creature_type(perm), None);
+        assert_eq!(state.chosen_player(perm), None);
+        assert_eq!(state.chosen_opponent(perm), None);
+        assert_eq!(state.chosen_siege_mode(perm), None);
+        state.object_mut(perm).unwrap().face_down = false;
+        assert!(state.has_entry_designation(perm));
+
+        // Zone change increments incarnation and clears all designations.
+        let grave = state.move_object(perm, Zone::Graveyard, None).unwrap();
+        assert_eq!(grave.incarnation, perm.incarnation + 1);
+        let card = state.object(grave).unwrap();
+        assert!(card.chosen_color.is_none());
+        assert!(card.chosen_creature_type.is_none());
+        assert!(card.chosen_player.is_none());
+        assert!(card.chosen_opponent.is_none());
+        assert!(card.chosen_siege_mode.is_none());
+    }
+
+    #[test]
+    fn entry_designations_allow_fresh_tokens_and_copies_at_incarnation_zero() {
+        let mut state = super::super::tests::match_state(702, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+
+        let token = state.create_token("fixture-definition".into(), alice).unwrap();
+        assert_eq!(token.incarnation, 0);
+        state.install_entry_color(token, ManaColor::Green).unwrap();
+        state
+            .install_entry_creature_type(token, "Elf")
+            .unwrap();
+        state.install_entry_player(token, alice).unwrap();
+        state.install_entry_opponent(token, bob).unwrap();
+        state.install_entry_siege_mode(token, SiegeMode::Dragons).unwrap();
+        assert_eq!(state.chosen_color(token), Some(ManaColor::Green));
+        assert_eq!(state.chosen_creature_type(token), Some("Elf"));
+        assert_eq!(state.chosen_player(token), Some(alice));
+        assert_eq!(state.chosen_opponent(token), Some(bob));
+        assert_eq!(state.chosen_siege_mode(token), Some(SiegeMode::Dragons));
+
+        let copy = state
+            .insert_copy("fixture-definition".into(), alice, alice, Zone::Battlefield, false)
+            .unwrap();
+        assert_eq!(copy.incarnation, 0);
+        state.install_entry_color(copy, ManaColor::White).unwrap();
+        assert_eq!(state.chosen_color(copy), Some(ManaColor::White));
+
+        let seeded_card = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        assert_eq!(seeded_card.incarnation, 0);
+        assert!(state.install_entry_color(seeded_card, ManaColor::Red).is_err());
     }
 }

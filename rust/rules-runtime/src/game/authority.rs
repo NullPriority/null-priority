@@ -114,6 +114,9 @@ impl Capabilities {
         token: &str,
     ) -> Result<(), Error> {
         let (current_revision, current_role) = current;
+        if principal.is_empty() || principal.len() > 128 || !principal.is_ascii() {
+            return Err(unauthorized());
+        }
         if expected_revision != current_revision {
             return Err(Error::new(
                 ErrorCode::StaleRevision,
@@ -267,6 +270,134 @@ mod tests {
                 .unwrap_err()
                 .code,
             ErrorCode::ForeignPilot
+        );
+    }
+
+    #[test]
+    fn authority_rejects_eliminated_seat_principal_rotation_invalidation_and_bad_tokens() {
+        let mut caps = Capabilities::default();
+        let a = decision(0, 21);
+        let token_a = caps.issue("pilot-a", DecisionRole::Pilot, &a).unwrap();
+
+        // Eliminated player (no current decision role) cannot authorize.
+        assert_eq!(
+            caps.authorize(
+                "pilot-a",
+                a.actor,
+                (8, None),
+                a.revision,
+                a.id,
+                OfferId(4),
+                &token_a,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::ForeignPilot
+        );
+
+        // Stale revision and stale decision ID fail distinctly.
+        assert_eq!(
+            caps.authorize(
+                "pilot-a",
+                a.actor,
+                (9, Some(DecisionRole::Pilot)),
+                a.revision,
+                a.id,
+                OfferId(4),
+                &token_a,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::StaleRevision
+        );
+        assert_eq!(
+            caps.authorize(
+                "pilot-a",
+                a.actor,
+                (8, Some(DecisionRole::Pilot)),
+                a.revision,
+                DecisionId(99),
+                OfferId(4),
+                &token_a,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::StaleDecision
+        );
+
+        // Malformed principals are rejected at issue and authorize.
+        assert!(caps.issue("", DecisionRole::Pilot, &a).is_err());
+        assert!(caps.issue("non-ascii-é", DecisionRole::Pilot, &a).is_err());
+        assert!(
+            caps.authorize(
+                "",
+                a.actor,
+                (8, Some(DecisionRole::Pilot)),
+                a.revision,
+                a.id,
+                OfferId(4),
+                &token_a,
+            )
+            .is_err()
+        );
+
+        // Tampered token fails verification.
+        let tampered = format!("c_{}", "0".repeat(64));
+        assert_eq!(
+            caps.authorize(
+                "pilot-a",
+                a.actor,
+                (8, Some(DecisionRole::Pilot)),
+                a.revision,
+                a.id,
+                OfferId(4),
+                &tampered,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::ForeignPilot
+        );
+
+        // Reissuing for a new controller principal revokes the prior principal's grant.
+        let token_ctrl = caps.issue("controller-b", DecisionRole::Pilot, &a).unwrap();
+        assert!(
+            caps.authorize(
+                "pilot-a",
+                a.actor,
+                (8, Some(DecisionRole::Pilot)),
+                a.revision,
+                a.id,
+                OfferId(4),
+                &token_a,
+            )
+            .is_err()
+        );
+        assert!(
+            caps.authorize(
+                "controller-b",
+                a.actor,
+                (8, Some(DecisionRole::Pilot)),
+                a.revision,
+                a.id,
+                OfferId(4),
+                &token_ctrl,
+            )
+            .is_ok()
+        );
+
+        // Invalidate retires all live grants.
+        caps.invalidate();
+        assert!(
+            caps.authorize(
+                "controller-b",
+                a.actor,
+                (8, Some(DecisionRole::Pilot)),
+                a.revision,
+                a.id,
+                OfferId(4),
+                &token_ctrl,
+            )
+            .is_err()
         );
     }
 }

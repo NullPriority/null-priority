@@ -1451,3 +1451,538 @@ fn snow_attribution_survives_a_mixed_ordinary_balance_until_its_exact_lot_is_spe
     );
     assert!(state.mana_source_lots(actor).unwrap().is_empty());
 }
+
+fn v6_test_catalog() -> crate::game::Catalog {
+    use crate::game::artifacts::{
+        AbilityKind, ActivationSpec, CardDefinition, CardType, ManaColor, ManaCost,
+        fixture_ability, fixture_card_provenance, fixture_catalog_v6,
+    };
+
+    const CREATURE_ID: &str = "20000000-0000-0000-0000-000000000001";
+    const LAND_ID: &str = "20000000-0000-0000-0000-000000000002";
+    const SPELL_ID: &str = "20000000-0000-0000-0000-000000000003";
+
+    let source = fixture_card_provenance();
+    let creature = CardDefinition {
+        id: CREATURE_ID.into(),
+        name: "State Test Creature".into(),
+        card_types: vec![CardType::Creature],
+        legendary: false,
+        world: false,
+        basic: false,
+        token: false,
+        snow: false,
+        subtypes: vec!["bear".into()],
+        power: Some(2),
+        toughness: Some(2),
+        keywords: Vec::new(),
+        colors: vec![ManaColor::Green],
+        color_identity: vec![ManaColor::Green],
+        mana_cost: Some(ManaCost {
+            generic: 1,
+            colored: [0, 0, 0, 0, 1, 0],
+        }),
+        aura_enchant: None,
+        abilities: vec![fixture_ability(
+            format!("{CREATURE_ID}:spell"),
+            AbilityKind::Spell,
+            Vec::new(),
+            Vec::new(),
+        )],
+        source: source.clone(),
+    };
+    let land = CardDefinition {
+        id: LAND_ID.into(),
+        name: "State Test Land".into(),
+        card_types: vec![CardType::Land],
+        legendary: false,
+        world: false,
+        basic: true,
+        token: false,
+        snow: false,
+        subtypes: vec!["forest".into()],
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        colors: Vec::new(),
+        color_identity: vec![ManaColor::Green],
+        mana_cost: None,
+        aura_enchant: None,
+        abilities: vec![fixture_ability(
+            format!("{LAND_ID}:mana"),
+            AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::Green),
+            },
+            Vec::new(),
+            Vec::new(),
+        )],
+        source: source.clone(),
+    };
+    let spell = CardDefinition {
+        id: SPELL_ID.into(),
+        name: "State Test Instant".into(),
+        card_types: vec![CardType::Instant],
+        legendary: false,
+        world: false,
+        basic: false,
+        token: false,
+        snow: false,
+        subtypes: Vec::new(),
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        colors: vec![ManaColor::Blue],
+        color_identity: vec![ManaColor::Blue],
+        mana_cost: Some(ManaCost {
+            generic: 0,
+            colored: [0, 1, 0, 0, 0, 0],
+        }),
+        aura_enchant: None,
+        abilities: vec![fixture_ability(
+            format!("{SPELL_ID}:spell"),
+            AbilityKind::Spell,
+            Vec::new(),
+            vec![crate::game::artifacts::Operation::GainLife { amount: 1 }],
+        )],
+        source,
+    };
+    fixture_catalog_v6(vec![creature, land, spell]).unwrap()
+}
+
+fn add_defined(
+    state: &mut State,
+    definition: &str,
+    owner: SeatId,
+    controller: SeatId,
+    zone: Zone,
+) -> super::ObjectRef {
+    state
+        .insert_card(
+            FixtureCard {
+                definition: definition.into(),
+                owner,
+                controller,
+                zone,
+                tapped: false,
+                commander: false,
+            },
+            ObjectKind::Card,
+        )
+        .unwrap()
+}
+
+#[test]
+fn all_five_face_down_forms_enforce_metadata_ward_costs_and_install_rules() {
+    use super::FaceDownForm;
+    use super::object_forms::FaceDownMetadata;
+    use crate::game::artifacts::ManaCost;
+
+    let catalog = v6_test_catalog();
+    let creature_def = catalog.card("20000000-0000-0000-0000-000000000001").unwrap();
+    let land_def = catalog.card("20000000-0000-0000-0000-000000000002").unwrap();
+    let spell_def = catalog.card("20000000-0000-0000-0000-000000000003").unwrap();
+    let morph_cost = ManaCost {
+        generic: 2,
+        colored: [0; 6],
+    };
+
+    for form in [
+        FaceDownForm::Manifest,
+        FaceDownForm::Morph,
+        FaceDownForm::Disguise,
+        FaceDownForm::Cloak,
+        FaceDownForm::Megamorph,
+    ] {
+        assert_eq!(form.base_power_toughness(), (2, 2));
+        assert!(form.is_colorless_nameless());
+        assert!(form.is_turn_face_up_special_action());
+        assert_eq!(
+            form.grants_ward_two(),
+            matches!(form, FaceDownForm::Disguise | FaceDownForm::Cloak)
+        );
+        assert_eq!(
+            form.uses_printed_mana_cost(),
+            matches!(form, FaceDownForm::Manifest | FaceDownForm::Cloak)
+        );
+        assert_eq!(
+            form.uses_face_down_keyword_cost(),
+            matches!(
+                form,
+                FaceDownForm::Morph | FaceDownForm::Disguise | FaceDownForm::Megamorph
+            )
+        );
+        assert_eq!(
+            form.grants_megamorph_counter(),
+            form == FaceDownForm::Megamorph
+        );
+        let round: FaceDownForm =
+            serde_json::from_str(&serde_json::to_string(&form).unwrap()).unwrap();
+        assert_eq!(round, form);
+    }
+
+    assert!(FaceDownForm::Manifest.can_turn_face_up_with_mana_cost(creature_def));
+    assert!(!FaceDownForm::Manifest.can_turn_face_up_with_mana_cost(land_def));
+    assert!(!FaceDownForm::Cloak.can_turn_face_up_with_mana_cost(spell_def));
+    assert!(!FaceDownForm::Morph.can_turn_face_up_with_mana_cost(creature_def));
+
+    assert!(
+        FaceDownMetadata::from_definition(FaceDownForm::Manifest, creature_def, Some(morph_cost))
+            .is_err()
+    );
+    assert!(FaceDownMetadata::from_definition(FaceDownForm::Cloak, creature_def, Some(morph_cost))
+        .is_err());
+    assert!(
+        FaceDownMetadata::from_definition(FaceDownForm::Morph, creature_def, None).is_err()
+    );
+
+    let mut state = match_state(920, 2);
+    let actor = SeatId(0);
+    let manifest_hand = add_defined(
+        &mut state,
+        "20000000-0000-0000-0000-000000000001",
+        actor,
+        actor,
+        Zone::Hand,
+    );
+    let manifest_obj = state
+        .move_object(manifest_hand, Zone::Battlefield, Some(actor))
+        .unwrap();
+    assert!(
+        state
+            .install_face_down_form(&catalog, manifest_obj, FaceDownForm::Manifest, None)
+            .is_err()
+    );
+
+    for (form, cost) in [
+        (FaceDownForm::Morph, Some(morph_cost)),
+        (FaceDownForm::Disguise, Some(morph_cost)),
+        (FaceDownForm::Cloak, None),
+        (FaceDownForm::Megamorph, Some(morph_cost)),
+    ] {
+        let hand_obj = add_defined(
+            &mut state,
+            "20000000-0000-0000-0000-000000000001",
+            actor,
+            actor,
+            Zone::Hand,
+        );
+        let obj = state
+            .move_object(hand_obj, Zone::Battlefield, Some(actor))
+            .unwrap();
+        let meta = state
+            .install_face_down_form(&catalog, obj, form, cost)
+            .unwrap();
+        assert!(meta.can_turn_face_up);
+        assert_eq!(state.face_down_form(obj), Some(form));
+        assert_eq!(state.turn_face_up_cost(obj), cost);
+        assert!(
+            state
+                .validate_face_down_turn_face_up(&catalog, actor, obj, form, Some(&meta))
+                .is_ok()
+        );
+        assert!(
+            state
+                .validate_face_down_turn_face_up(&catalog, SeatId(1), obj, form, Some(&meta))
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn exile_designations_madness_foretell_plot_enforce_orientation_and_turn_timing() {
+    use super::ExileDesignationKind;
+    use super::PlayPermissionDuration;
+
+    assert_eq!(
+        ExileDesignationKind::Madness.duration(),
+        PlayPermissionDuration::WhileSuspended
+    );
+    assert_eq!(
+        ExileDesignationKind::Foretell.duration(),
+        PlayPermissionDuration::WhileForetold
+    );
+    assert_eq!(
+        ExileDesignationKind::Plot.duration(),
+        PlayPermissionDuration::WhilePlotted
+    );
+    assert!(!ExileDesignationKind::Madness.expects_face_down());
+    assert!(ExileDesignationKind::Foretell.expects_face_down());
+    assert!(!ExileDesignationKind::Plot.expects_face_down());
+    assert!(ExileDesignationKind::Foretell.persists_while_exiled());
+    assert!(ExileDesignationKind::Plot.persists_while_exiled());
+    assert!(!ExileDesignationKind::Foretell.expires_at_cleanup());
+
+    let mut state = match_state(921, 2);
+    let alice = SeatId(0);
+    let bob = SeatId(1);
+    let madness_card = add(&mut state, alice, alice, Zone::Exile, false);
+    let foretell_card = add(&mut state, alice, alice, Zone::Exile, false);
+    let plot_card = add(&mut state, alice, alice, Zone::Exile, false);
+
+    // Requires active turn (turn_sequence > 0).
+    assert!(
+        state
+            .mark_exile_designation(alice, madness_card, ExileDesignationKind::Madness)
+            .is_err()
+    );
+
+    state.scheduler.turn.number = 1;
+    state.begin_player_turn(alice).unwrap();
+
+    // Foretell requires face-down; Madness & Plot require face-up.
+    assert!(
+        state
+            .mark_exile_designation(alice, foretell_card, ExileDesignationKind::Foretell)
+            .is_err()
+    );
+    state.object_mut(foretell_card).unwrap().face_down = true;
+    assert!(
+        state
+            .mark_exile_designation(alice, foretell_card, ExileDesignationKind::Plot)
+            .is_err()
+    );
+    assert!(
+        state
+            .mark_exile_designation(bob, madness_card, ExileDesignationKind::Madness)
+            .is_err()
+    );
+
+    state
+        .mark_exile_designation(alice, madness_card, ExileDesignationKind::Madness)
+        .unwrap();
+    state
+        .mark_exile_designation(alice, foretell_card, ExileDesignationKind::Foretell)
+        .unwrap();
+    state
+        .mark_exile_designation(alice, plot_card, ExileDesignationKind::Plot)
+        .unwrap();
+
+    // Duplicate designation on the same object fails closed.
+    assert!(
+        state
+            .mark_exile_designation(alice, madness_card, ExileDesignationKind::Plot)
+            .is_err()
+    );
+
+    assert!(state.has_live_madness(alice, madness_card));
+    assert!(!state.has_live_foretold(alice, foretell_card));
+    assert!(!state.has_live_plotted(alice, plot_card));
+    assert_eq!(
+        state.exile_designation(foretell_card).unwrap().kind,
+        ExileDesignationKind::Foretell
+    );
+
+    // On a later turn, Foretell and Plot become live.
+    state.scheduler.turn.number = 2;
+    state.begin_player_turn(bob).unwrap();
+    assert!(state.has_live_foretold(alice, foretell_card));
+    assert!(state.has_live_plotted(alice, plot_card));
+
+    // Clearing or moving out of exile drops the designation.
+    assert!(state.clear_exile_designation(madness_card).is_some());
+    assert!(!state.has_live_madness(alice, madness_card));
+    let moved_plot = state
+        .move_object(plot_card, Zone::Stack, Some(alice))
+        .unwrap();
+    assert!(!state.has_live_plotted(alice, plot_card));
+    assert!(state.exile_designation(moved_plot).is_none());
+}
+
+#[test]
+fn linked_exile_validates_schema_v6_and_scoped_draining() {
+    use super::{ExileLink, ExileLinkLifetime};
+    use crate::game::events::{self, EventKind};
+
+    let (v3_catalog, _) = admission_catalogs();
+    let v6_catalog = v6_test_catalog();
+    let mut state = match_state(922, 2);
+    let alice = SeatId(0);
+    let bob = SeatId(1);
+    let source = add(&mut state, alice, alice, Zone::Battlefield, false);
+    let exiled_victim = add(&mut state, bob, bob, Zone::Battlefield, false);
+    let moved = state.move_object(exiled_victim, Zone::Exile, None).unwrap();
+    let arrival_event = events::emit(
+        &mut state,
+        EventKind::ZoneChanged {
+            from: Some(exiled_victim),
+            origin: Zone::Battlefield,
+            to: Some(moved),
+            destination: Zone::Exile,
+            entry: None,
+            details: None,
+        },
+    )
+    .unwrap();
+    state.exile_links.push(ExileLink {
+        source,
+        subject: moved,
+        arrival_event,
+        lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+    });
+
+    assert!(matches!(
+        state.validate_exile_links(&v3_catalog),
+        Err(StateError::InvalidSnapshot(_))
+    ));
+    state.validate_exile_links(&v6_catalog).unwrap();
+
+    // Lifetime-scoped drain leaves other lifetimes intact.
+    let second = add(&mut state, bob, bob, Zone::Exile, false);
+    let second_event = events::emit(
+        &mut state,
+        EventKind::ZoneChanged {
+            from: None,
+            origin: Zone::Library,
+            to: Some(second),
+            destination: Zone::Exile,
+            entry: None,
+            details: None,
+        },
+    )
+    .unwrap();
+    state.exile_links.push(ExileLink {
+        source,
+        subject: second,
+        arrival_event: second_event,
+        lifetime: ExileLinkLifetime::LinkedSourceEffect,
+    });
+    let drained =
+        state.drain_exile_links_for_source(source, ExileLinkLifetime::ReturnOnSourceDeparture);
+    assert_eq!(drained.len(), 1);
+    assert_eq!(drained[0].subject, moved);
+    assert!(state.has_exile_links_for_source(source, ExileLinkLifetime::LinkedSourceEffect));
+    assert!(!state.has_exile_links_for_source(source, ExileLinkLifetime::ReturnOnSourceDeparture));
+}
+
+#[test]
+fn player_counters_poison_energy_exp_rad_track_timestamps_under_v6() {
+    use super::PlayerCounterName;
+    use crate::game::rules_profile::RulesProfile;
+
+    let mut state = match_state(923, 2);
+    state.config.rules_profile = RulesProfile::for_catalog_schema(6);
+    let alice = SeatId(0);
+    let poison = PlayerCounterName::poison();
+    let energy = PlayerCounterName::energy();
+    let exp = PlayerCounterName::experience();
+    let rad = PlayerCounterName::rad();
+
+    assert!(poison.is_dedicated_field() && poison.is_lethal_at_ten());
+    assert!(energy.is_dedicated_field() && !energy.is_lethal_at_ten());
+    assert!(!exp.is_dedicated_field() && exp.is_known_player_counter());
+    assert!(!rad.is_dedicated_field() && rad.is_known_player_counter());
+
+    state.add_player_counters(alice, &poison, 2).unwrap();
+    state.add_player_counters(alice, &energy, 3).unwrap();
+    state.add_player_counters(alice, &exp, 1).unwrap();
+    state.add_player_counters(alice, &rad, 4).unwrap();
+    let ts_poison = state.player_counter_timestamp(alice, &poison).unwrap().unwrap();
+    let ts_rad = state.player_counter_timestamp(alice, &rad).unwrap().unwrap();
+    assert!(ts_rad > ts_poison);
+    assert_eq!(state.player_poison(alice).unwrap(), 2);
+    assert_eq!(state.player_energy(alice).unwrap(), 3);
+    assert_eq!(state.player_experience(alice).unwrap(), 1);
+    assert_eq!(state.player_rad(alice).unwrap(), 4);
+    assert_eq!(state.all_player_counters(alice).unwrap().len(), 4);
+
+    // Removing all rad clears its timestamp; stale batch leaves state unchanged.
+    assert_eq!(state.remove_player_counters(alice, &rad, 10).unwrap(), 4);
+    assert_eq!(state.player_counter_timestamp(alice, &rad).unwrap(), None);
+    let before = state.clone();
+    assert!(
+        state
+            .commit_player_counter_transitions(&[super::PlayerCounterTransition {
+                seat: alice,
+                counter: exp.clone(),
+                before: 99,
+                after: 100,
+            }])
+            .is_err()
+    );
+    assert_eq!(state, before);
+}
+
+#[test]
+fn goad_expiry_tracks_independent_goaders_and_survives_snapshot_roundtrip() {
+    use super::{GoadDesignation, GoadExpiry};
+    use crate::game::events::EventId;
+
+    let mut state = match_state(924, 3);
+    let alice = SeatId(0);
+    let bob = SeatId(1);
+    let carol = SeatId(2);
+    let creature = add(&mut state, carol, carol, Zone::Battlefield, false);
+
+    state.object_mut(creature).unwrap().goad_designations.extend([
+        GoadDesignation {
+            goader: alice,
+            expiry: GoadExpiry::NextTurn { turns_begun: 1 },
+            created: EventId(1),
+        },
+        GoadDesignation {
+            goader: bob,
+            expiry: GoadExpiry::RestOfGame,
+            created: EventId(2),
+        },
+    ]);
+    let saved = serde_json::to_vec(&state).unwrap();
+    let mut restored: State = serde_json::from_slice(&saved).unwrap();
+    assert!(restored.is_goaded_by(creature, alice));
+    assert!(restored.is_goaded_by(creature, bob));
+
+    assert!(restored.begin_player_turn(carol).unwrap().is_empty());
+    assert_eq!(restored.begin_player_turn(alice).unwrap(), vec![creature]);
+    assert!(!restored.is_goaded_by(creature, alice));
+    assert!(restored.is_goaded_by(creature, bob));
+    assert!(restored.begin_player_turn(bob).unwrap().is_empty());
+    assert!(restored.is_goaded_by(creature, bob));
+}
+
+#[test]
+fn schema_below_six_returns_state_error_unsupported_on_v6_object_forms() {
+    use super::{CopiedTokenForm, FaceDownForm};
+
+    let (v3_catalog, _) = admission_catalogs();
+    assert!(v3_catalog.schema_version() < 6);
+    let mut state = match_state(925, 2);
+    let alice = SeatId(0);
+    let permanent = add_defined(&mut state, COMMANDER, alice, alice, Zone::Battlefield);
+    let graveyard_card = add_defined(&mut state, COMMANDER, alice, alice, Zone::Graveyard);
+
+    assert!(matches!(
+        state.validate_face_down_entry(
+            &v3_catalog,
+            state.object(permanent).unwrap(),
+            FaceDownForm::Morph,
+            None,
+        ),
+        Err(StateError::Unsupported(_))
+    ));
+    assert!(matches!(
+        state.install_face_down_form(&v3_catalog, permanent, FaceDownForm::Disguise, None),
+        Err(StateError::Unsupported(_))
+    ));
+    assert!(matches!(
+        state.validate_face_down_turn_face_up(
+            &v3_catalog,
+            alice,
+            permanent,
+            FaceDownForm::Morph,
+            None,
+        ),
+        Err(StateError::Unsupported(_))
+    ));
+    assert!(matches!(
+        state.create_copied_token(
+            &v3_catalog,
+            alice,
+            alice,
+            CopiedTokenForm {
+                definition: COMMANDER.into(),
+                source: graveyard_card,
+                additional_type: None,
+            },
+        ),
+        Err(StateError::Unsupported(_))
+    ));
+}

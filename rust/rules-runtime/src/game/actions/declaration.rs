@@ -58,24 +58,55 @@ impl Terms {
             [ChoiceValue::Option { id }] if kicker_allowed && id == PAID => true,
             _ => return Err(invalid_selection("The selected kicker was not admitted")),
         };
-        let addon = if let Some(addon) = spec.and_then(|cost| cost.addons.first()) {
-            match single_number(
-                selection,
-                &addon_slot(addon.slot),
-                "An exact repeatable price count is required",
-            )? {
-                Some(value) => Some(DeclaredAddon {
-                    slot: addon.slot,
-                    repetitions: value,
-                }),
-                None if !complete => None,
-                None => {
-                    return Err(invalid_selection(
-                        "An exact repeatable price count is required",
-                    ));
+        let addon = if let Some(cost) = spec {
+            if cost.addons.len() > 1 {
+                return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "Multiple repeatable addon slots are not admitted",
+                ));
+            }
+            let expected_slot = cost.addons.first().map(|addon| addon.slot);
+            for input in &selection.choices {
+                if let Some(rest) = input.slot.strip_prefix("addon_") {
+                    let allowed = expected_slot
+                        .is_some_and(|slot| rest == slot.0.to_string());
+                    if !allowed {
+                        return Err(invalid_selection(
+                            "The selected repeatable price slot was not admitted",
+                        ));
+                    }
                 }
             }
+            if let Some(addon) = cost.addons.first() {
+                match single_number(
+                    selection,
+                    &addon_slot(addon.slot),
+                    "An exact repeatable price count is required",
+                )? {
+                    Some(value) => Some(DeclaredAddon {
+                        slot: addon.slot,
+                        repetitions: value,
+                    }),
+                    None if !complete => None,
+                    None => {
+                        return Err(invalid_selection(
+                            "An exact repeatable price count is required",
+                        ));
+                    }
+                }
+            } else {
+                None
+            }
         } else {
+            if selection
+                .choices
+                .iter()
+                .any(|input| input.slot.starts_with("addon_"))
+            {
+                return Err(invalid_selection(
+                    "The selected repeatable price slot was not admitted",
+                ));
+            }
             None
         };
         Ok(Self {
@@ -85,30 +116,36 @@ impl Terms {
         })
     }
 
-    pub(super) fn price(self, quote: &CastQuote<'_>) -> Price {
+    pub(super) fn price(self, quote: &CastQuote<'_>) -> Result<Price, Error> {
         let spec = quote.ability.costs.as_ref();
         let mut price = quote.before_reduction;
         if let Some(cost) = spec {
             if let Some(x) = self.announced_x {
-                price = price.add_generic(i64::from(x) * i64::from(cost.x_units));
+                price = price.add_generic(i64::from(x).saturating_mul(i64::from(cost.x_units)));
             }
             if self.kicker_paid {
-                price = price.add_fixed(
-                    cost.kicker
-                        .as_ref()
-                        .expect("kicker declaration was validated"),
-                );
+                let kicker = cost
+                    .kicker
+                    .as_ref()
+                    .ok_or_else(|| invalid_selection("The selected kicker was not admitted"))?;
+                price = price.add_fixed(kicker);
             }
             if let Some(addon) = self.addon {
                 let approved = cost
                     .addons
                     .iter()
                     .find(|price| price.slot == addon.slot)
-                    .expect("repeatable price declaration was validated");
+                    .ok_or_else(|| {
+                        invalid_selection("The selected repeatable price slot was not admitted")
+                    })?;
                 price = price.add_repetitions(&approved.mana, addon.repetitions);
             }
+        } else if self.announced_x.is_some() || self.kicker_paid || self.addon.is_some() {
+            return Err(invalid_selection(
+                "This spell does not admit declared additional price terms",
+            ));
         }
-        price.reduce_generic(quote.reduction)
+        Ok(price.reduce_generic(quote.reduction))
     }
 
     pub(super) fn checked_price(self, quote: &CastQuote<'_>) -> Result<Price, Error> {
@@ -117,7 +154,19 @@ impl Terms {
                 "This fixed alternate price requires X to be zero",
             ));
         }
-        Ok(self.price(quote))
+        self.price(quote)
+    }
+
+    pub(super) fn checked_discounted_price(
+        self,
+        quote: &CastQuote<'_>,
+        discount: &super::cast_paths::AdditionalCastDiscount,
+    ) -> Result<Price, Error> {
+        let base = self.checked_price(quote)?;
+        if discount.generic_reduction == 0 && discount.colored_reduction == [0; 6] {
+            return Ok(base);
+        }
+        base.apply_discount(discount.generic_reduction, discount.colored_reduction)
     }
 }
 
@@ -133,15 +182,37 @@ pub(super) fn offer(
     catalog: &Catalog,
     sources: &[funding::FundingGroup],
     addon_ceiling: Option<u32>,
+    modifier_generic_capacity: i64,
 ) -> Result<Option<OfferedPrice>, Error> {
     let for_price =
         |price| super::spell_payment(state, player, catalog, price, quote.spend_scope, sources);
     let base = for_price(quote.price)?;
-    if !base.payable() {
+    let base_generic = i64::try_from(
+        quote
+            .price
+            .advice()
+            .1
+            .saturating_sub(quote.price.snow().max(0) as u64),
+    )
+    .unwrap_or(i64::MAX);
+    let max_generic_discount = modifier_generic_capacity.max(0).min(base_generic);
+    let discounted_window = if max_generic_discount > 0 {
+        let discounted_price = quote.price.apply_discount(max_generic_discount, [0; 6])?;
+        Some(for_price(discounted_price)?)
+    } else {
+        None
+    };
+    let base_payable = base.payable();
+    if !base_payable && !discounted_window.as_ref().is_some_and(|w| w.payable()) {
         return Ok(None);
     }
     let mut declaration = Vec::new();
     let mut payment = base.slots()?;
+    if let Some(discounted) = discounted_window.as_ref() {
+        if discounted.payable() {
+            merge_payment_slots(&mut payment, discounted.slots()?);
+        }
+    }
     let Some(spec) = quote.ability.costs.as_ref() else {
         return Ok(Some(OfferedPrice {
             declaration,
@@ -150,6 +221,7 @@ pub(super) fn offer(
     };
     if spec.x_units > 0 {
         let capacity = (upper_generic_capacity(player, sources, quote.reduction)?
+            .max(0)
             / i64::from(spec.x_units))
             .min(i64::from(u32::MAX)) as u32;
         // The closed fixed price has no X-dependent reducers or targets.
@@ -165,7 +237,7 @@ pub(super) fn offer(
                 kicker_paid: false,
                 addon: None,
             }
-            .price(quote);
+            .price(quote)?;
             Ok(for_price(price)?.payable())
         })?;
         declaration.push(numeric_slot(X_SLOT.into(), low));
@@ -174,7 +246,7 @@ pub(super) fn offer(
             kicker_paid: false,
             addon: None,
         }
-        .price(quote);
+        .price(quote)?;
         merge_payment_slots(&mut payment, for_price(highest)?.slots()?);
     }
     if spec.kicker.is_some() {
@@ -183,7 +255,7 @@ pub(super) fn offer(
             kicker_paid: true,
             addon: None,
         }
-        .price(quote);
+        .price(quote)?;
         let paid = for_price(paid)?;
         if paid.payable() {
             declaration.push(ChoiceSlot {
@@ -216,7 +288,7 @@ pub(super) fn offer(
                 }),
                 ..Terms::default()
             };
-            merge_payment_slots(&mut payment, for_price(highest.price(quote))?.slots()?);
+            merge_payment_slots(&mut payment, for_price(highest.price(quote)?)?.slots()?);
         }
     }
     Ok(Some(OfferedPrice {
@@ -232,7 +304,10 @@ fn upper_generic_capacity(
 ) -> Result<i64, Error> {
     let groups: Vec<_> = sources.iter().collect();
     let upper = funding::upper_pool(player.mana.map(i64::from), &groups)?;
-    Ok(upper.into_iter().sum::<i64>().saturating_add(reduction))
+    Ok(upper
+        .into_iter()
+        .fold(0i64, |sum, amount| sum.saturating_add(amount))
+        .saturating_add(reduction.max(0)))
 }
 
 pub(super) fn numeric_slot(id: String, maximum: u32) -> ChoiceSlot {
@@ -255,15 +330,20 @@ pub(super) fn addon_bound(
         .as_ref()
         .and_then(|cost| cost.addons.first())
         .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing repeatable price slot"))?;
-    let unit =
-        i64::from(addon.mana.generic) + addon.mana.colored.into_iter().map(i64::from).sum::<i64>();
+    let unit = addon
+        .mana
+        .colored
+        .into_iter()
+        .fold(i64::from(addon.mana.generic), |sum, amount| {
+            sum.saturating_add(i64::from(amount))
+        });
     if unit == 0 {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
             "Repeatable price slot requires a positive mana cost",
         ));
     }
-    let capacity = (upper_generic_capacity(player, sources, quote.reduction)? / unit)
+    let capacity = (upper_generic_capacity(player, sources, quote.reduction)?.max(0) / unit)
         .min(i64::from(target_ceiling.unwrap_or(u32::MAX))) as u32;
     maximum_affordable(capacity, |repetitions| {
         let terms = Terms {
@@ -309,23 +389,154 @@ pub(super) fn merge_payment_slots(all: &mut Vec<ChoiceSlot>, alternative: Vec<Ch
         };
         for option in slot.options {
             if let ChoiceValue::NumberRange {
-                minimum, maximum, ..
+                minimum,
+                maximum,
+                suggested,
             } = option
             {
-                if let [
-                    ChoiceValue::NumberRange {
-                        minimum: lower,
-                        maximum: upper,
-                        ..
-                    },
-                ] = existing.options.as_mut_slice()
+                if let Some((lower, upper, existing_suggested)) =
+                    existing.options.iter_mut().find_map(|item| match item {
+                        ChoiceValue::NumberRange {
+                            minimum,
+                            maximum,
+                            suggested,
+                        } => Some((minimum, maximum, suggested)),
+                        _ => None,
+                    })
                 {
                     *lower = (*lower).min(minimum);
                     *upper = (*upper).max(maximum);
+                    *existing_suggested = existing_suggested
+                        .or(suggested)
+                        .map(|value| value.clamp(*lower, *upper));
+                } else {
+                    existing.options.push(ChoiceValue::NumberRange {
+                        minimum,
+                        maximum,
+                        suggested,
+                    });
                 }
             } else if !existing.options.contains(&option) {
                 existing.options.push(option);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::cost::{CostSlotId, RepeatableAddon};
+    use crate::game::artifacts::ManaCost;
+    use crate::game::wire::{Action, ChoiceInput, Offer, OfferId};
+    use crate::game::state::{ObjectId, ObjectRef};
+
+    #[test]
+    fn terms_read_rejects_unadmitted_x_kicker_and_addons() {
+        let empty = Selection {
+            choices: Vec::new(),
+        };
+        assert_eq!(Terms::read(None, &empty, true).unwrap(), Terms::default());
+
+        let with_x = Selection {
+            choices: vec![ChoiceInput {
+                slot: X_SLOT.into(),
+                values: vec![ChoiceValue::Number { value: 2 }],
+            }],
+        };
+        assert!(Terms::read(None, &with_x, true).is_err());
+
+        let with_addon = Selection {
+            choices: vec![ChoiceInput {
+                slot: "addon_0".into(),
+                values: vec![ChoiceValue::Number { value: 1 }],
+            }],
+        };
+        assert!(Terms::read(None, &with_addon, true).is_err());
+
+        let x_spec = CostSpec {
+            objects: Vec::new(),
+            x_units: 1,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        assert_eq!(
+            Terms::read(Some(&x_spec), &empty, false).unwrap().announced_x,
+            Some(0)
+        );
+        assert!(Terms::read(Some(&x_spec), &empty, true).is_err());
+
+        let addon_spec = CostSpec {
+            objects: Vec::new(),
+            x_units: 0,
+            kicker: None,
+            addons: vec![RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+            }],
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        assert_eq!(
+            Terms::read(Some(&addon_spec), &with_addon, true)
+                .unwrap()
+                .addon,
+            Some(DeclaredAddon {
+                slot: CostSlotId(0),
+                repetitions: 1,
+            })
+        );
+        let wrong_addon = Selection {
+            choices: vec![ChoiceInput {
+                slot: "addon_1".into(),
+                values: vec![ChoiceValue::Number { value: 1 }],
+            }],
+        };
+        assert!(Terms::read(Some(&addon_spec), &wrong_addon, true).is_err());
+    }
+
+    #[test]
+    fn merge_payment_slots_widens_ranges_and_clamps_suggestions() {
+        let mut all = vec![number_range_slot("spend_r".into(), 0, 1, 2, Some(1))];
+        let alt = vec![number_range_slot("spend_r".into(), 0, 0, 4, Some(3))];
+        merge_payment_slots(&mut all, alt);
+        assert_eq!(
+            all[0].options,
+            vec![ChoiceValue::NumberRange {
+                minimum: 0,
+                maximum: 4,
+                suggested: Some(1),
+            }]
+        );
+    }
+
+    #[test]
+    fn offers_paid_kicker_matches_cast_offers_with_pay_option() {
+        let source = ObjectRef {
+            id: ObjectId(1),
+            incarnation: 1,
+        };
+        let offer = Offer {
+            id: OfferId(1),
+            action: Action::Cast {
+                source,
+                ability: "card:spell".into(),
+            },
+            choices: vec![ChoiceSlot {
+                id: KICKER_SLOT.into(),
+                min: 0,
+                max: 1,
+                options: vec![
+                    ChoiceValue::Option { id: BASE.into() },
+                    ChoiceValue::Option { id: PAID.into() },
+                ],
+            }],
+        };
+        assert!(offers_paid_kicker(&offer));
     }
 }

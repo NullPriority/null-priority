@@ -97,6 +97,7 @@ pub(super) fn candidates(
         .filter(|seat| *seat != actor)
         .map(AttackRecipient::Player)
         .collect();
+    let mut object_aims = Vec::new();
     for card in state.battlefield().filter(|card| !card.phased_out) {
         if card.controller == actor && card.battle_protector.is_none() {
             continue;
@@ -123,16 +124,18 @@ pub(super) fn candidates(
                 // AttackRecipient already distinguishes Planeswalker and Battle
                 // roles via AttackedPermanentKind, so emit both separate typed
                 // choices deterministically (Planeswalker before Battle).
-                aims.push(AttackRecipient::Object(AttackedObject {
+                object_aims.push(AttackedObject {
                     permanent: AttackedPermanent {
                         object: card.reference(),
                         kind,
                     },
                     defending_player,
-                }));
+                });
             }
         }
     }
+    object_aims.sort_by_key(|aim| (aim.permanent.object, aim.permanent.kind));
+    aims.extend(object_aims.into_iter().map(AttackRecipient::Object));
     Ok(aims)
 }
 
@@ -320,4 +323,212 @@ pub fn commit_attacking_entry(
     state.combat.attacks.sort_by_key(|row| row.assignment.attacker);
     state.combat.had_attackers = true;
     Ok(Some(receipt))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::entry::IntrinsicCounterType;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CounterKind, EntryRule, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_v6_with_tokens,
+    };
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+    const C: SeatId = SeatId(2);
+
+    fn test_uuid(id: &str) -> String {
+        let mut hex = String::with_capacity(32);
+        for byte in id.bytes().chain(std::iter::repeat(0u8)).take(16) {
+            use std::fmt::Write;
+            let _ = write!(hex, "{byte:02x}");
+        }
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[0..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..32]
+        )
+    }
+
+    fn permanent_def(id: &str, card_types: Vec<CardType>) -> CardDefinition {
+        let pin = "1".repeat(64);
+        let uuid = test_uuid(id);
+        let mut abilities = vec![fixture_ability(
+            format!("{uuid}:spell"),
+            AbilityKind::Spell,
+            vec![],
+            vec![],
+        )];
+        if card_types.contains(&CardType::Battle) {
+            abilities.push(fixture_ability(
+                format!("{uuid}:entry:defense"),
+                AbilityKind::Entry {
+                    rule: EntryRule::IntrinsicCounter {
+                        counter: CounterKind::Defense,
+                        amount: 3,
+                        required_type: Some(IntrinsicCounterType::Battle),
+                    },
+                },
+                vec![],
+                vec![],
+            ));
+        } else if card_types.contains(&CardType::Planeswalker) {
+            abilities.push(fixture_ability(
+                format!("{uuid}:entry:loyalty"),
+                AbilityKind::Entry {
+                    rule: EntryRule::IntrinsicCounter {
+                        counter: CounterKind::Loyalty,
+                        amount: 3,
+                        required_type: Some(IntrinsicCounterType::Planeswalker),
+                    },
+                },
+                vec![],
+                vec![],
+            ));
+        }
+        CardDefinition {
+            id: uuid.clone(),
+            name: id.into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities,
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    #[test]
+    fn battle_protector_aims_and_revalidation_enforce_cr310() {
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                permanent_def("siege_b", vec![CardType::Battle]),
+                permanent_def("siege_a", vec![CardType::Battle]),
+                permanent_def("unprotected", vec![CardType::Battle]),
+                permanent_def("dual", vec![CardType::Planeswalker, CardType::Battle]),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let fixture = Fixture {
+            game_id: "battle-aims-tests".into(),
+            seed: 1,
+            first_player: A,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label: "A".into(), life: 40 },
+                FixturePlayer { label: "B".into(), life: 40 },
+                FixturePlayer { label: "C".into(), life: 40 },
+            ],
+            cards: vec![
+                FixtureCard {
+                    definition: test_uuid("siege_b"),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: test_uuid("siege_a"),
+                    owner: B,
+                    controller: B,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: test_uuid("unprotected"),
+                    owner: B,
+                    controller: B,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: test_uuid("dual"),
+                    owner: B,
+                    controller: B,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        };
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let find = |state: &State, def: &str| {
+            let uuid = test_uuid(def);
+            state
+                .battlefield()
+                .find(|card| card.definition == uuid)
+                .unwrap()
+                .reference()
+        };
+        let siege_b = find(&state, "siege_b");
+        let siege_a = find(&state, "siege_a");
+        let dual = find(&state, "dual");
+        state.object_mut(siege_b).unwrap().battle_protector = Some(B);
+        state.object_mut(siege_a).unwrap().battle_protector = Some(A);
+        state.object_mut(dual).unwrap().battle_protector = Some(C);
+
+        let aims = candidates(&CharacteristicRead::new(&state, &catalog), A).unwrap();
+        let expected_siege = AttackedObject {
+            permanent: AttackedPermanent {
+                object: siege_b,
+                kind: AttackedPermanentKind::Battle,
+            },
+            defending_player: B,
+        };
+        let expected_dual_pw = AttackedObject {
+            permanent: AttackedPermanent {
+                object: dual,
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: B,
+        };
+        let expected_dual_battle = AttackedObject {
+            permanent: AttackedPermanent {
+                object: dual,
+                kind: AttackedPermanentKind::Battle,
+            },
+            defending_player: C,
+        };
+        assert_eq!(
+            aims,
+            vec![
+                AttackRecipient::Player(B),
+                AttackRecipient::Player(C),
+                AttackRecipient::Object(expected_siege),
+                AttackRecipient::Object(expected_dual_pw),
+                AttackRecipient::Object(expected_dual_battle),
+            ]
+        );
+        assert!(object_aim_is_current(&state, &catalog, expected_siege).unwrap());
+        // Protector change invalidates the previous Battle aim.
+        state.object_mut(siege_b).unwrap().battle_protector = Some(C);
+        assert!(!object_aim_is_current(&state, &catalog, expected_siege).unwrap());
+    }
 }

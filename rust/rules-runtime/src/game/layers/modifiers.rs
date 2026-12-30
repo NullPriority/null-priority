@@ -7,19 +7,26 @@ use super::facts::CharacteristicRead;
 use super::soulbond::live_soulbond_partner;
 use super::forms::{
     CopyValues, EarlyFacts, FaceDownValues, NameStickerEdit, TextBoxSnapshot, TextTransferMode,
-    early_facts,
+    early_facts, is_non_creature_subtype,
 };
 use super::keyword_order::{KeywordEdit, StampedKeywordEdit, apply_keyword_edits, grant_keywords};
 use super::predicates::{MatchContext, PredicateFacts};
-use super::quantities::{base_values, public_condition_holds, quantity_stat_deltas};
-use crate::game::artifacts::continuous::{EquipGrant, QualifiedContinuousModifier, RecipientBinding};
+use super::quantities::{
+    base_values, public_condition_holds, quantity_stat_deltas_excluding_recipient,
+};
+use crate::game::artifacts::continuous::{
+    EquipGrant, GrantedAbility, HexproofQuality, QualifiedContinuousModifier, RecipientBinding,
+    RecipientQuantityKind as ContinuousRecipientQuantityKind, RecipientQuantityModifier,
+};
 use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::quantity::QuantityModifier;
 use crate::game::artifacts::{
-    AbilityKind, CardDefinition, CardType, Catalog, ContinuousModifier, CounterKind, Keyword, ManaColor,
+    AbilityKind, CardDefinition, CardType, Catalog, ContinuousModifier, ControllerRelation,
+    CounterKind, Keyword, ManaColor,
 };
 use crate::game::attachments::current_object_attachment;
 use crate::game::combat::{BandQuality, declaration_rules::DeclarationRestriction};
+use crate::game::events::counter_name;
 use crate::game::state::{Card, ExileLinkLifetime, ObjectRef, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use crate::stat_operations::{self, Stats};
@@ -281,24 +288,191 @@ pub enum LayerOperation {
     SetLinkedExileCreatureSubtypes { source: ObjectRef },
 }
 
-impl LayerOperation {
-    /// Rules layer number matching Python `_OPERATION_LAYERS`.
-    pub const fn layer(&self) -> u8 {
+/// Exact CR 613.1 / CR 613.4 continuous-effect layer and sublayer ordering.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerStep {
+    Copy,
+    FaceDown,
+    Control,
+    Text,
+    Type,
+    Color,
+    Ability,
+    PowerToughnessCda,
+    PowerToughnessSet,
+    PowerToughnessModify,
+    PowerToughnessSwitch,
+}
+
+impl LayerStep {
+    /// Rules layer number (`1`..=`7`).
+    pub const fn layer(self) -> u8 {
         match self {
-            Self::CopyValues { .. } | Self::FaceDown { .. } => 1,
+            Self::Copy | Self::FaceDown => 1,
+            Self::Control => 2,
+            Self::Text => 3,
+            Self::Type => 4,
+            Self::Color => 5,
+            Self::Ability => 6,
+            Self::PowerToughnessCda
+            | Self::PowerToughnessSet
+            | Self::PowerToughnessModify
+            | Self::PowerToughnessSwitch => 7,
+        }
+    }
+}
+
+/// CR 613.8 / 613.8b: Deterministically order effects within a single layer or
+/// sublayer respecting dependency edges, breaking dependency loops strictly in
+/// timestamp order (with original-index tie breaking).
+///
+/// `depends_on(a, b)` returns `true` iff applying `b` before `a` changes what
+/// `a` applies to or does (CR 613.8a).
+pub fn order_layer_effects<T>(
+    items: &mut [T],
+    timestamp: impl Fn(&T) -> u64,
+    depends_on: impl Fn(&T, &T) -> bool,
+) {
+    let n = items.len();
+    if n <= 1 {
+        return;
+    }
+    let stamps: Vec<u64> = items.iter().map(&timestamp).collect();
+    let mut edges = vec![vec![false; n]; n];
+    for i in 0..n {
+        for j in 0..n {
+            if i != j && depends_on(&items[i], &items[j]) {
+                edges[i][j] = true;
+            }
+        }
+    }
+    let mut remaining = vec![true; n];
+    let mut order = Vec::with_capacity(n);
+    while order.len() < n {
+        let best_independent = (0..n)
+            .filter(|&i| {
+                remaining[i] && (0..n).all(|j| !remaining[j] || i == j || !edges[i][j])
+            })
+            .min_by_key(|&i| (stamps[i], i));
+        let next = if let Some(idx) = best_independent {
+            idx
+        } else {
+            // CR 613.8b: Only break nodes actually participating in a dependency loop;
+            // non-loop nodes waiting on the loop continue to wait until it resolves.
+            let in_cycle = |start: usize| -> bool {
+                let mut visited = vec![false; n];
+                let mut stack = Vec::new();
+                for j in 0..n {
+                    if remaining[j] && edges[start][j] {
+                        stack.push(j);
+                    }
+                }
+                while let Some(node) = stack.pop() {
+                    if node == start {
+                        return true;
+                    }
+                    if !remaining[node] || visited[node] {
+                        continue;
+                    }
+                    visited[node] = true;
+                    for j in 0..n {
+                        if remaining[j] && edges[node][j] && !visited[j] {
+                            stack.push(j);
+                        }
+                    }
+                }
+                false
+            };
+            (0..n)
+                .filter(|&i| remaining[i] && in_cycle(i))
+                .min_by_key(|&i| (stamps[i], i))
+                .unwrap_or_else(|| {
+                    (0..n)
+                        .filter(|&i| remaining[i])
+                        .min_by_key(|&i| (stamps[i], i))
+                        .expect("at least one remaining layer effect")
+                })
+        };
+        remaining[next] = false;
+        order.push(next);
+    }
+
+    // Apply the computed permutation in place using cycle swaps.
+    let mut pos: Vec<usize> = (0..n).collect();
+    let mut where_is: Vec<usize> = (0..n).collect();
+    for (dst, wanted) in order.into_iter().enumerate() {
+        let src = where_is[wanted];
+        if src != dst {
+            items.swap(dst, src);
+            let moved_out = pos[dst];
+            pos.swap(dst, src);
+            where_is[wanted] = dst;
+            where_is[moved_out] = src;
+        }
+    }
+}
+
+/// Apply Layer 7 sublayers strictly in CR 613.4 order:
+/// 7a (base/CDA) -> 7b (set) -> 7c (counters + additive modifiers) -> 7d (switch).
+pub fn evaluate_layer7_stats(
+    base: (i64, i64),
+    sets: &[(i64, i64)],
+    modifies: &[(i64, i64)],
+    switch_count: usize,
+) -> Result<(i32, i32), Error> {
+    let mut stats = (Some(base.0), Some(base.1));
+    let set_op = stat_operations::operation_code("set_power_toughness")
+        .ok_or_else(|| Error::new(ErrorCode::InvalidState, "missing layer-7b operation"))?;
+    let mod_op = stat_operations::operation_code("modify_power_toughness")
+        .ok_or_else(|| Error::new(ErrorCode::InvalidState, "missing layer-7c operation"))?;
+    let switch_op = stat_operations::operation_code("switch_power_toughness")
+        .ok_or_else(|| Error::new(ErrorCode::InvalidState, "missing layer-7d operation"))?;
+    for &(power, toughness) in sets {
+        stats = stat_operations::apply([(set_op, power, toughness)], stats, true, None)
+            .ok_or_else(stat_range_error)?;
+    }
+    for &(power, toughness) in modifies {
+        stats = stat_operations::apply([(mod_op, power, toughness)], stats, true, None)
+            .ok_or_else(stat_range_error)?;
+    }
+    if switch_count % 2 == 1 {
+        stats = stat_operations::apply([(switch_op, 0, 0)], stats, true, None)
+            .ok_or_else(stat_range_error)?;
+    }
+    let (Some(power), Some(toughness)) = stats else {
+        return Err(stat_range_error());
+    };
+    Ok((
+        i32::try_from(power).map_err(|_| stat_range_error())?,
+        i32::try_from(toughness).map_err(|_| stat_range_error())?,
+    ))
+}
+
+impl LayerOperation {
+    /// Exact CR 613.1 / 613.4 sublayer step for this operation.
+    pub const fn layer_step(&self) -> LayerStep {
+        match self {
+            Self::CopyValues { .. } => LayerStep::Copy,
+            Self::FaceDown { .. } => LayerStep::FaceDown,
             Self::AddOracleNames { .. }
             | Self::InsertNameSticker { .. }
             | Self::SetCapturedTextBox { .. }
-            | Self::TransferText { .. } => 3,
-            Self::SetLinkedExileCreatureSubtypes { .. } => 4,
+            | Self::TransferText { .. } => LayerStep::Text,
+            Self::SetLinkedExileCreatureSubtypes { .. } => LayerStep::Type,
             Self::AddRulesText { .. }
             | Self::RemoveColorProtection { .. }
-            | Self::RemoveDefensiveKeywordFamilies => 6,
+            | Self::RemoveDefensiveKeywordFamilies => LayerStep::Ability,
+            Self::SetLinkedExileCreatureStats { .. } => LayerStep::PowerToughnessSet,
             Self::ModifyByLinkedExileStats { .. }
             | Self::ModifyPowerToughnessByRecipientQuantity { .. }
-            | Self::ModifyPowerToughnessIfNoAbilities { .. }
-            | Self::SetLinkedExileCreatureStats { .. } => 7,
+            | Self::ModifyPowerToughnessIfNoAbilities { .. } => LayerStep::PowerToughnessModify,
         }
+    }
+
+    /// Rules layer number matching Python `_OPERATION_LAYERS`.
+    pub const fn layer(&self) -> u8 {
+        self.layer_step().layer()
     }
 
     pub const fn op_name(&self) -> &'static str {
@@ -688,22 +862,40 @@ pub(super) struct ResultValues {
     pub(super) keywords: Vec<Keyword>,
     pub(super) protection: Vec<ProtectionQuality>,
     pub(super) hexproof_from: Vec<ManaColor>,
+    pub(super) hexproof_from_qualities: Vec<HexproofQuality>,
+    pub(super) granted_abilities: Vec<GrantedAbility>,
+    pub(super) toxic_value: u32,
     pub(super) declaration_rules: Vec<DeclarationRestriction>,
     pub(super) band_qualities: Vec<BandQuality>,
 }
 
 impl ResultValues {
     pub(super) fn printed(printed: Option<&CardDefinition>) -> Self {
+        let keywords = printed.map_or_else(Vec::new, |printed| printed.keywords.clone());
+        let toxic_value = count_toxic_keywords(&keywords);
         Self {
             power: printed.and_then(|printed| printed.power),
             toughness: printed.and_then(|printed| printed.toughness),
-            keywords: printed.map_or_else(Vec::new, |printed| printed.keywords.clone()),
+            keywords,
             protection: Vec::new(),
             hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            granted_abilities: Vec::new(),
+            toxic_value,
             declaration_rules: Vec::new(),
             band_qualities: Vec::new(),
         }
     }
+}
+
+fn count_toxic_keywords(keywords: &[Keyword]) -> u32 {
+    u32::try_from(
+        keywords
+            .iter()
+            .filter(|&&keyword| keyword == Keyword::Toxic)
+            .count(),
+    )
+    .unwrap_or(u32::MAX)
 }
 
 struct AdditiveValues {
@@ -711,6 +903,9 @@ struct AdditiveValues {
     keywords: Vec<Keyword>,
     protection: Vec<ProtectionQuality>,
     hexproof_from: Vec<ManaColor>,
+    hexproof_from_qualities: Vec<HexproofQuality>,
+    granted_abilities: Vec<GrantedAbility>,
+    granted_toxic: u32,
     declaration_rules: Vec<DeclarationRestriction>,
     band_qualities: Vec<BandQuality>,
 }
@@ -750,16 +945,193 @@ impl AdditiveValues {
                 .transpose()
                 .map_err(|_| stat_range_error())
         };
+        let toxic_value = if !self.keywords.contains(&Keyword::Toxic) {
+            0
+        } else if self.granted_toxic > 0 {
+            self.granted_toxic
+        } else {
+            count_toxic_keywords(&self.keywords)
+        };
         Ok(ResultValues {
             power: narrow(self.stats.0)?,
             toughness: narrow(self.stats.1)?,
             keywords: self.keywords,
             protection: self.protection,
             hexproof_from: self.hexproof_from,
+            hexproof_from_qualities: self.hexproof_from_qualities,
+            granted_abilities: self.granted_abilities,
+            toxic_value,
             declaration_rules: self.declaration_rules,
             band_qualities: self.band_qualities,
         })
     }
+}
+
+fn granted_ability_keyword(ability: &GrantedAbility) -> Option<Keyword> {
+    match ability {
+        GrantedAbility::Keyword(keyword) => Some(*keyword),
+        GrantedAbility::Flash => Some(Keyword::Flash),
+        GrantedAbility::Toxic { .. } => Some(Keyword::Toxic),
+        GrantedAbility::WardGeneric { .. }
+        | GrantedAbility::WardLife { .. }
+        | GrantedAbility::WardSacrificePermanent => Some(Keyword::Ward),
+        GrantedAbility::ActivatedManaTap { .. } | GrantedAbility::TapActivated { .. } => None,
+    }
+}
+
+fn recipient_quantity_stat_deltas(
+    state: &State,
+    catalog: &Catalog,
+    card: &Card,
+    early: &EarlyFacts<'_>,
+    modifier: &RecipientQuantityModifier,
+    context: MatchContext,
+) -> Result<(i32, i32), Error> {
+    let raw_count: u64 = match &modifier.kind {
+        ContinuousRecipientQuantityKind::Colors => {
+            let mut seen = [false; 5];
+            for &color in early.colors.iter() {
+                if color != ManaColor::Colorless {
+                    seen[color.index()] = true;
+                }
+            }
+            seen.into_iter().filter(|present| *present).count() as u64
+        }
+        ContinuousRecipientQuantityKind::CreatureTypes => {
+            let can_have_creature_types =
+                early.has_type(CardType::Creature) || early.has_type(CardType::Kindred);
+            if !can_have_creature_types {
+                0
+            } else if early.all_creature_types {
+                return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "recipient creature type count requires a finite creature subtype set",
+                ));
+            } else {
+                let mut distinct = BTreeSet::new();
+                for subtype in early.subtypes.iter() {
+                    if !is_non_creature_subtype(subtype) {
+                        distinct.insert(subtype.to_ascii_lowercase());
+                    }
+                }
+                distinct.len() as u64
+            }
+        }
+        ContinuousRecipientQuantityKind::Counters { counter } => {
+            u64::from(card.counters.get(counter).copied().unwrap_or(0))
+        }
+        ContinuousRecipientQuantityKind::ManaSymbols { color } => {
+            if *color == ManaColor::Colorless {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "recipient mana symbol quantity requires an actual color",
+                ));
+            }
+            early
+                .printed
+                .and_then(|def| def.mana_cost)
+                .map_or(0, |cost| u64::from(cost.colored[color.index()]))
+        }
+        ContinuousRecipientQuantityKind::SharedCreatureTypes { controller } => {
+            let card_is_typed =
+                early.has_type(CardType::Creature) || early.has_type(CardType::Kindred);
+            let card_all = card_is_typed && early.all_creature_types;
+            let card_subtypes: BTreeSet<String> = if card_is_typed && !card_all {
+                early
+                    .subtypes
+                    .iter()
+                    .filter(|s| !is_non_creature_subtype(s))
+                    .map(|s| s.to_ascii_lowercase())
+                    .collect()
+            } else {
+                BTreeSet::new()
+            };
+            if !card_all && card_subtypes.is_empty() {
+                0
+            } else {
+                let mut count = 0u64;
+                for other in state
+                    .battlefield()
+                    .filter(|other| !other.phased_out && other.reference() != card.reference())
+                {
+                    let controller_ok = match controller {
+                        ControllerRelation::Any => true,
+                        ControllerRelation::ContextController => {
+                            other.controller == context.controller
+                        }
+                        ControllerRelation::Opponent => other.controller != context.controller,
+                    };
+                    if !controller_ok {
+                        continue;
+                    }
+                    let other_early = early_facts(state, catalog, other)?;
+                    if !other_early.has_type(CardType::Creature) {
+                        continue;
+                    }
+                    let other_all = other_early.all_creature_types;
+                    let shares = if card_all {
+                        other_all
+                            || other_early
+                                .subtypes
+                                .iter()
+                                .any(|s| !is_non_creature_subtype(s))
+                    } else if other_all {
+                        true
+                    } else {
+                        other_early.subtypes.iter().any(|s| {
+                            !is_non_creature_subtype(s)
+                                && card_subtypes.contains(&s.to_ascii_lowercase())
+                        })
+                    };
+                    if shares {
+                        count = count.checked_add(1).ok_or_else(stat_range_error)?;
+                    }
+                }
+                count
+            }
+        }
+        ContinuousRecipientQuantityKind::OtherSameNameCreatures { controller } => {
+            let name = early.name();
+            if name.is_empty() {
+                0
+            } else {
+                let mut count = 0u64;
+                for other in state
+                    .battlefield()
+                    .filter(|other| !other.phased_out && other.reference() != card.reference())
+                {
+                    let controller_ok = match controller {
+                        ControllerRelation::Any => true,
+                        ControllerRelation::ContextController => {
+                            other.controller == context.controller
+                        }
+                        ControllerRelation::Opponent => other.controller != context.controller,
+                    };
+                    if !controller_ok {
+                        continue;
+                    }
+                    let other_early = early_facts(state, catalog, other)?;
+                    if other_early.has_type(CardType::Creature) && other_early.name() == name {
+                        count = count.checked_add(1).ok_or_else(stat_range_error)?;
+                    }
+                }
+                count
+            }
+        }
+    };
+    let capped = modifier
+        .maximum
+        .map_or(raw_count, |max| raw_count.min(u64::from(max)));
+    let count = i32::try_from(capped).map_err(|_| stat_range_error())?;
+    let dp = modifier
+        .power_per
+        .checked_mul(count)
+        .ok_or_else(stat_range_error)?;
+    let dt = modifier
+        .toughness_per
+        .checked_mul(count)
+        .ok_or_else(stat_range_error)?;
+    Ok((dp, dt))
 }
 
 fn stat_range_error() -> Error {
@@ -790,7 +1162,8 @@ fn binding_matches(
             current_object_attachment(state, source.reference())?
                 .is_some_and(|link| link.recipient == recipient.reference())
         }
-        RecipientBinding::SourceObject { .. } => source.reference() == recipient.reference(),
+        RecipientBinding::SourceObject { .. }
+        | RecipientBinding::SourceAllZones { .. } => source.reference() == recipient.reference(),
         RecipientBinding::SoulbondPair { .. } => {
             let read = CharacteristicRead::new(state, catalog);
             live_soulbond_partner(&read, source.reference())?.is_some_and(|partner| {
@@ -826,14 +1199,12 @@ pub(super) fn current_values(
         keywords: base.keywords,
         protection: base.protection,
         hexproof_from: base.hexproof_from,
+        hexproof_from_qualities: base.hexproof_from_qualities,
+        granted_abilities: base.granted_abilities,
+        granted_toxic: 0,
         declaration_rules: base.declaration_rules,
         band_qualities: base.band_qualities,
     };
-    let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
-        - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
-    if counter_delta != 0 {
-        values.adjust_stats(opcode, counter_delta, counter_delta)?;
-    }
     let earlier = PredicateFacts::before_modifiers(card, early);
     let timed = || {
         state
@@ -842,8 +1213,61 @@ pub(super) fn current_values(
             .filter(|effect| effect.target == card.reference())
     };
     let mut keyword_edits = (early.ability_loss_at.is_some()
+        || !early.removed_keywords.is_empty()
         || timed().any(|effect| !effect.keyword_loss.is_empty()))
     .then(Vec::new);
+    if let Some(edits) = &mut keyword_edits {
+        for &(timestamp, keywords) in &early.removed_keywords {
+            edits.push(StampedKeywordEdit {
+                timestamp,
+                edit: KeywordEdit::Remove(keywords),
+            });
+        }
+    }
+    // CR 711: Leveler bands set Layer 7b base P/T (before counters and Layer 7c)
+    // and grant Layer 6 keywords when the active level-counter striation matches.
+    for &(source, active) in &sources.sources {
+        let StaticEffect::Qualified(qualified) = active else {
+            continue;
+        };
+        let Some(bands) = &qualified.leveler_bands else {
+            continue;
+        };
+        if source.reference() != card.reference() {
+            continue;
+        }
+        if early
+            .ability_loss_at
+            .is_some_and(|loss| source.timestamp < loss)
+        {
+            continue;
+        }
+        let level_count = card
+            .counters
+            .get(counter_name(CounterKind::Level))
+            .copied()
+            .unwrap_or(0);
+        if let Some(band) = bands.active_band(level_count) {
+            if early.has_type(CardType::Creature) && early.base_override.is_none() {
+                values.stats = (Some(i64::from(band.power)), Some(i64::from(band.toughness)));
+            }
+            if !band.keywords.is_empty() {
+                if let Some(edits) = &mut keyword_edits {
+                    edits.push(StampedKeywordEdit {
+                        timestamp: source.timestamp,
+                        edit: KeywordEdit::Grant(&band.keywords),
+                    });
+                } else {
+                    grant_keywords(&mut values.keywords, &band.keywords);
+                }
+            }
+        }
+    }
+    let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
+        - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
+    if counter_delta != 0 {
+        values.adjust_stats(opcode, counter_delta, counter_delta)?;
+    }
     for (name, &amount) in &card.counters {
         if amount == 0 {
             continue;
@@ -919,16 +1343,62 @@ pub(super) fn current_values(
             {
                 continue;
             }
-            if let Some(quantity) = &qualified.quantity
-                && let Some((power, toughness)) =
-                    quantity_stat_deltas(state, sources.catalog, quantity, context)?
-            {
+            if let Some(quantity) = &qualified.quantity {
+                let excluded = qualified
+                    .exclude_recipient_from_quantity
+                    .then_some(card.reference());
+                if let Some((power, toughness)) = quantity_stat_deltas_excluding_recipient(
+                    state,
+                    sources.catalog,
+                    quantity,
+                    context,
+                    excluded,
+                )? {
+                    values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
+                }
+            }
+            if let Some(recipient_quantity) = &qualified.recipient_quantity {
+                let (power, toughness) = recipient_quantity_stat_deltas(
+                    state,
+                    sources.catalog,
+                    card,
+                    early,
+                    recipient_quantity,
+                    context,
+                )?;
                 values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
             }
             if early.ability_loss_at.is_none_or(|loss| timestamp >= loss) {
                 values.apply_protection(&qualified.protection);
                 if last_hexproof_loss.is_none_or(|loss| timestamp > loss) {
                     extend_unique(&mut values.hexproof_from, &qualified.hexproof_from);
+                    extend_unique(
+                        &mut values.hexproof_from_qualities,
+                        &qualified.hexproof_from_qualities,
+                    );
+                    for quality in &qualified.hexproof_from_qualities {
+                        if let HexproofQuality::Color { color } = quality {
+                            push_unique(&mut values.hexproof_from, *color);
+                        }
+                    }
+                }
+                for granted in &qualified.granted_abilities {
+                    if let GrantedAbility::Toxic { value } = granted {
+                        values.granted_toxic = values.granted_toxic.saturating_add(*value);
+                    }
+                    push_unique(&mut values.granted_abilities, granted.clone());
+                }
+            }
+            for granted in &qualified.granted_abilities {
+                if let Some(keyword) = granted_ability_keyword(granted) {
+                    if let Some(edits) = &mut keyword_edits {
+                        edits.push(StampedKeywordEdit {
+                            timestamp,
+                            edit: KeywordEdit::GrantOne(keyword),
+                        });
+                    } else {
+                        grant_keywords(&mut values.keywords, &[keyword]);
+                    }
                 }
             }
             for rule in &qualified.declaration_rules {
@@ -1014,7 +1484,7 @@ pub fn add_quantity_until_end_of_turn_set(
     keywords: Vec<Keyword>,
     context: MatchContext,
 ) -> Result<bool, Error> {
-    let Some((power, toughness)) = quantity_stat_deltas(state, catalog, quantity, context)? else {
+    let Some((power, toughness)) = super::quantity_stat_deltas(state, catalog, quantity, context)? else {
         return Ok(false);
     };
     let modifier = Modifier {
@@ -1267,4 +1737,93 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layer_steps_follow_cr613_order_and_layer7_sublayers_execute_in_sequence() {
+        let mut steps = [
+            LayerStep::PowerToughnessSwitch,
+            LayerStep::Ability,
+            LayerStep::Copy,
+            LayerStep::PowerToughnessModify,
+            LayerStep::Color,
+            LayerStep::FaceDown,
+            LayerStep::Type,
+            LayerStep::PowerToughnessSet,
+            LayerStep::Text,
+            LayerStep::PowerToughnessCda,
+            LayerStep::Control,
+        ];
+        steps.sort();
+        assert_eq!(
+            steps,
+            [
+                LayerStep::Copy,
+                LayerStep::FaceDown,
+                LayerStep::Control,
+                LayerStep::Text,
+                LayerStep::Type,
+                LayerStep::Color,
+                LayerStep::Ability,
+                LayerStep::PowerToughnessCda,
+                LayerStep::PowerToughnessSet,
+                LayerStep::PowerToughnessModify,
+                LayerStep::PowerToughnessSwitch,
+            ]
+        );
+        // Base 1/1 -> set 2/4 (7b) -> +3/+0 & -1/-1 (7c) = 4/3 -> switch (7d) = 3/4.
+        assert_eq!(
+            evaluate_layer7_stats((1, 1), &[(2, 4)], &[(3, 0), (-1, -1)], 1).unwrap(),
+            (3, 4)
+        );
+        // Two switches cancel out.
+        assert_eq!(
+            evaluate_layer7_stats((1, 1), &[(2, 4)], &[(3, 0)], 2).unwrap(),
+            (5, 4)
+        );
+    }
+
+    #[test]
+    fn dependency_ordering_respects_chains_timestamps_and_cycles() {
+        // Chain: A(t=1) depends on B(t=2) depends on C(t=3) => [C, B, A].
+        let mut chain = [('A', 1u64), ('B', 2), ('C', 3)];
+        order_layer_effects(
+            &mut chain,
+            |item| item.1,
+            |a, b| (a.0 == 'A' && b.0 == 'B') || (a.0 == 'B' && b.0 == 'C'),
+        );
+        assert_eq!(
+            chain.iter().map(|x| x.0).collect::<Vec<_>>(),
+            vec!['C', 'B', 'A']
+        );
+
+        // Cycle A(t=2) <-> B(t=1), plus C(t=0) waiting on A => cycle breaks by timestamp
+        // (B then A) while C still waits until the loop resolves => [B, A, C].
+        let mut cyclic = [('C', 0u64), ('A', 2), ('B', 1)];
+        order_layer_effects(
+            &mut cyclic,
+            |item| item.1,
+            |a, b| {
+                (a.0 == 'A' && b.0 == 'B')
+                    || (a.0 == 'B' && b.0 == 'A')
+                    || (a.0 == 'C' && b.0 == 'A')
+            },
+        );
+        assert_eq!(
+            cyclic.iter().map(|x| x.0).collect::<Vec<_>>(),
+            vec!['B', 'A', 'C']
+        );
+
+        // Equal timestamps break ties stably by original order.
+        let mut tied = [('X', 5u64), ('Y', 5), ('Z', 5)];
+        order_layer_effects(&mut tied, |item| item.1, |_, _| false);
+        assert_eq!(
+            tied.iter().map(|x| x.0).collect::<Vec<_>>(),
+            vec!['X', 'Y', 'Z']
+        );
+    }
 }

@@ -11,13 +11,18 @@
 //! - Bounded transposition table (`MAX_VISITED = 65_536`) and `VISIT_LIMIT = 250_000`
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use crate::mana_search::{Pool, checked_add_pools, pool_satisfies_demand};
+use crate::mana_search::{
+    Pool, checked_add_pools, checked_sub_pools, is_nonnegative_pool, pool_color_mask,
+    pool_satisfies_demand, pool_satisfies_snow_demand, pool_sum_i128,
+};
 
 pub const MANA_SOLVER_ABI: u32 = 1;
 pub const MAX_VISITED: usize = 65_536;
 pub const VISIT_LIMIT: usize = 250_000;
+pub const MAX_COST_BRANCHES: usize = 256;
+pub const MAX_ASSIST_BRANCHES: usize = 256;
 const FOLLOWUP_VISIT_LIMIT: usize = 8_192;
 const MAX_FLOW_BUCKETS: usize = 128;
 
@@ -69,22 +74,26 @@ pub struct SolverMode {
 
 impl SolverMode {
     pub fn net_total_gain(&self) -> i64 {
-        let gain_sum: i64 = self.gain.iter().copied().sum();
+        let gain_sum = pool_sum_i128(self.gain);
         let price_sum = self
             .price
-            .map(|(fixed, generic)| fixed.iter().copied().sum::<i64>() + generic)
+            .map(|(fixed, generic)| pool_sum_i128(fixed) + i128::from(generic))
             .unwrap_or(0);
-        gain_sum - price_sum
+        (gain_sum - price_sum).clamp(i64::MIN as i128, i64::MAX as i128) as i64
     }
 
     pub fn color_bits(&self) -> u8 {
-        let mut bits = 0u8;
-        for (i, &amt) in self.gain.iter().enumerate() {
-            if amt > 0 {
-                bits |= 1 << i;
-            }
+        pool_color_mask(self.gain)
+    }
+
+    pub fn effective_snow_gain(&self, source_snow: bool) -> Pool {
+        if self.snow_gain != [0; 6] {
+            self.snow_gain
+        } else if source_snow {
+            self.gain
+        } else {
+            [0; 6]
         }
-        bits
     }
 
     pub fn default_flexibility_cost(gain: Pool, source_color_count: u32) -> u32 {
@@ -123,12 +132,162 @@ impl SolverDemand {
         checked_add_pools(self.fixed, self.reserve)
     }
 
+    pub fn checked_total_required(&self) -> Option<i64> {
+        let total =
+            pool_sum_i128(self.fixed) + pool_sum_i128(self.reserve) + i128::from(self.generic);
+        i64::try_from(total).ok()
+    }
+
     pub fn total_required(&self) -> i64 {
-        self.fixed.iter().sum::<i64>() + self.reserve.iter().sum::<i64>() + self.generic
+        let total =
+            pool_sum_i128(self.fixed) + pool_sum_i128(self.reserve) + i128::from(self.generic);
+        total.clamp(i64::MIN as i128, i64::MAX as i128) as i64
     }
 
     pub fn satisfied_by(&self, pool: Pool) -> bool {
         pool_satisfies_demand(pool, self.fixed, self.reserve, self.generic)
+    }
+
+    pub fn satisfied_by_with_snow(&self, pool: Pool, snow_pool: Pool, snow_required: i64) -> bool {
+        pool_satisfies_snow_demand(
+            pool,
+            snow_pool,
+            self.fixed,
+            self.reserve,
+            self.generic,
+            snow_required,
+        )
+        .unwrap_or(false)
+    }
+}
+
+/// Symbolic mana pip supporting colored, colorless (`{C}`), snow (`{S}`),
+/// hybrid (`{W/U}`), 2-brid (`{2/W}`), Phyrexian (`{U/P}`), and hybrid
+/// Phyrexian (`{W/U/P}`) costs. Color indices are `0..=4` for W, U, B, R, G.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub enum ManaPip {
+    Color(u8),
+    Colorless,
+    Snow,
+    Hybrid(u8, u8),
+    Twobrid(u8),
+    Phyrexian(u8),
+    HybridPhyrexian(u8, u8),
+}
+
+impl ManaPip {
+    pub fn validate(self) -> bool {
+        match self {
+            Self::Color(c) | Self::Twobrid(c) | Self::Phyrexian(c) => c < 5,
+            Self::Colorless | Self::Snow => true,
+            Self::Hybrid(a, b) | Self::HybridPhyrexian(a, b) => a < 5 && b < 5 && a != b,
+        }
+    }
+
+    fn parse_color_token(token: &str) -> Option<u8> {
+        match token {
+            "W" => Some(0),
+            "U" => Some(1),
+            "B" => Some(2),
+            "R" => Some(3),
+            "G" => Some(4),
+            _ => None,
+        }
+    }
+
+    /// Parses a single MTG mana symbol such as `"{W/U}"`, `"{2/W}"`, `"{U/P}"`,
+    /// `"{W/U/P}"`, `"{S}"`, or `"{C}"` (with or without outer braces).
+    pub fn parse(symbol: &str) -> Option<Self> {
+        let trimmed = symbol.trim();
+        let inner = trimmed
+            .strip_prefix('{')
+            .and_then(|s| s.strip_suffix('}'))
+            .unwrap_or(trimmed);
+        let upper = inner.to_ascii_uppercase();
+        let parts: Vec<&str> = upper.split('/').collect();
+        let pip = match parts.as_slice() {
+            ["C"] => Self::Colorless,
+            ["S"] => Self::Snow,
+            [c] => Self::Color(Self::parse_color_token(c)?),
+            ["2", c] => Self::Twobrid(Self::parse_color_token(c)?),
+            [c, "P"] => Self::Phyrexian(Self::parse_color_token(c)?),
+            [a, b] => Self::Hybrid(Self::parse_color_token(a)?, Self::parse_color_token(b)?),
+            [a, b, "P"] => {
+                Self::HybridPhyrexian(Self::parse_color_token(a)?, Self::parse_color_token(b)?)
+            }
+            _ => return None,
+        };
+        pip.validate().then_some(pip)
+    }
+}
+
+/// Non-mana cost-payment assist keyword (CR 702.51, 702.66, 702.126).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum CostAssistKind {
+    /// Taps a creature to pay `{1}` or one pip of one of its WUBRG colors.
+    Convoke,
+    /// Exiles a card from the payer's graveyard to pay `{1}` generic only.
+    Delve,
+    /// Taps an artifact to pay `{1}` generic only.
+    Improvise,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CostAssistSource {
+    pub id: u16,
+    pub kind: CostAssistKind,
+    /// WUBRG bitmask (`0..=4`). Only consulted for `Convoke`.
+    pub color_mask: u8,
+    /// Deterministic tie-break preference penalty (lower is preferred).
+    pub penalty: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct CostAssistStep {
+    pub source_id: u16,
+    pub kind: CostAssistKind,
+    /// `Some(0..=4)` when Convoke pays a colored pip; `None` for `{1}` generic.
+    pub paid_color: Option<u8>,
+}
+
+/// Full mana cost descriptor supporting hybrid, 2-brid, Phyrexian, snow,
+/// colorless, and optional Convoke/Delve/Improvise cost assistance.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ComplexManaCost {
+    pub fixed: Pool,
+    pub generic: i64,
+    pub snow: i64,
+    pub reserve: Pool,
+    pub pips: Vec<ManaPip>,
+    pub allow_convoke: bool,
+    pub allow_delve: bool,
+    pub allow_improvise: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ComplexManaSolution {
+    pub solver: SolverSolution,
+    pub assists: Vec<CostAssistStep>,
+    pub phyrexian_life: i64,
+    pub assist_penalty: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ComplexManaReport {
+    pub status: SolverStatus,
+    pub solution: Option<ComplexManaSolution>,
+    pub visits: usize,
+    pub branches_explored: usize,
+    pub budget_exceeded: bool,
+}
+
+impl ComplexManaReport {
+    pub fn is_optimal(&self) -> bool {
+        self.status == SolverStatus::Optimal
+    }
+
+    pub fn has_incumbent(&self) -> bool {
+        self.solution.is_some()
     }
 }
 
@@ -294,8 +453,8 @@ impl StackDinic {
                 let tr = self.dfs(v, sink, (pushed - total).min(self.cap[ei]), level, it);
                 if tr > 0 {
                     self.cap[ei] -= tr;
-                    self.cap[ei ^ 1] += tr;
-                    total += tr;
+                    self.cap[ei ^ 1] = self.cap[ei ^ 1].saturating_add(tr);
+                    total = total.saturating_add(tr);
                     if total == pushed {
                         return total;
                     }
@@ -317,7 +476,7 @@ impl StackDinic {
                 if pushed == 0 {
                     break;
                 }
-                flow += pushed;
+                flow = flow.saturating_add(pushed);
             }
         }
         flow
@@ -329,16 +488,23 @@ impl StackDinic {
 /// deficits `deficit[0..6]`. Returns `true` if coverable or if too many buckets
 /// for the stack bound (sound conservative over-approximation).
 pub fn can_cover_fixed_deficits_flow(deficit: Pool, buckets: &[(u8, i64)]) -> bool {
-    let total_need: i64 = deficit.iter().copied().sum();
+    if deficit.iter().any(|&d| d < 0) {
+        return false;
+    }
+    let total_need = pool_sum_i128(deficit);
     if total_need == 0 {
         return true;
     }
+    if total_need > i64::MAX as i128 {
+        // Sound conservative over-approximation when demand exceeds i64 Dinic edges.
+        return true;
+    }
     if buckets.len() > MAX_FLOW_BUCKETS {
-        let mut cap = 0i64;
+        let mut cap = 0i128;
         let mut mask = 0u8;
         for &(m, c) in buckets {
             if c > 0 {
-                cap += c;
+                cap += i128::from(c);
                 mask |= m;
             }
         }
@@ -367,7 +533,7 @@ pub fn can_cover_fixed_deficits_flow(deficit: Pool, buckets: &[(u8, i64)]) -> bo
             }
         }
     }
-    dinic.max_flow(src, sink) >= total_need
+    i128::from(dinic.max_flow(src, sink)) >= total_need
 }
 
 /// Collapses interchangeable sources into buckets keyed by structural class.
@@ -376,9 +542,13 @@ struct CollapsedBucket {
     class_id: u16,
     source_ids: Vec<u16>,
     modes: Vec<SolverMode>,
+    snow: bool,
+    treasure: bool,
     has_priced: bool,
     consumed_matters: bool,
     max_net_gain: i64,
+    max_color_gain: Pool,
+    max_snow_gain: i64,
     min_life_per_mana: i64,
     unit_color_mask: u8,
     is_pure_unit_unpriced: bool,
@@ -394,10 +564,16 @@ fn build_buckets(sources: &[SolverSource]) -> Vec<CollapsedBucket> {
         if source.modes.is_empty() {
             continue;
         }
-        let can_collapse = !source.consumed_matters && !source.snow && !source.treasure;
+        let has_mode_snow = source.modes.iter().any(|m| m.snow_gain != [0; 6]);
+        let can_collapse =
+            !source.consumed_matters && !source.snow && !source.treasure && !has_mode_snow;
         if can_collapse {
             if let Some(&idx) = by_class.get(&source.class_id) {
-                if buckets[idx].modes == source.modes && !buckets[idx].consumed_matters {
+                if buckets[idx].modes == source.modes
+                    && !buckets[idx].consumed_matters
+                    && !buckets[idx].snow
+                    && !buckets[idx].treasure
+                {
                     buckets[idx].source_ids.push(source.id);
                     continue;
                 }
@@ -411,17 +587,30 @@ fn build_buckets(sources: &[SolverSource]) -> Vec<CollapsedBucket> {
             .max()
             .unwrap_or(0)
             .max(0);
+        let max_color_gain = std::array::from_fn(|c| {
+            source
+                .modes
+                .iter()
+                .map(|m| m.gain[c].max(0))
+                .max()
+                .unwrap_or(0)
+        });
+        let max_snow_gain = source
+            .modes
+            .iter()
+            .map(|m| {
+                pool_sum_i128(m.effective_snow_gain(source.snow))
+                    .clamp(0, i64::MAX as i128) as i64
+            })
+            .max()
+            .unwrap_or(0);
         let min_life_per_mana = source.modes.iter().map(|m| m.life_loss).min().unwrap_or(0);
         let mut unit_mask = 0u8;
         let is_pure_unit_unpriced = !has_priced
             && source.modes.iter().all(|m| {
-                let total: i64 = m.gain.iter().sum();
-                if total == 1 {
-                    for (c, &amt) in m.gain.iter().enumerate() {
-                        if amt == 1 {
-                            unit_mask |= 1 << c;
-                        }
-                    }
+                let total = pool_sum_i128(m.gain);
+                if total == 1 && m.gain.iter().all(|&amt| amt >= 0) {
+                    unit_mask |= pool_color_mask(m.gain);
                     true
                 } else {
                     false
@@ -435,15 +624,33 @@ fn build_buckets(sources: &[SolverSource]) -> Vec<CollapsedBucket> {
             class_id: source.class_id,
             source_ids: vec![source.id],
             modes: source.modes.clone(),
+            snow: source.snow,
+            treasure: source.treasure,
             has_priced,
             consumed_matters: source.consumed_matters,
             max_net_gain,
+            max_color_gain,
+            max_snow_gain,
             min_life_per_mana,
             unit_color_mask: unit_mask,
             is_pure_unit_unpriced,
         });
     }
     buckets
+}
+
+/// Shared deterministic spend preference for generic costs: `{C}` first,
+/// then lowest scarcity, then canonical color index.
+#[inline]
+fn generic_spend_order(scarcity: [u32; 6]) -> [usize; 6] {
+    let mut order = [0usize, 1, 2, 3, 4, 5];
+    order.sort_by_key(|&c| (if c == 5 { 0u8 } else { 1u8 }, scarcity[c], c));
+    order
+}
+
+#[inline]
+fn apply_mode_to_pool(pool: Pool, payment: Pool, gain: Pool) -> Option<Pool> {
+    checked_add_pools(checked_sub_pools(pool, payment)?, gain)
 }
 
 /// Canonical price-input payments for `price = (fixed, generic)` from `pool`.
@@ -456,23 +663,23 @@ fn canonical_price_payments(
     protect: Pool,
     scarcity: [u32; 6],
 ) -> Vec<Pool> {
-    let mut base_rem = pool;
-    for i in 0..6 {
-        if base_rem[i] < fixed[i] {
-            return Vec::new();
-        }
-        base_rem[i] -= fixed[i];
+    if generic < 0 || !is_nonnegative_pool(fixed) || !is_nonnegative_pool(pool) {
+        return Vec::new();
+    }
+    let Some(base_rem) = checked_sub_pools(pool, fixed) else {
+        return Vec::new();
+    };
+    if !is_nonnegative_pool(base_rem) {
+        return Vec::new();
     }
     if generic == 0 {
         return vec![fixed];
     }
-    let avail_total: i64 = base_rem.iter().sum();
-    if avail_total < generic {
+    if pool_sum_i128(base_rem) < i128::from(generic) {
         return Vec::new();
     }
     // Preference order for spending generic input: C (5) first, then lowest scarcity.
-    let mut order = [0usize, 1, 2, 3, 4, 5];
-    order.sort_by_key(|&c| (if c == 5 { 0u8 } else { 1u8 }, scarcity[c], c));
+    let order = generic_spend_order(scarcity);
 
     let mut results: Vec<Pool> = Vec::new();
     let mut seen_post: Vec<Pool> = Vec::new();
@@ -484,9 +691,12 @@ fn canonical_price_payments(
         if need == 0 {
             break;
         }
-        let surplus = (base_rem[c] - protect[c]).max(0);
+        let surplus = base_rem[c].saturating_sub(protect[c]).max(0);
         let take = surplus.min(need);
-        payment[c] += take;
+        let Some(updated) = payment[c].checked_add(take) else {
+            return Vec::new();
+        };
+        payment[c] = updated;
         need -= take;
     }
     // If still short, dip into protected colors in preference order (allows Signet filtering!).
@@ -496,17 +706,18 @@ fn canonical_price_payments(
         }
         let rem = base_rem[c] - (payment[c] - fixed[c]);
         let take = rem.min(need);
-        payment[c] += take;
+        let Some(updated) = payment[c].checked_add(take) else {
+            return Vec::new();
+        };
+        payment[c] = updated;
         need -= take;
     }
     let mut record_payment = |payment: Pool| {
-        let mut post = pool;
-        for i in 0..6 {
-            post[i] -= payment[i];
-        }
-        if !seen_post.contains(&post) {
-            seen_post.push(post);
-            results.push(payment);
+        if let Some(post) = checked_sub_pools(pool, payment) {
+            if !seen_post.contains(&post) {
+                seen_post.push(post);
+                results.push(payment);
+            }
         }
     };
     if need == 0 {
@@ -519,9 +730,11 @@ fn canonical_price_payments(
     if matches!(generic, 1 | 2) {
         for &c in &order {
             if base_rem[c] >= generic {
-                let mut alt = fixed;
-                alt[c] += generic;
-                record_payment(alt);
+                if let Some(sum) = fixed[c].checked_add(generic) {
+                    let mut alt = fixed;
+                    alt[c] = sum;
+                    record_payment(alt);
+                }
             }
         }
     }
@@ -535,10 +748,12 @@ fn canonical_price_payments(
                 if base_rem[c2] < 1 {
                     continue;
                 }
-                let mut alt = fixed;
-                alt[c1] += 1;
-                alt[c2] += 1;
-                record_payment(alt);
+                if let (Some(s1), Some(s2)) = (fixed[c1].checked_add(1), fixed[c2].checked_add(1)) {
+                    let mut alt = fixed;
+                    alt[c1] = s1;
+                    alt[c2] = s2;
+                    record_payment(alt);
+                }
             }
         }
     }
@@ -584,8 +799,9 @@ struct VisitKey {
     phase: u8,
     bucket_idx: usize,
     min_feeder: usize,
-    counts: Vec<u8>,
+    counts: Vec<u16>,
     pool: Pool,
+    snow_pool: Pool,
     life_loss: i64,
     life_paid: i64,
 }
@@ -596,6 +812,7 @@ struct SolverCtx<'a> {
     unpriced_indices: Vec<usize>,
     primary: SolverDemand,
     required: Pool,
+    snow_required: i64,
     followups: &'a [FollowupDemand],
     scarcity: [u32; 6],
     life_budget: Option<i64>,
@@ -610,42 +827,48 @@ struct SolverCtx<'a> {
 }
 
 impl SolverCtx<'_> {
-    fn optimistic_reachable(&self, pool: Pool, counts: &[u8]) -> bool {
-        let total_pool: i64 = pool.iter().sum();
+    fn optimistic_reachable(&self, pool: Pool, snow_pool: Pool, counts: &[u16]) -> bool {
+        let total_pool = pool_sum_i128(pool);
         let mut deficit = [0i64; 6];
-        let mut total_deficit = 0i64;
+        let mut total_deficit = 0i128;
         for i in 0..6 {
             if pool[i] < self.required[i] {
                 deficit[i] = self.required[i] - pool[i];
-                total_deficit += deficit[i];
+                total_deficit += i128::from(deficit[i]);
             }
         }
-        let need_total = self.primary.total_required();
-        let mut max_extra_total = 0i64;
-        let mut max_color_gain = [0i64; 6];
+        let need_total = pool_sum_i128(self.primary.fixed)
+            + pool_sum_i128(self.primary.reserve)
+            + i128::from(self.primary.generic)
+            + i128::from(self.snow_required);
+        let mut max_extra_total = 0i128;
+        let mut max_extra_snow = 0i128;
+        let mut max_color_gain = [0i128; 6];
         let mut unit_buckets: Vec<(u8, i64)> = Vec::new();
         let mut all_unit_unpriced = true;
 
         for (bi, bucket) in self.buckets.iter().enumerate() {
-            let rem = i64::from(counts[bi]);
+            let rem = i128::from(counts[bi]);
             if rem <= 0 {
                 continue;
             }
-            max_extra_total += rem * bucket.max_net_gain;
+            max_extra_total += rem * i128::from(bucket.max_net_gain);
+            max_extra_snow += rem * i128::from(bucket.max_snow_gain);
             if bucket.is_pure_unit_unpriced {
-                unit_buckets.push((bucket.unit_color_mask, rem));
+                unit_buckets.push((bucket.unit_color_mask, i64::from(counts[bi])));
             } else {
                 all_unit_unpriced = false;
-                for m in &bucket.modes {
-                    for c in 0..6 {
-                        if m.gain[c] > 0 {
-                            max_color_gain[c] += rem * m.gain[c];
-                        }
-                    }
+                for c in 0..6 {
+                    max_color_gain[c] += rem * i128::from(bucket.max_color_gain[c]);
                 }
             }
         }
         if total_pool + max_extra_total < need_total {
+            return false;
+        }
+        if self.snow_required > 0
+            && pool_sum_i128(snow_pool) + max_extra_snow < i128::from(self.snow_required)
+        {
             return false;
         }
         if total_deficit > 0 && all_unit_unpriced {
@@ -654,12 +877,12 @@ impl SolverCtx<'_> {
         // Check each color deficit against non-unit max gains + unit flow fallback.
         for c in 0..6 {
             if deficit[c] > 0 {
-                let unit_cap: i64 = unit_buckets
+                let unit_cap: i128 = unit_buckets
                     .iter()
                     .filter(|&&(m, _)| (m & (1 << c)) != 0)
-                    .map(|&(_, r)| r)
+                    .map(|&(_, r)| i128::from(r))
                     .sum();
-                if max_color_gain[c] + unit_cap < deficit[c] {
+                if max_color_gain[c] + unit_cap < i128::from(deficit[c]) {
                     return false;
                 }
             }
@@ -668,7 +891,7 @@ impl SolverCtx<'_> {
         if total_deficit > 0 {
             let mut residual = [0i64; 6];
             for c in 0..6 {
-                residual[c] = (deficit[c] - max_color_gain[c]).max(0);
+                residual[c] = (i128::from(deficit[c]) - max_color_gain[c]).max(0) as i64;
             }
             if !can_cover_fixed_deficits_flow(residual, &unit_buckets) {
                 return false;
@@ -680,7 +903,8 @@ impl SolverCtx<'_> {
     fn evaluate_followup_cost(
         &self,
         leftover_pool: Pool,
-        counts: &[u8],
+        leftover_snow: Pool,
+        counts: &[u16],
         life_paid: i64,
         life_loss: i64,
     ) -> (u16, i64) {
@@ -692,15 +916,15 @@ impl SolverCtx<'_> {
         // Build remaining sources from bucket counts.
         let mut remaining_sources: Vec<SolverSource> = Vec::new();
         for (bi, bucket) in self.buckets.iter().enumerate() {
-            let rem = counts[bi] as usize;
+            let rem = usize::from(counts[bi]);
             let start = bucket.source_ids.len() - rem;
             for &sid in &bucket.source_ids[start..] {
                 remaining_sources.push(SolverSource {
                     id: sid,
                     ref_rank: u32::from(sid),
                     class_id: bucket.class_id,
-                    snow: false,
-                    treasure: false,
+                    snow: bucket.snow,
+                    treasure: bucket.treasure,
                     consumed_matters: bucket.consumed_matters,
                     modes: bucket.modes.clone(),
                 });
@@ -718,8 +942,10 @@ impl SolverCtx<'_> {
                 }
                 let report = solve_inner_report(
                     leftover_pool,
+                    leftover_snow,
                     &remaining_sources,
                     opt,
+                    0,
                     &[],
                     self.scarcity,
                     rem_life_budget,
@@ -748,37 +974,53 @@ impl SolverCtx<'_> {
         (missed, followup_life)
     }
 
-    fn leftover_after_primary(&self, pool: Pool) -> Pool {
+    fn leftover_after_primary(&self, pool: Pool, snow_pool: Pool) -> (Pool, Pool) {
         let mut rem = pool;
+        let mut rem_snow = snow_pool;
         for i in 0..6 {
-            rem[i] -= self.primary.fixed[i];
+            rem[i] = rem[i].saturating_sub(self.primary.fixed[i]);
+            rem_snow[i] = rem_snow[i].min(rem[i]);
+        }
+        let order = generic_spend_order(self.scarcity);
+        // Pay snow pips first from snow-eligible surplus above reserve.
+        let mut snow_need = self.snow_required;
+        for &c in &order {
+            if snow_need == 0 {
+                break;
+            }
+            let avail = rem[c].saturating_sub(self.primary.reserve[c]).min(rem_snow[c]);
+            let take = avail.min(snow_need);
+            rem[c] -= take;
+            rem_snow[c] -= take;
+            snow_need -= take;
         }
         let mut need = self.primary.generic;
-        // Preserve scarce colors when computing leftover for follow-ups.
-        let mut order = [0usize, 1, 2, 3, 4, 5];
-        order.sort_by_key(|&c| (if c == 5 { 0u8 } else { 1u8 }, self.scarcity[c], c));
+        // Preserve scarce colors (and snow provenance when possible) for follow-ups.
         for &c in &order {
             if need == 0 {
                 break;
             }
-            let take = (rem[c] - self.primary.reserve[c]).max(0).min(need);
+            let avail = rem[c].saturating_sub(self.primary.reserve[c]);
+            let take = avail.min(need);
             rem[c] -= take;
+            rem_snow[c] = rem_snow[c].min(rem[c]);
             need -= take;
         }
-        rem
+        (rem, rem_snow)
     }
 
     fn consider_solution(
         &mut self,
         pool: Pool,
-        counts: &[u8],
+        snow_pool: Pool,
+        counts: &[u16],
         steps: &[SolverStep],
         mut score: PlanScore,
         life_paid: i64,
     ) {
-        let leftover = self.leftover_after_primary(pool);
+        let (leftover, leftover_snow) = self.leftover_after_primary(pool, snow_pool);
         let (missed, fu_life) =
-            self.evaluate_followup_cost(leftover, counts, life_paid, score.life_loss);
+            self.evaluate_followup_cost(leftover, leftover_snow, counts, life_paid, score.life_loss);
         score.missed_followup_weight = missed;
         score.followup_life_loss = fu_life;
         score.total_life_loss = score.life_loss.saturating_add(fu_life);
@@ -830,18 +1072,29 @@ impl SolverCtx<'_> {
         true
     }
 
+    #[inline]
+    fn key_snow(&self, snow_pool: Pool) -> Pool {
+        if self.snow_required > 0 {
+            snow_pool
+        } else {
+            [0; 6]
+        }
+    }
+
     /// Phase A: explore priced/consuming activations in canonical order, then
     /// transition to Phase B (unpriced remaining sources).
+    #[allow(clippy::too_many_arguments)]
     fn visit_phase_a(
         &mut self,
         start_pos: usize,
         pool: Pool,
-        counts: &mut [u8],
+        snow_pool: Pool,
+        counts: &mut [u16],
         steps: &mut Vec<SolverStep>,
         score: PlanScore,
         life_paid: i64,
     ) {
-        self.visits += 1;
+        self.visits = self.visits.saturating_add(1);
         if self.visits > self.visit_limit {
             self.budget_exceeded = true;
             return;
@@ -849,8 +1102,11 @@ impl SolverCtx<'_> {
         if self.should_prune(score) {
             return;
         }
-        if self.primary.satisfied_by(pool) {
-            self.consider_solution(pool, counts, steps, score, life_paid);
+        if self
+            .primary
+            .satisfied_by_with_snow(pool, snow_pool, self.snow_required)
+        {
+            self.consider_solution(pool, snow_pool, counts, steps, score, life_paid);
             // Still allow checking if activating a priced filter improves follow-ups
             // (e.g. Signet turning `{C}` into `{U}{B}` to preserve `{W}`), only if
             // we have follow-ups not yet satisfied.
@@ -862,7 +1118,7 @@ impl SolverCtx<'_> {
                 return;
             }
         }
-        if !self.optimistic_reachable(pool, counts) {
+        if !self.optimistic_reachable(pool, snow_pool, counts) {
             return;
         }
         let key = VisitKey {
@@ -871,6 +1127,7 @@ impl SolverCtx<'_> {
             min_feeder: 0,
             counts: counts.to_vec(),
             pool,
+            snow_pool: self.key_snow(snow_pool),
             life_loss: score.life_loss,
             life_paid,
         };
@@ -879,7 +1136,7 @@ impl SolverCtx<'_> {
         }
 
         // First try going straight to Phase B (no more priced activations).
-        self.visit_phase_b(0, pool, counts, steps, score, life_paid);
+        self.visit_phase_b(0, pool, snow_pool, counts, steps, score, life_paid);
         if self.budget_exceeded {
             return;
         }
@@ -887,9 +1144,7 @@ impl SolverCtx<'_> {
         // Then try activating an available priced source from `start_pos` onward.
         // Because priced sources like Signet depend on mana ALREADY in pool,
         // if we currently can't pay a priced source we can also tap an unpriced
-        // feeder first! For small commander boards, we try priced sources that
-        // are currently payable, AND when a priced source is unpayable we allow
-        // tapping one unpriced feeder into pool right before retrying Phase A.
+        // feeder first!
         let mut any_priced_unpayable = false;
         for pos in start_pos..self.priced_indices.len() {
             let bi = self.priced_indices[pos];
@@ -897,7 +1152,7 @@ impl SolverCtx<'_> {
                 continue;
             }
             let bucket = &self.buckets[bi];
-            let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
+            let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(counts[bi])];
             for (mi, mode) in bucket.modes.iter().enumerate() {
                 let Some((fixed_p, generic_p)) = mode.price else {
                     continue;
@@ -918,18 +1173,31 @@ impl SolverCtx<'_> {
                     any_priced_unpayable = true;
                     continue;
                 }
+                let snow_gain = mode.effective_snow_gain(bucket.snow);
                 for payment in payments {
-                    let mut next_pool = pool;
-                    for c in 0..6 {
-                        next_pool[c] = next_pool[c] - payment[c] + mode.gain[c];
-                    }
+                    let Some(next_pool) = apply_mode_to_pool(pool, payment, mode.gain) else {
+                        continue;
+                    };
+                    let next_snow: Pool = std::array::from_fn(|c| {
+                        snow_pool[c]
+                            .min(pool[c].saturating_sub(payment[c]))
+                            .saturating_add(snow_gain[c])
+                    });
                     counts[bi] -= 1;
                     steps.push(SolverStep {
                         source_id: sid,
                         mode_index: mi,
                         payment,
                     });
-                    self.visit_phase_a(pos, next_pool, counts, steps, next_score, next_life_paid);
+                    self.visit_phase_a(
+                        pos,
+                        next_pool,
+                        next_snow,
+                        counts,
+                        steps,
+                        next_score,
+                        next_life_paid,
+                    );
                     steps.pop();
                     counts[bi] += 1;
                     if self.budget_exceeded {
@@ -954,17 +1222,21 @@ impl SolverCtx<'_> {
                     if mode.price.is_some() {
                         continue;
                     }
-                    let c_bonus = if mode.gain[5] > 0 { 10 } else { 0 };
+                    let c_bonus: i64 = if mode.gain[5] > 0 { 10 } else { 0 };
                     feeders.push((
                         f_pos,
                         bi,
                         mi,
-                        c_bonus + mode.net_total_gain(),
-                        -mode.life_loss,
+                        c_bonus.saturating_add(mode.net_total_gain()),
+                        mode.life_loss.saturating_neg(),
                     ));
                 }
             }
-            feeders.sort_by(|a, b| (b.3, b.4).cmp(&(a.3, a.4)));
+            feeders.sort_by(|a, b| {
+                (b.3, b.4)
+                    .cmp(&(a.3, a.4))
+                    .then_with(|| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)))
+            });
             for (f_pos, bi, mi, _, _) in feeders {
                 let bucket = &self.buckets[bi];
                 let mode = &bucket.modes[mi];
@@ -973,11 +1245,15 @@ impl SolverCtx<'_> {
                 else {
                     continue;
                 };
-                let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
-                let mut next_pool = pool;
-                for c in 0..6 {
-                    next_pool[c] += mode.gain[c];
-                }
+                let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(counts[bi])];
+                let Some(next_pool) = checked_add_pools(pool, mode.gain) else {
+                    continue;
+                };
+                let Some(next_snow) =
+                    checked_add_pools(snow_pool, mode.effective_snow_gain(bucket.snow))
+                else {
+                    continue;
+                };
                 counts[bi] -= 1;
                 steps.push(SolverStep {
                     source_id: sid,
@@ -989,6 +1265,7 @@ impl SolverCtx<'_> {
                     start_pos,
                     f_pos,
                     next_pool,
+                    next_snow,
                     counts,
                     steps,
                     next_score,
@@ -1009,12 +1286,13 @@ impl SolverCtx<'_> {
         start_pos: usize,
         min_feeder: usize,
         pool: Pool,
-        counts: &mut [u8],
+        snow_pool: Pool,
+        counts: &mut [u16],
         steps: &mut Vec<SolverStep>,
         score: PlanScore,
         life_paid: i64,
     ) {
-        self.visits += 1;
+        self.visits = self.visits.saturating_add(1);
         if self.visits > self.visit_limit {
             self.budget_exceeded = true;
             return;
@@ -1022,7 +1300,7 @@ impl SolverCtx<'_> {
         if self.should_prune(score) {
             return;
         }
-        if !self.optimistic_reachable(pool, counts) {
+        if !self.optimistic_reachable(pool, snow_pool, counts) {
             return;
         }
         let key = VisitKey {
@@ -1031,6 +1309,7 @@ impl SolverCtx<'_> {
             min_feeder,
             counts: counts.to_vec(),
             pool,
+            snow_pool: self.key_snow(snow_pool),
             life_loss: score.life_loss,
             life_paid,
         };
@@ -1044,7 +1323,7 @@ impl SolverCtx<'_> {
                 continue;
             }
             let bucket = &self.buckets[bi];
-            let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
+            let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(counts[bi])];
             for (mi, mode) in bucket.modes.iter().enumerate() {
                 let Some((fixed_p, generic_p)) = mode.price else {
                     continue;
@@ -1065,18 +1344,31 @@ impl SolverCtx<'_> {
                     any_priced_unpayable = true;
                     continue;
                 }
+                let snow_gain = mode.effective_snow_gain(bucket.snow);
                 for payment in payments {
-                    let mut next_pool = pool;
-                    for c in 0..6 {
-                        next_pool[c] = next_pool[c] - payment[c] + mode.gain[c];
-                    }
+                    let Some(next_pool) = apply_mode_to_pool(pool, payment, mode.gain) else {
+                        continue;
+                    };
+                    let next_snow: Pool = std::array::from_fn(|c| {
+                        snow_pool[c]
+                            .min(pool[c].saturating_sub(payment[c]))
+                            .saturating_add(snow_gain[c])
+                    });
                     counts[bi] -= 1;
                     steps.push(SolverStep {
                         source_id: sid,
                         mode_index: mi,
                         payment,
                     });
-                    self.visit_phase_a(pos, next_pool, counts, steps, next_score, next_life_paid);
+                    self.visit_phase_a(
+                        pos,
+                        next_pool,
+                        next_snow,
+                        counts,
+                        steps,
+                        next_score,
+                        next_life_paid,
+                    );
                     steps.pop();
                     counts[bi] += 1;
                     if self.budget_exceeded {
@@ -1088,7 +1380,11 @@ impl SolverCtx<'_> {
         // Multi-feeder retry: if a priced activation still cannot be paid (e.g., `{2}`
         // from empty pool needs two unpriced feeders), tap another feeder at or after
         // `min_feeder` (canonical nondecreasing order prevents duplicate permutations).
-        if any_priced_unpayable && !self.primary.satisfied_by(pool) {
+        if any_priced_unpayable
+            && !self
+                .primary
+                .satisfied_by_with_snow(pool, snow_pool, self.snow_required)
+        {
             for f_pos in min_feeder..self.unpriced_indices.len() {
                 let bi = self.unpriced_indices[f_pos];
                 if counts[bi] == 0 {
@@ -1106,11 +1402,15 @@ impl SolverCtx<'_> {
                     else {
                         continue;
                     };
-                    let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
-                    let mut next_pool = pool;
-                    for c in 0..6 {
-                        next_pool[c] += mode.gain[c];
-                    }
+                    let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(counts[bi])];
+                    let Some(next_pool) = checked_add_pools(pool, mode.gain) else {
+                        continue;
+                    };
+                    let Some(next_snow) =
+                        checked_add_pools(snow_pool, mode.effective_snow_gain(bucket.snow))
+                    else {
+                        continue;
+                    };
                     counts[bi] -= 1;
                     steps.push(SolverStep {
                         source_id: sid,
@@ -1121,6 +1421,7 @@ impl SolverCtx<'_> {
                         start_pos,
                         f_pos,
                         next_pool,
+                        next_snow,
                         counts,
                         steps,
                         next_score,
@@ -1167,9 +1468,13 @@ impl SolverCtx<'_> {
                 total_life_loss: next_life_loss,
                 followup_life_loss: 0,
                 life_loss: next_life_loss,
-                consumed_sources: score.consumed_sources + u16::from(mode.consumed),
-                activations: score.activations + 1,
-                conditional_uses: score.conditional_uses + u16::from(mode.conditional),
+                consumed_sources: score
+                    .consumed_sources
+                    .saturating_add(u16::from(mode.consumed)),
+                activations: score.activations.saturating_add(1),
+                conditional_uses: score
+                    .conditional_uses
+                    .saturating_add(u16::from(mode.conditional)),
                 color_waste: score.color_waste.saturating_add(waste),
                 flexibility_spent: score.flexibility_spent.saturating_add(flex),
             },
@@ -1179,16 +1484,18 @@ impl SolverCtx<'_> {
 
     /// Phase B: unpriced sources only, using symmetry collapsing (`0..=counts[bi]`)
     /// and flow feasibility pruning.
+    #[allow(clippy::too_many_arguments)]
     fn visit_phase_b(
         &mut self,
         u_pos: usize,
         pool: Pool,
-        counts: &mut [u8],
+        snow_pool: Pool,
+        counts: &mut [u16],
         steps: &mut Vec<SolverStep>,
         score: PlanScore,
         life_paid: i64,
     ) {
-        self.visits += 1;
+        self.visits = self.visits.saturating_add(1);
         if self.visits > self.visit_limit {
             self.budget_exceeded = true;
             return;
@@ -1196,14 +1503,17 @@ impl SolverCtx<'_> {
         if self.should_prune(score) {
             return;
         }
-        if self.primary.satisfied_by(pool) {
-            self.consider_solution(pool, counts, steps, score, life_paid);
+        if self
+            .primary
+            .satisfied_by_with_snow(pool, snow_pool, self.snow_required)
+        {
+            self.consider_solution(pool, snow_pool, counts, steps, score, life_paid);
             return;
         }
         if u_pos >= self.unpriced_indices.len() {
             return;
         }
-        if !self.optimistic_reachable(pool, counts) {
+        if !self.optimistic_reachable(pool, snow_pool, counts) {
             return;
         }
         let key = VisitKey {
@@ -1212,6 +1522,7 @@ impl SolverCtx<'_> {
             min_feeder: 0,
             counts: counts.to_vec(),
             pool,
+            snow_pool: self.key_snow(snow_pool),
             life_loss: score.life_loss,
             life_paid,
         };
@@ -1222,7 +1533,7 @@ impl SolverCtx<'_> {
         let bi = self.unpriced_indices[u_pos];
         let avail = counts[bi];
         if avail == 0 {
-            self.visit_phase_b(u_pos + 1, pool, counts, steps, score, life_paid);
+            self.visit_phase_b(u_pos + 1, pool, snow_pool, counts, steps, score, life_paid);
             return;
         }
 
@@ -1240,10 +1551,8 @@ impl SolverCtx<'_> {
                 (mi, m.life_loss, covers, w, f)
             })
             .collect();
-        mode_order.sort_by_key(|&(_, life, covers, w, f)| (life, !covers, f, w));
+        mode_order.sort_by_key(|&(mi, life, covers, w, f)| (life, !covers, f, w, mi));
 
-        // Option 1: use 0 from this bucket first (or after best modes? Trying best
-        // modes first finds optimal solutions quickly to tighten B&B pruning!).
         for (mi, _, _, _, _) in mode_order {
             let mode = &bucket.modes[mi];
             let Some((next_score, next_life_paid)) =
@@ -1251,11 +1560,15 @@ impl SolverCtx<'_> {
             else {
                 continue;
             };
-            let sid = bucket.source_ids[bucket.source_ids.len() - avail as usize];
-            let mut next_pool = pool;
-            for c in 0..6 {
-                next_pool[c] += mode.gain[c];
-            }
+            let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(avail)];
+            let Some(next_pool) = checked_add_pools(pool, mode.gain) else {
+                continue;
+            };
+            let Some(next_snow) =
+                checked_add_pools(snow_pool, mode.effective_snow_gain(bucket.snow))
+            else {
+                continue;
+            };
             counts[bi] -= 1;
             steps.push(SolverStep {
                 source_id: sid,
@@ -1264,7 +1577,15 @@ impl SolverCtx<'_> {
             });
             // Stay on same bucket if more identical sources remain (symmetry collapse:
             // advancing only when we stop picking from this bucket avoids permutations).
-            self.visit_phase_b(u_pos, next_pool, counts, steps, next_score, next_life_paid);
+            self.visit_phase_b(
+                u_pos,
+                next_pool,
+                next_snow,
+                counts,
+                steps,
+                next_score,
+                next_life_paid,
+            );
             steps.pop();
             counts[bi] += 1;
             if self.budget_exceeded {
@@ -1272,15 +1593,17 @@ impl SolverCtx<'_> {
             }
         }
         // Skip remaining sources in this bucket.
-        self.visit_phase_b(u_pos + 1, pool, counts, steps, score, life_paid);
+        self.visit_phase_b(u_pos + 1, pool, snow_pool, counts, steps, score, life_paid);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn solve_inner_report(
     pool: Pool,
+    initial_snow: Pool,
     sources: &[SolverSource],
     primary: SolverDemand,
+    snow_required: i64,
     followups: &[FollowupDemand],
     scarcity: [u32; 6],
     life_budget: Option<i64>,
@@ -1288,6 +1611,20 @@ fn solve_inner_report(
     visit_limit: usize,
     evaluate_followups: bool,
 ) -> SolverReport {
+    if !is_nonnegative_pool(pool)
+        || !is_nonnegative_pool(initial_snow)
+        || !is_nonnegative_pool(primary.fixed)
+        || !is_nonnegative_pool(primary.reserve)
+        || primary.generic < 0
+        || snow_required < 0
+    {
+        return SolverReport {
+            status: SolverStatus::Unpayable,
+            solution: None,
+            visits: 0,
+            budget_exceeded: false,
+        };
+    }
     let Some(required) = primary.required_with_reserve() else {
         return SolverReport {
             status: SolverStatus::Unpayable,
@@ -1317,12 +1654,18 @@ fn solve_inner_report(
             .min()
             .unwrap_or(0);
         let max_gain = b.max_net_gain;
-        (min_life, min_flex, -max_gain, b.class_id)
+        (
+            min_life,
+            min_flex,
+            std::cmp::Reverse(max_gain),
+            b.class_id,
+            b.source_ids.first().copied(),
+        )
     });
 
-    let mut counts: Vec<u8> = buckets
+    let mut counts: Vec<u16> = buckets
         .iter()
-        .map(|b| b.source_ids.len().min(u8::MAX as usize) as u8)
+        .map(|b| b.source_ids.len().min(u16::MAX as usize) as u16)
         .collect();
     let mut ctx = SolverCtx {
         buckets: &buckets,
@@ -1330,6 +1673,7 @@ fn solve_inner_report(
         unpriced_indices,
         primary,
         required,
+        snow_required,
         followups,
         scarcity,
         life_budget,
@@ -1344,9 +1688,25 @@ fn solve_inner_report(
     };
     let mut steps = Vec::new();
     if ctx.priced_indices.is_empty() {
-        ctx.visit_phase_b(0, pool, &mut counts, &mut steps, PlanScore::ZERO, 0);
+        ctx.visit_phase_b(
+            0,
+            pool,
+            initial_snow,
+            &mut counts,
+            &mut steps,
+            PlanScore::ZERO,
+            0,
+        );
     } else {
-        ctx.visit_phase_a(0, pool, &mut counts, &mut steps, PlanScore::ZERO, 0);
+        ctx.visit_phase_a(
+            0,
+            pool,
+            initial_snow,
+            &mut counts,
+            &mut steps,
+            PlanScore::ZERO,
+            0,
+        );
     }
     let truncated = ctx.budget_exceeded || ctx.followup_budget_exceeded.get();
     let status = match (&ctx.best, truncated) {
@@ -1363,6 +1723,354 @@ fn solve_inner_report(
     }
 }
 
+/// Expands hybrid, 2-brid, Phyrexian, hybrid-Phyrexian, snow, and colorless pips
+/// into deduplicated `(fixed, generic, snow) -> min_phyrexian_life` branches.
+fn expand_mana_pips(
+    base_fixed: Pool,
+    base_generic: i64,
+    base_snow: i64,
+    pips: &[ManaPip],
+) -> Result<Vec<(Pool, i64, i64, i64)>, SolverStatus> {
+    if !is_nonnegative_pool(base_fixed) || base_generic < 0 || base_snow < 0 {
+        return Err(SolverStatus::Unpayable);
+    }
+    let mut states: BTreeMap<(Pool, i64, i64), i64> = BTreeMap::new();
+    states.insert((base_fixed, base_generic, base_snow), 0);
+
+    let record = |map: &mut BTreeMap<(Pool, i64, i64), i64>,
+                  key: (Pool, i64, i64),
+                  life: i64|
+     -> Result<(), SolverStatus> {
+        let entry = map.entry(key).or_insert(life);
+        if life < *entry {
+            *entry = life;
+        }
+        if map.len() > MAX_COST_BRANCHES {
+            return Err(SolverStatus::BudgetExceeded);
+        }
+        Ok(())
+    };
+
+    for &pip in pips {
+        if !pip.validate() {
+            return Err(SolverStatus::Unpayable);
+        }
+        let mut next: BTreeMap<(Pool, i64, i64), i64> = BTreeMap::new();
+        for (&(fixed, generic, snow), &life) in &states {
+            let add_color = |c: u8| -> Result<Pool, SolverStatus> {
+                let mut f = fixed;
+                let idx = usize::from(c);
+                f[idx] = f[idx].checked_add(1).ok_or(SolverStatus::Unpayable)?;
+                Ok(f)
+            };
+            match pip {
+                ManaPip::Color(c) => {
+                    record(&mut next, (add_color(c)?, generic, snow), life)?;
+                }
+                ManaPip::Colorless => {
+                    record(&mut next, (add_color(5)?, generic, snow), life)?;
+                }
+                ManaPip::Snow => {
+                    let s = snow.checked_add(1).ok_or(SolverStatus::Unpayable)?;
+                    record(&mut next, (fixed, generic, s), life)?;
+                }
+                ManaPip::Hybrid(a, b) => {
+                    record(&mut next, (add_color(a)?, generic, snow), life)?;
+                    record(&mut next, (add_color(b)?, generic, snow), life)?;
+                }
+                ManaPip::Twobrid(c) => {
+                    record(&mut next, (add_color(c)?, generic, snow), life)?;
+                    let g = generic.checked_add(2).ok_or(SolverStatus::Unpayable)?;
+                    record(&mut next, (fixed, g, snow), life)?;
+                }
+                ManaPip::Phyrexian(c) => {
+                    record(&mut next, (add_color(c)?, generic, snow), life)?;
+                    let l = life.checked_add(2).ok_or(SolverStatus::Unpayable)?;
+                    record(&mut next, (fixed, generic, snow), l)?;
+                }
+                ManaPip::HybridPhyrexian(a, b) => {
+                    record(&mut next, (add_color(a)?, generic, snow), life)?;
+                    record(&mut next, (add_color(b)?, generic, snow), life)?;
+                    let l = life.checked_add(2).ok_or(SolverStatus::Unpayable)?;
+                    record(&mut next, (fixed, generic, snow), l)?;
+                }
+            }
+        }
+        states = next;
+    }
+
+    let mut branches: Vec<(Pool, i64, i64, i64)> = states
+        .into_iter()
+        .map(|((fixed, generic, snow), life)| (fixed, generic, snow, life))
+        .collect();
+    branches.sort_by_key(|&(fixed, generic, snow, life)| {
+        (life, pool_sum_i128(fixed), generic, snow, fixed)
+    });
+    Ok(branches)
+}
+
+/// Enumerates canonical residual `(fixed, generic)` states reachable with
+/// Convoke (CR 702.51), Delve (CR 702.66), and Improvise (CR 702.126).
+/// Never reduces `{C}` (`fixed[5]`) or `{S}` (`snow`).
+fn expand_cost_assists(
+    base_fixed: Pool,
+    base_generic: i64,
+    assists: &[CostAssistSource],
+    allow_convoke: bool,
+    allow_delve: bool,
+    allow_improvise: bool,
+) -> (Vec<((Pool, i64), (u32, Vec<CostAssistStep>))>, bool) {
+    let mut eligible: Vec<&CostAssistSource> = assists
+        .iter()
+        .filter(|a| match a.kind {
+            CostAssistKind::Convoke => allow_convoke,
+            CostAssistKind::Delve => allow_delve,
+            CostAssistKind::Improvise => allow_improvise,
+        })
+        .collect();
+    eligible.sort_by_key(|a| (a.penalty, a.kind, a.id));
+
+    let mut frontier: BTreeMap<(Pool, i64), (u32, Vec<CostAssistStep>)> = BTreeMap::new();
+    frontier.insert((base_fixed, base_generic), (0, Vec::new()));
+    let mut truncated = false;
+
+    for assist in eligible {
+        if frontier
+            .keys()
+            .all(|&(f, g)| g == 0 && (0..5).all(|c| f[c] == 0))
+        {
+            break;
+        }
+        let mut next = frontier.clone();
+        let mut try_insert = |key: (Pool, i64), penalty: u32, steps: Vec<CostAssistStep>| {
+            let better = match next.get(&key) {
+                None => true,
+                Some((old_pen, old_steps)) => {
+                    (penalty, steps.len(), &steps) < (*old_pen, old_steps.len(), old_steps)
+                }
+            };
+            if better {
+                next.insert(key, (penalty, steps));
+            }
+            if next.len() > MAX_ASSIST_BRANCHES {
+                truncated = true;
+                false
+            } else {
+                true
+            }
+        };
+        'outer: for (&(fixed, generic), (pen, steps)) in &frontier {
+            let new_pen = pen.saturating_add(assist.penalty);
+            if generic > 0 {
+                let mut new_steps = steps.clone();
+                new_steps.push(CostAssistStep {
+                    source_id: assist.id,
+                    kind: assist.kind,
+                    paid_color: None,
+                });
+                if !try_insert((fixed, generic - 1), new_pen, new_steps) {
+                    break 'outer;
+                }
+            }
+            if assist.kind == CostAssistKind::Convoke {
+                for c in 0..5u8 {
+                    let ci = usize::from(c);
+                    if (assist.color_mask & (1 << c)) != 0 && fixed[ci] > 0 {
+                        let mut new_fixed = fixed;
+                        new_fixed[ci] -= 1;
+                        let mut new_steps = steps.clone();
+                        new_steps.push(CostAssistStep {
+                            source_id: assist.id,
+                            kind: assist.kind,
+                            paid_color: Some(c),
+                        });
+                        if !try_insert((new_fixed, generic), new_pen, new_steps) {
+                            break 'outer;
+                        }
+                    }
+                }
+            }
+        }
+        frontier = next;
+        if truncated {
+            break;
+        }
+    }
+    (frontier.into_iter().collect(), truncated)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn solve_snow_mana_plan_with_visit_limit(
+    pool: Pool,
+    initial_snow: Pool,
+    sources: &[SolverSource],
+    primary: SolverDemand,
+    snow_required: i64,
+    followups: &[FollowupDemand],
+    scarcity: [u32; 6],
+    life_budget: Option<i64>,
+    max_life_loss: Option<i64>,
+    visit_limit: usize,
+) -> SolverReport {
+    solve_inner_report(
+        pool,
+        initial_snow,
+        sources,
+        primary,
+        snow_required,
+        followups,
+        scarcity,
+        life_budget,
+        max_life_loss,
+        visit_limit,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn solve_complex_mana_plan_with_visit_limit(
+    pool: Pool,
+    initial_snow: Pool,
+    sources: &[SolverSource],
+    cost: &ComplexManaCost,
+    assists: &[CostAssistSource],
+    followups: &[FollowupDemand],
+    scarcity: [u32; 6],
+    life_budget: Option<i64>,
+    max_life_loss: Option<i64>,
+    visit_limit: usize,
+) -> ComplexManaReport {
+    if !is_nonnegative_pool(pool)
+        || !is_nonnegative_pool(initial_snow)
+        || !is_nonnegative_pool(cost.reserve)
+    {
+        return ComplexManaReport {
+            status: SolverStatus::Unpayable,
+            solution: None,
+            visits: 0,
+            branches_explored: 0,
+            budget_exceeded: false,
+        };
+    }
+    let branches = match expand_mana_pips(cost.fixed, cost.generic, cost.snow, &cost.pips) {
+        Ok(b) => b,
+        Err(status) => {
+            return ComplexManaReport {
+                status,
+                solution: None,
+                visits: 0,
+                branches_explored: 0,
+                budget_exceeded: status == SolverStatus::BudgetExceeded,
+            };
+        }
+    };
+
+    let mut remaining_visits = visit_limit;
+    let mut total_visits = 0usize;
+    let mut branches_explored = 0usize;
+    let mut any_truncated = false;
+    let mut best: Option<ComplexManaSolution> = None;
+
+    'branches: for (branch_fixed, branch_generic, branch_snow, phyrexian_life) in branches {
+        let rem_life_budget = match life_budget {
+            Some(b) if b < phyrexian_life => continue,
+            Some(b) => Some(b - phyrexian_life),
+            None => None,
+        };
+        let rem_max_life_loss = match max_life_loss {
+            Some(b) if b < phyrexian_life => continue,
+            Some(b) => Some(b - phyrexian_life),
+            None => None,
+        };
+        if remaining_visits == 0 {
+            any_truncated = true;
+            break 'branches;
+        }
+        let (assist_states, assist_truncated) = expand_cost_assists(
+            branch_fixed,
+            branch_generic,
+            assists,
+            cost.allow_convoke,
+            cost.allow_delve,
+            cost.allow_improvise,
+        );
+        if assist_truncated {
+            any_truncated = true;
+        }
+        for ((res_fixed, res_generic), (assist_penalty, assist_steps)) in assist_states {
+            if remaining_visits == 0 {
+                any_truncated = true;
+                break 'branches;
+            }
+            let report = solve_inner_report(
+                pool,
+                initial_snow,
+                sources,
+                SolverDemand {
+                    fixed: res_fixed,
+                    generic: res_generic,
+                    reserve: cost.reserve,
+                },
+                branch_snow,
+                followups,
+                scarcity,
+                rem_life_budget,
+                rem_max_life_loss,
+                remaining_visits,
+                true,
+            );
+            branches_explored = branches_explored.saturating_add(1);
+            total_visits = total_visits.saturating_add(report.visits);
+            remaining_visits = remaining_visits.saturating_sub(report.visits);
+            if report.budget_exceeded {
+                any_truncated = true;
+            }
+            if let Some(mut sol) = report.solution {
+                sol.score.life_loss = sol.score.life_loss.saturating_add(phyrexian_life);
+                sol.score.total_life_loss = sol.score.total_life_loss.saturating_add(phyrexian_life);
+                let is_better = match &best {
+                    None => true,
+                    Some(prev) => {
+                        (
+                            sol.score,
+                            assist_penalty,
+                            assist_steps.len(),
+                            &assist_steps,
+                        ) < (
+                            prev.solver.score,
+                            prev.assist_penalty,
+                            prev.assists.len(),
+                            &prev.assists,
+                        )
+                    }
+                };
+                if is_better {
+                    best = Some(ComplexManaSolution {
+                        solver: sol,
+                        assists: assist_steps,
+                        phyrexian_life,
+                        assist_penalty,
+                    });
+                }
+            }
+        }
+    }
+
+    let status = match (&best, any_truncated) {
+        (Some(_), false) => SolverStatus::Optimal,
+        (Some(_), true) => SolverStatus::BoundedIncumbent,
+        (None, true) => SolverStatus::BudgetExceeded,
+        (None, false) => SolverStatus::Unpayable,
+    };
+    ComplexManaReport {
+        status,
+        solution: best,
+        visits: total_visits,
+        branches_explored,
+        budget_exceeded: any_truncated,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn solve_mana_plan_with_visit_limit(
     pool: Pool,
@@ -1376,8 +2084,10 @@ pub fn solve_mana_plan_with_visit_limit(
 ) -> SolverReport {
     solve_inner_report(
         pool,
+        [0; 6],
         sources,
         primary,
+        0,
         followups,
         scarcity,
         life_budget,
@@ -2134,5 +2844,275 @@ mod tests {
         assert_eq!(unpayable_cap.status, SolverStatus::BudgetExceeded);
         assert!(!unpayable_cap.has_incumbent());
         assert_eq!(unpayable_cap.into_outcome(), SolverOutcome::BudgetExceeded);
+    }
+
+    #[test]
+    fn mana_pip_parses_hybrid_twobrid_phyrexian_snow_and_colorless() {
+        assert_eq!(ManaPip::parse("{W/U}"), Some(ManaPip::Hybrid(0, 1)));
+        assert_eq!(ManaPip::parse("{2/W}"), Some(ManaPip::Twobrid(0)));
+        assert_eq!(ManaPip::parse("{U/P}"), Some(ManaPip::Phyrexian(1)));
+        assert_eq!(
+            ManaPip::parse("{W/U/P}"),
+            Some(ManaPip::HybridPhyrexian(0, 1))
+        );
+        assert_eq!(ManaPip::parse("{S}"), Some(ManaPip::Snow));
+        assert_eq!(ManaPip::parse("{C}"), Some(ManaPip::Colorless));
+        assert_eq!(ManaPip::parse("g"), Some(ManaPip::Color(4)));
+        assert_eq!(ManaPip::parse("{W/W}"), None);
+        assert_eq!(ManaPip::parse("{C/P}"), None);
+        assert_eq!(ManaPip::parse("{2/C}"), None);
+    }
+
+    #[test]
+    fn complex_solver_handles_hybrid_twobrid_phyrexian_snow_and_colorless() {
+        // Hybrid {W/U} paid by a single Island.
+        let hybrid_cost = ComplexManaCost {
+            pips: vec![ManaPip::Hybrid(0, 1)],
+            ..ComplexManaCost::default()
+        };
+        let hybrid_rep = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[basic_land(0, 1, 1)],
+            &hybrid_cost,
+            &[],
+            &[],
+            [2; 6],
+            None,
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(hybrid_rep.status, SolverStatus::Optimal);
+        assert_eq!(hybrid_rep.solution.unwrap().phyrexian_life, 0);
+
+        // 2-brid {2/W} with 1 Plains beats 2 generic (fewer activations).
+        let twobrid_cost = ComplexManaCost {
+            pips: vec![ManaPip::Twobrid(0)],
+            ..ComplexManaCost::default()
+        };
+        let twobrid_rep = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[basic_land(0, 1, 0), basic_land(1, 2, 5), basic_land(2, 2, 5)],
+            &twobrid_cost,
+            &[],
+            &[],
+            [2; 6],
+            None,
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(twobrid_rep.status, SolverStatus::Optimal);
+        let twobrid_sol = twobrid_rep.solution.unwrap();
+        assert_eq!(twobrid_sol.solver.steps.len(), 1);
+        assert_eq!(twobrid_sol.solver.steps[0].source_id, 0);
+
+        // Phyrexian {U/P} pays 2 life when no Island exists, fails when life_budget=1.
+        let phy_cost = ComplexManaCost {
+            pips: vec![ManaPip::Phyrexian(1)],
+            ..ComplexManaCost::default()
+        };
+        let phy_ok = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[],
+            &phy_cost,
+            &[],
+            &[],
+            [2; 6],
+            Some(2),
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(phy_ok.status, SolverStatus::Optimal);
+        let phy_sol = phy_ok.solution.unwrap();
+        assert_eq!(phy_sol.phyrexian_life, 2);
+        assert_eq!(phy_sol.solver.score.life_loss, 2);
+        assert_eq!(phy_sol.solver.score.total_life_loss, 2);
+
+        let phy_short = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[],
+            &phy_cost,
+            &[],
+            &[],
+            [2; 6],
+            Some(1),
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(phy_short.status, SolverStatus::Unpayable);
+
+        // Hybrid Phyrexian {W/U/P} prefers paying {W} (0 life) over 2 life.
+        let hphy_cost = ComplexManaCost {
+            pips: vec![ManaPip::HybridPhyrexian(0, 1)],
+            ..ComplexManaCost::default()
+        };
+        let hphy_rep = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[basic_land(0, 1, 0)],
+            &hphy_cost,
+            &[],
+            &[],
+            [2; 6],
+            Some(10),
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(hphy_rep.status, SolverStatus::Optimal);
+        assert_eq!(hphy_rep.solution.unwrap().phyrexian_life, 0);
+
+        // Snow {U}{S} needs a snow mana beyond the fixed {U} requirement.
+        let mut snow_island = basic_land(0, 10, 1);
+        snow_island.snow = true;
+        let regular_island = basic_land(1, 1, 1);
+        let snow_cost = ComplexManaCost {
+            fixed: [0, 1, 0, 0, 0, 0],
+            pips: vec![ManaPip::Snow],
+            ..ComplexManaCost::default()
+        };
+        let snow_ok = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[snow_island.clone(), regular_island],
+            &snow_cost,
+            &[],
+            &[],
+            [2; 6],
+            None,
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(snow_ok.status, SolverStatus::Optimal);
+        let snow_fail = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[snow_island],
+            &snow_cost,
+            &[],
+            &[],
+            [2; 6],
+            None,
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(snow_fail.status, SolverStatus::Unpayable);
+
+        // Explicit {C} cannot be paid by generic colored mana.
+        let cl_cost = ComplexManaCost {
+            pips: vec![ManaPip::Colorless],
+            ..ComplexManaCost::default()
+        };
+        let cl_fail = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[basic_land(0, 1, 0)],
+            &cl_cost,
+            &[],
+            &[],
+            [2; 6],
+            None,
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(cl_fail.status, SolverStatus::Unpayable);
+    }
+
+    #[test]
+    fn complex_solver_supports_convoke_delve_improvise_and_blocks_c_or_snow() {
+        let assists = vec![
+            CostAssistSource {
+                id: 10,
+                kind: CostAssistKind::Convoke,
+                color_mask: 1 << 4, // Green creature
+                penalty: 1,
+            },
+            CostAssistSource {
+                id: 11,
+                kind: CostAssistKind::Delve,
+                color_mask: 0,
+                penalty: 0,
+            },
+            CostAssistSource {
+                id: 12,
+                kind: CostAssistKind::Improvise,
+                color_mask: 0,
+                penalty: 2,
+            },
+        ];
+        // {2}{G} paid entirely with Convoke(G) + Delve(1) + Improvise(1).
+        let cost = ComplexManaCost {
+            fixed: [0, 0, 0, 0, 1, 0],
+            generic: 2,
+            allow_convoke: true,
+            allow_delve: true,
+            allow_improvise: true,
+            ..ComplexManaCost::default()
+        };
+        let rep = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[],
+            &cost,
+            &assists,
+            &[],
+            [2; 6],
+            None,
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(rep.status, SolverStatus::Optimal);
+        let sol = rep.solution.unwrap();
+        assert_eq!(sol.assists.len(), 3);
+        assert!(sol.solver.steps.is_empty());
+
+        // Delve/Improvise/Convoke must NEVER pay {C} or {S}.
+        let c_s_cost = ComplexManaCost {
+            pips: vec![ManaPip::Colorless, ManaPip::Snow],
+            allow_convoke: true,
+            allow_delve: true,
+            allow_improvise: true,
+            ..ComplexManaCost::default()
+        };
+        let blocked = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[],
+            &c_s_cost,
+            &assists,
+            &[],
+            [2; 6],
+            None,
+            None,
+            VISIT_LIMIT,
+        );
+        assert_eq!(blocked.status, SolverStatus::Unpayable);
+    }
+
+    #[test]
+    fn complex_solver_preserves_bounded_incumbent_when_later_branch_truncates() {
+        // Branch 1 ({W}) succeeds quickly; Branch 2 ({U}) cannot finish inside a tiny cap.
+        let cost = ComplexManaCost {
+            pips: vec![ManaPip::Hybrid(0, 1)],
+            ..ComplexManaCost::default()
+        };
+        let rep = solve_complex_mana_plan_with_visit_limit(
+            [0; 6],
+            [0; 6],
+            &[painland(0, 1, 0, 1), basic_land(1, 2, 0)],
+            &cost,
+            &[],
+            &[],
+            [2; 6],
+            None,
+            None,
+            4,
+        );
+        assert_eq!(rep.status, SolverStatus::BoundedIncumbent);
+        assert!(rep.budget_exceeded);
+        assert!(rep.has_incumbent());
+        assert!(!rep.is_optimal());
     }
 }

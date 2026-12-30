@@ -1,13 +1,91 @@
-//! Typed game designations stored by the canonical State owner.
+//! Typed game designations (monarch, day/night CR 730) and double-faced
+//! permanent transformation helpers delegating to `State`'s canonical
+//! `FaceState` APIs (CR 701.27 / CR 712.14 / CR 712.18).
 
-use crate::game::state::{SeatId, State, StateError};
+use std::collections::BTreeMap;
+
+use super::{EffectProgress, bindings, completed, effect_error, invalid_state};
+use crate::game::artifacts::{CardId, CardType, Catalog};
+use crate::game::events::EventId;
+use crate::game::scheduler::StackEntry;
+pub(crate) use crate::game::state::FaceState;
+use crate::game::state::{ObjectKind, ObjectRef, SeatId, State, StateError, Zone};
+use crate::game::wire::{Error, ErrorCode, Target};
 use serde::{Deserialize, Serialize};
+
+/// CR 730: Global day/night game designation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DayNightDesignation {
+    Day,
+    Night,
+}
+
+impl DayNightDesignation {
+    pub(crate) const fn flip(self) -> Self {
+        match self {
+            Self::Day => Self::Night,
+            Self::Night => Self::Day,
+        }
+    }
+
+    pub(crate) const fn is_day(self) -> bool {
+        matches!(self, Self::Day)
+    }
+
+    pub(crate) const fn is_night(self) -> bool {
+        matches!(self, Self::Night)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct DayNightChange {
+    previous: Option<DayNightDesignation>,
+    current: DayNightDesignation,
+}
+
+impl DayNightChange {
+    pub(crate) fn new(
+        previous: Option<DayNightDesignation>,
+        current: DayNightDesignation,
+    ) -> Self {
+        Self { previous, current }
+    }
+
+    pub(crate) fn previous(self) -> Option<DayNightDesignation> {
+        self.previous
+    }
+
+    pub(crate) fn current(self) -> DayNightDesignation {
+        self.current
+    }
+}
+
+/// CR 730.2a / 730.2b: Derive the day/night transition triggered at the
+/// beginning of a turn from the number of spells cast by the previous turn's
+/// active player.
+pub(crate) fn compute_day_night_transition(
+    current: Option<DayNightDesignation>,
+    previous_active_spells_cast: u32,
+) -> Option<DayNightChange> {
+    match current {
+        Some(DayNightDesignation::Day) if previous_active_spells_cast == 0 => {
+            Some(DayNightChange::new(current, DayNightDesignation::Night))
+        }
+        Some(DayNightDesignation::Night) if previous_active_spells_cast >= 2 => {
+            Some(DayNightChange::new(current, DayNightDesignation::Day))
+        }
+        _ => None,
+    }
+}
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DesignationState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     monarch: Option<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    day_night: Option<DayNightDesignation>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,6 +95,10 @@ pub(crate) struct DesignationChange {
 }
 
 impl DesignationChange {
+    pub(crate) fn new(previous: Option<SeatId>, current: Option<SeatId>) -> Self {
+        Self { previous, current }
+    }
+
     pub(crate) fn previous(self) -> Option<SeatId> {
         self.previous
     }
@@ -31,6 +113,18 @@ impl DesignationState {
         self.monarch
     }
 
+    pub(crate) fn day_night(&self) -> Option<DayNightDesignation> {
+        self.day_night
+    }
+
+    pub(crate) fn is_day(&self) -> bool {
+        self.day_night.is_some_and(DayNightDesignation::is_day)
+    }
+
+    pub(crate) fn is_night(&self) -> bool {
+        self.day_night.is_some_and(DayNightDesignation::is_night)
+    }
+
     pub(crate) fn apply(&mut self, change: DesignationChange) -> Result<(), StateError> {
         if self.monarch != change.previous() || change.previous() == change.current() {
             return Err(StateError::InvalidMutation(
@@ -38,6 +132,31 @@ impl DesignationState {
             ));
         }
         self.monarch = change.current();
+        Ok(())
+    }
+
+    pub(crate) fn apply_monarch(
+        &mut self,
+        state: &State,
+        change: DesignationChange,
+    ) -> Result<(), StateError> {
+        if let Some(seat) = change.current()
+            && !state.player(seat)?.in_game
+        {
+            return Err(StateError::InvalidMutation(
+                "new monarch seat is out of the game",
+            ));
+        }
+        self.apply(change)
+    }
+
+    pub(crate) fn apply_day_night(&mut self, change: DayNightChange) -> Result<(), StateError> {
+        if self.day_night != change.previous() || change.previous() == Some(change.current()) {
+            return Err(StateError::InvalidMutation(
+                "day/night designation changed before commit",
+            ));
+        }
+        self.day_night = Some(change.current());
         Ok(())
     }
 
@@ -50,5 +169,505 @@ impl DesignationState {
             }
         }
         Ok(())
+    }
+}
+
+/// Optional double-faced metadata anchored to an exact permanent `ObjectRef`
+/// for daybound/nightbound syncing and back-face definition lookup.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TransformFaceState {
+    pub(crate) object: ObjectRef,
+    pub(crate) active_face: FaceState,
+    pub(crate) front_definition: CardId,
+    pub(crate) back_definition: CardId,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) daybound: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) nightbound: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last_transform_event: Option<EventId>,
+}
+
+impl TransformFaceState {
+    pub(crate) fn current_definition(&self) -> &CardId {
+        self.definition_for(self.active_face)
+    }
+
+    pub(crate) fn definition_for(&self, face: FaceState) -> &CardId {
+        match face {
+            FaceState::Front => &self.front_definition,
+            FaceState::Back => &self.back_definition,
+        }
+    }
+
+    pub(crate) fn validate(&self, catalog: &Catalog) -> Result<(), Error> {
+        if self.front_definition.is_empty()
+            || self.back_definition.is_empty()
+            || self.front_definition == self.back_definition
+        {
+            return Err(invalid_state(
+                "double-faced state requires distinct non-empty front and back definitions",
+            ));
+        }
+        if catalog.card(&self.front_definition).is_none()
+            || catalog.card(&self.back_definition).is_none()
+        {
+            return Err(invalid_state(
+                "double-faced state references an unloaded card definition",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Registry of transforming double-faced permanents tracked for daybound/nightbound
+/// transitions and optional back-face definition linkage.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TransformTracker {
+    entries: BTreeMap<ObjectRef, TransformFaceState>,
+}
+
+impl TransformTracker {
+    pub(crate) fn register(
+        &mut self,
+        state: &State,
+        catalog: &Catalog,
+        entry: TransformFaceState,
+    ) -> Result<(), Error> {
+        entry.validate(catalog)?;
+        let card = state.object(entry.object)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(invalid_state(
+                "double-faced tracking requires a live battlefield permanent",
+            ));
+        }
+        if card.kind == ObjectKind::Copy {
+            return Err(invalid_state(
+                "non-token copies cannot be tracked as transforming double-faced permanents",
+            ));
+        }
+        if state.face_state(entry.object) != Some(entry.active_face) {
+            return Err(invalid_state(
+                "double-faced tracking disagrees with State face_state",
+            ));
+        }
+        self.entries.insert(entry.object, entry);
+        Ok(())
+    }
+
+    pub(crate) fn get(&self, object: ObjectRef) -> Option<&TransformFaceState> {
+        self.entries.get(&object)
+    }
+
+    pub(crate) fn get_mut(&mut self, object: ObjectRef) -> Option<&mut TransformFaceState> {
+        self.entries.get_mut(&object)
+    }
+
+    pub(crate) fn forget_departed(&mut self, state: &State) {
+        self.entries.retain(|&object, _| {
+            state
+                .object(object)
+                .is_ok_and(|card| card.zone == Zone::Battlefield)
+        });
+    }
+
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &TransformFaceState> {
+        self.entries.values()
+    }
+}
+
+/// Result of a CR 701.27 / CR 712.18 in-place transformation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct TransformOutcome {
+    pub(crate) object: ObjectRef,
+    pub(crate) from_face: FaceState,
+    pub(crate) to_face: FaceState,
+    pub(crate) transformed_timestamp: Option<u64>,
+    pub(crate) from_definition: CardId,
+    pub(crate) to_definition: CardId,
+    pub(crate) identity_preserved: bool,
+}
+
+/// CR 712.18: Transforming a permanent never creates a new object or incarnation.
+pub(crate) fn validate_transform_identity(before: ObjectRef, after: ObjectRef) -> Result<(), Error> {
+    if before != after {
+        return Err(invalid_state(
+            "transform must preserve exact permanent ObjectRef identity (CR 712.18)",
+        ));
+    }
+    Ok(())
+}
+
+/// Resolve the subject of `Operation::Transform { target }`.
+/// Returns `Ok(None)` if the targeted or source permanent left the battlefield
+/// or phased out before resolution.
+pub(crate) fn resolve_transform_target(
+    state: &State,
+    entry: &StackEntry,
+    target_slot: Option<u8>,
+) -> Result<Option<ObjectRef>, Error> {
+    match target_slot {
+        None => Ok(bindings::live_battlefield_source(state, entry)),
+        Some(slot) => {
+            let Some(Target::Object { object }) =
+                bindings::current_bound_target(state, entry, usize::from(slot))?
+            else {
+                return Ok(None);
+            };
+            let live = state
+                .object(object)
+                .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out);
+            Ok(live.then_some(object))
+        }
+    }
+}
+
+/// Validate whether `object` can legally transform right now.
+/// Face-down permanents (CR 712.16) and non-token copies (`ObjectKind::Copy`)
+/// cannot transform.
+pub(crate) fn can_transform_object(
+    state: &State,
+    catalog: &Catalog,
+    object: ObjectRef,
+    back_definition: Option<&CardId>,
+) -> Result<bool, Error> {
+    let Ok(card) = state.object(object) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+        return Ok(false);
+    }
+    match card.kind {
+        ObjectKind::Copy => return Ok(false),
+        ObjectKind::Card | ObjectKind::Token => {}
+    }
+    if catalog.card(&card.definition).is_none() {
+        return Err(invalid_state(
+            "transform subject lacks its loaded card definition",
+        ));
+    }
+    let Some(target_def_id) = back_definition else {
+        return Ok(true);
+    };
+    if target_def_id == &card.definition {
+        return Ok(false);
+    }
+    let Some(target_def) = catalog.card(target_def_id) else {
+        return Err(invalid_state(
+            "transform target face lacks its loaded card definition",
+        ));
+    };
+    let kind_matches = match card.kind {
+        ObjectKind::Card => !target_def.token,
+        ObjectKind::Token => target_def.token,
+        ObjectKind::Copy => false,
+    };
+    if !kind_matches {
+        return Ok(false);
+    }
+    if card.commander.is_some()
+        && (!target_def.legendary
+            || !target_def.source.commander_legal
+            || !target_def.has_type(CardType::Creature))
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// Direct `State::transform_object` / `State::transform_object_if_untransformed_since`
+/// execution helper for `Operation::Transform { target }`.
+///
+/// When `ability_timestamp` is `Some(stamp)`, enforces CR 701.27f so a permanent
+/// that has already transformed at or after `stamp` is left untouched (`Skipped`).
+pub(crate) fn execute_transform_operation(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target_slot: Option<u8>,
+    ability_timestamp: Option<u64>,
+) -> Result<EffectProgress, Error> {
+    let Some(object) = resolve_transform_target(state, entry, target_slot)? else {
+        return Ok(completed(false));
+    };
+    if let Ok(card) = state.object(object)
+        && (card.face_down || card.kind == ObjectKind::Copy)
+    {
+        return Ok(completed(false));
+    }
+    let before = state
+        .object(object)
+        .map_err(|error| effect_error(entry, error))?
+        .reference();
+    let changed = match ability_timestamp {
+        Some(stamp) => state
+            .transform_object_if_untransformed_since(catalog, object, stamp)
+            .map_err(|error| effect_error(entry, error))?
+            .is_some(),
+        None => {
+            let _ = state
+                .transform_object(catalog, object)
+                .map_err(|error| effect_error(entry, error))?;
+            true
+        }
+    };
+    let after = state
+        .object(before)
+        .map_err(|error| effect_error(entry, error))?
+        .reference();
+    validate_transform_identity(before, after)?;
+    Ok(completed(changed))
+}
+
+/// CR 712.14a: Place a fresh battlefield arrival directly onto its transformed
+/// (`Back`) face via `State::install_transformed_entry`.
+#[allow(dead_code)]
+pub(crate) fn install_transformed_entry(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    occurrence: ObjectRef,
+) -> Result<(), Error> {
+    state
+        .install_transformed_entry(catalog, occurrence)
+        .map_err(|error| effect_error(entry, error))
+}
+
+/// Transform a tracked permanent via `State::transform_object` and keep its
+/// `TransformFaceState` record synchronized without changing `ObjectRef`
+/// (CR 701.27 / CR 712.18).
+pub(crate) fn transform_permanent_in_place(
+    state: &mut State,
+    catalog: &Catalog,
+    object: ObjectRef,
+    expected_target_face: FaceState,
+    face_state: &mut TransformFaceState,
+) -> Result<TransformOutcome, Error> {
+    if face_state.object != object {
+        return Err(invalid_state(
+            "transform state record does not match the target permanent",
+        ));
+    }
+    face_state.validate(catalog)?;
+    if face_state.active_face == expected_target_face {
+        return Err(invalid_state(
+            "permanent is already on the requested transform face",
+        ));
+    }
+    let (before, from_definition, from_face) = {
+        let card = state.object(object)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(invalid_state(
+                "transform requires a live phased-in battlefield permanent",
+            ));
+        }
+        if card.face_down || card.kind == ObjectKind::Copy {
+            return Err(invalid_state(
+                "face-down permanents and non-token copies cannot transform",
+            ));
+        }
+        let current = state.face_state(object).ok_or_else(|| {
+            invalid_state("transform permanent lacks an observable face state")
+        })?;
+        if current != face_state.active_face {
+            return Err(invalid_state(
+                "transform tracker disagrees with State face_state",
+            ));
+        }
+        (card.reference(), card.definition.clone(), current)
+    };
+    let to_face = state.transform_object(catalog, object)?;
+    if to_face != expected_target_face {
+        return Err(invalid_state(
+            "State::transform_object produced an unexpected face",
+        ));
+    }
+    let to_definition = face_state.definition_for(to_face).clone();
+    face_state.active_face = to_face;
+    let after = state.object(before)?.reference();
+    validate_transform_identity(before, after)?;
+    let transformed_timestamp = state.transformed_timestamp(after);
+    Ok(TransformOutcome {
+        object: after,
+        from_face,
+        to_face,
+        transformed_timestamp,
+        from_definition,
+        to_definition,
+        identity_preserved: true,
+    })
+}
+
+/// Tracker-aware variant of `execute_transform_operation` that also updates
+/// `TransformFaceState` metadata (including `last_transform_event`).
+#[allow(dead_code)]
+pub(crate) fn execute_transform_with_tracker(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target_slot: Option<u8>,
+    back_definition: Option<&CardId>,
+    tracker: &mut TransformTracker,
+) -> Result<EffectProgress, Error> {
+    let Some(object) = resolve_transform_target(state, entry, target_slot)? else {
+        return Ok(completed(false));
+    };
+    if let Ok(card) = state.object(object)
+        && (card.face_down || card.kind == ObjectKind::Copy)
+    {
+        return Ok(completed(false));
+    }
+    if let Some(face_state) = tracker.get_mut(object) {
+        let next_face = face_state.active_face.toggled();
+        let _outcome = transform_permanent_in_place(state, catalog, object, next_face, face_state)
+            .map_err(|error| effect_error(entry, error))?;
+        face_state.last_transform_event = super::cause(entry);
+        return Ok(completed(true));
+    }
+    if let Some(back_def) = back_definition {
+        let current_face = state
+            .face_state(object)
+            .ok_or_else(|| invalid_state("transform target lacks an observable face state"))?;
+        let front_def = state
+            .object(object)
+            .map_err(|error| effect_error(entry, error))?
+            .definition
+            .clone();
+        let mut face_state = TransformFaceState {
+            object,
+            active_face: current_face,
+            front_definition: front_def,
+            back_definition: back_def.clone(),
+            daybound: false,
+            nightbound: false,
+            last_transform_event: None,
+        };
+        let next_face = current_face.toggled();
+        transform_permanent_in_place(state, catalog, object, next_face, &mut face_state)
+            .map_err(|error| effect_error(entry, error))?;
+        face_state.last_transform_event = super::cause(entry);
+        tracker.register(state, catalog, face_state)?;
+        return Ok(completed(true));
+    }
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "transforming double-faced objects require catalog schema v6 or newer",
+        ));
+    }
+    execute_transform_operation(state, catalog, entry, target_slot, None)
+}
+
+/// CR 702.145 / CR 730: Synchronize every tracked daybound/nightbound permanent
+/// to match the current global `DayNightDesignation`, delegating to
+/// `State::transform_object` and preserving every `ObjectRef`.
+pub(crate) fn sync_daybound_nightbound(
+    state: &mut State,
+    catalog: &Catalog,
+    designations: &DesignationState,
+    tracker: &mut TransformTracker,
+) -> Result<Vec<TransformOutcome>, Error> {
+    let Some(current_dn) = designations.day_night() else {
+        return Ok(Vec::new());
+    };
+    let to_transform: Vec<(ObjectRef, FaceState)> = tracker
+        .entries()
+        .filter_map(|face| {
+            let card = state.object(face.object).ok()?;
+            if card.zone != Zone::Battlefield
+                || card.phased_out
+                || card.face_down
+                || card.kind == ObjectKind::Copy
+            {
+                return None;
+            }
+            match current_dn {
+                DayNightDesignation::Night
+                    if face.daybound && face.active_face == FaceState::Front =>
+                {
+                    Some((face.object, FaceState::Back))
+                }
+                DayNightDesignation::Day
+                    if face.nightbound && face.active_face == FaceState::Back =>
+                {
+                    Some((face.object, FaceState::Front))
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    let mut outcomes = Vec::with_capacity(to_transform.len());
+    for (object, target_face) in to_transform {
+        if let Some(face_state) = tracker.get_mut(object) {
+            outcomes.push(transform_permanent_in_place(
+                state,
+                catalog,
+                object,
+                target_face,
+                face_state,
+            )?);
+        }
+    }
+    Ok(outcomes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::ObjectId;
+
+    #[test]
+    fn designation_state_serde_and_day_night_transitions() {
+        let legacy: DesignationState = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.monarch(), None);
+        assert_eq!(legacy.day_night(), None);
+
+        let mut designations = DesignationState::default();
+        assert_eq!(
+            compute_day_night_transition(designations.day_night(), 0),
+            None
+        );
+        designations
+            .apply_day_night(DayNightChange::new(None, DayNightDesignation::Day))
+            .unwrap();
+        assert!(designations.is_day());
+        assert!(
+            designations
+                .apply_day_night(DayNightChange::new(
+                    Some(DayNightDesignation::Day),
+                    DayNightDesignation::Day,
+                ))
+                .is_err()
+        );
+        let to_night = compute_day_night_transition(designations.day_night(), 0).unwrap();
+        assert_eq!(to_night.current(), DayNightDesignation::Night);
+        designations.apply_day_night(to_night).unwrap();
+        assert!(designations.is_night());
+        assert_eq!(
+            compute_day_night_transition(designations.day_night(), 1),
+            None
+        );
+        let to_day = compute_day_night_transition(designations.day_night(), 2).unwrap();
+        assert_eq!(to_day.current(), DayNightDesignation::Day);
+        designations.apply_day_night(to_day).unwrap();
+        assert!(designations.is_day());
+    }
+
+    #[test]
+    fn transform_identity_and_face_toggle_preserve_object_ref() {
+        assert_eq!(FaceState::Front.toggled(), FaceState::Back);
+        assert_eq!(FaceState::Back.toggled(), FaceState::Front);
+        let a = ObjectRef {
+            id: ObjectId(11),
+            incarnation: 2,
+        };
+        let b = ObjectRef {
+            id: ObjectId(11),
+            incarnation: 3,
+        };
+        assert!(validate_transform_identity(a, a).is_ok());
+        assert!(validate_transform_identity(a, b).is_err());
     }
 }

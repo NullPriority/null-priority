@@ -1,15 +1,20 @@
-//! Drive the Catalog-normalized subset through the ordinary event owners.
+//! Drive the Catalog-normalized subset and extended zone/return helpers
+//! through the ordinary event owners.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::delayed::{self, DelayedCleanupKind, ScheduledCleanup};
 use super::{
-    EffectProgress, batch::canonical, cause, completed, effect_error, finish_damage, invalid_state,
-    publish_draws_to,
+    EffectProgress, batch::canonical, bindings, cause, completed, effect_error, finish_damage,
+    finish_zone_change, invalid_artifact, invalid_state, publish_draws_to,
 };
-use crate::game::artifacts::Catalog;
+use crate::game::artifacts::instruction::{EntryCounterOperand, LinkedReturnDestination};
 use crate::game::artifacts::instruction_path::InstructionPath;
-use crate::game::events;
+use crate::game::artifacts::{Catalog, CounterKind};
+use crate::game::events::{self, ZoneArrival, ZoneOptions, ZoneProgress, ZoneProposal};
 use crate::game::scheduler::StackEntry;
-use crate::game::state::State;
-use crate::game::wire::Error;
+use crate::game::state::{ExileLinkLifetime, ObjectRef, SeatId, State, Zone};
+use crate::game::wire::{Error, Target};
 
 pub(super) fn prepare(
     state: &State,
@@ -21,6 +26,11 @@ pub(super) fn prepare(
         .ok_or_else(|| invalid_state("normalized instruction has no exact ability identity"))?;
     let current = super::current_instruction(catalog, entry)?
         .ok_or_else(|| invalid_state("normalized instruction has no exact selected body"))?;
+    if path.root() != current.path.root() {
+        return Err(invalid_state(
+            "normalized instruction path does not match the active root instruction",
+        ));
+    }
     let ability = &ability.id;
     let mode = current.mode;
     let effect = match mode {
@@ -63,7 +73,9 @@ pub(super) fn execute(
             }
         }
         Some(Draw { seat, amount }) => {
-            if catalog.schema_version() >= 5 {
+            if amount == 0 {
+                Some(completed(false))
+            } else if catalog.schema_version() >= 5 {
                 Some(super::draws::start(state, catalog, entry, seat, amount)?)
             } else {
                 publish_draws_to(state, catalog, entry, seat, amount)?;
@@ -71,10 +83,327 @@ pub(super) fn execute(
             }
         }
         Some(Life(plan)) => {
-            events::apply_life_batch(state, catalog, plan)
-                .map_err(|error| effect_error(entry, error))?;
-            Some(completed(true))
+            if plan.losses.is_empty() && matches!(plan.gain, events::LifeGainPlan::None) {
+                Some(completed(false))
+            } else {
+                events::apply_life_batch(state, catalog, plan)
+                    .map_err(|error| effect_error(entry, error))?;
+                Some(completed(true))
+            }
         }
         None => None,
     })
+}
+
+/// Build zone proposals and options for `Operation::ReturnLinkedExiled` using
+/// exact live exiled occurrences bound to `(entry.object.source, lifetime)`.
+pub(crate) fn prepare_return_linked_exiled(
+    state: &State,
+    entry: &StackEntry,
+    lifetime: ExileLinkLifetime,
+    destination: LinkedReturnDestination,
+    tapped: bool,
+) -> Result<(Vec<ZoneProposal>, ZoneOptions), Error> {
+    if tapped && destination == LinkedReturnDestination::Hand {
+        return Err(invalid_artifact(
+            "linked exile returned to hand cannot enter tapped",
+        ));
+    }
+    let source = entry
+        .object
+        .source
+        .ok_or_else(|| invalid_state("linked exile return lacks its exact source incarnation"))?;
+    if !state.recognized_incarnation(source) {
+        return Err(invalid_state(
+            "linked exile return references an unrecognized source incarnation",
+        ));
+    }
+    if destination == LinkedReturnDestination::BattlefieldController
+        && !state
+            .player(entry.object.controller)
+            .is_ok_and(|player| player.in_game)
+    {
+        return Err(invalid_state(
+            "linked exile return controller is out of the game",
+        ));
+    }
+    let targets = state.linked_exile_return_targets(source, lifetime);
+    let mut proposals = Vec::with_capacity(targets.len());
+    let mut enters_tapped = Vec::new();
+    for (subject, owner) in targets {
+        let (zone, controller) = match destination {
+            LinkedReturnDestination::BattlefieldOwner => (Zone::Battlefield, Some(owner)),
+            LinkedReturnDestination::BattlefieldController => {
+                (Zone::Battlefield, Some(entry.object.controller))
+            }
+            LinkedReturnDestination::Hand => (Zone::Hand, None),
+        };
+        proposals.push(
+            ZoneProposal::for_object(state, subject, zone, controller)
+                .map_err(|error| effect_error(entry, error))?,
+        );
+        if tapped && zone == Zone::Battlefield {
+            enters_tapped.push(subject);
+        }
+    }
+    let options = ZoneOptions {
+        enters_tapped,
+        cause: cause(entry),
+        ..ZoneOptions::default()
+    };
+    Ok((proposals, options))
+}
+
+/// Real execution helper for `Operation::ReturnLinkedExiled`.
+/// Drains remaining links for `(source, lifetime)` strictly after commit (never
+/// before a pending zone replacement choice resolves).
+pub(crate) fn execute_return_linked_exiled(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    lifetime: ExileLinkLifetime,
+    destination: LinkedReturnDestination,
+    tapped: bool,
+) -> Result<EffectProgress, Error> {
+    let source = entry
+        .object
+        .source
+        .ok_or_else(|| invalid_state("linked exile return lacks its exact source incarnation"))?;
+    let (proposals, options) =
+        prepare_return_linked_exiled(state, entry, lifetime, destination, tapped)?;
+    if proposals.is_empty() {
+        let _ = state.drain_exile_links_for_source(source, lifetime);
+        return Ok(completed(false));
+    }
+    let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
+        .map_err(|error| effect_error(entry, error))?;
+    match progress {
+        ZoneProgress::Complete(draft) => {
+            let arrivals =
+                events::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
+                    .map_err(|error| effect_error(entry, error))?;
+            let _ = state.drain_exile_links_for_source(source, lifetime);
+            Ok(completed(!arrivals.is_empty()))
+        }
+        awaiting @ ZoneProgress::Awaiting(_) => {
+            finish_zone_change(state, catalog, entry, Some(path), awaiting)
+        }
+    }
+}
+
+/// Options governing multi-target graveyard-to-battlefield reanimation.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct ReanimateOptions {
+    pub(crate) controller: Option<SeatId>,
+    pub(crate) tapped: bool,
+    pub(crate) entry_counter: Option<EntryCounterOperand>,
+    pub(crate) finality: bool,
+    pub(crate) own_graveyard_only: bool,
+    pub(crate) cleanup: Option<DelayedCleanupKind>,
+}
+
+/// Result of executing `ReanimateTargets`, carrying committed arrivals and
+/// any scheduled delayed cleanup record.
+#[derive(Clone, Debug)]
+pub(crate) struct ReanimateExecutionResult {
+    pub(crate) progress: EffectProgress,
+    pub(crate) arrivals: Vec<ZoneArrival>,
+    pub(crate) scheduled_cleanup: Option<ScheduledCleanup>,
+}
+
+/// Build zone proposals and options for `Operation::ReanimateTargets` under
+/// the requested controller, tapped state, and entry-counter options.
+/// Delegates target legality checks to `State::validate_reanimate_target`.
+pub(crate) fn prepare_reanimate_targets(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target_slots: &[u8],
+    options: &ReanimateOptions,
+) -> Result<(Vec<ZoneProposal>, ZoneOptions), Error> {
+    if target_slots.is_empty() {
+        return Err(invalid_artifact(
+            "multi-target reanimate requires at least one target slot",
+        ));
+    }
+    let mut seen_slots = BTreeSet::new();
+    for &slot in target_slots {
+        if !seen_slots.insert(slot) {
+            return Err(invalid_artifact(
+                "multi-target reanimate cannot repeat a target slot",
+            ));
+        }
+    }
+    if let Some(counter) = options.entry_counter {
+        counter.validate()?;
+    }
+    let controller = options.controller.unwrap_or(entry.object.controller);
+    if !state.player(controller).is_ok_and(|player| player.in_game) {
+        return Err(invalid_state("reanimation controller is out of the game"));
+    }
+    let mut seen_objects = BTreeSet::new();
+    let mut proposals = Vec::with_capacity(target_slots.len());
+    let mut enters_tapped = Vec::new();
+    let mut entry_counters = Vec::new();
+    for &slot in target_slots {
+        let Some(target) = bindings::current_bound_target(state, entry, usize::from(slot))? else {
+            continue;
+        };
+        let Target::Object { object } = target else {
+            return Err(invalid_state(
+                "reanimation requires announced object incarnations",
+            ));
+        };
+        if !seen_objects.insert(object) {
+            return Err(invalid_state(
+                "multi-target reanimate repeats an exact graveyard occurrence",
+            ));
+        }
+        let Ok(card) = state.object(object) else {
+            continue;
+        };
+        if card.zone != Zone::Graveyard || card.phased_out {
+            continue;
+        }
+        state
+            .validate_reanimate_target(catalog, object)
+            .map_err(|error| effect_error(entry, error))?;
+        if options.own_graveyard_only && card.owner != controller {
+            return Err(invalid_state(
+                "reanimation lost its original own graveyard binding",
+            ));
+        }
+        proposals.push(
+            ZoneProposal::for_object(state, object, Zone::Battlefield, Some(controller))
+                .map_err(|error| effect_error(entry, error))?,
+        );
+        if options.tapped {
+            enters_tapped.push(object);
+        }
+        if let Some(counter) = options.entry_counter {
+            entry_counters.push(events::ConditionalEntryCounter {
+                object,
+                kind: counter.kind,
+                count: counter.count,
+                required_type: counter.required_type,
+            });
+        }
+    }
+    let zone_options = ZoneOptions {
+        enters_tapped,
+        entry_counters,
+        cause: cause(entry),
+    };
+    Ok((proposals, zone_options))
+}
+
+/// Real execution helper for `Operation::ReanimateTargets`.
+/// Places finality counters on all battlefield arrivals (regardless of card type)
+/// without colliding with `ZoneOptions::entry_counters` uniqueness, and schedules
+/// any requested delayed cleanup record strictly after commit.
+pub(crate) fn execute_reanimate_targets(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    target_slots: &[u8],
+    options: &ReanimateOptions,
+) -> Result<ReanimateExecutionResult, Error> {
+    let controller = options.controller.unwrap_or(entry.object.controller);
+    let (proposals, zone_options) =
+        prepare_reanimate_targets(state, catalog, entry, target_slots, options)?;
+    if proposals.is_empty() {
+        return Ok(ReanimateExecutionResult {
+            progress: completed(false),
+            arrivals: Vec::new(),
+            scheduled_cleanup: None,
+        });
+    }
+    let progress = events::prepare_zone_with_options(state, catalog, proposals, zone_options)
+        .map_err(|error| effect_error(entry, error))?;
+    match progress {
+        ZoneProgress::Complete(draft) => {
+            let arrivals =
+                events::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
+                    .map_err(|error| effect_error(entry, error))?;
+            let battlefield_arrivals: Vec<ObjectRef> = arrivals
+                .iter()
+                .filter(|arrival| arrival.destination == Zone::Battlefield)
+                .map(|arrival| arrival.object)
+                .collect();
+            if options.finality && !battlefield_arrivals.is_empty() {
+                let legs: Vec<events::ResolvedCounterLeg> = battlefield_arrivals
+                    .iter()
+                    .copied()
+                    .filter(|&object| !state.has_finality_counter(object))
+                    .map(|object| events::ResolvedCounterLeg {
+                        object,
+                        counter: CounterKind::Finality,
+                        direction: events::CounterDirection::Place,
+                        amount: 1,
+                        cause: cause(entry),
+                    })
+                    .collect();
+                if !legs.is_empty() {
+                    let prepared = events::prepare_resolved_counters(state, legs)
+                        .map_err(|error| effect_error(entry, error))?;
+                    events::commit_counters(state, prepared)
+                        .map_err(|error| effect_error(entry, error))?;
+                }
+            }
+            let scheduled_cleanup = match options.cleanup {
+                Some(kind) if !battlefield_arrivals.is_empty() => {
+                    let cause_event = cause(entry).ok_or_else(|| {
+                        invalid_state("reanimation delayed cleanup lacks its committed cause event")
+                    })?;
+                    Some(
+                        delayed::schedule_cleanup_for_kind(
+                            state,
+                            catalog,
+                            controller,
+                            &battlefield_arrivals,
+                            kind,
+                            cause_event,
+                            None,
+                        )
+                        .map_err(|error| effect_error(entry, error))?,
+                    )
+                }
+                _ => None,
+            };
+            Ok(ReanimateExecutionResult {
+                progress: completed(!arrivals.is_empty()),
+                arrivals,
+                scheduled_cleanup,
+            })
+        }
+        awaiting @ ZoneProgress::Awaiting(_) => Ok(ReanimateExecutionResult {
+            progress: finish_zone_change(state, catalog, entry, Some(path), awaiting)?,
+            arrivals: Vec::new(),
+            scheduled_cleanup: None,
+        }),
+    }
+}
+
+/// Direct `EffectProgress` wrapper matching `Operation::ReanimateTargets`.
+#[allow(dead_code)]
+pub(crate) fn execute_reanimate_targets_op(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    target_slots: &[u8],
+    tapped: bool,
+    entry_counter: Option<EntryCounterOperand>,
+) -> Result<EffectProgress, Error> {
+    let options = ReanimateOptions {
+        controller: Some(entry.object.controller),
+        tapped,
+        entry_counter,
+        finality: false,
+        own_graveyard_only: false,
+        cleanup: None,
+    };
+    Ok(execute_reanimate_targets(state, catalog, entry, path, target_slots, &options)?.progress)
 }

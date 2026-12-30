@@ -3,7 +3,9 @@
 use super::{bindings, cause, effect_error, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction};
-use crate::game::artifacts::private_selection::LandSelector;
+use crate::game::artifacts::private_selection::{
+    LandPlacement, LandSearch, LandSelector, LibrarySelection,
+};
 use crate::game::artifacts::{CardType, Catalog, CounterKind, Operation};
 use crate::game::events::{
     self, CommittedLibraryAction, CounterDirection, EntryRequirement, LibraryActionKind,
@@ -44,13 +46,29 @@ pub(crate) struct LibraryRequest {
     subject: Option<ObjectRef>,
 }
 
+fn is_hand_revealed_search(instruction: LibraryInstruction) -> bool {
+    matches!(
+        instruction,
+        LibraryInstruction::Selection {
+            selection: LibrarySelection::SearchLand {
+                search: LandSearch {
+                    placement: LandPlacement::HandRevealed,
+                    ..
+                },
+            },
+        }
+    )
+}
+
 fn current_instruction(
     catalog: &Catalog,
     entry: &StackEntry,
     path: &InstructionPath,
     expected: LibraryInstruction,
 ) -> Result<(), Error> {
-    if !entry.targets_checked || !expected.is_closed() {
+    let executable =
+        expected.is_closed() || (is_hand_revealed_search(expected) && expected.validate().is_ok());
+    if !entry.targets_checked || !executable {
         return Err(invalid_state(
             "library instruction has not reached its authenticated resolution stage",
         ));
@@ -83,7 +101,17 @@ fn inspect(
         LibraryInstruction::Scry { count } | LibraryInstruction::Surveil { count } => {
             state.scry_candidates(owner, usize::from(count))
         }
-        LibraryInstruction::SearchBasicLand { .. } => {
+        LibraryInstruction::SearchBasicLand { .. }
+        | LibraryInstruction::Selection {
+            selection:
+                LibrarySelection::SearchLand {
+                    search:
+                        LandSearch {
+                            placement: LandPlacement::HandRevealed,
+                            ..
+                        },
+                },
+        } => {
             state.library_objects(owner).map(|mut cards| {
                 // A search authorizes card identities; the offer needn't publish
                 // the previous library order to its viewer.
@@ -545,11 +573,12 @@ impl LibraryRequest {
         })
     }
 
-    fn basic_candidates(
+    fn land_candidates(
         &self,
         state: &State,
         catalog: &Catalog,
         entry: &StackEntry,
+        selector: LandSelector,
     ) -> Result<Vec<ObjectRef>, Error> {
         let mut candidates = Vec::new();
         for &reference in &self.inspected {
@@ -564,14 +593,20 @@ impl LibraryRequest {
             let definition = catalog
                 .card(&card.definition)
                 .ok_or_else(|| invalid_state("search reference lacks its immutable definition"))?;
-            if super::private_selection::matches_land_selector(
-                definition,
-                Some(LandSelector::Basic),
-            ) {
+            if super::private_selection::matches_land_selector(definition, Some(selector)) {
                 candidates.push(reference);
             }
         }
         Ok(candidates)
+    }
+
+    fn basic_candidates(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+    ) -> Result<Vec<ObjectRef>, Error> {
+        self.land_candidates(state, catalog, entry, LandSelector::Basic)
     }
 
     pub(crate) fn slots(
@@ -623,20 +658,38 @@ impl LibraryRequest {
                     u16::from(!candidates.is_empty()),
                 )])
             }
+            LibraryInstruction::Selection {
+                selection:
+                    LibrarySelection::SearchLand {
+                        search:
+                            LandSearch {
+                                selector,
+                                placement: LandPlacement::HandRevealed,
+                            },
+                    },
+            } => {
+                let candidates = self.land_candidates(state, catalog, entry, selector)?;
+                Ok(vec![slot(
+                    replies::SEARCH_CARDS,
+                    &candidates,
+                    u16::from(!candidates.is_empty()),
+                )])
+            }
             _ => Err(invalid_state(
                 "current library instruction has no legacy offer",
             )),
         }
     }
 
-    fn select_basic_candidate(
+    fn select_land_candidate(
         &self,
         state: &State,
         catalog: &Catalog,
         entry: &StackEntry,
         selection: &Selection,
+        selector: LandSelector,
     ) -> Result<Option<ObjectRef>, Error> {
-        let candidates = self.basic_candidates(state, catalog, entry)?;
+        let candidates = self.land_candidates(state, catalog, entry, selector)?;
         let chosen = replies::decode_search_cards(
             selection,
             &candidates,
@@ -649,18 +702,30 @@ impl LibraryRequest {
         Ok(chosen.into_iter().next())
     }
 
-    /// Move up to one authorized basic land from the actor's library to hand,
-    /// optionally revealing the chosen card publicly before shuffling.
-    pub(super) fn resume_search_basic_land_to_hand(
+    fn select_basic_candidate(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        selection: &Selection,
+    ) -> Result<Option<ObjectRef>, Error> {
+        self.select_land_candidate(state, catalog, entry, selection, LandSelector::Basic)
+    }
+
+    /// Move up to one authorized land matching `selector` from the actor's
+    /// library to hand, optionally revealing the chosen card publicly before
+    /// shuffling.
+    pub(super) fn resume_search_land_to_hand(
         self,
         state: &mut State,
         catalog: &Catalog,
         entry: &StackEntry,
         selection: &Selection,
+        selector: LandSelector,
         reveal: bool,
     ) -> Result<(), Error> {
         self.validate(state, catalog, entry)?;
-        let chosen = self.select_basic_candidate(state, catalog, entry, selection)?;
+        let chosen = self.select_land_candidate(state, catalog, entry, selection, selector)?;
         if let Some(object) = chosen {
             let cards = [object];
             if reveal {
@@ -688,6 +753,26 @@ impl LibraryRequest {
             self.actor,
             self.actor,
             usize::from(chosen.is_some()),
+        )
+    }
+
+    /// Move up to one authorized basic land from the actor's library to hand,
+    /// optionally revealing the chosen card publicly before shuffling.
+    pub(super) fn resume_search_basic_land_to_hand(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        selection: &Selection,
+        reveal: bool,
+    ) -> Result<(), Error> {
+        self.resume_search_land_to_hand(
+            state,
+            catalog,
+            entry,
+            selection,
+            LandSelector::Basic,
+            reveal,
         )
     }
 
@@ -774,6 +859,23 @@ impl LibraryRequest {
             LibraryInstruction::SearchBasicLand {
                 destination: BasicLandDestination::HandRevealed,
             } => self.resume_search_basic_land_to_hand(state, catalog, entry, selection, true),
+            LibraryInstruction::Selection {
+                selection:
+                    LibrarySelection::SearchLand {
+                        search:
+                            LandSearch {
+                                selector,
+                                placement: placement @ LandPlacement::HandRevealed,
+                            },
+                    },
+            } => self.resume_search_land_to_hand(
+                state,
+                catalog,
+                entry,
+                selection,
+                selector,
+                placement.reveals_selection(),
+            ),
             LibraryInstruction::SearchBasicLand {
                 destination: BasicLandDestination::BattlefieldTapped,
             } => {

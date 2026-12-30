@@ -1,9 +1,9 @@
 //! Prepare the actual participants of a bite or fight for the shared damage transaction.
 
-use super::damage::remaining_creature_lethal;
+use super::damage::{damage_source_with_traits, remaining_creature_lethal};
 use super::stabilization::is_live_battlefield_permanent;
 use crate::game::artifacts::{CardType, Catalog, Keyword};
-use crate::game::events::{DamageProposal, DamageSource, DamageTarget};
+use crate::game::events::{DamageProposal, DamageTarget};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
 use crate::game::state::{ObjectRef, State};
 use crate::game::wire::{Error, ErrorCode};
@@ -204,7 +204,7 @@ fn proposal(
     }
     let commander = read.state().object(source.reference)?.commander;
     Ok(Some(DamageProposal {
-        source: DamageSource::from_facts_for_catalog(source, commander, read.catalog()),
+        source: damage_source_with_traits(read.state(), read.catalog(), source, commander)?,
         target: recipient,
         amount,
         combat: false,

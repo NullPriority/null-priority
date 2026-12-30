@@ -161,6 +161,7 @@ impl TriggerState {
                     || trigger.ability.is_empty()
                     || trigger.cause.0 == 0
                     || trigger.cause > last_event
+                    || (!trigger.context.is_none() && trigger.discovery.is_none())
                     || trigger.discovery.is_some_and(|discovery| {
                         discovery <= trigger.cause || discovery > last_event
                     })
@@ -192,6 +193,17 @@ pub fn has_waiting_triggers(state: &State) -> bool {
 /// Return whether any waiting (not yet placed on the stack) trigger originated from `object`.
 pub fn has_waiting_trigger_from(state: &State, object: ObjectRef) -> bool {
     state.events.triggers.waiting_from(object)
+}
+
+/// Return all waiting triggers whose exact source object is `object`.
+pub(crate) fn waiting_triggers_for_source(state: &State, object: ObjectRef) -> Vec<Trigger> {
+    state
+        .events
+        .triggers
+        .waiting()
+        .filter(|trigger| trigger.source == Some(object))
+        .cloned()
+        .collect()
 }
 
 fn next_batch_actor(batch: &TriggerBatch, apnap: &[SeatId]) -> Option<SeatId> {
@@ -380,11 +392,12 @@ fn apply_delayed_cut(state: &mut State, boundary: DelayBoundary) -> Result<(), E
     let owner = &state.events.triggers;
     let cut = prepare_cut(state, &owner.delayed, boundary)?;
     owner.reserve_ids(cut.fired.len())?;
-    let count = u64::try_from(cut.fired.len())
-        .map_err(|_| EventError::Invalid("too many delays"))?;
-    tail(state).0
-        .checked_add(count.checked_mul(2).ok_or(EventError::Invalid("too many delays"))?)
-        .ok_or(EventError::Invalid("event ID exhausted"))?;
+    let event_span = cut
+        .fired
+        .len()
+        .checked_mul(2)
+        .ok_or(EventError::Invalid("too many delays"))?;
+    super::history::reserve_event_ids(state, event_span, "event ID exhausted")?;
     state.events.triggers.delayed = cut.rows;
     for delay in cut.fired {
         let clock = boundary.clock().ok_or(EventError::Invalid("delay fired without a clock"))?;
@@ -519,5 +532,43 @@ mod tests {
         );
         remove_actor_triggers(&mut triggers.pending, SeatId(0));
         assert!(triggers.pending.is_empty());
+    }
+
+    #[test]
+    fn validate_rejects_future_or_non_monotonic_trigger_receipts() {
+        let mut triggers = TriggerState::default();
+        triggers
+            .enqueue(
+                TriggerSpec {
+                    source: None,
+                    controller: SeatId(0),
+                    card: "card".into(),
+                    ability: "ab".into(),
+                },
+                EventId(2),
+            )
+            .unwrap();
+        triggers.validate(EventId(2)).unwrap();
+        assert!(triggers.validate(EventId(1)).is_err());
+
+        triggers.pending.back_mut().unwrap().triggers[0].discovery = Some(EventId(2));
+        assert!(triggers.validate(EventId(5)).is_err());
+        triggers.pending.back_mut().unwrap().triggers[0].discovery = Some(EventId(3));
+        triggers.validate(EventId(3)).unwrap();
+        assert!(triggers.validate(EventId(2)).is_err());
+
+        triggers
+            .enqueue(
+                TriggerSpec {
+                    source: None,
+                    controller: SeatId(0),
+                    card: "card".into(),
+                    ability: "ab2".into(),
+                },
+                EventId(2),
+            )
+            .unwrap();
+        triggers.pending.back_mut().unwrap().triggers[1].id = TriggerId(1);
+        assert!(triggers.validate(EventId(3)).is_err());
     }
 }

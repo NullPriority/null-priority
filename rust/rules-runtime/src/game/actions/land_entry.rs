@@ -3,8 +3,11 @@
 use super::{
     PriorityContext, commit_permitted_draft, definition, live_player, reject,
 };
-use crate::game::artifacts::{CardType, Catalog};
+use crate::game::artifacts::{
+    AbilityKind, CardDefinition, CardType, CastPermission, Catalog, TopOfLibraryFilter,
+};
 use crate::game::events::{EventKind, ZoneContinuation, ZoneDraft, ZoneProgress, ZoneProposal};
+use crate::game::layers::{CharacteristicRead, active_source_abilities};
 use crate::game::state::{Card, ObjectRef, PlayPermissionId, Player, SeatId, State, Zone};
 use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
@@ -58,6 +61,9 @@ pub(crate) fn commit_land_play(
             "Land-play grant changed before it could be committed",
         ));
     }
+    if state.player(current.actor)?.land_plays_remaining == 0 {
+        return Err(reject("No land plays remain for this turn"));
+    }
     state.clear_mana_reversibility(current.actor)?;
     let (arrival, _) = commit_permitted_draft(
         state,
@@ -87,8 +93,72 @@ fn land_announcement(
     let player = live_player(state, actor)?;
     let card = state.object(source)?;
     let printed = definition(catalog, card)?;
-    eligible_land_play(state, player, context, card, printed)
+    eligible_land_play_with_catalog(state, catalog, player, context, card, printed)?
         .ok_or_else(|| reject("The selected land cannot be played in this window"))
+}
+
+fn top_of_library_filter_allows_land(filter: TopOfLibraryFilter) -> bool {
+    matches!(
+        filter,
+        TopOfLibraryFilter::Any
+            | TopOfLibraryFilter::Lands
+            | TopOfLibraryFilter::CardType {
+                card_type: CardType::Land
+            }
+    )
+}
+
+fn card_allows_own_graveyard_land_play(printed: &CardDefinition) -> bool {
+    printed.abilities.iter().any(|ability| {
+        matches!(
+            &ability.kind,
+            AbilityKind::CastPermission {
+                permission: CastPermission::PrintedPublicZones { zones }
+            } if zones.contains(&Zone::Graveyard)
+        )
+    })
+}
+
+fn has_battlefield_top_library_land_permission(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+) -> Result<bool, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    for card in state.battlefield() {
+        if card.controller != actor || card.phased_out || card.face_down {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&frame, card.reference())? else {
+            continue;
+        };
+        if active.programs.iter().any(|program| {
+            matches!(
+                &program.kind,
+                AbilityKind::CastPermission {
+                    permission: CastPermission::PlayFromTopOfLibrary { filter }
+                } if top_of_library_filter_allows_land(*filter)
+            )
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn basic_land_play_gate(
+    player: &Player,
+    context: PriorityContext,
+    card: &Card,
+    printed: &CardDefinition,
+) -> bool {
+    player.in_game
+        && context.sorcery_timing()
+        && player.land_plays_remaining > 0
+        && card.physical.is_some()
+        && !card.face_down
+        && !card.phased_out
+        && printed.has_type(CardType::Land)
 }
 
 pub(super) fn eligible_land_play(
@@ -96,14 +166,9 @@ pub(super) fn eligible_land_play(
     player: &Player,
     context: PriorityContext,
     card: &Card,
-    printed: &crate::game::artifacts::CardDefinition,
+    printed: &CardDefinition,
 ) -> Option<LandAnnouncement> {
-    if !context.sorcery_timing()
-        || player.land_plays_remaining == 0
-        || card.physical.is_none()
-        || card.face_down
-        || !printed.has_type(CardType::Land)
-    {
+    if !basic_land_play_gate(player, context, card, printed) {
         return None;
     }
     let actor = player.id;
@@ -111,6 +176,18 @@ pub(super) fn eligible_land_play(
     let permission = match card.zone {
         Zone::Hand if card.owner == actor => None,
         Zone::Exile => Some(state.play_permission(actor, source)?.id),
+        Zone::Graveyard if card.owner == actor => {
+            if let Some(grant) = state.play_permission(actor, source) {
+                Some(grant.id)
+            } else if card_allows_own_graveyard_land_play(printed) {
+                None
+            } else {
+                return None;
+            }
+        }
+        Zone::Library if card.owner == actor && state.top_of_library(actor) == Some(source) => {
+            Some(state.play_permission(actor, source)?.id)
+        }
         _ => return None,
     };
     Some(LandAnnouncement {
@@ -118,4 +195,296 @@ pub(super) fn eligible_land_play(
         source,
         permission,
     })
+}
+
+/// Catalog-aware land play eligibility supporting ordinary hand plays,
+/// exile play permissions, own-graveyard printed public-zone lands, and
+/// top-of-library land plays enabled by battlefield `PlayFromTopOfLibrary`
+/// permissions (strictly for the top card of the actor's own library).
+pub(super) fn eligible_land_play_with_catalog(
+    state: &State,
+    catalog: &Catalog,
+    player: &Player,
+    context: PriorityContext,
+    card: &Card,
+    printed: &CardDefinition,
+) -> Result<Option<LandAnnouncement>, Error> {
+    if let Some(announcement) = eligible_land_play(state, player, context, card, printed) {
+        return Ok(Some(announcement));
+    }
+    if !basic_land_play_gate(player, context, card, printed) {
+        return Ok(None);
+    }
+    let actor = player.id;
+    let source = card.reference();
+    if card.zone == Zone::Library
+        && card.owner == actor
+        && state.top_of_library(actor) == Some(source)
+        && has_battlefield_top_library_land_permission(state, catalog, actor)?
+    {
+        return Ok(Some(LandAnnouncement {
+            actor,
+            source,
+            permission: None,
+        }));
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
+        ActivationResult, ActivationSpec, ActivationTiming, CardProvenance, ManaCost, ManaOutput,
+        fixture_ability, fixture_catalog_v6,
+    };
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    const LAND: &str = "40000000-0000-0000-0000-000000000001";
+    const GY_LAND: &str = "40000000-0000-0000-0000-000000000002";
+    const TOP_LANDS: &str = "40000000-0000-0000-0000-000000000003";
+    const TOP_NONLAND: &str = "40000000-0000-0000-0000-000000000004";
+
+    fn mana_ability(id: &str) -> AbilityDefinition {
+        fixture_ability(
+            format!("{id}:mana"),
+            AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: true,
+                        sacrifice_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            Vec::new(),
+            Vec::new(),
+        )
+    }
+
+    fn card_def(id: &str, name: &str, types: Vec<CardType>, abilities: Vec<AbilityDefinition>) -> CardDefinition {
+        let pin = "2".repeat(64);
+        let mana_cost = (!types.contains(&CardType::Land)).then_some(ManaCost {
+            generic: 1,
+            colored: [0; 6],
+        });
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: types,
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost,
+            aura_enchant: None,
+            abilities,
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn sorcery_ctx() -> PriorityContext {
+        PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        }
+    }
+
+    #[test]
+    fn land_play_zones_and_top_of_library_permissions_fail_closed() {
+        let catalog = fixture_catalog_v6(vec![
+            card_def(LAND, "Plain Land", vec![CardType::Land], vec![mana_ability(LAND)]),
+            // validation.rs forbids AbilityKind::CastPermission on Land definitions, so the
+            // catalog holds a valid mana-only land and `gy_def` below exercises the printed
+            // graveyard land-play helper directly.
+            card_def(
+                GY_LAND,
+                "Graveyard Land",
+                vec![CardType::Land],
+                vec![mana_ability(GY_LAND)],
+            ),
+            card_def(
+                TOP_LANDS,
+                "Library Land Enabler",
+                vec![CardType::Enchantment],
+                vec![
+                    fixture_ability(
+                        format!("{TOP_LANDS}:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    fixture_ability(
+                        format!("{TOP_LANDS}:top"),
+                        AbilityKind::CastPermission {
+                            permission: CastPermission::PlayFromTopOfLibrary {
+                                filter: TopOfLibraryFilter::Lands,
+                            },
+                        },
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
+            ),
+            card_def(
+                TOP_NONLAND,
+                "Library Nonland Enabler",
+                vec![CardType::Enchantment],
+                vec![
+                    fixture_ability(
+                        format!("{TOP_NONLAND}:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    fixture_ability(
+                        format!("{TOP_NONLAND}:top"),
+                        AbilityKind::CastPermission {
+                            permission: CastPermission::PlayFromTopOfLibrary {
+                                filter: TopOfLibraryFilter::Nonland,
+                            },
+                        },
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
+            ),
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "land-entry-w32".into(),
+                seed: 3,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(LAND, SeatId(0), Zone::Hand),
+                    make(LAND, SeatId(0), Zone::Graveyard),
+                    make(GY_LAND, SeatId(0), Zone::Graveyard),
+                    make(LAND, SeatId(0), Zone::Library),
+                    make(LAND, SeatId(0), Zone::Library),
+                    make(TOP_LANDS, SeatId(0), Zone::Battlefield),
+                    make(TOP_NONLAND, SeatId(1), Zone::Battlefield),
+                    make(LAND, SeatId(1), Zone::Library),
+                ],
+            },
+        )
+        .unwrap();
+        let p0 = state.player(SeatId(0)).unwrap();
+        let p1 = state.player(SeatId(1)).unwrap();
+        let plain_def = catalog.card(LAND).unwrap();
+        let gy_def = card_def(
+            GY_LAND,
+            "Graveyard Land",
+            vec![CardType::Land],
+            vec![
+                mana_ability(GY_LAND),
+                fixture_ability(
+                    format!("{GY_LAND}:gy"),
+                    AbilityKind::CastPermission {
+                        permission: CastPermission::PrintedPublicZones {
+                            zones: vec![Zone::Graveyard],
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+        );
+        let ctx = sorcery_ctx();
+
+        // Hand land allowed with sorcery timing.
+        let hand_land = state.card(state.objects_in(SeatId(0), Zone::Hand)[0]).unwrap();
+        assert!(eligible_land_play(&state, p0, ctx, hand_land, plain_def).is_some());
+        assert!(
+            eligible_land_play(
+                &state,
+                p0,
+                PriorityContext {
+                    stack_is_empty: false,
+                    ..ctx
+                },
+                hand_land,
+                plain_def,
+            )
+            .is_none()
+        );
+
+        // Graveyard: plain land rejected; own PrintedPublicZones land allowed.
+        let gy_ids = state.objects_in(SeatId(0), Zone::Graveyard);
+        let plain_gy = state.card(gy_ids[0]).unwrap();
+        let permitted_gy = state.card(gy_ids[1]).unwrap();
+        assert!(eligible_land_play(&state, p0, ctx, plain_gy, plain_def).is_none());
+        assert!(eligible_land_play(&state, p0, ctx, permitted_gy, &gy_def).is_some());
+        // Opponent cannot play SeatId(0)'s graveyard land from its own text.
+        assert!(eligible_land_play(&state, p1, ctx, permitted_gy, &gy_def).is_none());
+
+        // Library: non-top card rejected; top card allowed only with matching Lands enabler.
+        let lib0 = state.objects_in(SeatId(0), Zone::Library);
+        let bottom_lib0 = state.card(lib0[0]).unwrap();
+        let top_lib0 = state.card(lib0[1]).unwrap();
+        assert!(
+            eligible_land_play_with_catalog(&state, &catalog, p0, ctx, bottom_lib0, plain_def)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            eligible_land_play_with_catalog(&state, &catalog, p0, ctx, top_lib0, plain_def)
+                .unwrap()
+                .is_some()
+        );
+        // SeatId(1) only has Nonland filter, so top library land is rejected.
+        let top_lib1 = state
+            .card(state.objects_in(SeatId(1), Zone::Library)[0])
+            .unwrap();
+        assert!(
+            eligible_land_play_with_catalog(&state, &catalog, p1, ctx, top_lib1, plain_def)
+                .unwrap()
+                .is_none()
+        );
+    }
 }

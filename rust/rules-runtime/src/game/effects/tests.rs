@@ -362,6 +362,9 @@ fn malformed_effect_operands_fail_catalog_admission() {
             token: CREATURE.into(),
             count: 1,
             recipient: None,
+            tapped: false,
+            attacking: false,
+            cleanup: None,
         }],
     );
     let mut creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
@@ -952,6 +955,9 @@ fn loaded_derived_tokens_create_distinct_nonphysical_objects() {
             token: token_id.clone(),
             count: 2,
             recipient: None,
+            tapped: false,
+            attacking: false,
+            cleanup: None,
         }],
     );
     let token = TokenDefinition {
@@ -1564,4 +1570,607 @@ fn registered_delays_anchor_firings_and_preserve_their_exact_waiting_incarnation
     state.events.validate_catalog(&catalog).unwrap();
     events::validate_turn_occurrences(&state).unwrap();
     assert_eq!(serde_json::from_slice::<State>(&serde_json::to_vec(&state).unwrap()).unwrap(), state);
+}
+
+fn begin_triggered_resolution(
+    state: &State,
+    source: ObjectRef,
+    card: &str,
+    ability: &str,
+    targets: Vec<Target>,
+) -> StackEntry {
+    StackEntry {
+        id: StackId(1),
+        note: None,
+        public_announcement: None,
+        paid_cost: None,
+        previous_effect_result: None,
+        action_announcement: None,
+        trigger_context: Default::default(),
+        trigger_source_damage: None,
+        triggered_modes: Vec::new(),
+        triggered_target_groups: Vec::new(),
+        trigger_declaration: None,
+        trigger_occurrence: None,
+        object: StackObject {
+            controller: state.object(source).map_or(CASTER, |card| card.controller),
+            kind: StackKind::TriggeredAbility,
+            source: Some(source),
+            program: ProgramRef {
+                card: card.into(),
+                ability: Some(ability.into()),
+            },
+            targets,
+        },
+        instruction: 0,
+        targets_checked: true,
+    }
+}
+
+#[test]
+fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone() {
+    use crate::game::artifacts::library::LibraryInstruction;
+    use crate::game::artifacts::token::{
+        PREDEFINED_TOKENS, PredefinedTokenKind, predefined_token_by_profile,
+    };
+    use crate::game::artifacts::{
+        ActivationAccess, ControllerRelation, ManaColorDomain, fixture_catalog_v6_with_tokens,
+    };
+
+    let parent_ability = format!("{SPELL}{ABILITY_SUFFIX}");
+    let any_color = || {
+        ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
+            ManaColor::White,
+            ManaColor::Blue,
+            ManaColor::Black,
+            ManaColor::Red,
+            ManaColor::Green,
+        ])))
+    };
+    let build_token = |index: usize,
+                       profile: &str,
+                       name: &str,
+                       targets: Vec<TargetRequirement>,
+                       instructions: Vec<Operation>,
+                       result: ActivationResult| {
+        let spec = predefined_token_by_profile(profile).unwrap();
+        let token_id = format!("token:{parent_ability}:{index}");
+        TokenDefinition {
+            instruction_path: None,
+            id: token_id.clone(),
+            parent_card: SPELL.into(),
+            parent_ability: parent_ability.clone(),
+            definition_sha256: String::new(),
+            name: name.into(),
+            card_types: spec.card_types.to_vec(),
+            subtypes: vec![spec.subtype.into()],
+            colors: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            abilities: vec![AbilityDefinition {
+                id: format!("{token_id}:{}", spec.ability_suffix),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: spec.timing,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: spec.generic,
+                                colored: [0; 6],
+                            },
+                            tap_source: spec.tap_source,
+                            sacrifice_source: true,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result,
+                        spend_restriction: None,
+                        requirements: Default::default(),
+                    },
+                },
+                targets,
+                instructions,
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+        }
+    };
+
+    // Admitted predefined token profiles validate for v5+ and reject v4.
+    let treasure = build_token(
+        0,
+        "tap_sac_any_color_mana_v1",
+        "Treasure",
+        Vec::new(),
+        Vec::new(),
+        any_color(),
+    );
+    let gold = build_token(
+        3,
+        "sac_any_color_mana_v1",
+        "Gold",
+        Vec::new(),
+        Vec::new(),
+        any_color(),
+    );
+    let food = build_token(
+        1,
+        "two_tap_sac_gain_three_life_v1",
+        "Food",
+        Vec::new(),
+        vec![Operation::GainLife { amount: 3 }],
+        ActivationResult::Stack,
+    );
+    let clue = build_token(
+        2,
+        "two_sac_draw_card_v1",
+        "Clue",
+        Vec::new(),
+        vec![Operation::Draw { amount: 1 }],
+        ActivationResult::Stack,
+    );
+    let map = build_token(
+        4,
+        "one_tap_sac_explore_controlled_creature_v1",
+        "Map",
+        vec![TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+        }],
+        vec![Operation::Library {
+            instruction: LibraryInstruction::Explore { target: Some(0) },
+        }],
+        ActivationResult::Stack,
+    );
+
+    for token in [&treasure, &gold, &food, &clue, &map] {
+        assert!(!token.validate_for_pack(4), "{} must fail v4", token.name);
+        assert!(token.validate_for_pack(5), "{} must pass v5", token.name);
+        assert!(token.validate_for_pack(6), "{} must pass v6", token.name);
+        let mut wrong_type = token.clone();
+        wrong_type.card_types = vec![CardType::Enchantment];
+        assert!(!wrong_type.validate_for_pack(6));
+    }
+
+    // Blocked predefined token profiles stay explicitly recorded and fail closed.
+    for profile in [
+        "one_tap_sac_discard_draw_card_v1",
+        "tap_sac_exile_top_play_this_turn_v1",
+        "tap_add_colorless_nonartifact_restriction_v1",
+    ] {
+        let spec = predefined_token_by_profile(profile).unwrap();
+        assert_eq!(spec.min_version, 6);
+        assert!(matches!(spec.kind, PredefinedTokenKind::Blocked { reason } if !reason.is_empty()));
+    }
+    assert!(PREDEFINED_TOKENS.len() >= 8);
+
+    // Materialize Treasure, Food, and Clue in a v6 catalog and resolve CreateToken.
+    let spell = fixture_definition(
+        SPELL,
+        CardType::Sorcery,
+        Vec::new(),
+        vec![
+            Operation::CreateToken {
+                token: treasure.id.clone(),
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            },
+            Operation::CreateToken {
+                token: food.id.clone(),
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            },
+            Operation::CreateToken {
+                token: clue.id.clone(),
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            },
+        ],
+    );
+    let catalog = fixture_catalog_v6_with_tokens(vec![spell], vec![treasure, food, clue]).unwrap();
+    let mut state = fixture_state(
+        &catalog,
+        vec![fixture_card(SPELL, CASTER, CASTER, Zone::Hand)],
+    );
+    let mut entry = begin_fixture_resolution(&mut state, Vec::new());
+    for step in 0..3 {
+        entry.instruction = step;
+        assert!(matches!(
+            effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+    }
+    let created: Vec<&str> = state
+        .objects_in(CASTER, Zone::Battlefield)
+        .iter()
+        .map(|&id| {
+            catalog
+                .card(&state.card(id).unwrap().definition)
+                .unwrap()
+                .subtypes[0]
+                .as_str()
+        })
+        .collect();
+    assert_eq!(created, vec!["treasure", "food", "clue"]);
+}
+
+#[test]
+fn allocated_damage_split_and_multikicker_doses_validate_strictly() {
+    use crate::game::artifacts::action_targets::{
+        DamageShare, DeclaredTargetGroup, TargetCount, TargetGroup, TargetGroupId,
+    };
+    use crate::game::artifacts::allocated_damage::AllocatedDamage;
+    use crate::game::artifacts::cost::{CostDeclaration, CostSlotId, DeclaredAddon};
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+
+    let group_id = TargetGroupId(0);
+    let split = AllocatedDamage::Split {
+        group: group_id,
+        total: 3,
+    };
+    let declaration = CostDeclaration {
+        target_groups: vec![DeclaredTargetGroup {
+            group: group_id,
+            count: 2,
+            controllers: Vec::new(),
+        }],
+        damage_shares: vec![
+            DamageShare {
+                group: group_id,
+                occurrence: 0,
+                amount: 2,
+            },
+            DamageShare {
+                group: group_id,
+                occurrence: 1,
+                amount: 1,
+            },
+        ],
+        ..CostDeclaration::default()
+    };
+    assert_eq!(split.doses(&declaration, 2, |_| Ok(0)).unwrap(), vec![2, 1]);
+    assert!(split.doses(&declaration, 1, |_| Ok(0)).is_err());
+
+    let kicker = AllocatedDamage::MultiKickerEach {
+        group: group_id,
+        kicker_slot: CostSlotId(0),
+        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+    };
+    let kicker_decl = CostDeclaration {
+        target_groups: vec![DeclaredTargetGroup {
+            group: group_id,
+            count: 3,
+            controllers: Vec::new(),
+        }],
+        addons: vec![DeclaredAddon {
+            slot: CostSlotId(0),
+            repetitions: 2,
+        }],
+        ..CostDeclaration::default()
+    };
+    assert_eq!(
+        kicker.doses(&kicker_decl, 3, |_| Ok(4)).unwrap(),
+        vec![4, 4, 4]
+    );
+    let bad_shares = CostDeclaration {
+        damage_shares: vec![DamageShare {
+            group: group_id,
+            occurrence: 0,
+            amount: 4,
+        }],
+        ..kicker_decl
+    };
+    assert!(kicker.doses(&bad_shares, 3, |_| Ok(4)).is_err());
+
+    // Admission accepts a properly shaped v6 split allocated-damage spell.
+    let mut spell = fixture_definition(
+        SPELL,
+        CardType::Instant,
+        Vec::new(),
+        vec![Operation::AllocatedDamage { allocation: split }],
+    );
+    spell.abilities[0].target_groups = vec![TargetGroup {
+        division: Some(3),
+        ..TargetGroup::new(
+            group_id,
+            TargetRequirement::AnyTarget,
+            TargetCount::Range {
+                minimum: 1,
+                maximum: 3,
+            },
+        )
+    }];
+    assert!(fixture_catalog_v6(vec![spell]).is_ok());
+}
+
+#[test]
+fn optional_mana_payment_anchors_and_maps_answers_cleanly() {
+    use super::optional::{
+        OptionalAnswer, answer_from_mana, prepare_optional_mana, validate_optional_mana,
+    };
+    use crate::game::actions::ResolutionPaymentAnswer;
+
+    let price = ManaCost {
+        generic: 2,
+        colored: [0; 6],
+    };
+    let other_price = ManaCost {
+        generic: 3,
+        colored: [0; 6],
+    };
+    let mut entry = StackEntry {
+        id: StackId(7),
+        note: None,
+        public_announcement: None,
+        paid_cost: None,
+        previous_effect_result: None,
+        action_announcement: None,
+        trigger_context: Default::default(),
+        trigger_source_damage: None,
+        triggered_modes: Vec::new(),
+        triggered_target_groups: Vec::new(),
+        trigger_declaration: None,
+        trigger_occurrence: None,
+        object: StackObject {
+            controller: CASTER,
+            kind: StackKind::Spell,
+            source: None,
+            program: ProgramRef {
+                card: SPELL.into(),
+                ability: Some(format!("{SPELL}{ABILITY_SUFFIX}")),
+            },
+            targets: Vec::new(),
+        },
+        instruction: 0,
+        targets_checked: true,
+    };
+    let target_spell = Some(StackId(5));
+    let request = prepare_optional_mana(&entry, OPPONENT, &price, target_spell).unwrap();
+    validate_optional_mana(&entry, &request, OPPONENT, &price, target_spell, "mismatch").unwrap();
+    assert!(
+        validate_optional_mana(&entry, &request, CASTER, &price, target_spell, "payer").is_err()
+    );
+    assert!(
+        validate_optional_mana(
+            &entry,
+            &request,
+            OPPONENT,
+            &other_price,
+            target_spell,
+            "price",
+        )
+        .is_err()
+    );
+    assert!(validate_optional_mana(&entry, &request, OPPONENT, &price, None, "target").is_err());
+    assert!(prepare_optional_mana(&entry, OPPONENT, &price, Some(entry.id)).is_err());
+
+    entry.targets_checked = false;
+    assert!(prepare_optional_mana(&entry, OPPONENT, &price, target_spell).is_err());
+
+    assert_eq!(
+        answer_from_mana(&ResolutionPaymentAnswer::Paid([0; 6])),
+        OptionalAnswer::Apply
+    );
+    assert_eq!(
+        answer_from_mana(&ResolutionPaymentAnswer::Declined),
+        OptionalAnswer::Decline
+    );
+}
+
+#[test]
+fn remove_all_counters_untap_source_and_self_declaration_restriction_execute_in_v6() {
+    use crate::game::artifacts::{TriggerEvent, fixture_catalog_v6};
+    use crate::game::combat::declaration_rules::DeclarationRestriction;
+
+    let battlefield_creature = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    let spell = fixture_definition(
+        SPELL,
+        CardType::Sorcery,
+        Vec::new(),
+        vec![
+            Operation::RemoveAllCounters {
+                predicate: battlefield_creature.clone(),
+                counter: Some(CounterKind::Fate),
+            },
+            Operation::RemoveAllCounters {
+                predicate: battlefield_creature,
+                counter: None,
+            },
+        ],
+    );
+    let mut creature = fixture_definition(CREATURE, CardType::Creature, Vec::new(), Vec::new());
+    let untap_ability = format!("{CREATURE}:untap");
+    let restrict_ability = format!("{CREATURE}:restrict");
+    creature.abilities.extend([
+        AbilityDefinition {
+            id: untap_ability.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::UntapSource],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        },
+        AbilityDefinition {
+            id: restrict_ability.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::GrantSelfDeclarationRestriction {
+                restriction: DeclarationRestriction::CantBeBlocked,
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        },
+    ]);
+    let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+    let mut state = fixture_state(
+        &catalog,
+        vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+        ],
+    );
+    let target = state
+        .card(state.objects_in(CASTER, Zone::Battlefield)[0])
+        .unwrap()
+        .reference();
+    state.add_counters(target, "fate", 2).unwrap();
+    state.add_counters(target, "+1/+1", 3).unwrap();
+
+    let mut spell_entry = begin_fixture_resolution(&mut state, Vec::new());
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &spell_entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)
+    ));
+    assert_eq!(state.counter_count(target, "fate").unwrap(), 0);
+    assert_eq!(state.counter_count(target, "+1/+1").unwrap(), 3);
+
+    spell_entry.instruction += 1;
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &spell_entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)
+    ));
+    assert!(state.object(target).unwrap().counters.is_empty());
+
+    // UntapSource untaps tapped source and skips when already untapped.
+    state.set_tapped(target, true).unwrap();
+    let untap_entry = begin_triggered_resolution(&state, target, CREATURE, &untap_ability, vec![]);
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &untap_entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)
+    ));
+    assert!(!state.object(target).unwrap().tapped);
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &untap_entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Skipped)
+    ));
+
+    // GrantSelfDeclarationRestriction applies CantBeBlocked until end of turn.
+    let restrict_entry =
+        begin_triggered_resolution(&state, target, CREATURE, &restrict_ability, vec![]);
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &restrict_entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)
+    ));
+    let facts = layers::current_characteristics(&state, &catalog, target)
+        .unwrap()
+        .unwrap();
+    assert!(
+        facts
+            .declaration_rules
+            .contains(&DeclarationRestriction::CantBeBlocked)
+    );
+}
+
+#[test]
+fn explore_on_empty_library_places_plus_one_counter_without_prompting() {
+    use crate::game::artifacts::{TriggerEvent, fixture_catalog_v6};
+
+    let mut creature = fixture_definition(CREATURE, CardType::Creature, Vec::new(), Vec::new());
+    let explore_ability = format!("{CREATURE}:explore");
+    creature.abilities.push(AbilityDefinition {
+        id: explore_ability.clone(),
+        kind: AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        },
+        targets: Vec::new(),
+        instructions: vec![Operation::Explore],
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
+    });
+    let catalog = fixture_catalog_v6(vec![creature]).unwrap();
+    let mut state = fixture_state(
+        &catalog,
+        vec![fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield)],
+    );
+    assert!(state.objects_in(CASTER, Zone::Library).is_empty());
+    let source = state
+        .card(state.objects_in(CASTER, Zone::Battlefield)[0])
+        .unwrap()
+        .reference();
+    let entry = begin_triggered_resolution(&state, source, CREATURE, &explore_ability, Vec::new());
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)
+    ));
+    assert_eq!(state.counter_count(source, "+1/+1").unwrap(), 1);
+}
+
+#[test]
+fn discard_actor_tracks_hand_to_graveyard_and_rejects_other_zone_moves() {
+    let spell = fixture_definition(
+        SPELL,
+        CardType::Instant,
+        Vec::new(),
+        vec![Operation::GainLife { amount: 1 }],
+    );
+    let creature = fixture_definition(CREATURE, CardType::Creature, Vec::new(), Vec::new());
+    let catalog = load_catalog(spell, creature).unwrap();
+    let state = fixture_state(
+        &catalog,
+        vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+        ],
+    );
+    let in_hand = state
+        .card(state.objects_in(CASTER, Zone::Hand)[0])
+        .unwrap()
+        .reference();
+    let on_board = state
+        .card(state.objects_in(CASTER, Zone::Battlefield)[0])
+        .unwrap()
+        .reference();
+
+    let plain = events::ZoneProposal::for_object(&state, in_hand, Zone::Graveyard, None).unwrap();
+    assert_eq!(plain.discard_actor, None);
+    assert!(!plain.is_opponent_discard());
+    assert!(serde_json::to_value(plain).unwrap().get("discard_actor").is_none());
+
+    let forced = plain.with_discard_actor(OPPONENT).unwrap();
+    assert_eq!(forced.discard_actor, Some(OPPONENT));
+    assert!(forced.is_opponent_discard());
+    let round: events::ZoneProposal =
+        serde_json::from_value(serde_json::to_value(forced).unwrap()).unwrap();
+    assert_eq!(round, forced);
+
+    let self_discard = plain.with_discard_actor(CASTER).unwrap();
+    assert!(!self_discard.is_opponent_discard());
+
+    let wrong_dest = events::ZoneProposal::for_object(&state, in_hand, Zone::Exile, None).unwrap();
+    assert!(wrong_dest.with_discard_actor(OPPONENT).is_err());
+    let wrong_origin =
+        events::ZoneProposal::for_object(&state, on_board, Zone::Graveyard, None).unwrap();
+    assert!(wrong_origin.with_discard_actor(OPPONENT).is_err());
 }

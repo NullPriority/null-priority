@@ -19,6 +19,17 @@ use std::collections::HashMap;
 pub const MAX_TIER_A_ENTRIES: usize = 4096;
 pub const MAX_TIER_B_ENTRIES: usize = 256;
 
+/// Schema, pack, capability profile, and registry identity epoch.
+/// Any change to any field invalidates both Tier A and Tier B immediately.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct CacheEpoch {
+    pub schema_version: Option<i64>,
+    pub pack_fingerprint: Option<String>,
+    pub profile: Option<String>,
+    pub catalog_version_bytes: Option<Vec<u8>>,
+    pub semantics_identity: Option<usize>,
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct TierAKey {
     pub oracle_id: String,
@@ -34,15 +45,20 @@ pub struct TierAKey {
     pub include_display: bool,
     pub compat: bool,
     pub boundary_version: Option<i64>,
+    pub continuous_dependency_order_version: Option<i64>,
     pub cast_face_offers_version: Option<i64>,
     pub split_permanent_face_values_version: Option<i64>,
     pub control_history_version: Option<i64>,
+    pub keyword_counter_timestamp_version: Option<i64>,
+    pub face_down_characteristics_version: Option<i64>,
+    pub saga_intrinsic_ability_version: Option<i64>,
     pub ledger_flags: u8,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct TierBKey {
     pub object_id: String,
+    pub default_front: bool,
     pub printed_entry_characteristics: bool,
     pub ignore_face_down: bool,
     pub maximum_layer: i8,
@@ -61,6 +77,7 @@ pub struct CachedValue<V> {
 
 #[derive(Debug)]
 pub struct EffectiveCardStore<V> {
+    pub epoch: Option<CacheEpoch>,
     pub tier_a: HashMap<TierAKey, CachedValue<V>>,
     pub tier_b_board: Vec<u8>,
     pub tier_b: HashMap<TierBKey, CachedValue<V>>,
@@ -79,6 +96,7 @@ impl<V> Default for EffectiveCardStore<V> {
 impl<V> EffectiveCardStore<V> {
     pub fn new() -> Self {
         Self {
+            epoch: None,
             tier_a: HashMap::new(),
             tier_b_board: Vec::new(),
             tier_b: HashMap::new(),
@@ -96,6 +114,25 @@ impl<V> EffectiveCardStore<V> {
         self.tier_a.clear();
         self.tier_b.clear();
         self.tier_b_board.clear();
+    }
+
+    /// Synchronize the cache epoch (schema/pack/profile/catalog/semantics).
+    /// Returns `true` when the epoch changed and cached entries were cleared.
+    pub fn sync_epoch(&mut self, epoch: CacheEpoch) -> bool {
+        if self.epoch.as_ref() == Some(&epoch) {
+            return false;
+        }
+        let had_prior = self.epoch.is_some();
+        let had_entries =
+            !self.tier_a.is_empty() || !self.tier_b.is_empty() || !self.tier_b_board.is_empty();
+        self.tier_a.clear();
+        self.tier_b.clear();
+        self.tier_b_board.clear();
+        if had_prior || had_entries {
+            self.invalidations = self.invalidations.saturating_add(1);
+        }
+        self.epoch = Some(epoch);
+        true
     }
 
     pub fn get_tier_a(&mut self, key: &TierAKey) -> Option<&CachedValue<V>> {
@@ -246,6 +283,7 @@ impl CanonicalWriter {
 mod python_impl {
     use super::*;
     use crate::python_read_copy::copy_characteristic_snapshot;
+    use pyo3::exceptions::PyAttributeError;
     use pyo3::intern;
     use pyo3::prelude::*;
     use pyo3::types::{
@@ -261,9 +299,23 @@ mod python_impl {
     const MAX_COMMAND_CARDS: usize = 16;
     const MAX_CONTINUOUS_EFFECTS: usize = 64;
     const MAX_BOARD_BYTES: usize = 65_536;
+    const MAX_EPOCH_BYTES: usize = 1_024;
     const MAX_NESTED_DEPTH: usize = 6;
     const MAX_NESTED_NODES: usize = 96;
     const MAX_SMALL_CONTAINER: usize = 64;
+
+    /// Read an optional attribute while failing closed on non-`AttributeError` exceptions.
+    #[inline]
+    fn getattr_optional<'py>(
+        obj: &Bound<'py, PyAny>,
+        name: &Bound<'py, PyString>,
+    ) -> Option<Option<Bound<'py, PyAny>>> {
+        match obj.getattr(name) {
+            Ok(val) => Some(Some(val)),
+            Err(err) if err.is_instance_of::<PyAttributeError>(obj.py()) => Some(None),
+            Err(_) => None,
+        }
+    }
 
     struct EngineCacheEntry {
         owner_ref: Py<PyWeakrefReference>,
@@ -402,6 +454,7 @@ mod python_impl {
         compat: bool,
         catalog_version: Bound<'py, PyAny>,
         semantics_identity: Bound<'py, PyAny>,
+        epoch: CacheEpoch,
     }
 
     /// Expected `stock_guards` layout (15-tuple):
@@ -524,16 +577,47 @@ mod python_impl {
             return Ok(None);
         }
         // Fail closed on draft colors / registered reveals (outside-game color choices).
-        if let Ok(dc) = state.getattr(intern!(py, "_draft_colors"))
-            && dc.is_truthy()?
-        {
-            return Ok(None);
+        match getattr_optional(&state, intern!(py, "_draft_colors")) {
+            Some(Some(dc)) if dc.is_truthy()? => return Ok(None),
+            Some(_) => {}
+            None => return Ok(None),
         }
-        if let Ok(rr) = state.getattr(intern!(py, "_registered_reveals"))
-            && rr.is_truthy()?
-        {
-            return Ok(None);
+        match getattr_optional(&state, intern!(py, "_registered_reveals")) {
+            Some(Some(rr)) if rr.is_truthy()? => return Ok(None),
+            Some(_) => {}
+            None => return Ok(None),
         }
+        let Some(schema_version) = extract_opt_i64_attr(&card_db, intern!(py, "schema_version"))
+        else {
+            return Ok(None);
+        };
+        let Some(pack_fingerprint) = extract_opt_str_attr(&card_db, intern!(py, "fingerprint"))
+        else {
+            return Ok(None);
+        };
+        let profile = match getattr_optional(&state, intern!(py, "config")) {
+            Some(Some(config)) if !config.is_none() => {
+                let Some(profile) = extract_opt_str_attr(&config, intern!(py, "review_profile"))
+                else {
+                    return Ok(None);
+                };
+                profile
+            }
+            Some(_) => None,
+            None => return Ok(None),
+        };
+        let mut epoch_writer = CanonicalWriter::new(128, MAX_EPOCH_BYTES);
+        let mut epoch_nodes = 0usize;
+        let catalog_version_bytes =
+            encode_builtin_value(&mut epoch_writer, &catalog_version, 0, &mut epoch_nodes)
+                .then_some(epoch_writer.bytes);
+        let epoch = CacheEpoch {
+            schema_version,
+            pack_fingerprint,
+            profile,
+            catalog_version_bytes,
+            semantics_identity: Some(semantics_identity.as_ptr() as usize),
+        };
 
         Ok(Some(ValidatedContext {
             cache_owner,
@@ -545,6 +629,7 @@ mod python_impl {
             compat,
             catalog_version,
             semantics_identity,
+            epoch,
         }))
     }
 
@@ -566,9 +651,10 @@ mod python_impl {
         owner: &Bound<'_, PyAny>,
         catalog_version: &Bound<'_, PyAny>,
         semantics_identity: &Bound<'_, PyAny>,
+        epoch: &CacheEpoch,
     ) -> PyResult<bool> {
         let addr = owner.as_ptr() as usize;
-        let existing_cat = ENGINE_CACHES.with(|cell| {
+        let existing = ENGINE_CACHES.with(|cell| {
             let map = cell.borrow();
             let entry = map.get(&addr)?;
             if !entry.matches_owner(owner) {
@@ -583,17 +669,21 @@ mod python_impl {
                     .semantics_identity
                     .as_ref()
                     .map(|v| v.clone_ref(owner.py())),
+                entry.store.epoch.as_ref() == Some(epoch),
             ))
         });
 
-        let needs_reset = match existing_cat {
+        let needs_reset = match existing {
             None => true,
-            Some((Some(prev_cat), Some(prev_sem))) => {
-                let sem_same = prev_sem.bind(owner.py()).is(semantics_identity);
-                if !sem_same {
+            Some((Some(prev_cat), Some(prev_sem), epoch_matches)) => {
+                if !epoch_matches {
+                    true
+                } else if !prev_sem.bind(owner.py()).is(semantics_identity) {
                     true
                 } else {
-                    !prev_cat.bind(owner.py()).eq(catalog_version)?
+                    let prev_cat_bound = prev_cat.bind(owner.py());
+                    !prev_cat_bound.get_type().is(&catalog_version.get_type())
+                        || !prev_cat_bound.eq(catalog_version)?
                 }
             }
             Some(_) => true,
@@ -603,6 +693,7 @@ mod python_impl {
             let weakref = PyWeakrefReference::new(owner)?;
             let cat_stored = catalog_version.clone().unbind();
             let sem_stored = semantics_identity.clone().unbind();
+            let next_epoch = epoch.clone();
             ENGINE_CACHES.with(|cell| {
                 let mut map = cell.borrow_mut();
                 prune_dead_engines(&mut map);
@@ -611,15 +702,19 @@ mod python_impl {
                 {
                     entry.catalog_version = Some(cat_stored);
                     entry.semantics_identity = Some(sem_stored);
-                    entry.store.clear_all();
+                    if !entry.store.sync_epoch(next_epoch) {
+                        entry.store.clear_all();
+                    }
                 } else {
+                    let mut store = EffectiveCardStore::new();
+                    store.sync_epoch(next_epoch);
                     map.insert(
                         addr,
                         EngineCacheEntry {
                             owner_ref: weakref.unbind(),
                             catalog_version: Some(cat_stored),
                             semantics_identity: Some(sem_stored),
-                            store: EffectiveCardStore::new(),
+                            store,
                         },
                     );
                 }
@@ -634,7 +729,7 @@ mod python_impl {
         obj: &Bound<'_, PyAny>,
         name: &Bound<'_, PyString>,
     ) -> Option<Option<i64>> {
-        let Ok(val) = obj.getattr(name) else {
+        let Some(val) = getattr_optional(obj, name)? else {
             return Some(None);
         };
         if val.is_none() {
@@ -650,18 +745,35 @@ mod python_impl {
     }
 
     #[inline]
-    fn extract_ledger_flags(state: &Bound<'_, PyAny>) -> u8 {
+    fn extract_opt_str_attr(
+        obj: &Bound<'_, PyAny>,
+        name: &Bound<'_, PyString>,
+    ) -> Option<Option<String>> {
+        let Some(val) = getattr_optional(obj, name)? else {
+            return Some(None);
+        };
+        if val.is_none() {
+            return Some(None);
+        }
+        let s = val.cast_exact::<PyString>().ok()?;
+        s.to_str().ok().map(|t| Some(t.to_owned()))
+    }
+
+    #[inline]
+    fn extract_ledger_flags(state: &Bound<'_, PyAny>) -> Option<u8> {
         let py = state.py();
-        let Ok(ledger) = state.getattr(intern!(py, "spell_resolution_name_ledger")) else {
-            return 0;
+        let Some(ledger) = getattr_optional(state, intern!(py, "spell_resolution_name_ledger"))?
+        else {
+            return Some(0);
         };
         if ledger.is_none() {
-            return 0;
+            return Some(0);
         }
-        let has_hist = ledger
-            .getattr(intern!(py, "cast_history"))
-            .is_ok_and(|h| !h.is_none());
-        if has_hist { 0b11 } else { 0b01 }
+        let has_hist = match getattr_optional(&ledger, intern!(py, "cast_history"))? {
+            Some(h) => !h.is_none(),
+            None => false,
+        };
+        Some(if has_hist { 0b11 } else { 0b01 })
     }
 
     #[inline]
@@ -739,6 +851,29 @@ mod python_impl {
         if !att_list.is_empty() {
             return Ok(None);
         }
+        let Some(kw_ts_opt) = getattr_optional(card, intern!(py, "keyword_counter_timestamps"))
+        else {
+            return Ok(None);
+        };
+        if let Some(kw_ts) = kw_ts_opt {
+            let Ok(kw_ts_dict) = kw_ts.cast_exact::<PyDict>() else {
+                return Ok(None);
+            };
+            if !kw_ts_dict.is_empty() {
+                return Ok(None);
+            }
+        }
+        let Some(goaded_opt) = getattr_optional(card, intern!(py, "goaded_by")) else {
+            return Ok(None);
+        };
+        if let Some(goaded) = goaded_opt {
+            let Ok(goaded_list) = goaded.cast_exact::<PyList>() else {
+                return Ok(None);
+            };
+            if !goaded_list.is_empty() {
+                return Ok(None);
+            }
+        }
         let oracle_obj = card.getattr(intern!(py, "oracle_id"))?;
         let Ok(oracle_py) = oracle_obj.cast_exact::<PyString>() else {
             return Ok(None);
@@ -746,13 +881,16 @@ mod python_impl {
         let Ok(oracle_id) = oracle_py.to_str() else {
             return Ok(None);
         };
-        if let Ok(init_id) = card.getattr(intern!(py, "initial_identity"))
+        let Some(init_opt) = getattr_optional(card, intern!(py, "initial_identity")) else {
+            return Ok(None);
+        };
+        if let Some(init_id) = init_opt
             && !init_id.is_none()
         {
-            if !init_id
-                .getattr(intern!(py, "chosen"))
-                .is_ok_and(|c| c.is_none())
-            {
+            let Some(chosen_opt) = getattr_optional(&init_id, intern!(py, "chosen")) else {
+                return Ok(None);
+            };
+            if chosen_opt.is_some_and(|c| !c.is_none()) {
                 return Ok(None);
             }
             let init_oracle = init_id.getattr(intern!(py, "oracle_id"))?;
@@ -787,6 +925,10 @@ mod python_impl {
             &ctx.state,
             intern!(py, "characteristic_query_boundary_version"),
         )?;
+        let continuous_dependency_order_version = extract_opt_i64_attr(
+            &ctx.state,
+            intern!(py, "continuous_dependency_order_version"),
+        )?;
         let cast_face_offers_version =
             extract_opt_i64_attr(&ctx.state, intern!(py, "cast_face_offers_version"))?;
         let split_permanent_face_values_version = extract_opt_i64_attr(
@@ -795,7 +937,17 @@ mod python_impl {
         )?;
         let control_history_version =
             extract_opt_i64_attr(&ctx.state, intern!(py, "control_history_version"))?;
-        let ledger_flags = extract_ledger_flags(&ctx.state);
+        let keyword_counter_timestamp_version = extract_opt_i64_attr(
+            &ctx.state,
+            intern!(py, "keyword_counter_timestamp_version"),
+        )?;
+        let face_down_characteristics_version = extract_opt_i64_attr(
+            &ctx.state,
+            intern!(py, "face_down_characteristics_version"),
+        )?;
+        let saga_intrinsic_ability_version =
+            extract_opt_i64_attr(&ctx.state, intern!(py, "saga_intrinsic_ability_version"))?;
+        let ledger_flags = extract_ledger_flags(&ctx.state)?;
         Some(TierAKey {
             oracle_id,
             zone,
@@ -810,9 +962,13 @@ mod python_impl {
             include_display,
             compat: ctx.compat,
             boundary_version,
+            continuous_dependency_order_version,
             cast_face_offers_version,
             split_permanent_face_values_version,
             control_history_version,
+            keyword_counter_timestamp_version,
+            face_down_characteristics_version,
+            saga_intrinsic_ability_version,
             ledger_flags,
         })
     }
@@ -1144,7 +1300,10 @@ mod python_impl {
         {
             return false;
         }
-        if let Ok(goaded) = card.getattr(intern!(py, "goaded_by")) {
+        let Some(goaded_opt) = getattr_optional(card, intern!(py, "goaded_by")) else {
+            return false;
+        };
+        if let Some(goaded) = goaded_opt {
             let Ok(glist) = goaded.cast_exact::<PyList>() else {
                 return false;
             };
@@ -1152,22 +1311,51 @@ mod python_impl {
                 return false;
             }
         }
-        if let Ok(init_id) = card.getattr(intern!(py, "initial_identity"))
+        let Ok(card_oracle_obj) = card.getattr(intern!(py, "oracle_id")) else {
+            return false;
+        };
+        let Ok(card_oracle_py) = card_oracle_obj.cast_exact::<PyString>() else {
+            return false;
+        };
+        let Ok(card_oracle) = card_oracle_py.to_str() else {
+            return false;
+        };
+        let Some(init_opt) = getattr_optional(card, intern!(py, "initial_identity")) else {
+            return false;
+        };
+        if let Some(init_id) = init_opt
             && !init_id.is_none()
         {
             // Verify chosen is None and oracle_id matches card.oracle_id.
-            let chosen_none = init_id
-                .getattr(intern!(py, "chosen"))
-                .is_ok_and(|c| c.is_none());
-            if !chosen_none {
+            let Some(chosen_opt) = getattr_optional(&init_id, intern!(py, "chosen")) else {
+                return false;
+            };
+            if chosen_opt.is_some_and(|c| !c.is_none()) {
                 return false;
             }
-            if !encode_opt_str_attr(writer, &init_id, intern!(py, "oracle_id")) {
+            let Ok(init_oracle_obj) = init_id.getattr(intern!(py, "oracle_id")) else {
+                return false;
+            };
+            let Ok(init_oracle_py) = init_oracle_obj.cast_exact::<PyString>() else {
+                return false;
+            };
+            if init_oracle_py.to_str().ok() != Some(card_oracle) {
                 return false;
             }
+            if !writer.push_tag(0x07) || !writer.push_str(card_oracle) {
+                return false;
+            }
+        } else if !writer.push_none() {
+            return false;
         }
+        let Some(commander_designation) =
+            extract_opt_str_attr(card, intern!(py, "commander_designation_id"))
+        else {
+            return false;
+        };
         if !(encode_str_attr(writer, card, intern!(py, "object_id"))
             && encode_str_attr(writer, card, intern!(py, "oracle_id"))
+            && encode_str_attr(writer, card, intern!(py, "printed_name"))
             && encode_str_attr(writer, card, intern!(py, "object_kind"))
             && encode_str_attr(writer, card, intern!(py, "owner"))
             && encode_str_attr(writer, card, intern!(py, "controller"))
@@ -1182,6 +1370,7 @@ mod python_impl {
             )
             && encode_bool_attr(writer, card, intern!(py, "is_token"))
             && encode_bool_attr(writer, card, intern!(py, "is_commander"))
+            && writer.push_opt_str(commander_designation.as_deref())
             && encode_bool_attr(writer, card, intern!(py, "tapped"))
             && encode_bool_attr(writer, card, intern!(py, "face_down"))
             && encode_opt_str_attr(writer, card, intern!(py, "active_face"))
@@ -1296,12 +1485,11 @@ mod python_impl {
         if !stack_list.is_empty() {
             return None;
         }
-        // Require soulbond_pairs absent/empty.
-        if let Ok(sb) = state.getattr(intern!(py, "soulbond_pairs"))
-            && !sb.is_none()
-            && sb.is_truthy().ok()?
-        {
-            return None;
+        // Require soulbond_pairs absent/empty; fail closed on non-AttributeError failures.
+        match getattr_optional(state, intern!(py, "soulbond_pairs")) {
+            Some(Some(sb)) if !sb.is_none() && sb.is_truthy().ok()? => return None,
+            Some(_) => {}
+            None => return None,
         }
         let cards_obj = state.getattr(intern!(py, "cards")).ok()?;
         let cards = cards_obj.cast_exact::<PyDict>().ok()?;
@@ -1359,7 +1547,7 @@ mod python_impl {
         {
             return None;
         }
-        if !writer.push_tag(extract_ledger_flags(state)) {
+        if !writer.push_tag(extract_ledger_flags(state)?) {
             return None;
         }
 
@@ -1558,6 +1746,7 @@ mod python_impl {
             &ctx.cache_owner,
             &ctx.catalog_version,
             &ctx.semantics_identity,
+            &ctx.epoch,
         )? {
             return Ok(None);
         }
@@ -1624,6 +1813,7 @@ mod python_impl {
         };
         let key = TierBKey {
             object_id: oid_str.to_owned(),
+            default_front,
             printed_entry_characteristics,
             ignore_face_down,
             maximum_layer,
@@ -1699,6 +1889,7 @@ mod python_impl {
             &ctx.cache_owner,
             &ctx.catalog_version,
             &ctx.semantics_identity,
+            &ctx.epoch,
         )?;
         if !card.get_type().is(&ctx.card_cls) {
             return Ok(false);
@@ -1795,6 +1986,7 @@ mod python_impl {
         };
         let key = TierBKey {
             object_id: oid_str.to_owned(),
+            default_front,
             printed_entry_characteristics,
             ignore_face_down,
             maximum_layer,
@@ -1887,6 +2079,16 @@ pub use python_impl::{
 mod tests {
     use super::*;
 
+    fn sample_epoch() -> CacheEpoch {
+        CacheEpoch {
+            schema_version: Some(6),
+            pack_fingerprint: Some("pack-a".to_owned()),
+            profile: Some("commander_review".to_owned()),
+            catalog_version_bytes: Some(vec![0x03, 1, 0, 0, 0, 0, 0, 0, 0]),
+            semantics_identity: Some(0x1000),
+        }
+    }
+
     fn sample_tier_a(oracle_id: &str, zone: &str) -> TierAKey {
         TierAKey {
             oracle_id: oracle_id.to_owned(),
@@ -1902,9 +2104,13 @@ mod tests {
             include_display: false,
             compat: false,
             boundary_version: Some(1),
+            continuous_dependency_order_version: Some(1),
             cast_face_offers_version: Some(1),
             split_permanent_face_values_version: Some(1),
             control_history_version: Some(1),
+            keyword_counter_timestamp_version: Some(1),
+            face_down_characteristics_version: Some(1),
+            saga_intrinsic_ability_version: Some(1),
             ledger_flags: 0,
         }
     }
@@ -1912,6 +2118,7 @@ mod tests {
     fn sample_tier_b(object_id: &str) -> TierBKey {
         TierBKey {
             object_id: object_id.to_owned(),
+            default_front: false,
             printed_entry_characteristics: false,
             ignore_face_down: false,
             maximum_layer: -1,
@@ -1924,10 +2131,62 @@ mod tests {
     }
 
     #[test]
-    fn tier_a_hits_and_zone_isolation() {
+    fn epoch_invalidates_both_tiers_on_schema_pack_profile_catalog_or_semantics_change() {
+        let mut store = EffectiveCardStore::<u32>::new();
+        let initial = sample_epoch();
+        assert!(store.sync_epoch(initial.clone()));
+        assert_eq!(store.invalidations, 0);
+        // Repeating the same epoch must not invalidate.
+        assert!(!store.sync_epoch(initial.clone()));
+
+        let ka = sample_tier_a("o1", "library");
+        let kb = sample_tier_b("c1");
+        let board = vec![1, 2, 3];
+        let mut changed = vec![initial.clone(); 5];
+        changed[0].schema_version = Some(7);
+        changed[1].pack_fingerprint = Some("pack-b".to_owned());
+        changed[2].profile = Some("commander_duel".to_owned());
+        changed[3].catalog_version_bytes = Some(vec![0x02]);
+        changed[4].semantics_identity = Some(0x2000);
+
+        for (idx, next) in changed.into_iter().enumerate() {
+            store.insert_tier_a(
+                ka.clone(),
+                CachedValue {
+                    value: idx as u32,
+                    detached_wrapper: false,
+                },
+            );
+            store.insert_tier_b(
+                board.clone(),
+                kb.clone(),
+                CachedValue {
+                    value: idx as u32,
+                    detached_wrapper: false,
+                },
+            );
+            assert!(store.sync_epoch(next));
+            assert!(store.tier_a.is_empty());
+            assert!(store.tier_b.is_empty());
+            assert!(store.tier_b_board.is_empty());
+            assert_eq!(store.invalidations, (idx + 1) as u64);
+        }
+    }
+
+    #[test]
+    fn tier_a_hits_and_version_and_zone_isolation() {
         let mut store = EffectiveCardStore::<u32>::new();
         let lib = sample_tier_a("o1", "library");
         let gy = sample_tier_a("o1", "graveyard");
+        let mut dep_bumped = lib.clone();
+        dep_bumped.continuous_dependency_order_version = Some(2);
+        let mut saga_bumped = lib.clone();
+        saga_bumped.saga_intrinsic_ability_version = Some(2);
+        let mut kw_bumped = lib.clone();
+        kw_bumped.keyword_counter_timestamp_version = Some(2);
+        let mut fd_bumped = lib.clone();
+        fd_bumped.face_down_characteristics_version = Some(2);
+
         assert!(store.get_tier_a(&lib).is_none());
         store.insert_tier_a(
             lib.clone(),
@@ -1938,8 +2197,12 @@ mod tests {
         );
         assert_eq!(store.get_tier_a(&lib).map(|v| v.value), Some(10));
         assert!(store.get_tier_a(&gy).is_none());
+        assert!(store.get_tier_a(&dep_bumped).is_none());
+        assert!(store.get_tier_a(&saga_bumped).is_none());
+        assert!(store.get_tier_a(&kw_bumped).is_none());
+        assert!(store.get_tier_a(&fd_bumped).is_none());
         assert_eq!(store.tier_a_hits, 1);
-        assert_eq!(store.misses, 2);
+        assert_eq!(store.misses, 6);
     }
 
     #[test]
@@ -1960,9 +2223,11 @@ mod tests {
     }
 
     #[test]
-    fn tier_b_invalidates_on_any_board_byte_change() {
+    fn tier_b_invalidates_on_any_board_byte_change_and_isolates_default_front() {
         let mut store = EffectiveCardStore::<u32>::new();
         let k = sample_tier_b("c1");
+        let mut k_front = k.clone();
+        k_front.default_front = true;
         let board1 = vec![1, 2, 3, 4];
         let board2 = vec![1, 2, 3, 5];
         store.insert_tier_b(
@@ -1974,9 +2239,33 @@ mod tests {
             },
         );
         assert_eq!(store.get_tier_b(&board1, &k).map(|v| v.value), Some(42));
+        assert!(store.get_tier_b(&board1, &k_front).is_none());
         assert!(store.get_tier_b(&board2, &k).is_none());
         assert!(store.tier_b.is_empty());
         assert_eq!(store.invalidations, 1);
+    }
+
+    #[test]
+    fn tier_b_evicts_at_capacity_and_clear_all_is_idempotent() {
+        let mut store = EffectiveCardStore::<usize>::new();
+        let board = vec![9, 9];
+        for i in 0..=MAX_TIER_B_ENTRIES {
+            let key = sample_tier_b(&format!("c{i}"));
+            store.insert_tier_b(
+                board.clone(),
+                key,
+                CachedValue {
+                    value: i,
+                    detached_wrapper: false,
+                },
+            );
+        }
+        assert_eq!(store.tier_b.len(), 1);
+        assert_eq!(store.invalidations, 1);
+        store.clear_all();
+        assert_eq!(store.invalidations, 2);
+        store.clear_all();
+        assert_eq!(store.invalidations, 2);
     }
 
     #[test]

@@ -136,6 +136,7 @@ pub fn shuffle_library_for_effect(
         cause,
         "shuffle lacks its actual preceding occurrence",
     )?;
+    super::history::reserve_event_ids(state, 1, "event ID exhausted")?;
     state.shuffle_library(owner)?;
     emit_optional_cause(state, cause, EventKind::LibraryShuffled { owner })
 }
@@ -147,6 +148,7 @@ pub fn reveal_public_library_top(
     owner: SeatId,
     shuffle: EventId,
 ) -> Result<Option<LibraryRevealReceipt>, EventError> {
+    require_live_seat(state, owner, "public reveal owner is not live")?;
     if !matches!(event_at(state, shuffle).map(|row| &row.kind),
         Some(EventKind::LibraryShuffled { owner: actual }) if *actual == owner)
     {
@@ -157,7 +159,13 @@ pub fn reveal_public_library_top(
     let Some(object) = state.top_of_library(owner) else {
         return Ok(None);
     };
-    let card = state.object(object)?.definition.clone();
+    let card = state.object(object)?;
+    if card.owner != owner || card.zone != Zone::Library {
+        return Err(EventError::Invalid(
+            "revealed library top belongs to another owner or zone",
+        ));
+    }
+    let card = card.definition.clone();
     let event = emit_caused(
         state,
         shuffle,
@@ -241,6 +249,10 @@ pub fn publish_selected_library_reveal(
     selected: &[ObjectRef],
     cause: Option<EventId>,
 ) -> Result<Option<EventId>, EventError> {
+    if selected.is_empty() {
+        return Ok(None);
+    }
+    require_live_seat(state, owner, "library reveal owner is not live")?;
     let mut seen = BTreeSet::new();
     let mut contents = Vec::with_capacity(selected.len());
     for &object in selected {
@@ -285,7 +297,7 @@ pub fn publish_effect_discard(
     )?;
     let mut members = BTreeSet::new();
     for arrival in arrivals {
-        validate_retained_arrival(
+        let actual = validate_retained_arrival(
             state,
             arrival,
             owner,
@@ -293,6 +305,15 @@ pub fn publish_effect_discard(
             "discard lacks its actual retained departure",
             "effect discard differs from its exact committed hand departures",
         )?;
+        if actual
+            .before
+            .discard_actor
+            .is_some_and(|recorded| recorded != actor)
+        {
+            return Err(EventError::Invalid(
+                "effect discard actor contradicts its committed departure",
+            ));
+        }
         if !members.insert(arrival.event) {
             return Err(EventError::Invalid(
                 "effect discard differs from its exact committed hand departures",

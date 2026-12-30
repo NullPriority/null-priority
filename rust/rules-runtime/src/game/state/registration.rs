@@ -9,8 +9,9 @@ use super::{
     StateError, StockImportOrigin, StockOpeningProof, Zone,
 };
 use crate::game::artifacts::{
-    CapabilityProfile, CardPrinting, RegisteredDeck, RegisteredDeckEntry, RegistrationRole,
-    RegistrationScope,
+    AbilityKind, CapabilityProfile, CardDefinition, CardPrinting, CardType, CommanderPairingKind,
+    CommanderPermission, RegisteredDeck, RegisteredDeckEntry, RegistrationRole, RegistrationScope,
+    trigger::validate_saga_final_chapter,
 };
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -241,6 +242,53 @@ impl State {
         Ok(self.object(object)?.registered_copy)
     }
 
+    pub fn registered_deck<'a>(
+        &self,
+        catalog: &'a Catalog,
+        seat: SeatId,
+    ) -> Option<&'a RegisteredDeck> {
+        catalog.registered_deck(self.registration_id(seat)?)
+    }
+
+    pub fn commander_pairing(
+        &self,
+        catalog: &Catalog,
+        seat: SeatId,
+    ) -> Option<CommanderPairingKind> {
+        self.registered_deck(catalog, seat)?.commander_pairing
+    }
+
+    pub fn is_registered_commander_pair(&self, catalog: &Catalog, seat: SeatId) -> bool {
+        self.registered_deck(catalog, seat)
+            .is_some_and(|deck| deck.commanders().count() == 2)
+    }
+
+    /// Collect all `CommanderPermission` abilities from a seat's designated commanders.
+    pub fn commander_permissions<'a>(
+        &self,
+        catalog: &'a Catalog,
+        seat: SeatId,
+    ) -> Vec<&'a CommanderPermission> {
+        let mut permissions = Vec::new();
+        if let Some(deck) = self.registered_deck(catalog, seat) {
+            for entry in deck.commanders() {
+                if let Some(card) = catalog.card(&entry.card) {
+                    collect_commander_permissions(card, &mut permissions);
+                }
+            }
+            return permissions;
+        }
+        for card in self
+            .cards()
+            .filter(|card| card.owner == seat && card.commander.is_some())
+        {
+            if let Some(def) = catalog.card(&card.definition) {
+                collect_commander_permissions(def, &mut permissions);
+            }
+        }
+        permissions
+    }
+
     /// Trusted callers expose printing only under the ordinary visibility rules.
     pub fn registered_printing<'a>(
         &self,
@@ -254,6 +302,57 @@ impl State {
         (entry.card == card.definition)
             .then_some(entry.printing.as_ref())
             .flatten()
+    }
+
+    pub fn registered_printing_faces<'a>(
+        &self,
+        catalog: &'a Catalog,
+        object: ObjectRef,
+    ) -> &'a [String] {
+        self.registered_printing(catalog, object)
+            .map_or(&[], |printing| printing.faces.as_slice())
+    }
+
+    pub fn registered_printing_face<'a>(
+        &self,
+        catalog: &'a Catalog,
+        object: ObjectRef,
+        face_index: usize,
+    ) -> Option<&'a str> {
+        self.registered_printing_faces(catalog, object)
+            .get(face_index)
+            .map(String::as_str)
+    }
+
+    pub fn is_registered_multiface(&self, catalog: &Catalog, object: ObjectRef) -> bool {
+        self.registered_printing_faces(catalog, object).len() > 1
+    }
+
+    pub fn is_registered_saga(&self, catalog: &Catalog, object: ObjectRef) -> bool {
+        let Ok(card) = self.object(object) else {
+            return false;
+        };
+        let Some(def) = catalog.card(&card.definition) else {
+            return false;
+        };
+        !def.token && def.has_type(CardType::Enchantment) && has_saga_subtype(def)
+    }
+
+    /// Validate optional Saga `final_chapter` metadata against the pinned Catalog schema.
+    /// Glue note: wire into `validate_registration` once `CardDefinition` carries `final_chapter`.
+    pub fn validate_saga_chapter_metadata(
+        &self,
+        catalog: &Catalog,
+        card: &CardDefinition,
+        final_chapter: Option<u32>,
+    ) -> Result<(), StateError> {
+        if final_chapter.is_some() && (card.token || !card.has_type(CardType::Enchantment)) {
+            return Err(StateError::InvalidSnapshot(
+                "Saga chapter metadata requires a non-token Enchantment",
+            ));
+        }
+        validate_saga_final_chapter(has_saga_subtype(card), final_chapter, catalog.schema_version())
+            .map_err(StateError::InvalidSnapshot)
     }
 
     pub(super) fn validate_registration(&self, catalog: &Catalog) -> Result<(), StateError> {
@@ -284,7 +383,30 @@ impl State {
                     "registration no longer binds to the Catalog",
                 ))?;
             check_scope(deck, self.config.format)?;
+            if catalog.schema_version() < 6 && deck.commander_pairing.is_some() {
+                return Err(StateError::InvalidSnapshot(
+                    "commander pairing requires schema-v6",
+                ));
+            }
             for entry in &deck.entries {
+                if catalog.schema_version() < 6
+                    && matches!(entry.role, RegistrationRole::Commander { ordinal } if ordinal != 0)
+                {
+                    return Err(StateError::InvalidSnapshot(
+                        "paired commander ordinal requires schema-v6",
+                    ));
+                }
+                if let Some(def) = catalog.card(&entry.card) {
+                    // Glue note: once `CardType::Kindred` lands in `artifacts.rs`, preserve
+                    // Kindred type-combination checks here without rejecting valid Kindred cards.
+                    if has_saga_subtype(def)
+                        && (catalog.schema_version() < 6 || !def.has_type(CardType::Enchantment))
+                    {
+                        return Err(StateError::InvalidSnapshot(
+                            "registered Saga requires a schema-v6 Enchantment",
+                        ));
+                    }
+                }
                 for copy in 0..entry.quantity {
                     if !expected.insert((
                         seat,
@@ -335,6 +457,23 @@ impl State {
             ));
         }
         Ok(())
+    }
+}
+
+fn has_saga_subtype(card: &CardDefinition) -> bool {
+    card.subtypes
+        .iter()
+        .any(|subtype| subtype.eq_ignore_ascii_case("saga"))
+}
+
+fn collect_commander_permissions<'a>(
+    card: &'a CardDefinition,
+    out: &mut Vec<&'a CommanderPermission>,
+) {
+    for ability in &card.abilities {
+        if let AbilityKind::CommanderPermission { permission } = &ability.kind {
+            out.push(permission);
+        }
     }
 }
 

@@ -3,9 +3,24 @@
 use super::{bindings, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::{Catalog, Operation, RecipientRef};
-use crate::game::scheduler::StackEntry;
-use crate::game::state::{SeatId, State};
+use crate::game::events::ZoneProposal;
+use crate::game::scheduler::{self, StackEntry};
+use crate::game::state::{SeatId, StackId, State, Zone};
 use crate::game::wire::{Error, Target};
+use std::collections::BTreeSet;
+
+/// Read-only plan for CR 721.1 ("end the turn").
+/// Executed atomically by the scheduler so stack removal, exile replacement,
+/// and the immediate jump to cleanup stay under one transaction owner.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct EndTurnPlan {
+    pub resolving_stack: StackId,
+    pub active_player: SeatId,
+    pub turn_number: u64,
+    pub stack_entries_to_remove: Vec<StackId>,
+    pub exile_proposals: Vec<ZoneProposal>,
+}
 
 pub(crate) fn extra_turn_beneficiary(
     state: &State,
@@ -16,7 +31,7 @@ pub(crate) fn extra_turn_beneficiary(
     let Operation::ExtraTurn { recipient } = path::operation_at(catalog, entry, authored)? else {
         return Err(invalid_state("extra turn has no exact authored operation"));
     };
-    beneficiary(state, entry, recipient)
+    beneficiary(state, entry, recipient, "extra turn")
 }
 
 pub(crate) fn turn_skip_beneficiary(
@@ -29,18 +44,75 @@ pub(crate) fn turn_skip_beneficiary(
     else {
         return Err(invalid_state("turn skip has no exact authored operation"));
     };
-    beneficiary(state, entry, recipient)
+    beneficiary(state, entry, recipient, "turn skip")
+}
+
+/// Build the deterministic CR 721.1 end-the-turn plan for the currently
+/// resolving top-of-stack entry. Fails closed if the entry has not passed
+/// target preflight, is not the active top of the stack, or the active player
+/// is not in the game.
+#[allow(dead_code)]
+pub(crate) fn plan_end_the_turn(state: &State, entry: &StackEntry) -> Result<EndTurnPlan, Error> {
+    if !entry.targets_checked {
+        return Err(invalid_state(
+            "end turn has not passed resolution preflight",
+        ));
+    }
+    let stack = scheduler::stack(state);
+    if stack.last() != Some(entry) {
+        return Err(invalid_state(
+            "end turn requires the resolving top stack entry",
+        ));
+    }
+    let active_player = scheduler::active_player(state);
+    if !state.player(active_player)?.in_game {
+        return Err(invalid_state(
+            "end turn active player is not in the game",
+        ));
+    }
+    let turn_number = scheduler::turn(state).number;
+    let mut stack_entries_to_remove = Vec::with_capacity(stack.len());
+    let mut seen_objects = BTreeSet::new();
+    let mut exile_proposals = Vec::new();
+    for item in stack {
+        stack_entries_to_remove.push(item.id);
+        if let Some(source) = item.object.source
+            && state
+                .object(source)
+                .is_ok_and(|card| card.zone == Zone::Stack)
+            && seen_objects.insert(source)
+        {
+            exile_proposals.push(
+                ZoneProposal::for_object(state, source, Zone::Exile, None)
+                    .map_err(Error::from)?,
+            );
+        }
+    }
+    if !stack_entries_to_remove.contains(&entry.id) {
+        return Err(invalid_state(
+            "end turn plan omitted its own resolving stack entry",
+        ));
+    }
+    Ok(EndTurnPlan {
+        resolving_stack: entry.id,
+        active_player,
+        turn_number,
+        stack_entries_to_remove,
+        exile_proposals,
+    })
 }
 
 fn beneficiary(
     state: &State,
     entry: &StackEntry,
     recipient: &RecipientRef,
+    context: &'static str,
 ) -> Result<Option<SeatId>, Error> {
     if !entry.targets_checked {
-        return Err(invalid_state(
-            "extra turn has not passed resolution preflight",
-        ));
+        return Err(invalid_state(match context {
+            "turn skip" => "turn skip has not passed resolution preflight",
+            _ => "extra turn has not passed resolution preflight",
+        }));
     }
     match recipient {
         RecipientRef::Controller => Ok(state
@@ -52,13 +124,15 @@ fn beneficiary(
             match bindings::current_bound_target(state, entry, usize::from(*slot))? {
                 Some(Target::Player { seat }) => Ok(Some(seat)),
                 None => Ok(None),
-                _ => Err(invalid_state(
-                    "extra turn requires an announced player recipient",
-                )),
+                _ => Err(invalid_state(match context {
+                    "turn skip" => "turn skip requires an announced player recipient",
+                    _ => "extra turn requires an announced player recipient",
+                })),
             }
         }
-        _ => Err(invalid_state(
-            "extra turn lacks a supported recipient binding",
-        )),
+        _ => Err(invalid_state(match context {
+            "turn skip" => "turn skip lacks a supported recipient binding",
+            _ => "extra turn lacks a supported recipient binding",
+        })),
     }
 }

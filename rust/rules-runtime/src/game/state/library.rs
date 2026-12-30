@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Card, CardType, Catalog, ObjectId, ObjectKind, ObjectRef, SeatId, State, StateError, Zone};
+use super::{Card, CardType, Catalog, ObjectId, ObjectRef, SeatId, State, StateError, Zone};
 
 /// Non-mutating classification of the top library card for explore (CR 701.40).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -327,7 +327,7 @@ impl State {
         }
         for reference in to_graveyard {
             let card = self.library_candidate(owner, *reference)?;
-            if card.kind == ObjectKind::Token && card.has_left_battlefield {
+            if card.kind.is_synthetic() && card.has_left_battlefield {
                 return Err(StateError::InvalidMutation(
                     "surveil graveyard card is not a movable library card",
                 ));
@@ -419,7 +419,7 @@ impl State {
         }
         for &reference in &targets {
             let card = self.library_candidate(owner, reference)?;
-            if card.kind == ObjectKind::Token && card.has_left_battlefield {
+            if card.kind.is_synthetic() && card.has_left_battlefield {
                 return Err(StateError::InvalidMutation(
                     "departed token cannot be milled",
                 ));

@@ -12,9 +12,10 @@ use crate::game::attachments::{
 };
 use crate::game::events::{self, EventId, LibraryRevealReceipt, ZoneArrival, ZoneProposal};
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{SeatId, StackId, State, Zone};
+use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, Target};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// One adjacent result kept on the resolving stack entry. The event journal,
 /// not this handle, owns the actual shuffle and original departure facts.
@@ -467,4 +468,87 @@ fn land_or_hand_destination(
     } else {
         Zone::Hand
     })
+}
+
+/// Grant explicit `revealed_to` visibility on a hidden or face-down object
+/// incarnation to the exact live `viewers` without modifying `known_to` or
+/// leaking to non-listed seats. Returns the sorted seats newly revealed to.
+/// Fails closed for stale, outside, or already-public face-up objects and for
+/// unknown or departed viewer seats.
+#[allow(dead_code)]
+pub(crate) fn reveal_object_to(
+    state: &mut State,
+    object: ObjectRef,
+    viewers: &[SeatId],
+) -> Result<Vec<SeatId>, Error> {
+    let card = state.object(object)?;
+    let is_hidden_or_face_down = matches!(card.zone, Zone::Library | Zone::Hand) || card.face_down;
+    if card.zone == Zone::Outside || !is_hidden_or_face_down {
+        return Err(invalid_state(
+            "explicit reveal tracking requires a hidden or face-down object",
+        ));
+    }
+    let mut validated = BTreeSet::new();
+    for &seat in viewers {
+        let player = state.player(seat)?;
+        if !player.in_game {
+            return Err(invalid_state("reveal viewer is not in the game"));
+        }
+        validated.insert(seat);
+    }
+    if validated.is_empty() {
+        return Ok(Vec::new());
+    }
+    let card_mut = state.object_mut(object)?;
+    let mut added = Vec::new();
+    for seat in validated {
+        if card_mut.revealed_to.insert(seat) {
+            added.push(seat);
+        }
+    }
+    Ok(added)
+}
+
+/// Reveal a hidden or face-down object incarnation to every currently live seat
+/// in deterministic order. Does not grant visibility to departed seats.
+#[allow(dead_code)]
+pub(crate) fn reveal_object_to_all_live(
+    state: &mut State,
+    object: ObjectRef,
+) -> Result<Vec<SeatId>, Error> {
+    let viewers: Vec<SeatId> = state.live_seats().collect();
+    reveal_object_to(state, object, &viewers)
+}
+
+/// Privacy-safe query for whether `object` is explicitly revealed to `viewer`.
+/// Returns `false` for stale, outside, unknown, or departed viewers.
+#[allow(dead_code)]
+pub(crate) fn is_revealed_to(state: &State, object: ObjectRef, viewer: SeatId) -> bool {
+    if !state.player(viewer).is_ok_and(|player| player.in_game) {
+        return false;
+    }
+    state
+        .object(object)
+        .is_ok_and(|card| card.zone != Zone::Outside && card.revealed_to.contains(&viewer))
+}
+
+/// Return the sorted set of seats currently granted `revealed_to` on `object`.
+#[allow(dead_code)]
+pub(crate) fn revealed_viewers(state: &State, object: ObjectRef) -> Option<Vec<SeatId>> {
+    let card = state.object(object).ok()?;
+    if card.zone == Zone::Outside {
+        return None;
+    }
+    Some(card.revealed_to.iter().copied().collect())
+}
+
+/// Clear all explicit `revealed_to` grants for an exact non-outside incarnation.
+#[allow(dead_code)]
+pub(crate) fn clear_revealed_to(state: &mut State, object: ObjectRef) -> Result<(), Error> {
+    let card = state.object(object)?;
+    if card.zone == Zone::Outside {
+        return Err(invalid_state("cannot clear reveals on an outside object"));
+    }
+    state.object_mut(object)?.revealed_to.clear();
+    Ok(())
 }

@@ -27,8 +27,9 @@ pub use exile_links::{ExileLink, ExileLinkLifetime};
 pub use goad::{GoadDesignation, GoadExpiry};
 pub use links::ObjectLki;
 pub use mana::{ManaSourceLot, ReversibleManaStamp, SpentManaPortion};
-pub use object_forms::{CopiedTokenForm, FaceDownForm};
+pub use object_forms::{CopiedTokenForm, FaceDownForm, FaceState};
 pub(crate) use play_permissions::ConsumedPlayPermission;
+pub(crate) use play_permissions::{ExileDesignation, ExileDesignationKind};
 pub use play_permissions::{
     PermittedPlayPrice, PlayPermissionDuration, PlayPermissionId, PlayPermissionView,
 };
@@ -132,6 +133,42 @@ impl Zone {
 pub enum ObjectKind {
     Card,
     Token,
+    /// CR 704.5e / 707.10 / 707.12: a non-token copy of a spell or card
+    /// (no physical card, distinct from both `Card` and `Token`).
+    Copy,
+}
+
+impl ObjectKind {
+    pub const fn is_card(self) -> bool {
+        matches!(self, Self::Card)
+    }
+
+    pub const fn is_token(self) -> bool {
+        matches!(self, Self::Token)
+    }
+
+    pub const fn is_copy(self) -> bool {
+        matches!(self, Self::Copy)
+    }
+
+    /// True for non-physical objects (`Token` or `Copy`) that have no `PhysicalCardId`.
+    pub const fn is_synthetic(self) -> bool {
+        matches!(self, Self::Token | Self::Copy)
+    }
+
+    pub const fn has_physical_card(self) -> bool {
+        matches!(self, Self::Card)
+    }
+
+    /// CR 704.5d / 704.5e: returns `true` when this object kind must cease to exist
+    /// in `zone` during state-based actions.
+    pub const fn ceases_in_zone(self, zone: Zone) -> bool {
+        match self {
+            Self::Card => false,
+            Self::Token => !matches!(zone, Zone::Battlefield | Zone::Outside),
+            Self::Copy => !matches!(zone, Zone::Stack | Zone::Battlefield | Zone::Outside),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -198,6 +235,12 @@ pub struct Card {
     turn_face_up_cost: Option<super::artifacts::ManaCost>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     manifest_arrival: Option<super::events::EventId>,
+    #[serde(default, skip_serializing_if = "FaceState::is_default")]
+    face_state: FaceState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transformed_timestamp: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    saga_final_chapter: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     copied_token_form: Option<CopiedTokenForm>,
     pub phased_out: bool,
@@ -227,6 +270,12 @@ pub struct Card {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chosen_color: Option<super::artifacts::ManaColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    chosen_creature_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chosen_player: Option<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chosen_opponent: Option<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     chosen_siege_mode: Option<SiegeMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stack_play_permission: Option<ConsumedPlayPermission>,
@@ -249,6 +298,18 @@ impl Card {
 
     pub fn world_supertype_timestamp(&self) -> Option<u64> {
         self.world_supertype_timestamp
+    }
+
+    pub fn face_state(&self) -> FaceState {
+        self.face_state
+    }
+
+    pub fn transformed_timestamp(&self) -> Option<u64> {
+        self.transformed_timestamp
+    }
+
+    pub fn saga_final_chapter(&self) -> Option<u32> {
+        self.saga_final_chapter
     }
 
     pub fn acquired_control_turn_count(&self) -> Option<AcquiredControlTurnCount> {

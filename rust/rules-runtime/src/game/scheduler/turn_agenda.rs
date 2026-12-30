@@ -762,6 +762,162 @@ impl OptionalUntapPlan {
     }
 }
 
+/// Delayed end-step or end-of-combat cleanup actions owned by the turn agenda
+/// for Dash, Blitz, Warp, and created tokens with cleanup clauses.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelayedCleanupKind {
+    DashReturnToHand,
+    BlitzSacrifice,
+    WarpExile,
+    TokenSacrificeAtEndStep,
+    TokenExileAtEndStep,
+    TokenExileAtEndOfCombat,
+    TokenSacrificeAtEndOfCombat,
+}
+
+impl DelayedCleanupKind {
+    pub const fn fires_at_step(self, step: super::Step) -> bool {
+        use super::Step;
+        match self {
+            Self::DashReturnToHand
+            | Self::BlitzSacrifice
+            | Self::WarpExile
+            | Self::TokenSacrificeAtEndStep
+            | Self::TokenExileAtEndStep => matches!(step, Step::End),
+            Self::TokenExileAtEndOfCombat | Self::TokenSacrificeAtEndOfCombat => {
+                matches!(step, Step::EndCombat)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledEndCleanupEntry {
+    pub id: u64,
+    pub object: ObjectRef,
+    pub controller: SeatId,
+    pub due_turn: u64,
+    pub kind: DelayedCleanupKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<TurnGrantSource>,
+}
+
+/// Deterministic queue of pending Dash/Blitz/Warp/token-cleanup actions.
+/// Entries drain in strict grant order and retire cleanly on player elimination.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledEndCleanupQueue {
+    #[serde(default, skip_serializing_if = "super::types::is_zero_u64")]
+    next_id: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    entries: Vec<ScheduledEndCleanupEntry>,
+}
+
+impl ScheduledEndCleanupQueue {
+    pub fn entries(&self) -> &[ScheduledEndCleanupEntry] {
+        &self.entries
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn is_pristine(&self) -> bool {
+        self.next_id == 0 && self.entries.is_empty()
+    }
+
+    pub fn schedule(
+        &mut self,
+        object: ObjectRef,
+        controller: SeatId,
+        due_turn: u64,
+        kind: DelayedCleanupKind,
+        source: Option<TurnGrantSource>,
+        is_live: impl Fn(SeatId) -> bool,
+    ) -> Result<u64, Error> {
+        if !is_live(controller) || due_turn == 0 {
+            return Err(invalid_state(
+                "Scheduled cleanup requires a live controller and nonzero turn",
+            ));
+        }
+        if source.as_ref().is_some_and(|grant| !source_is_well_formed(grant)) {
+            return Err(invalid_state("Scheduled cleanup source is malformed"));
+        }
+        let id = super::increment(self.next_id, "Scheduled cleanup identity exhausted")?;
+        self.next_id = id;
+        self.entries.push(ScheduledEndCleanupEntry {
+            id,
+            object,
+            controller,
+            due_turn,
+            kind,
+            source,
+        });
+        Ok(id)
+    }
+
+    pub fn drain_due_for_step(
+        &mut self,
+        step: super::Step,
+        turn: u64,
+        is_live: impl Fn(SeatId) -> bool,
+    ) -> Vec<ScheduledEndCleanupEntry> {
+        let mut due = Vec::new();
+        let mut remaining = Vec::with_capacity(self.entries.len());
+        for entry in self.entries.drain(..) {
+            if !is_live(entry.controller) {
+                continue;
+            }
+            if entry.due_turn <= turn && entry.kind.fires_at_step(step) {
+                due.push(entry);
+            } else {
+                remaining.push(entry);
+            }
+        }
+        self.entries = remaining;
+        due
+    }
+
+    pub fn retire_owner(&mut self, owner: SeatId) -> Vec<u64> {
+        let mut retired = Vec::new();
+        self.entries.retain(|entry| {
+            if entry.controller == owner {
+                retired.push(entry.id);
+                false
+            } else {
+                true
+            }
+        });
+        retired
+    }
+
+    pub fn validate(&self, known: impl Fn(SeatId) -> bool) -> Result<(), Error> {
+        let mut seen = BTreeSet::new();
+        let mut prev_id = 0_u64;
+        for entry in &self.entries {
+            if entry.id == 0
+                || entry.id > self.next_id
+                || entry.id <= prev_id
+                || !seen.insert(entry.id)
+                || entry.due_turn == 0
+                || !known(entry.controller)
+                || entry
+                    .source
+                    .as_ref()
+                    .is_some_and(|grant| !source_is_well_formed(grant))
+            {
+                return Err(invalid_state(
+                    "Saved scheduled cleanup queue lost identity, order, turn, or controller",
+                ));
+            }
+            prev_id = entry.id;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -995,5 +1151,52 @@ mod tests {
         agenda.extra.swap(0, 1);
         assert!(agenda.validate(1, a, Direction::Forward, |_| true).is_err());
         assert!(agenda.schedule_skip(b, 1, |_| false).is_err());
+    }
+
+    #[test]
+    fn scheduled_cleanup_queue_drains_by_step_and_retires_departed_seats() {
+        use crate::game::state::ObjectId;
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let obj = |id| ObjectRef {
+            id: ObjectId(id),
+            incarnation: 1,
+        };
+        let mut queue = ScheduledEndCleanupQueue::default();
+        assert!(queue.is_pristine());
+        let combat_tok = queue
+            .schedule(
+                obj(1),
+                a,
+                2,
+                DelayedCleanupKind::TokenExileAtEndOfCombat,
+                None,
+                |_| true,
+            )
+            .unwrap();
+        let dash = queue
+            .schedule(
+                obj(2),
+                a,
+                2,
+                DelayedCleanupKind::DashReturnToHand,
+                Some(source(1)),
+                |_| true,
+            )
+            .unwrap();
+        let departed = queue
+            .schedule(obj(3), b, 2, DelayedCleanupKind::BlitzSacrifice, None, |_| {
+                true
+            })
+            .unwrap();
+        assert!(queue.validate(|_| true).is_ok());
+        assert_eq!(queue.retire_owner(b), vec![departed]);
+        let combat_due = queue.drain_due_for_step(super::super::Step::EndCombat, 2, |_| true);
+        assert_eq!(combat_due.len(), 1);
+        assert_eq!(combat_due[0].id, combat_tok);
+        let end_due = queue.drain_due_for_step(super::super::Step::End, 2, |_| true);
+        assert_eq!(end_due.len(), 1);
+        assert_eq!(end_due[0].id, dash);
+        assert!(queue.is_empty());
+        assert!(!queue.is_pristine());
     }
 }

@@ -4,6 +4,8 @@ use super::Observation;
 use super::browser::label;
 use super::forms::{choice_field, options, quote_dependencies};
 use super::library::{LibraryChoice, unscoped_candidate};
+use crate::game::artifacts::allocated_damage::AllocatedDamage;
+use crate::game::artifacts::Operation;
 use crate::game::events::ZoneChoiceKind;
 use crate::game::scheduler::{OpeningDecisionKind, Step};
 use crate::game::state::ObjectRef;
@@ -114,9 +116,14 @@ pub(super) fn project_decision(
                 .filter(|entry| entry.offer == offer.id)
             {
                 private_kind = Some("semantic.choice");
-                let title = match entry.kind {
+                let title = match &entry.kind {
                     ZoneChoiceKind::EntryPayLife { .. } => "Choose how the permanent enters",
                     ZoneChoiceKind::EntryColor { .. } => "Choose a color",
+                    ZoneChoiceKind::EntrySiegeMode => "Choose siege mode",
+                    ZoneChoiceKind::EntryCreatureType { .. } => "Choose a creature type",
+                    ZoneChoiceKind::EntryPlayer { .. } => "Choose a player",
+                    ZoneChoiceKind::EntryOpponent { .. } => "Choose an opponent",
+                    ZoneChoiceKind::RevealFromHand { .. } => "Reveal a card from your hand",
                     ZoneChoiceKind::CommanderDestination => "Choose a destination",
                 };
                 context["presentation"] = json!({"title": title});
@@ -127,6 +134,18 @@ pub(super) fn project_decision(
                     context["presentation"]["source"] = json!(card.public_ref);
                 }
                 row["label"] = json!(title);
+            } else if decision.kind != DecisionKind::Priority
+                && bottom.is_none()
+                && private_kind.is_none()
+                && let Some((semantic_kind, operation, title)) = semantic_prompt_family(offer)
+            {
+                private_kind = Some(semantic_kind);
+                context["operation"] = json!(operation);
+                context["presentation"] = json!({"title": title});
+                row["label"] = json!(title);
+            }
+            if let Some(allocation_mode) = offer_allocation_mode(observation, offer.id) {
+                row["allocation_mode"] = json!(allocation_mode);
             }
             if let Some(slot) = trigger_order {
                 let choices = options(observation, slot)?;
@@ -165,7 +184,7 @@ pub(super) fn project_decision(
             row["native_payment_quote"] = json!(true);
         }
         if staged {
-            row["native_quote_dependencies"] = quote_dependencies(offer)?;
+            row["native_quote_dependencies"] = quote_dependencies(observation, offer)?;
         }
         actions.push(row);
     }
@@ -236,5 +255,175 @@ fn presentation(action: &Action) -> (&'static str, &'static str, Option<ObjectRe
         Action::CommanderZone { source } => ("choose", "Choose destination for", Some(*source)),
         Action::ChooseTriggerTargets { .. } => ("choose", "Choose trigger targets", None),
         Action::Choose => ("choose", "Choose", None),
+    }
+}
+
+fn semantic_prompt_family(
+    offer: &crate::game::wire::Offer,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    for slot in &offer.choices {
+        match slot.id.as_str() {
+            "siege_mode" | "siege_choice" => {
+                return Some((
+                    "choose_siege_mode",
+                    "choose_siege_mode",
+                    "Choose siege mode",
+                ));
+            }
+            "choose_cards_apnap" => {
+                return Some(("choose_cards_apnap", "choose_cards_apnap", "Choose cards"));
+            }
+            "optional_mana" | "optional_mana_pay" | "optional_mana_payment" => {
+                return Some((
+                    "offer_optional_mana_payment",
+                    "offer_optional_mana_payment",
+                    "Optional mana payment",
+                ));
+            }
+            "reanimate_target" | "reanimate_targets" => {
+                return Some((
+                    "reanimate_targets",
+                    "reanimate_targets",
+                    "Choose targets to reanimate",
+                ));
+            }
+            "madness_cast" | "madness_cast_choice" => {
+                return Some((
+                    "madness_cast_choice",
+                    "madness_cast_choice",
+                    "Madness cast choice",
+                ));
+            }
+            "split_amount" => {
+                return Some(("split_amount", "split_amount", "Split amount per target"));
+            }
+            "each_target" => {
+                return Some(("each_target", "each_target", "Amount for each target"));
+            }
+            "battle_protector" => {
+                return Some((
+                    "state.battle_protector",
+                    "battle_protector",
+                    "Choose Battle protector",
+                ));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn offer_allocation_mode(
+    observation: &Observation,
+    offer: crate::game::wire::OfferId,
+) -> Option<&'static str> {
+    observation
+        .offer_effects(offer)?
+        .iter()
+        .find_map(|operation| match operation {
+            Operation::AllocatedDamage {
+                allocation: AllocatedDamage::SplitAmount { .. },
+            } => Some("split_amount"),
+            Operation::AllocatedDamage {
+                allocation: AllocatedDamage::EachTarget { .. },
+            } => Some("each_target"),
+            _ => None,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::{Fixture, FixturePlayer, GameConfig, SeatId, State};
+    use crate::game::wire::{ChoiceSlot, DecisionId, Offer, OfferId, Viewer};
+
+    fn test_observation() -> Observation {
+        let catalog = crate::game::artifacts::fixture_catalog(vec![
+            super::super::fixture_land_definition(
+                "60000000-0000-4000-8000-000000000050",
+                "Decision View Fixture Land",
+            ),
+        ])
+        .unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "decision-view-test".into(),
+                seed: 3,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: Vec::new(),
+            },
+        )
+        .unwrap();
+        super::super::observe(&catalog, &state, Viewer::Seat(SeatId(0)), None).unwrap()
+    }
+
+    #[test]
+    fn projects_all_new_semantic_prompt_families_with_preserved_slot_ids() {
+        let observation = test_observation();
+        for (slot_id, option_id, expected_kind, expected_title) in [
+            ("siege_mode", "khans", "choose_siege_mode", "Choose siege mode"),
+            ("choose_cards_apnap", "accept", "choose_cards_apnap", "Choose cards"),
+            (
+                "optional_mana_payment",
+                "pay_mana",
+                "offer_optional_mana_payment",
+                "Optional mana payment",
+            ),
+            (
+                "reanimate_targets",
+                "accept",
+                "reanimate_targets",
+                "Choose targets to reanimate",
+            ),
+            (
+                "madness_cast_choice",
+                "cast_madness",
+                "madness_cast_choice",
+                "Madness cast choice",
+            ),
+            ("split_amount", "accept", "split_amount", "Split amount per target"),
+            ("each_target", "accept", "each_target", "Amount for each target"),
+            (
+                "battle_protector",
+                "accept",
+                "state.battle_protector",
+                "Choose Battle protector",
+            ),
+        ] {
+            let decision = Decision {
+                id: DecisionId(1),
+                actor: SeatId(0),
+                revision: observation.revision,
+                kind: DecisionKind::Choice,
+                offers: vec![Offer {
+                    id: OfferId(1),
+                    action: Action::Choose,
+                    choices: vec![ChoiceSlot {
+                        id: slot_id.into(),
+                        min: 1,
+                        max: 1,
+                        options: vec![ChoiceValue::Option {
+                            id: option_id.into(),
+                        }],
+                    }],
+                }],
+            };
+            let projected = project_decision(&observation, &decision).unwrap();
+            assert_eq!(projected["kind"], json!(expected_kind));
+            assert_eq!(projected["ctx"]["presentation"]["title"], json!(expected_title));
+            assert_eq!(
+                projected["legal_actions"][0]["form"]["fields"][0]["name"],
+                json!(slot_id)
+            );
+        }
     }
 }

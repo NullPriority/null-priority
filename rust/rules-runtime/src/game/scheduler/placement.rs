@@ -6,7 +6,9 @@ use super::{
     invalid_state, live, stack,
 };
 use crate::game::actions;
-use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, Catalog, Operation};
+use crate::game::artifacts::{
+    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaCost, Operation,
+};
 use crate::game::artifacts::cost::{CostDeclaration, PaidCostReceipt};
 use crate::game::effects;
 use crate::game::events::{
@@ -682,11 +684,20 @@ fn verified_public_announcement(state: &State, entry: &StackEntry) -> Option<()>
     else {
         return None;
     };
+    let expected_cause = if let Some(receipt) = entry.trigger_occurrence {
+        Some(receipt.cause)
+    } else if entry.object.kind == StackKind::Spell
+        && actions::uses_native_prepayment_placement(state)
+    {
+        entry.action_announcement
+    } else {
+        None
+    };
     if *stack != entry.id
         || *controller != entry.object.controller
         || Some(disclosure.source) != entry.object.source
         || disclosure.program != entry.object.program
-        || event.cause != entry.trigger_occurrence.map(|receipt| receipt.cause)
+        || event.cause != expected_cause
     {
         return None;
     }
@@ -909,4 +920,209 @@ pub(crate) fn equivalent_trigger_order(
             .map(|trigger| super::choices::trigger_option(trigger.id))
             .collect(),
     ))
+}
+
+/// Deterministic stack-placement trigger metadata derived from the committed
+/// `SpellCast` announcement and printed card definition (never card names).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct StackPlacementHooks {
+    /// Number of separate `Keyword::Storm` instances on the spell (CR 702.40b).
+    pub storm_instances: usize,
+    /// Number of other spells cast earlier during the same turn (CR 702.40a).
+    pub storm_copies_per_trigger: usize,
+    /// Number of separate `Keyword::Cascade` instances on the spell (CR 702.85b).
+    pub cascade_instances: usize,
+    /// Exclusive mana-value ceiling for each Cascade trigger (CR 702.85a).
+    pub cascade_mana_value: Option<u32>,
+    /// True when the spell has `Keyword::Rebound` and was cast from hand (CR 702.88a).
+    pub rebound_on_resolution: bool,
+}
+
+impl StackPlacementHooks {
+    pub(crate) const fn has_any(&self) -> bool {
+        self.storm_instances > 0 || self.cascade_instances > 0 || self.rebound_on_resolution
+    }
+}
+
+/// CR 702.40a: Count committed `SpellCast` events in `turn_sequence` strictly
+/// before `before`.
+pub(crate) fn storm_count_for_turn(
+    state: &State,
+    turn_sequence: u64,
+    before: events::EventId,
+) -> usize {
+    events::journal(state)
+        .iter()
+        .take_while(|event| event.id < before)
+        .filter(|event| {
+            matches!(event.kind, EventKind::SpellCast { .. })
+                && events::event_time(state, event.id)
+                    .is_some_and(|time| time.turn_sequence == turn_sequence)
+        })
+        .count()
+}
+
+fn printed_mana_value(cost: ManaCost, announced_x: Option<u32>) -> u32 {
+    let base = u32::from(cost.generic)
+        .saturating_add(cost.colored.iter().copied().map(u32::from).sum::<u32>());
+    base.saturating_add(announced_x.unwrap_or(0))
+}
+
+/// CR 702.85a: True when `card` is a nonland card whose mana value is strictly
+/// less than `max_exclusive_mv`.
+pub(crate) fn cascade_card_is_eligible(card: &CardDefinition, max_exclusive_mv: u32) -> bool {
+    !card.has_type(CardType::Land)
+        && card
+            .mana_cost
+            .is_some_and(|cost| printed_mana_value(cost, None) < max_exclusive_mv)
+}
+
+/// Compute Storm (CR 702.40), Cascade (CR 702.85), and Rebound (CR 702.88)
+/// hooks for an already-announced spell on the stack.
+pub(crate) fn pending_stack_placement_hooks(
+    catalog: &Catalog,
+    state: &State,
+    entry: &StackEntry,
+) -> StackPlacementHooks {
+    if entry.object.kind != StackKind::Spell {
+        return StackPlacementHooks {
+            storm_instances: 0,
+            storm_copies_per_trigger: 0,
+            cascade_instances: 0,
+            cascade_mana_value: None,
+            rebound_on_resolution: false,
+        };
+    }
+    let Some(card) = catalog.card(&entry.object.program.card) else {
+        return StackPlacementHooks {
+            storm_instances: 0,
+            storm_copies_per_trigger: 0,
+            cascade_instances: 0,
+            cascade_mana_value: None,
+            rebound_on_resolution: false,
+        };
+    };
+    let storm_instances = card
+        .keywords
+        .iter()
+        .filter(|keyword| **keyword == Keyword::Storm)
+        .count();
+    let cascade_instances = card
+        .keywords
+        .iter()
+        .filter(|keyword| **keyword == Keyword::Cascade)
+        .count();
+    let has_rebound = card.keywords.contains(&Keyword::Rebound);
+    let announcement = entry
+        .action_announcement
+        .and_then(|id| events::event_at(state, id));
+    let (storm_copies_per_trigger, announced_x, cast_from_hand) = match announcement {
+        Some(event) => match event.kind {
+            EventKind::SpellCast {
+                announced_x,
+                origin,
+                ..
+            } => {
+                let copies = if storm_instances > 0 {
+                    events::event_time(state, event.id)
+                        .map(|time| storm_count_for_turn(state, time.turn_sequence, event.id))
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                (copies, announced_x, origin == Zone::Hand)
+            }
+            _ => (0, None, false),
+        },
+        None => (0, None, false),
+    };
+    let cascade_mana_value = if cascade_instances > 0 {
+        card.mana_cost
+            .map(|cost| printed_mana_value(cost, announced_x))
+    } else {
+        None
+    };
+    StackPlacementHooks {
+        storm_instances,
+        storm_copies_per_trigger,
+        cascade_instances,
+        cascade_mana_value,
+        rebound_on_resolution: has_rebound && cast_from_hand,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{CardProvenance, ManaColor};
+
+    fn test_card(
+        id: &str,
+        card_types: Vec<CardType>,
+        mana_cost: Option<ManaCost>,
+        keywords: Vec<Keyword>,
+    ) -> CardDefinition {
+        let pin = "1".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: "Hook Test".into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords,
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost,
+            aura_enchant: None,
+            abilities: vec![],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    #[test]
+    fn cascade_eligibility_excludes_lands_and_equal_or_higher_mana_values() {
+        let land = test_card("land", vec![CardType::Land], None, vec![]);
+        let cheap = test_card(
+            "cheap",
+            vec![CardType::Instant],
+            Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            vec![],
+        );
+        let equal = test_card(
+            "equal",
+            vec![CardType::Sorcery],
+            Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            vec![],
+        );
+        assert!(!cascade_card_is_eligible(&land, 3));
+        assert!(cascade_card_is_eligible(&cheap, 3));
+        assert!(!cascade_card_is_eligible(&equal, 3));
+        assert_eq!(
+            printed_mana_value(
+                ManaCost {
+                    generic: 1,
+                    colored: [0, 0, 0, 1, 0, 0],
+                },
+                Some(2),
+            ),
+            4
+        );
+    }
 }

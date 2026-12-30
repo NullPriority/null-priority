@@ -415,6 +415,9 @@ impl<S: Copy + Eq, D: Copy, A: Eq, T: Eq> YieldConsent<S, D, A, T> {
             return Err(YieldError::InactivePolicy);
         }
         if policy.stop_phase == Some(Phase::Opening)
+            || policy
+                .expires_turn_sequence
+                .is_some_and(|turn| turn <= policy.created_turn_sequence)
             || policy.stop_step.is_some_and(|step| {
                 !policy
                     .stop_phase
@@ -453,6 +456,18 @@ impl<S: Copy + Eq, D: Copy, A: Eq, T: Eq> YieldConsent<S, D, A, T> {
 }
 
 impl<S: Eq, A: Eq, T: Eq> YieldPolicy<S, A, T> {
+    /// Returns true once the turn sequence has reached or passed an explicit expiry turn.
+    pub fn turn_expired(&self, current_turn: u64) -> bool {
+        self.expires_turn_sequence
+            .is_some_and(|turn| current_turn >= turn)
+    }
+
+    /// Returns true when `step` satisfies the policy's configured stop phase/step.
+    pub fn matches_stop(&self, step: Step) -> bool {
+        self.stop_phase == Some(step.phase())
+            && self.stop_step.is_none_or(|stop| stop.matches(step))
+    }
+
     /// The authenticated record edge can compare a verified historical yield
     /// instance using the same typed precedence as a live admitted consent.
     pub fn invalidation(
@@ -465,10 +480,12 @@ impl<S: Eq, A: Eq, T: Eq> YieldPolicy<S, A, T> {
         }
         let policy = self;
 
+        if policy.turn_expired(window.time.turn.turn_sequence) {
+            return Some(YieldInvalidation::TurnExpired);
+        }
         let phase = window.time.turn.step.phase();
         let step = window.time.turn.step;
-        let reached_stop = policy.stop_phase == Some(phase)
-            && policy.stop_step.is_none_or(|stop| stop.matches(step));
+        let reached_stop = policy.matches_stop(step);
         let changed_main = step.main_phase()
             && (policy.created_phase != Some(phase) || policy.created_step != Some(step));
         if reached_stop
@@ -641,6 +658,69 @@ mod tests {
         assert_eq!(
             upkeep.invalidation(&combat_window(Step::Draw, 3), false),
             None
+        );
+    }
+
+    #[test]
+    fn turn_expiry_and_monotonic_step_occurrence_are_enforced() {
+        let grant = test_grant(2, 1, Step::Upkeep, 2);
+        let window = test_window(2, 1, Step::Upkeep, 2);
+        let consent = YieldConsent::issue(
+            grant,
+            &window,
+            YieldMode::UntilPublicChange,
+            None,
+            String::new(),
+        )
+        .unwrap();
+
+        // Reject restoring a policy whose expiry turn is not strictly after creation turn.
+        let mut bad_policy = consent.policy().clone();
+        bad_policy.expires_turn_sequence = Some(2);
+        assert_eq!(
+            YieldConsent::from_restored(grant, window.time, bad_policy, &window).unwrap_err(),
+            YieldError::BadStop
+        );
+
+        // Valid expiry turn fires TurnExpired at or after that turn, not before.
+        let mut expiring_policy = consent.policy().clone();
+        expiring_policy.expires_turn_sequence = Some(4);
+        let expiring =
+            YieldConsent::from_restored(grant, window.time, expiring_policy, &window).unwrap();
+        let at_turn = |turn_seq: u64, occ: u64, step: Step| {
+            let mut w = test_window(2, 1, step, turn_seq);
+            w.time.turn.step_occurrence = occ;
+            w
+        };
+        assert_eq!(expiring.invalidation(&at_turn(3, 1, Step::Upkeep), false), None);
+        assert_eq!(
+            expiring.invalidation(&at_turn(4, 1, Step::Upkeep), false),
+            Some(YieldInvalidation::TurnExpired)
+        );
+        assert_eq!(
+            expiring.invalidation(&at_turn(5, 1, Step::Upkeep), false),
+            Some(YieldInvalidation::TurnExpired)
+        );
+
+        // Backwards step_occurrence within the same turn fails clock validation.
+        let mut earlier_occ = test_window(2, 1, Step::Upkeep, 2);
+        earlier_occ.time.turn.step_occurrence = 0;
+        assert_eq!(
+            consent.validate_restored(&earlier_occ).unwrap_err(),
+            YieldError::StaleClock
+        );
+        // Same occurrence with a different step fails clock validation.
+        let mut diff_step_same_occ = test_window(2, 1, Step::Draw, 2);
+        diff_step_same_occ.time.turn.step_occurrence = 1;
+        assert_eq!(
+            consent.validate_restored(&diff_step_same_occ).unwrap_err(),
+            YieldError::StaleClock
+        );
+        // Strictly higher step_occurrence passes clock validation.
+        assert!(
+            consent
+                .validate_restored(&at_turn(2, 2, Step::Draw))
+                .is_ok()
         );
     }
 }

@@ -4,10 +4,11 @@ use super::history::event_at_rows;
 use super::occurrences::{ZoneBeforeWindow, capture_zone_before, publish_prior_zone_subscriptions};
 use super::{DamageSource, Event, EventError, EventId, EventKind, ZoneDeparture};
 use crate::game::artifacts::cost::CostSlotId;
+use crate::game::artifacts::instruction_path::EffectCondition;
 use crate::game::artifacts::quantity::{
     AmountExpr, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity,
 };
-use crate::game::artifacts::{AbilityId, Catalog, Operation};
+use crate::game::artifacts::{AbilityId, CardDefinition, CardType, Catalog, Operation};
 use crate::game::combat::{self, AttackRecipient, CombatEvent};
 use crate::game::layers::{
     CharacteristicFacts, MatchContext, ReadStage, current_characteristics, read_quantity,
@@ -172,6 +173,42 @@ impl PrivateZoneLink {
     }
 }
 
+/// True when `definition` includes at least one permanent card type.
+pub fn is_permanent_card_definition(definition: &CardDefinition) -> bool {
+    definition.card_types.iter().any(|kind| {
+        matches!(
+            kind,
+            CardType::Land
+                | CardType::Creature
+                | CardType::Artifact
+                | CardType::Enchantment
+                | CardType::Planeswalker
+                | CardType::Battle
+        )
+    })
+}
+
+impl ZoneDeparture {
+    /// True when this departure came from a physical card rather than a token/copy.
+    #[allow(dead_code)]
+    pub fn is_physical_card(&self) -> bool {
+        self.physical.is_some()
+    }
+
+    /// True when this departure represents a physical card whose printed definition
+    /// has a permanent card type (`PriorZonePermanentCard`).
+    #[allow(dead_code)]
+    pub fn is_permanent_card(&self, catalog: &Catalog) -> Result<bool, EventError> {
+        if self.physical.is_none() {
+            return Ok(false);
+        }
+        let definition = catalog
+            .card(&self.definition)
+            .ok_or(EventError::Invalid("departure source has no loaded definition"))?;
+        Ok(is_permanent_card_definition(definition))
+    }
+}
+
 impl DepartureReceipt {
     pub fn damage_source(&self) -> Option<DamageSource> {
         self.facts.damage.or_else(|| {
@@ -209,6 +246,34 @@ impl DepartureReceipt {
             .attachments
             .as_ref()
             .is_some_and(|facts| facts.attachments.contains(&attachment))
+    }
+
+    /// Evaluates `EffectCondition::PriorZonePermanentCard` against this exact
+    /// retained departure receipt. Tokens (no physical card) always return `false`.
+    #[allow(dead_code)]
+    pub fn is_prior_zone_permanent_card(
+        &self,
+        catalog: &Catalog,
+        origin: Zone,
+    ) -> Result<bool, EventError> {
+        if self.before.origin != origin || self.before.physical.is_none() {
+            return Ok(false);
+        }
+        if origin == Zone::Battlefield
+            && let Some(facts) = &self.facts.effective
+        {
+            return Ok([
+                CardType::Land,
+                CardType::Creature,
+                CardType::Artifact,
+                CardType::Enchantment,
+                CardType::Planeswalker,
+                CardType::Battle,
+            ]
+            .into_iter()
+            .any(|card_type| facts.has_type(card_type)));
+        }
+        self.before.is_permanent_card(catalog)
     }
 
     pub fn left_battlefield_to_graveyard(&self) -> bool {
@@ -284,6 +349,11 @@ impl DepartureReceipt {
         if self.before.discard_actor.is_some() && self.before.origin != Zone::Hand {
             return Err(EventError::Invalid(
                 "discard actor requires a hand departure",
+            ));
+        }
+        if self.before.commander.is_some() && self.before.physical.is_none() {
+            return Err(EventError::Invalid(
+                "commander departure requires a physical card",
             ));
         }
 
@@ -947,8 +1017,32 @@ fn add_program_demands<'a>(
                 let _ = ensure_demand(requests, *object);
             }
         }
-        if let Operation::OptionalControlled { optional } = operation {
-            add_program_demands(requests, refs, source, targets, optional.body.iter());
+        match operation {
+            Operation::OptionalControlled { optional } => {
+                add_program_demands(requests, refs, source, targets, optional.body.iter());
+            }
+            Operation::Sequence { body } => {
+                add_program_demands(requests, refs, source, targets, body.iter());
+            }
+            Operation::Conditional {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                if let EffectCondition::PriorZoneCardType { slot, origin, .. }
+                | EffectCondition::PriorZonePermanentCard { slot, origin } = condition
+                    && let Some(Target::Object { object }) = targets.get(usize::from(*slot))
+                    && refs.contains(object)
+                {
+                    let demand = ensure_demand(requests, *object);
+                    if *origin == Zone::Battlefield {
+                        demand.effective = true;
+                    }
+                }
+                add_program_demands(requests, refs, source, targets, then_body.iter());
+                add_program_demands(requests, refs, source, targets, else_body.iter());
+            }
+            _ => {}
         }
     }
 }
@@ -1293,5 +1387,129 @@ mod tests {
         history.retain_referenced(|subject| subject == reference(2));
         assert!(history.get(reference(0)).is_none());
         assert!(history.get(reference(2)).is_some());
+    }
+
+    #[test]
+    fn prior_zone_permanent_card_rejects_tokens_and_checks_origin() {
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardProvenance, ManaCost, fixture_catalog_v6,
+        };
+
+        const BEAR_ID: &str = "50000000-0000-0000-0000-000000000001";
+        const BOLT_ID: &str = "50000000-0000-0000-0000-000000000002";
+        let provenance = || CardProvenance {
+            oracle_source_hash: "a".repeat(64),
+            rulings_source_hash: "b".repeat(64),
+            card_program_fingerprint: "c".repeat(64),
+            commander_legal: true,
+        };
+        let creature = CardDefinition {
+            id: BEAR_ID.into(),
+            name: "bear".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{BEAR_ID}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: provenance(),
+        };
+        let instant = CardDefinition {
+            id: BOLT_ID.into(),
+            name: "bolt".into(),
+            card_types: vec![CardType::Instant],
+            power: None,
+            toughness: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{BOLT_ID}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![Operation::Draw { amount: 1 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: provenance(),
+            ..creature.clone()
+        };
+        let catalog = fixture_catalog_v6(vec![creature, instant]).unwrap();
+        let object = ObjectRef {
+            id: ObjectId(40),
+            incarnation: 1,
+        };
+        let token_receipt = DepartureReceipt {
+            before: ZoneDeparture {
+                object,
+                origin: Zone::Battlefield,
+                definition: BEAR_ID.into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                physical: None,
+                commander: None,
+                discard_actor: None,
+            },
+            event: EventId(5),
+            destination: Zone::Graveyard,
+            arrival: ObjectRef {
+                incarnation: 2,
+                ..object
+            },
+            cause: DepartureCause::Move,
+            facts: DepartureFacts::default(),
+        };
+        assert!(!token_receipt
+            .is_prior_zone_permanent_card(&catalog, Zone::Battlefield)
+            .unwrap());
+        assert!(!token_receipt
+            .is_prior_zone_permanent_card(&catalog, Zone::Hand)
+            .unwrap());
+
+        let permanent_receipt = DepartureReceipt {
+            before: ZoneDeparture {
+                physical: Some(PhysicalCardId(9)),
+                ..token_receipt.before.clone()
+            },
+            ..token_receipt.clone()
+        };
+        assert!(permanent_receipt
+            .is_prior_zone_permanent_card(&catalog, Zone::Battlefield)
+            .unwrap());
+        assert!(!permanent_receipt
+            .is_prior_zone_permanent_card(&catalog, Zone::Graveyard)
+            .unwrap());
+
+        let instant_receipt = DepartureReceipt {
+            before: ZoneDeparture {
+                definition: BOLT_ID.into(),
+                physical: Some(PhysicalCardId(10)),
+                ..token_receipt.before
+            },
+            ..token_receipt
+        };
+        assert!(!instant_receipt
+            .is_prior_zone_permanent_card(&catalog, Zone::Battlefield)
+            .unwrap());
     }
 }

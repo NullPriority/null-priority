@@ -15,8 +15,8 @@ use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
 use crate::game::state::{AttachmentTarget, Card, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::state_based::{
     AttachmentStateBasedAction, CreatureStateBasedAction, attachment_state_based_action,
-    creature_state_based_action, opposing_counter_pairs, token_ceases,
-    zero_loyalty_put_into_graveyard,
+    battle_zero_defense_put_into_graveyard, card_copy_ceases, creature_state_based_action,
+    opposing_counter_pairs, poison_defeats, token_ceases, zero_loyalty_put_into_graveyard,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,6 +64,24 @@ enum PassTransition {
     Destroy(DestructionDraft),
 }
 
+fn is_live_player(state: &State, seat: SeatId) -> bool {
+    state.player(seat).is_ok_and(|player| player.in_game)
+}
+
+fn has_pending_trigger_from(state: &State, object: ObjectRef) -> bool {
+    state.scheduler.stack.iter().any(|entry| {
+        entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility
+            && entry.object.source == Some(object)
+    }) || events::has_waiting_trigger_from(state, object)
+}
+
+fn has_subtype(facts: &CharacteristicFacts, name: &str) -> bool {
+    facts
+        .subtypes
+        .iter()
+        .any(|value| value.eq_ignore_ascii_case(name))
+}
+
 pub(super) fn capture(
     catalog: &Catalog,
     state: &State,
@@ -91,7 +109,7 @@ pub(super) fn capture(
         let player = state.player(seat)?;
         if player.life <= 0
             || player.attempted_empty_draw
-            || player.poison >= config.poison_to_lose
+            || poison_defeats(player.poison, config.poison_to_lose)
             || commander_damage_defeats(state, player, config.commander_damage_to_lose)?
         {
             basis.defeated.push(seat);
@@ -100,6 +118,7 @@ pub(super) fn capture(
 
     let mut protector_choices = BTreeMap::<SeatId, Vec<SbaChoice>>::new();
     let mut legends = BTreeMap::<(SeatId, String), Vec<ObjectRef>>::new();
+    let mut worlds = Vec::<(ObjectRef, u64, ())>::new();
     let mut commanders = BTreeMap::<SeatId, Vec<CommanderZoneDecision>>::new();
     for card in state.battlefield() {
         let object = card.reference();
@@ -112,18 +131,24 @@ pub(super) fn capture(
         let Some(facts) = characteristics.current(object)? else {
             continue;
         };
+        // CR 704.5k: `facts.world` carries printed/copied/layer world status (and
+        // clears it for face-down); also respect explicit `world_supertype_timestamp`
+        // when a face-up permanent gained the world supertype after entering.
+        if facts.world || (!card.face_down && card.world_supertype_timestamp().is_some()) {
+            worlds.push((
+                object,
+                card.world_supertype_timestamp().unwrap_or(card.timestamp),
+                (),
+            ));
+        }
         if facts.has_type(CardType::Battle) {
             let defense = i64::from(card.counters.get("defense").copied().unwrap_or(0));
-            let has_stack_trigger = state.scheduler.stack.iter().any(|entry| {
-                entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility
-                    && entry.object.source == Some(object)
-            });
-            // CR 704.5w: a battle with 0 defense stays until any triggered
+            // CR 704.5v/w: a battle with 0 defense stays until any triggered
             // ability it sourced has left the stack and waiting-trigger queue.
-            let zero_defense_to_graveyard = if defense <= 0
-                && !has_stack_trigger
-                && !events::has_waiting_trigger_from(state, object)
-            {
+            let zero_defense_to_graveyard = if battle_zero_defense_put_into_graveyard(
+                defense,
+                has_pending_trigger_from(state, object),
+            ) {
                 basis.graveyard.insert(object);
                 true
             } else {
@@ -131,8 +156,7 @@ pub(super) fn capture(
             };
             if !zero_defense_to_graveyard
                 && !card.battle_protector.is_some_and(|protector| {
-                    protector != card.controller
-                        && state.player(protector).is_ok_and(|player| player.in_game)
+                    protector != card.controller && is_live_player(state, protector)
                 })
             {
                 let options: Vec<_> = apnap
@@ -153,11 +177,21 @@ pub(super) fn capture(
                 }
             }
         }
-        if facts.legendary {
+        // CR 704.5j: nameless permanents (e.g. face-down) do not share a name.
+        if facts.legendary && !facts.name.is_empty() {
             legends
                 .entry((card.controller, facts.name.clone()))
                 .or_default()
                 .push(object);
+        }
+        // CR 704.5s / 714.4: a Saga with lore counters >= its final chapter number
+        // and no unresolved chapter ability from that Saga is sacrificed (put into
+        // its owner's graveyard).
+        if has_subtype(&facts, "saga")
+            && state.saga_is_at_final_chapter(object)
+            && !has_pending_trigger_from(state, object)
+        {
+            basis.graveyard.insert(object);
         }
         if facts.has_type(CardType::Planeswalker)
             && zero_loyalty_put_into_graveyard(i64::from(
@@ -207,14 +241,42 @@ pub(super) fn capture(
         }
     }
 
+    // CR 704.5k: when two or more permanents have the world supertype, all
+    // except the one that has had it for the shortest time are put into their
+    // owners' graveyards (ties remove every world permanent).
+    if let Some(removed_worlds) =
+        crate::state_based::world_rule_removals(&worlds, |_, _| Some(true))
+    {
+        basis.graveyard.extend(removed_worlds);
+    }
+
     // Shield-counter (CR 122.1c) and finality-counter (CR 122.1h) destruction
     // replacements are handled directly in `events::destruction_regeneration`.
 
     for card in state.cards() {
         let object = card.reference();
-        if card.kind == ObjectKind::Token
-            && token_ceases(card.zone == Zone::Battlefield, card.zone == Zone::Outside)
-        {
+        // CR 704.5d / 704.5e: nonbattlefield tokens cease; non-token copies cease
+        // outside stack, battlefield, and outside-the-game. (`Card` does not yet
+        // distinguish spell copies from card copies or retained prepare spells, so
+        // `ObjectKind::Copy` evaluates `card_copy_ceases` with `retained_prepare_spell = false`.)
+        let should_cease = match card.kind {
+            ObjectKind::Token => {
+                card.kind.ceases_in_zone(card.zone)
+                    && token_ceases(card.zone == Zone::Battlefield, card.zone == Zone::Outside)
+            }
+            ObjectKind::Copy => {
+                state.should_copy_cease(object)
+                    && card_copy_ceases(
+                        card.zone == Zone::Battlefield,
+                        card.zone == Zone::Stack,
+                        card.zone == Zone::Outside,
+                        false,
+                        card.zone == Zone::Exile,
+                    )
+            }
+            ObjectKind::Card => false,
+        };
+        if should_cease {
             basis.cease.insert(object);
         }
         if card.commander_zone_pending
@@ -264,6 +326,9 @@ fn commander_damage_defeats(
     player: &crate::game::state::Player,
     threshold: u32,
 ) -> Result<bool, Error> {
+    if threshold == 0 {
+        return Ok(false);
+    }
     let hits = &player.commander_damage;
     if state.rules_profile().combat_modes().commander_damage == CommanderDamageIdentity::Designation
     {
@@ -288,15 +353,9 @@ fn attachment_outcome(
     card: &Card,
     facts: &CharacteristicFacts,
 ) -> Result<Option<AttachmentStateBasedAction>, Error> {
-    let has_subtype = |name: &str| {
-        facts
-            .subtypes
-            .iter()
-            .any(|value| value.eq_ignore_ascii_case(name))
-    };
-    let aura = has_subtype("aura");
-    let equipment = has_subtype("equipment");
-    let fortification = has_subtype("fortification");
+    let aura = has_subtype(facts, "aura");
+    let equipment = has_subtype(facts, "equipment");
+    let fortification = has_subtype(facts, "fortification");
     let creature_or_battle =
         facts.types.contains(&CardType::Creature) || facts.types.contains(&CardType::Battle);
     let illegal = match card.attached_to {
@@ -669,9 +728,328 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
 mod tests {
     use super::*;
     use crate::game::{
+        artifacts::{
+            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CounterKind, ManaCost,
+            entry::{EntryRule, IntrinsicCounterType},
+            fixture_catalog_v6,
+        },
         sba::{SbaContinuation, choices::CONTINUATION_VERSION},
-        state::ObjectId,
+        scheduler::{ProgramRef, StackEntry, StackKind, StackObject, apnap_order},
+        state::{Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectId, StackId},
     };
+
+    fn provenance() -> CardProvenance {
+        CardProvenance {
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            card_program_fingerprint: "0".repeat(64),
+            commander_legal: true,
+        }
+    }
+
+    fn spell_ability(id: &str) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+            instructions: Vec::new(),
+        }
+    }
+
+    fn card_def(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![spell_ability(&format!("{id}:spell"))],
+            source: provenance(),
+        }
+    }
+
+    fn make_state(catalog: &Catalog, players: usize, cards: Vec<FixtureCard>) -> State {
+        let fixture = Fixture {
+            game_id: "sba-pass-test".into(),
+            seed: 7,
+            first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: (0..players)
+                .map(|index| FixturePlayer {
+                    label: format!("seat-{index}"),
+                    life: 40,
+                })
+                .collect(),
+            cards,
+        };
+        State::from_fixture(catalog, fixture).unwrap()
+    }
+
+    #[test]
+    fn world_rule_keeps_newest_and_clears_ties_and_ignores_phased_out() {
+        let mut world_a = card_def(
+            "60000000-0000-4000-8000-000000000001",
+            "World A",
+            vec![CardType::Enchantment],
+        );
+        world_a.world = true;
+        let mut world_b = card_def(
+            "60000000-0000-4000-8000-000000000002",
+            "World B",
+            vec![CardType::Enchantment],
+        );
+        world_b.world = true;
+        let catalog = fixture_catalog_v6(vec![world_a.clone(), world_b.clone()]).unwrap();
+
+        let cards = vec![
+            FixtureCard {
+                definition: world_a.id.clone(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            },
+            FixtureCard {
+                definition: world_b.id.clone(),
+                owner: SeatId(1),
+                controller: SeatId(1),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            },
+        ];
+        let mut state = make_state(&catalog, 2, cards);
+        let refs: Vec<ObjectRef> = state.battlefield().map(Card::reference).collect();
+        let (first, second) = (refs[0], refs[1]);
+
+        // Newer timestamp survives; older goes to graveyard.
+        state.object_mut(first).unwrap().timestamp = 1;
+        state.object_mut(second).unwrap().timestamp = 2;
+        let apnap = apnap_order(&state);
+        let basis = capture(&catalog, &state, &apnap).unwrap();
+        assert_eq!(basis.graveyard, BTreeSet::from([first]));
+
+        // Exact timestamp tie puts both World permanents into their graveyards.
+        state.object_mut(second).unwrap().timestamp = 1;
+        let basis = capture(&catalog, &state, &apnap).unwrap();
+        assert_eq!(basis.graveyard, BTreeSet::from([first, second]));
+
+        // Phased-out World is ignored, leaving the active World stable.
+        state.object_mut(second).unwrap().phased_out = true;
+        let basis = capture(&catalog, &state, &apnap).unwrap();
+        assert!(basis.is_stable());
+    }
+
+    #[test]
+    fn legend_planeswalker_battle_counter_annihilation_and_commander_damage_sbas() {
+        let mut legend_a = card_def(
+            "60000000-0000-4000-8000-000000000003",
+            "Hero",
+            vec![CardType::Creature],
+        );
+        legend_a.legendary = true;
+        legend_a.power = Some(3);
+        legend_a.toughness = Some(3);
+
+        let mut pw = card_def(
+            "60000000-0000-4000-8000-000000000004",
+            "Walker",
+            vec![CardType::Planeswalker],
+        );
+        pw.legendary = true;
+        pw.abilities.push(AbilityDefinition {
+            id: format!("{}:entry:loyalty", pw.id),
+            kind: AbilityKind::Entry {
+                rule: EntryRule::IntrinsicCounter {
+                    counter: CounterKind::Loyalty,
+                    amount: 3,
+                    required_type: Some(IntrinsicCounterType::Planeswalker),
+                },
+            },
+            targets: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+            instructions: Vec::new(),
+        });
+
+        let mut battle = card_def(
+            "60000000-0000-4000-8000-000000000005",
+            "Siege",
+            vec![CardType::Battle],
+        );
+        battle.abilities.push(AbilityDefinition {
+            id: format!("{}:entry:defense", battle.id),
+            kind: AbilityKind::Entry {
+                rule: EntryRule::IntrinsicCounter {
+                    counter: CounterKind::Defense,
+                    amount: 3,
+                    required_type: Some(IntrinsicCounterType::Battle),
+                },
+            },
+            targets: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+            instructions: Vec::new(),
+        });
+
+        let catalog =
+            fixture_catalog_v6(vec![legend_a.clone(), pw.clone(), battle.clone()]).unwrap();
+        let fixture_row = |definition: &str, owner: SeatId, zone: Zone, commander: bool| {
+            FixtureCard {
+                definition: definition.into(),
+                owner,
+                controller: owner,
+                zone,
+                tapped: false,
+                commander,
+            }
+        };
+        let mut state = make_state(
+            &catalog,
+            3,
+            vec![
+                fixture_row(&legend_a.id, SeatId(0), Zone::Battlefield, true),
+                fixture_row(&legend_a.id, SeatId(0), Zone::Battlefield, false),
+                fixture_row(&pw.id, SeatId(0), Zone::Battlefield, false),
+                fixture_row(&battle.id, SeatId(0), Zone::Battlefield, false),
+            ],
+        );
+        let refs: Vec<ObjectRef> = state.battlefield().map(Card::reference).collect();
+        let (cmd, legend_dup, pw_ref, battle_ref) = (refs[0], refs[1], refs[2], refs[3]);
+        let designation = state.object(cmd).unwrap().commander.unwrap();
+
+        // Opposing +1/+1 and -1/-1 counters annihilate to their minimum count.
+        state.add_counters(cmd, "+1/+1", 3).unwrap();
+        state.add_counters(cmd, "-1/-1", 2).unwrap();
+
+        // Planeswalker with 0 loyalty goes to graveyard.
+        state
+            .object_mut(pw_ref)
+            .unwrap()
+            .counters
+            .insert("loyalty".into(), 0);
+
+        // Battle with 0 defense and a triggered ability on the stack stays alive
+        // and prompts for protector reassignment (CR 704.5v/w).
+        state
+            .object_mut(battle_ref)
+            .unwrap()
+            .counters
+            .insert("defense".into(), 0);
+        state.scheduler.stack.push(StackEntry {
+            id: StackId(1),
+            trigger_context: events::TriggerContext::None,
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: None,
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            object: StackObject {
+                controller: SeatId(0),
+                kind: StackKind::TriggeredAbility,
+                source: Some(battle_ref),
+                program: ProgramRef {
+                    card: battle.id.clone(),
+                    ability: None,
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: false,
+        });
+
+        // Simultaneous multiplayer elimination: seat 1 at 21 commander damage,
+        // seat 2 at 0 life and 10 poison counters (CR 704.5a/c/u).
+        state.commander_damage(SeatId(1), designation, 21).unwrap();
+        state.player_mut(SeatId(2)).unwrap().life = 0;
+        state.player_mut(SeatId(2)).unwrap().poison = 10;
+
+        let apnap = apnap_order(&state);
+        let basis = capture(&catalog, &state, &apnap).unwrap();
+        assert_eq!(basis.defeated, vec![SeatId(1), SeatId(2)]);
+        assert!(basis.graveyard.contains(&pw_ref));
+        assert!(!basis.graveyard.contains(&battle_ref));
+        assert_eq!(basis.opposed_counters, vec![(cmd, 2)]);
+        assert!(basis.choices.iter().any(|choice| matches!(
+            choice,
+            SbaChoice::Legend { controller, candidates }
+                if *controller == SeatId(0) && *candidates == vec![cmd, legend_dup]
+        )));
+        assert!(basis.choices.iter().any(|choice| matches!(
+            choice,
+            SbaChoice::BattleProtector { controller, object, .. }
+                if *controller == SeatId(0) && *object == battle_ref
+        )));
+
+        // Legend rule choice resumption validates prefix and sends non-kept legend to graveyard.
+        let legend_choice = basis
+            .choices
+            .iter()
+            .find(|choice| matches!(choice, SbaChoice::Legend { .. }))
+            .unwrap()
+            .clone();
+        assert!(legend_choice.accepts(&SbaSelection::KeepLegend { object: cmd }));
+        assert!(!legend_choice.accepts(&SbaSelection::KeepLegend { object: pw_ref }));
+        let accepted: Vec<SbaSelection> = basis
+            .choices
+            .iter()
+            .map(|choice| match choice {
+                SbaChoice::Legend { .. } => SbaSelection::KeepLegend { object: cmd },
+                SbaChoice::BattleProtector { options, .. } => SbaSelection::BattleProtector {
+                    protector: options[0],
+                },
+                SbaChoice::Commander(_) => SbaSelection::CommanderZone {
+                    move_to_command: false,
+                },
+            })
+            .collect();
+        let pass_inputs = inputs(&state, &basis, &accepted).unwrap();
+        assert!(
+            pass_inputs
+                .proposals
+                .iter()
+                .any(|proposal| proposal.object == legend_dup && proposal.destination == Zone::Graveyard)
+        );
+        assert!(
+            !pass_inputs
+                .proposals
+                .iter()
+                .any(|proposal| proposal.object == cmd)
+        );
+
+        // Once the Battle's pending trigger leaves the stack, 0 defense sends it to graveyard.
+        state.scheduler.stack.clear();
+        let basis = capture(&catalog, &state, &apnap).unwrap();
+        assert!(basis.graveyard.contains(&battle_ref));
+    }
 
     #[test]
     fn mandatory_choice_checkpoint_encodes_simultaneous_object_actions_as_rows() {

@@ -1,8 +1,10 @@
+use crate::game::artifacts::instruction::TokenCleanup;
+use crate::game::artifacts::Catalog;
 use crate::game::events::{self, EventError, EventId, EventKind, TriggerSpec};
 use crate::game::scheduler::{self, SchedulerEvent, Step};
-use crate::game::state::{ObjectRef, SeatId, State, Zone};
+use crate::game::state::{ExileDesignationKind, ObjectKind, ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -48,6 +50,527 @@ impl DelayClock {
             _ => false,
         }
     }
+}
+
+/// Step boundary for delayed cleanup and keyword schedules, including combat
+/// endings that are outside the legacy `DelayClock` wire enum.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(tag = "boundary", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CleanupBoundary {
+    EndStep { turn: u64 },
+    EndOfCombat { turn: u64 },
+    NextOwnUpkeep { turn: u64, active: SeatId },
+}
+
+impl CleanupBoundary {
+    pub fn from_step(turn: u64, active: SeatId, step: Step) -> Option<Self> {
+        match step {
+            Step::End => Some(Self::EndStep { turn }),
+            Step::EndCombat => Some(Self::EndOfCombat { turn }),
+            Step::Upkeep => Some(Self::NextOwnUpkeep { turn, active }),
+            _ => None,
+        }
+    }
+
+    pub const fn from_token_cleanup(cleanup: TokenCleanup, turn: u64) -> Self {
+        match cleanup {
+            TokenCleanup::SacrificeAtEndStep | TokenCleanup::ExileAtEndStep => {
+                Self::EndStep { turn }
+            }
+            TokenCleanup::SacrificeAtEndOfCombat | TokenCleanup::ExileAtEndOfCombat => {
+                Self::EndOfCombat { turn }
+            }
+        }
+    }
+
+    pub const fn turn(self) -> u64 {
+        match self {
+            Self::EndStep { turn }
+            | Self::EndOfCombat { turn }
+            | Self::NextOwnUpkeep { turn, .. } => turn,
+        }
+    }
+
+    pub fn is_due(self, boundary: Self) -> bool {
+        match (self, boundary) {
+            (Self::EndStep { turn }, Self::EndStep { turn: actual }) => actual >= turn,
+            (Self::EndOfCombat { turn }, Self::EndOfCombat { turn: actual }) => actual >= turn,
+            (
+                Self::NextOwnUpkeep { turn, active },
+                Self::NextOwnUpkeep {
+                    turn: actual,
+                    active: actual_active,
+                },
+            ) => active == actual_active && actual >= turn,
+            _ => false,
+        }
+    }
+
+    /// Map boundaries representable in the current `DelayClock` wire enum.
+    /// `EndOfCombat` remains explicit in `CleanupBoundary` so cross-crate
+    /// `DelayClock` consumers stay exhaustive.
+    pub const fn as_delay_clock(self) -> Option<DelayClock> {
+        match self {
+            Self::EndStep { turn } => Some(DelayClock::EndStep { turn }),
+            Self::NextOwnUpkeep { turn, active } => Some(DelayClock::Upkeep { turn, active }),
+            Self::EndOfCombat { .. } => None,
+        }
+    }
+}
+
+/// Closed delayed cleanup / keyword action scheduled for a future step boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelayedCleanupKind {
+    TokenSacrificeAtEndStep,
+    TokenExileAtEndStep,
+    TokenSacrificeAtEndOfCombat,
+    TokenExileAtEndOfCombat,
+    WarpExileAtEndStep,
+    DashReturnToHandAtEndStep,
+    BlitzSacrificeAtEndStep,
+    ReboundCastNextUpkeep,
+}
+
+impl DelayedCleanupKind {
+    pub const fn from_token_cleanup(cleanup: TokenCleanup) -> Self {
+        match cleanup {
+            TokenCleanup::SacrificeAtEndStep => Self::TokenSacrificeAtEndStep,
+            TokenCleanup::ExileAtEndStep => Self::TokenExileAtEndStep,
+            TokenCleanup::SacrificeAtEndOfCombat => Self::TokenSacrificeAtEndOfCombat,
+            TokenCleanup::ExileAtEndOfCombat => Self::TokenExileAtEndOfCombat,
+        }
+    }
+
+    pub const fn origin_zone(self) -> Zone {
+        match self {
+            Self::ReboundCastNextUpkeep => Zone::Exile,
+            Self::TokenSacrificeAtEndStep
+            | Self::TokenExileAtEndStep
+            | Self::TokenSacrificeAtEndOfCombat
+            | Self::TokenExileAtEndOfCombat
+            | Self::WarpExileAtEndStep
+            | Self::DashReturnToHandAtEndStep
+            | Self::BlitzSacrificeAtEndStep => Zone::Battlefield,
+        }
+    }
+
+    pub const fn destination(self) -> Zone {
+        match self {
+            Self::TokenSacrificeAtEndStep
+            | Self::TokenSacrificeAtEndOfCombat
+            | Self::BlitzSacrificeAtEndStep => Zone::Graveyard,
+            Self::TokenExileAtEndStep
+            | Self::TokenExileAtEndOfCombat
+            | Self::WarpExileAtEndStep
+            | Self::ReboundCastNextUpkeep => Zone::Exile,
+            Self::DashReturnToHandAtEndStep => Zone::Hand,
+        }
+    }
+
+    pub fn boundary_for_turn(self, turn: u64, active: SeatId) -> Result<CleanupBoundary, EventError> {
+        if turn == 0 {
+            return Err(EventError::Invalid(
+                "delayed cleanup requires an active turn sequence",
+            ));
+        }
+        Ok(match self {
+            Self::TokenSacrificeAtEndOfCombat | Self::TokenExileAtEndOfCombat => {
+                CleanupBoundary::EndOfCombat { turn }
+            }
+            Self::TokenSacrificeAtEndStep
+            | Self::TokenExileAtEndStep
+            | Self::WarpExileAtEndStep
+            | Self::DashReturnToHandAtEndStep
+            | Self::BlitzSacrificeAtEndStep => CleanupBoundary::EndStep { turn },
+            Self::ReboundCastNextUpkeep => {
+                let next_turn = turn
+                    .checked_add(1)
+                    .ok_or(EventError::Invalid("rebound upkeep turn overflow"))?;
+                CleanupBoundary::NextOwnUpkeep {
+                    turn: next_turn,
+                    active,
+                }
+            }
+        })
+    }
+
+    pub const fn is_end_of_combat(self) -> bool {
+        matches!(
+            self,
+            Self::TokenSacrificeAtEndOfCombat | Self::TokenExileAtEndOfCombat
+        )
+    }
+
+    pub const fn is_upkeep(self) -> bool {
+        matches!(self, Self::ReboundCastNextUpkeep)
+    }
+
+    pub const fn is_sacrifice(self) -> bool {
+        matches!(
+            self,
+            Self::TokenSacrificeAtEndStep
+                | Self::TokenSacrificeAtEndOfCombat
+                | Self::BlitzSacrificeAtEndStep
+        )
+    }
+
+    pub const fn grants_rebound_cast(self) -> bool {
+        matches!(self, Self::ReboundCastNextUpkeep)
+    }
+
+    pub const fn grants_warp_exile(self) -> bool {
+        matches!(self, Self::WarpExileAtEndStep)
+    }
+
+    /// CR 702.152a: Blitz grants "When this creature dies, draw a card."
+    pub const fn grants_blitz_draw_on_departure(self) -> bool {
+        matches!(self, Self::BlitzSacrificeAtEndStep)
+    }
+}
+
+/// Authenticated record of a scheduled delayed cleanup or keyword action.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledCleanup {
+    pub kind: DelayedCleanupKind,
+    pub boundary: CleanupBoundary,
+    pub controller: SeatId,
+    pub objects: Vec<ObjectRef>,
+    pub cause: EventId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_trigger: Option<DelayedTriggerId>,
+}
+
+impl ScheduledCleanup {
+    pub fn validate(&self, state: &State) -> Result<(), EventError> {
+        if self.cause.0 == 0 || events::event_at(state, self.cause).is_none() {
+            return Err(EventError::Invalid(
+                "scheduled cleanup lacks a committed cause event",
+            ));
+        }
+        if self.boundary.turn() == 0 || self.objects.is_empty() {
+            return Err(EventError::Invalid(
+                "scheduled cleanup requires a valid turn and at least one object",
+            ));
+        }
+        state.player(self.controller)?;
+        let unique: BTreeSet<_> = self.objects.iter().copied().collect();
+        if unique.len() != self.objects.len() {
+            return Err(EventError::Invalid(
+                "scheduled cleanup repeats an exact object occurrence",
+            ));
+        }
+        match (self.kind.is_end_of_combat(), self.boundary) {
+            (true, CleanupBoundary::EndOfCombat { .. }) => {}
+            (false, CleanupBoundary::NextOwnUpkeep { active, .. })
+                if self.kind.is_upkeep() && active == self.controller => {}
+            (false, CleanupBoundary::EndStep { .. })
+                if !self.kind.is_end_of_combat() && !self.kind.is_upkeep() => {}
+            _ => {
+                return Err(EventError::Invalid(
+                    "scheduled cleanup boundary disagrees with its kind",
+                ));
+            }
+        }
+        if self.scheduled_trigger.is_some() && self.boundary.as_delay_clock().is_none() {
+            return Err(EventError::Invalid(
+                "end-of-combat cleanup cannot claim a legacy DelayClock trigger id",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn live_objects(&self, state: &State) -> Vec<ObjectRef> {
+        let origin = self.kind.origin_zone();
+        self.objects
+            .iter()
+            .copied()
+            .filter(|&object| {
+                state.object(object).is_ok_and(|card| {
+                    card.zone == origin
+                        && !card.phased_out
+                        && (!self.kind.grants_rebound_cast()
+                            || (!card.face_down && card.owner == self.controller))
+                })
+            })
+            .collect()
+    }
+}
+
+fn validate_cleanup_objects(
+    state: &State,
+    controller: SeatId,
+    objects: &[ObjectRef],
+    origin: Zone,
+    require_owner: bool,
+    require_face_up: bool,
+) -> Result<(), EventError> {
+    if !state.player(controller)?.in_game {
+        return Err(EventError::Invalid(
+            "delayed cleanup controller is out of the game",
+        ));
+    }
+    if objects.is_empty() {
+        return Err(EventError::Invalid(
+            "delayed cleanup requires at least one exact object",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for &object in objects {
+        if !seen.insert(object) {
+            return Err(EventError::Invalid(
+                "delayed cleanup repeats an exact object occurrence",
+            ));
+        }
+        let card = state.object(object)?;
+        if card.zone != origin || card.phased_out {
+            return Err(EventError::Invalid(
+                "delayed cleanup object is not live in its required zone",
+            ));
+        }
+        if require_owner && card.owner != controller {
+            return Err(EventError::Invalid(
+                "delayed keyword schedule requires the card owner",
+            ));
+        }
+        if require_face_up && card.face_down {
+            return Err(EventError::Invalid(
+                "delayed keyword schedule requires a face-up object",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn maybe_schedule_delay_trigger(
+    state: &mut State,
+    catalog: &Catalog,
+    boundary: CleanupBoundary,
+    spec: Option<TriggerSpec>,
+    cause: EventId,
+    objects: &[ObjectRef],
+) -> Result<Option<DelayedTriggerId>, EventError> {
+    let Some(spec) = spec else {
+        return Ok(None);
+    };
+    let Some(clock) = boundary.as_delay_clock() else {
+        return Err(EventError::Unsupported(
+            "end-of-combat delayed trigger spec requires a DelayClock::EndOfCombat boundary",
+        ));
+    };
+    if events::has_event_time(state) {
+        let id = events::schedule_registered_trigger(
+            state,
+            catalog,
+            clock,
+            spec,
+            cause,
+            DelayedRegistration {
+                repetition: DelayRepetition::Once,
+                expires_turn: Some(boundary.turn()),
+                referred: objects.to_vec(),
+            },
+        )?;
+        Ok(Some(id))
+    } else {
+        let id = events::schedule_trigger(state, catalog, clock, spec, cause)?;
+        Ok(Some(id))
+    }
+}
+
+/// Schedule any closed delayed cleanup/keyword kind on its authentic boundary.
+pub(crate) fn schedule_cleanup_for_kind(
+    state: &mut State,
+    catalog: &Catalog,
+    controller: SeatId,
+    objects: &[ObjectRef],
+    kind: DelayedCleanupKind,
+    cause: EventId,
+    spec: Option<TriggerSpec>,
+) -> Result<ScheduledCleanup, EventError> {
+    if cause.0 == 0 || events::event_at(state, cause).is_none() {
+        return Err(EventError::Invalid(
+            "delayed cleanup lacks its committed cause event",
+        ));
+    }
+    let require_owner = kind.grants_rebound_cast();
+    let require_face_up = kind.grants_rebound_cast();
+    validate_cleanup_objects(
+        state,
+        controller,
+        objects,
+        kind.origin_zone(),
+        require_owner,
+        require_face_up,
+    )?;
+    let boundary = kind.boundary_for_turn(state.turn_sequence(), controller)?;
+    let scheduled_trigger =
+        maybe_schedule_delay_trigger(state, catalog, boundary, spec, cause, objects)?;
+    let record = ScheduledCleanup {
+        kind,
+        boundary,
+        controller,
+        objects: objects.to_vec(),
+        cause,
+        scheduled_trigger,
+    };
+    record.validate(state)?;
+    Ok(record)
+}
+
+/// Schedule delayed end-step or end-of-combat cleanup for created tokens
+/// (`CreateToken`, `CreateTokenAmount`, `CreateTokenCopy`).
+pub(crate) fn schedule_token_cleanup(
+    state: &mut State,
+    catalog: &Catalog,
+    controller: SeatId,
+    objects: &[ObjectRef],
+    cleanup: TokenCleanup,
+    cause: EventId,
+    spec: Option<TriggerSpec>,
+) -> Result<ScheduledCleanup, EventError> {
+    schedule_cleanup_for_kind(
+        state,
+        catalog,
+        controller,
+        objects,
+        DelayedCleanupKind::from_token_cleanup(cleanup),
+        cause,
+        spec,
+    )
+}
+
+/// Schedule delayed end-step exile for a permanent cast via Warp.
+pub(crate) fn schedule_warp_exile(
+    state: &mut State,
+    catalog: &Catalog,
+    controller: SeatId,
+    permanent: ObjectRef,
+    cause: EventId,
+    spec: Option<TriggerSpec>,
+) -> Result<ScheduledCleanup, EventError> {
+    schedule_cleanup_for_kind(
+        state,
+        catalog,
+        controller,
+        &[permanent],
+        DelayedCleanupKind::WarpExileAtEndStep,
+        cause,
+        spec,
+    )
+}
+
+/// Schedule delayed end-step return-to-hand for a permanent cast via Dash (CR 702.109a).
+pub(crate) fn schedule_dash_return(
+    state: &mut State,
+    catalog: &Catalog,
+    controller: SeatId,
+    permanent: ObjectRef,
+    cause: EventId,
+    spec: Option<TriggerSpec>,
+) -> Result<ScheduledCleanup, EventError> {
+    schedule_cleanup_for_kind(
+        state,
+        catalog,
+        controller,
+        &[permanent],
+        DelayedCleanupKind::DashReturnToHandAtEndStep,
+        cause,
+        spec,
+    )
+}
+
+/// Schedule delayed end-step sacrifice for a permanent cast via Blitz (CR 702.152a).
+pub(crate) fn schedule_blitz_sacrifice(
+    state: &mut State,
+    catalog: &Catalog,
+    controller: SeatId,
+    permanent: ObjectRef,
+    cause: EventId,
+    spec: Option<TriggerSpec>,
+) -> Result<ScheduledCleanup, EventError> {
+    schedule_cleanup_for_kind(
+        state,
+        catalog,
+        controller,
+        &[permanent],
+        DelayedCleanupKind::BlitzSacrificeAtEndStep,
+        cause,
+        spec,
+    )
+}
+
+/// Schedule the next-own-upkeep cast opportunity for a card exiled by Rebound (CR 702.88a).
+pub(crate) fn schedule_rebound_upkeep(
+    state: &mut State,
+    catalog: &Catalog,
+    controller: SeatId,
+    exiled_spell: ObjectRef,
+    cause: EventId,
+    spec: Option<TriggerSpec>,
+) -> Result<ScheduledCleanup, EventError> {
+    schedule_cleanup_for_kind(
+        state,
+        catalog,
+        controller,
+        &[exiled_spell],
+        DelayedCleanupKind::ReboundCastNextUpkeep,
+        cause,
+        spec,
+    )
+}
+
+/// Execute a due `ScheduledCleanup` through the ordinary event zone-change owner.
+/// For `ReboundCastNextUpkeep`, returns the live face-up exiled spell references
+/// eligible to be cast without forcing a zone move.
+pub(crate) fn execute_scheduled_cleanup(
+    state: &mut State,
+    catalog: &Catalog,
+    cleanup: &ScheduledCleanup,
+) -> Result<Vec<ObjectRef>, EventError> {
+    cleanup.validate(state)?;
+    let live = cleanup.live_objects(state);
+    if live.is_empty() {
+        return Ok(Vec::new());
+    }
+    if cleanup.kind.grants_rebound_cast() {
+        return Ok(live);
+    }
+    let destination = cleanup.kind.destination();
+    let proposals = live
+        .iter()
+        .map(|&object| events::ZoneProposal::for_object(state, object, destination, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    let options = events::ZoneOptions {
+        cause: Some(cleanup.cause),
+        ..events::ZoneOptions::default()
+    };
+    let events::ZoneProgress::Complete(draft) =
+        events::prepare_zone_with_options(state, catalog, proposals, options)?
+    else {
+        return Err(EventError::Unsupported(
+            "delayed cleanup encountered an unresolved zone replacement choice",
+        ));
+    };
+    let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())?;
+    let mut moved = Vec::with_capacity(arrivals.len());
+    for arrival in arrivals {
+        if cleanup.kind.grants_warp_exile() && arrival.destination == Zone::Exile {
+            let mark = state.object(arrival.object).ok().and_then(|card| {
+                (card.kind == ObjectKind::Card
+                    && !card.face_down
+                    && state.exile_designation(arrival.object).is_none()
+                    && state.player(card.owner).is_ok_and(|player| player.in_game))
+                .then_some(card.owner)
+            });
+            if let Some(owner) = mark {
+                state.mark_exile_designation(owner, arrival.object, ExileDesignationKind::Warp)?;
+            }
+        }
+        moved.push(arrival.object);
+    }
+    Ok(moved)
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -178,7 +701,11 @@ impl DelayedTrigger {
                 || referred.phased_out
                 || !matches!(
                     referred.zone,
-                    Zone::Battlefield | Zone::Graveyard | Zone::Command | Zone::Stack
+                    Zone::Battlefield
+                        | Zone::Graveyard
+                        | Zone::Exile
+                        | Zone::Command
+                        | Zone::Stack
                 )
             {
                 return Err(EventError::Unsupported(
@@ -445,4 +972,235 @@ pub(crate) fn prepare_cut(
         cut.rows.push(updated);
     }
     Ok(cut)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::ObjectId;
+
+    fn sample_spec() -> TriggerSpec {
+        TriggerSpec {
+            source: None,
+            controller: SeatId(0),
+            card: "card-a".into(),
+            ability: "card-a:trig".into(),
+        }
+    }
+
+    fn sample_delay(registration: Registration, clock: DelayClock) -> DelayedTrigger {
+        DelayedTrigger {
+            id: DelayedTriggerId(1),
+            clock,
+            spec: sample_spec(),
+            cause: EventId(1),
+            registration: Some(registration),
+        }
+    }
+
+    #[test]
+    fn delay_clock_checks_boundary_turn_and_upkeep_owner() {
+        let end = DelayClock::EndStep { turn: 2 };
+        assert!(!end.is_due(DelayClock::EndStep { turn: 1 }));
+        assert!(end.is_due(DelayClock::EndStep { turn: 2 }));
+        assert!(end.is_due(DelayClock::EndStep { turn: 3 }));
+        assert!(!end.is_due(DelayClock::Upkeep {
+            turn: 2,
+            active: SeatId(0),
+        }));
+
+        let upkeep = DelayClock::Upkeep {
+            turn: 2,
+            active: SeatId(1),
+        };
+        assert!(!upkeep.is_due(DelayClock::Upkeep {
+            turn: 2,
+            active: SeatId(0),
+        }));
+        assert!(upkeep.is_due(DelayClock::Upkeep {
+            turn: 2,
+            active: SeatId(1),
+        }));
+        assert!(upkeep.is_due(DelayClock::Upkeep {
+            turn: 4,
+            active: SeatId(1),
+        }));
+    }
+
+    #[test]
+    fn cleanup_boundaries_map_tokens_warp_dash_blitz_and_rebound() {
+        let seat = SeatId(0);
+        let eoc = CleanupBoundary::from_token_cleanup(TokenCleanup::ExileAtEndOfCombat, 3);
+        assert_eq!(eoc, CleanupBoundary::EndOfCombat { turn: 3 });
+        assert_eq!(eoc.as_delay_clock(), None);
+        assert!(eoc.is_due(CleanupBoundary::EndOfCombat { turn: 3 }));
+        assert!(!eoc.is_due(CleanupBoundary::EndStep { turn: 3 }));
+
+        let eos = CleanupBoundary::from_token_cleanup(TokenCleanup::SacrificeAtEndStep, 3);
+        assert_eq!(eos.as_delay_clock(), Some(DelayClock::EndStep { turn: 3 }));
+
+        assert_eq!(
+            DelayedCleanupKind::WarpExileAtEndStep
+                .boundary_for_turn(2, seat)
+                .unwrap(),
+            CleanupBoundary::EndStep { turn: 2 }
+        );
+        assert_eq!(
+            DelayedCleanupKind::DashReturnToHandAtEndStep
+                .boundary_for_turn(2, seat)
+                .unwrap(),
+            CleanupBoundary::EndStep { turn: 2 }
+        );
+        assert_eq!(
+            DelayedCleanupKind::BlitzSacrificeAtEndStep
+                .boundary_for_turn(2, seat)
+                .unwrap(),
+            CleanupBoundary::EndStep { turn: 2 }
+        );
+        assert!(DelayedCleanupKind::BlitzSacrificeAtEndStep.grants_blitz_draw_on_departure());
+        let rebound = DelayedCleanupKind::ReboundCastNextUpkeep
+            .boundary_for_turn(2, seat)
+            .unwrap();
+        assert_eq!(
+            rebound,
+            CleanupBoundary::NextOwnUpkeep {
+                turn: 3,
+                active: seat
+            }
+        );
+        assert_eq!(
+            rebound.as_delay_clock(),
+            Some(DelayClock::Upkeep {
+                turn: 3,
+                active: seat
+            })
+        );
+        assert!(
+            DelayedCleanupKind::ReboundCastNextUpkeep
+                .boundary_for_turn(0, seat)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn registration_anchors_and_expiration_enforce_repetition_contracts() {
+        let once = Registration {
+            created_turn: 1,
+            created_after: EventId(2),
+            expiration: Some(2),
+            repetition: DelayRepetition::Once,
+            referred: vec![ObjectRef {
+                id: ObjectId(9),
+                incarnation: 3,
+            }],
+            status: DelayStatus::Fired {
+                boundary: EventId(10),
+            },
+            last_fired: Some(EventId(10)),
+        };
+        assert!(!once.anchors_boundary(EventId(2)));
+        assert!(once.anchors_boundary(EventId(10)));
+        assert!(!once.anchors_boundary(EventId(11)));
+
+        let mut repeated = Registration {
+            created_turn: 1,
+            created_after: EventId(2),
+            expiration: Some(2),
+            repetition: DelayRepetition::EachBoundary,
+            referred: vec![],
+            status: DelayStatus::Waiting,
+            last_fired: Some(EventId(15)),
+        };
+        assert!(repeated.anchors_boundary(EventId(10)));
+        assert!(repeated.anchors_boundary(EventId(15)));
+        assert!(!repeated.anchors_boundary(EventId(16)));
+        assert!(!repeated.is_expired(ActualBoundary {
+            event: EventId(16),
+            turn: 2,
+            cleanup: false,
+        }));
+        assert!(repeated.is_expired(ActualBoundary {
+            event: EventId(16),
+            turn: 2,
+            cleanup: true,
+        }));
+        assert!(repeated.is_expired(ActualBoundary {
+            event: EventId(16),
+            turn: 3,
+            cleanup: false,
+        }));
+
+        repeated.status = DelayStatus::Expired {
+            boundary: EventId(20),
+        };
+        assert!(repeated.anchors_boundary(EventId(15)));
+        assert!(!repeated.anchors_boundary(EventId(20)));
+    }
+
+    #[test]
+    fn validate_receipt_rejects_inconsistent_delay_states() {
+        let referred = ObjectRef {
+            id: ObjectId(5),
+            incarnation: 2,
+        };
+        let consumed_waiting = sample_delay(
+            Registration {
+                created_turn: 1,
+                created_after: EventId(2),
+                expiration: None,
+                repetition: DelayRepetition::Once,
+                referred: vec![],
+                status: DelayStatus::Waiting,
+                last_fired: Some(EventId(5)),
+            },
+            DelayClock::EndStep { turn: 1 },
+        );
+        assert!(consumed_waiting.validate_receipt(EventId(10)).is_err());
+
+        let duplicate_referred = sample_delay(
+            Registration {
+                created_turn: 1,
+                created_after: EventId(2),
+                expiration: None,
+                repetition: DelayRepetition::Once,
+                referred: vec![referred, referred],
+                status: DelayStatus::Waiting,
+                last_fired: None,
+            },
+            DelayClock::EndStep { turn: 1 },
+        );
+        assert!(duplicate_referred.validate_receipt(EventId(10)).is_err());
+
+        let repeated_fired = sample_delay(
+            Registration {
+                created_turn: 1,
+                created_after: EventId(2),
+                expiration: None,
+                repetition: DelayRepetition::EachBoundary,
+                referred: vec![],
+                status: DelayStatus::Fired {
+                    boundary: EventId(5),
+                },
+                last_fired: Some(EventId(5)),
+            },
+            DelayClock::EndStep { turn: 1 },
+        );
+        assert!(repeated_fired.validate_receipt(EventId(10)).is_err());
+
+        let expired_before_fire = sample_delay(
+            Registration {
+                created_turn: 1,
+                created_after: EventId(2),
+                expiration: Some(2),
+                repetition: DelayRepetition::EachBoundary,
+                referred: vec![],
+                status: DelayStatus::Expired {
+                    boundary: EventId(6),
+                },
+                last_fired: Some(EventId(6)),
+            },
+            DelayClock::EndStep { turn: 1 },
+        );
+        assert!(expired_before_fire.validate_receipt(EventId(10)).is_err());
+    }
 }

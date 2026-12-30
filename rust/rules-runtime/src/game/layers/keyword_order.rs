@@ -51,7 +51,11 @@ pub(super) fn grant_keywords(keywords: &mut Vec<Keyword>, added: &[Keyword]) {
 /// Typed defensive keywords covered by `remove_defensive_keyword_families`.
 pub const fn is_defensive_keyword(keyword: Keyword) -> bool {
     match keyword {
-        Keyword::Hexproof | Keyword::Shroud | Keyword::Indestructible => true,
+        Keyword::Hexproof
+        | Keyword::Shroud
+        | Keyword::Indestructible
+        | Keyword::Protection
+        | Keyword::Ward => true,
         Keyword::Flying
         | Keyword::Reach
         | Keyword::Vigilance
@@ -64,17 +68,126 @@ pub const fn is_defensive_keyword(keyword: Keyword) -> bool {
         | Keyword::Lifelink
         | Keyword::Menace
         | Keyword::Phasing
-        | Keyword::Banding => false,
+        | Keyword::Banding
+        | Keyword::Annihilator
+        | Keyword::BattleCry
+        | Keyword::Cascade
+        | Keyword::Changeling
+        | Keyword::Convoke
+        | Keyword::Decayed
+        | Keyword::Delve
+        | Keyword::Dethrone
+        | Keyword::Devoid
+        | Keyword::Exalted
+        | Keyword::Extort
+        | Keyword::Fear
+        | Keyword::Flanking
+        | Keyword::Flash
+        | Keyword::Forestwalk
+        | Keyword::Horsemanship
+        | Keyword::Infect
+        | Keyword::Intimidate
+        | Keyword::Islandwalk
+        | Keyword::Melee
+        | Keyword::Modular
+        | Keyword::Mountainwalk
+        | Keyword::Myriad
+        | Keyword::Persist
+        | Keyword::Plainswalk
+        | Keyword::Prowess
+        | Keyword::Rebound
+        | Keyword::Riot
+        | Keyword::Shadow
+        | Keyword::Skulk
+        | Keyword::SplitSecond
+        | Keyword::Storm
+        | Keyword::Sunburst
+        | Keyword::Swampwalk
+        | Keyword::Toxic
+        | Keyword::Training
+        | Keyword::Undying
+        | Keyword::Wither => false,
     }
+}
+
+/// Resolve a trimmed keyword label using `Keyword::label()` (case-insensitive).
+pub fn keyword_from_label(label: &str) -> Option<Keyword> {
+    let trimmed = label.trim();
+    const ALL_KEYWORDS: [Keyword; 56] = [
+        Keyword::Flying,
+        Keyword::Reach,
+        Keyword::Vigilance,
+        Keyword::Haste,
+        Keyword::Defender,
+        Keyword::FirstStrike,
+        Keyword::DoubleStrike,
+        Keyword::Trample,
+        Keyword::Deathtouch,
+        Keyword::Lifelink,
+        Keyword::Menace,
+        Keyword::Hexproof,
+        Keyword::Shroud,
+        Keyword::Indestructible,
+        Keyword::Phasing,
+        Keyword::Banding,
+        Keyword::Annihilator,
+        Keyword::BattleCry,
+        Keyword::Cascade,
+        Keyword::Changeling,
+        Keyword::Convoke,
+        Keyword::Decayed,
+        Keyword::Delve,
+        Keyword::Dethrone,
+        Keyword::Devoid,
+        Keyword::Exalted,
+        Keyword::Extort,
+        Keyword::Fear,
+        Keyword::Flanking,
+        Keyword::Flash,
+        Keyword::Forestwalk,
+        Keyword::Horsemanship,
+        Keyword::Infect,
+        Keyword::Intimidate,
+        Keyword::Islandwalk,
+        Keyword::Melee,
+        Keyword::Modular,
+        Keyword::Mountainwalk,
+        Keyword::Myriad,
+        Keyword::Persist,
+        Keyword::Plainswalk,
+        Keyword::Protection,
+        Keyword::Prowess,
+        Keyword::Rebound,
+        Keyword::Riot,
+        Keyword::Shadow,
+        Keyword::Skulk,
+        Keyword::SplitSecond,
+        Keyword::Storm,
+        Keyword::Sunburst,
+        Keyword::Swampwalk,
+        Keyword::Toxic,
+        Keyword::Training,
+        Keyword::Undying,
+        Keyword::Ward,
+        Keyword::Wither,
+    ];
+    ALL_KEYWORDS
+        .into_iter()
+        .find(|keyword| keyword.label().eq_ignore_ascii_case(trimmed))
+}
+
+/// Format typed keywords via the canonical `Keyword::label()`.
+pub fn format_keyword_labels(keywords: &[Keyword]) -> Vec<&'static str> {
+    keywords.iter().copied().map(Keyword::label).collect()
 }
 
 /// Text label predicate matching `c10_turn_history::native_defensive_keyword_survivors`.
 pub fn is_defensive_keyword_label(label: &str) -> bool {
-    let value = label.to_ascii_lowercase();
-    value == "hexproof"
-        || value.starts_with("hexproof from ")
-        || value == "indestructible"
-        || value == "shroud"
+    let value = label.trim().to_ascii_lowercase();
+    if keyword_from_label(&value).is_some_and(is_defensive_keyword) {
+        return true;
+    }
+    value.starts_with("hexproof from ")
         || value == "protection"
         || value.starts_with("protection from ")
         || value == "ward"
@@ -160,5 +273,97 @@ mod tests {
         ];
         apply_keyword_edits(&mut baseline, &mut effects);
         assert_eq!(baseline, [Keyword::Lifelink, Keyword::Hexproof]);
+    }
+
+    #[test]
+    fn keyword_labels_round_trip_and_defensive_family_removal_preserves_order() {
+        for keyword in [
+            Keyword::Flying,
+            Keyword::Reach,
+            Keyword::Vigilance,
+            Keyword::Haste,
+            Keyword::Defender,
+            Keyword::FirstStrike,
+            Keyword::DoubleStrike,
+            Keyword::Trample,
+            Keyword::Deathtouch,
+            Keyword::Lifelink,
+            Keyword::Menace,
+            Keyword::Hexproof,
+            Keyword::Shroud,
+            Keyword::Indestructible,
+            Keyword::Phasing,
+            Keyword::Banding,
+            Keyword::Annihilator,
+            Keyword::BattleCry,
+            Keyword::Cascade,
+            Keyword::Changeling,
+            Keyword::Convoke,
+            Keyword::Decayed,
+            Keyword::Delve,
+            Keyword::Dethrone,
+            Keyword::Devoid,
+            Keyword::Exalted,
+            Keyword::Extort,
+            Keyword::Fear,
+            Keyword::Flanking,
+            Keyword::Flash,
+            Keyword::Forestwalk,
+            Keyword::Horsemanship,
+            Keyword::Infect,
+            Keyword::Intimidate,
+            Keyword::Islandwalk,
+            Keyword::Melee,
+            Keyword::Modular,
+            Keyword::Mountainwalk,
+            Keyword::Myriad,
+            Keyword::Persist,
+            Keyword::Plainswalk,
+            Keyword::Protection,
+            Keyword::Prowess,
+            Keyword::Rebound,
+            Keyword::Riot,
+            Keyword::Shadow,
+            Keyword::Skulk,
+            Keyword::SplitSecond,
+            Keyword::Storm,
+            Keyword::Sunburst,
+            Keyword::Swampwalk,
+            Keyword::Toxic,
+            Keyword::Training,
+            Keyword::Undying,
+            Keyword::Ward,
+            Keyword::Wither,
+        ] {
+            assert_eq!(keyword_from_label(keyword.label()), Some(keyword));
+            assert_eq!(
+                is_defensive_keyword_label(keyword.label()),
+                is_defensive_keyword(keyword)
+            );
+        }
+        assert!(is_defensive_keyword_label("Hexproof from red"));
+        assert!(is_defensive_keyword_label("Protection from black"));
+        assert!(is_defensive_keyword_label("Ward {2}"));
+        assert!(is_defensive_keyword_label("Ward\u{2014}Discard a card"));
+        assert!(!is_defensive_keyword_label("First strike"));
+        assert_eq!(
+            format_keyword_labels(&[Keyword::FirstStrike, Keyword::Flying]),
+            vec!["First strike", "Flying"]
+        );
+
+        let mut keywords = vec![Keyword::Flying, Keyword::Hexproof, Keyword::Shroud];
+        let mut edits = [
+            StampedKeywordEdit {
+                timestamp: 10,
+                edit: KeywordEdit::RemoveDefensiveFamilies,
+            },
+            StampedKeywordEdit {
+                timestamp: 10,
+                edit: KeywordEdit::GrantOne(Keyword::Indestructible),
+            },
+        ];
+        // Equal timestamp preserves supplied intra-effect clause order.
+        apply_keyword_edits(&mut keywords, &mut edits);
+        assert_eq!(keywords, [Keyword::Flying, Keyword::Indestructible]);
     }
 }

@@ -14,8 +14,11 @@ use crate::game::layers::{
     MatchContext, current_characteristics, matches as matches_predicate, printed_mana_value,
 };
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{AttachmentTarget, ExileLinkLifetime, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{
+    AttachmentTarget, ExileDesignationKind, ExileLinkLifetime, ObjectRef, SeatId, State, Zone,
+};
 use crate::game::wire::{Error, Target};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The admissible follower of this ordinary zone operation identifies the
@@ -31,12 +34,23 @@ pub(super) fn departure_demands(
     if let [child] = path.children()
         && child.branch == InstructionBranch::Sequence
         && child.slot == 0
-        && super::next_operation(catalog, entry)?.is_some_and(is_creature_exile_body)
+        && let Some(next) = super::next_operation(catalog, entry)?
     {
-        let Some(Target::Object { object }) = entry.object.targets.first() else {
-            return Err(invalid_state("graveyard result lost its exact target"));
-        };
-        return Ok(BTreeMap::from([(*object, DepartureDemand::default())]));
+        if is_creature_exile_body(next) {
+            let Some(Target::Object { object }) = entry.object.targets.first() else {
+                return Err(invalid_state("graveyard result lost its exact target"));
+            };
+            return Ok(BTreeMap::from([(*object, DepartureDemand::default())]));
+        }
+        if let Some(slot) = prior_zone_permanent_condition_target(next) {
+            let Some(Target::Object { object }) = entry.object.targets.get(usize::from(slot))
+            else {
+                return Err(invalid_state(
+                    "prior-zone permanent result lost its exact target",
+                ));
+            };
+            return Ok(BTreeMap::from([(*object, DepartureDemand::default())]));
+        }
     }
     if !path.children().is_empty() {
         return Ok(BTreeMap::new());
@@ -85,6 +99,31 @@ pub(super) fn departure_demands(
             }
             | Operation::CreateTokenAmount {
                 recipient: Some(RecipientRef::TargetController { slot }),
+                ..
+            },
+            ..,
+        ] if target == slot => (*target, Vec::new()),
+        [
+            Operation::DestructionBatch { batch },
+            Operation::CreateToken {
+                recipient: Some(RecipientRef::TargetController { slot }),
+                ..
+            }
+            | Operation::CreateTokenAmount {
+                recipient: Some(RecipientRef::TargetController { slot }),
+                ..
+            },
+            ..,
+        ] if batch.recipients == (RecipientRef::AnnouncedTarget { slot: *slot }) => {
+            (*slot, Vec::new())
+        }
+        [
+            Operation::Exile { target }
+            | Operation::Destroy { target }
+            | Operation::ReturnToHand { target }
+            | Operation::ShuffleTargetIntoOwnerLibrary { target },
+            Operation::Conditional {
+                condition: EffectCondition::PriorZonePermanentCard { slot, .. },
                 ..
             },
             ..,
@@ -266,8 +305,259 @@ pub(super) fn public_moves(
         .collect()
 }
 
+pub(super) fn prior_zone_permanent_condition_target(operation: &Operation) -> Option<u8> {
+    let Operation::Sequence { body } = operation else {
+        return None;
+    };
+    let [first, second, ..] = body.as_slice() else {
+        return None;
+    };
+    let moved_slot = match first {
+        Operation::Exile { target }
+        | Operation::Destroy { target }
+        | Operation::ReturnToHand { target }
+        | Operation::ShuffleTargetIntoOwnerLibrary { target } => *target,
+        _ => return None,
+    };
+    match second {
+        Operation::Conditional {
+            condition: EffectCondition::PriorZonePermanentCard { slot, .. },
+            ..
+        } if *slot == moved_slot => Some(moved_slot),
+        _ => None,
+    }
+}
+
 pub(crate) fn is_permanent_card_type(card_type: CardType) -> bool {
-    !matches!(card_type, CardType::Instant | CardType::Sorcery)
+    // CR 110.4a: permanent types are artifact, battle, creature, enchantment,
+    // land, and planeswalker. Kindred, instant, and sorcery are nonpermanent.
+    matches!(
+        card_type,
+        CardType::Land
+            | CardType::Creature
+            | CardType::Artifact
+            | CardType::Enchantment
+            | CardType::Planeswalker
+            | CardType::Battle
+    )
+}
+
+fn prior_zone_matches(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: usize,
+    origin: Zone,
+    facts_predicate: impl FnOnce(&crate::game::layers::CharacteristicFacts) -> bool,
+    definition_predicate: impl FnOnce(&crate::game::artifacts::CardDefinition) -> bool,
+) -> Result<bool, Error> {
+    let receipt = super::bindings::prior_zone_target_in(state, entry, slot, origin)?;
+    let public = matches!(
+        receipt.destination,
+        Zone::Battlefield | Zone::Graveyard | Zone::Exile | Zone::Command | Zone::Stack
+    );
+    let current = if public
+        && state
+            .object(receipt.arrival)
+            .is_ok_and(|card| !card.face_down)
+    {
+        current_characteristics(state, catalog, receipt.arrival)?
+    } else {
+        None
+    };
+    Ok(match current {
+        Some(facts) => facts_predicate(&facts),
+        None => definition_predicate(
+            catalog
+                .card(&receipt.before.definition)
+                .ok_or_else(|| invalid_state("committed target has no actual prior card type"))?,
+        ),
+    })
+}
+
+/// Evaluate `EffectCondition::PriorZoneCardType` against the committed
+/// departure receipt (CR 400.7).
+pub(crate) fn prior_zone_has_card_type(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: usize,
+    origin: Zone,
+    card_type: CardType,
+) -> Result<bool, Error> {
+    prior_zone_matches(
+        state,
+        catalog,
+        entry,
+        slot,
+        origin,
+        |facts| facts.has_type(card_type),
+        |definition| definition.has_type(card_type),
+    )
+}
+
+/// Evaluate `EffectCondition::PriorZonePermanentCard` against the committed
+/// departure receipt (CR 110.4a / 400.7).
+pub(crate) fn prior_zone_is_permanent_card(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: usize,
+    origin: Zone,
+) -> Result<bool, Error> {
+    prior_zone_matches(
+        state,
+        catalog,
+        entry,
+        slot,
+        origin,
+        |facts| facts.types.iter().copied().any(is_permanent_card_type),
+        |definition| definition.card_types.iter().copied().any(is_permanent_card_type),
+    )
+}
+
+/// Recorded result of a CR 702.35a madness discard redirect to exile.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MadnessRedirectOutcome {
+    pub owner: SeatId,
+    pub discarded_object: ObjectRef,
+    pub exiled_object: ObjectRef,
+    pub departure_event: events::EventId,
+    pub redirect: events::MadnessRedirect,
+}
+
+/// Record `ExileDesignationKind::Madness` for every committed hand-to-exile
+/// discard arrival whose card definition carries an authored madness redirect.
+/// Fails closed on stale/invalid arrivals, competing madness rules, or missing
+/// card definitions.
+#[allow(dead_code)]
+pub(crate) fn record_madness_redirects(
+    state: &mut State,
+    catalog: &Catalog,
+    arrivals: &[ZoneArrival],
+) -> Result<Vec<MadnessRedirectOutcome>, Error> {
+    let mut outcomes = Vec::new();
+    for arrival in arrivals {
+        if arrival.departure.origin != Zone::Hand
+            || arrival.destination != Zone::Exile
+            || arrival.departure.discard_actor.is_none()
+        {
+            continue;
+        }
+        let definition = catalog
+            .card(&arrival.departure.definition)
+            .ok_or_else(|| invalid_state("madness discard references an unknown card definition"))?;
+        let Some(redirect) = events::madness_discard_redirect(definition).map_err(Error::from)?
+        else {
+            continue;
+        };
+        if arrival.object.id != arrival.previous.id
+            || arrival.previous.incarnation.checked_add(1) != Some(arrival.object.incarnation)
+        {
+            return Err(invalid_state(
+                "madness redirect arrival does not follow its exact discarded incarnation",
+            ));
+        }
+        let owner = arrival.departure.owner;
+        let card = state.object(arrival.object)?;
+        if card.zone != Zone::Exile || card.face_down || card.owner != owner {
+            return Err(invalid_state(
+                "madness redirected card must be face-up in its owner's exile",
+            ));
+        }
+        state
+            .mark_exile_designation(owner, arrival.object, ExileDesignationKind::Madness)
+            .map_err(Error::from)?;
+        outcomes.push(MadnessRedirectOutcome {
+            owner,
+            discarded_object: arrival.previous,
+            exiled_object: arrival.object,
+            departure_event: arrival.event,
+            redirect,
+        });
+    }
+    Ok(outcomes)
+}
+
+/// Validate a resolving `Operation::MadnessCastChoice` decision against the
+/// exact exiled madness-designated card incarnation and authored madness cost.
+/// Returns `Ok(Some(redirect))` when casting via madness, or `Ok(None)` when
+/// declining (caller must follow up with `decline_madness_to_graveyard`).
+#[allow(dead_code)]
+pub(crate) fn validate_madness_cast_choice(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    authored: &InstructionPath,
+    exiled_object: ObjectRef,
+    cast_instead: bool,
+) -> Result<Option<events::MadnessRedirect>, Error> {
+    if !entry.targets_checked {
+        return Err(invalid_state(
+            "madness cast choice has not passed resolution preflight",
+        ));
+    }
+    let Operation::MadnessCastChoice { mana } = super::path::operation_at(catalog, entry, authored)?
+    else {
+        return Err(invalid_state(
+            "madness cast choice has no exact authored operation",
+        ));
+    };
+    let actor = entry.object.controller;
+    let card = state.object(exiled_object)?;
+    if card.zone != Zone::Exile || card.face_down || card.owner != actor {
+        return Err(invalid_state(
+            "madness cast choice requires a live face-up card in its owner's exile",
+        ));
+    }
+    if !state.has_live_madness(actor, exiled_object) {
+        return Err(invalid_state(
+            "madness cast choice lacks an active madness exile designation",
+        ));
+    }
+    let definition = catalog
+        .card(&card.definition)
+        .ok_or_else(|| invalid_state("madness card lacks an admitted definition"))?;
+    let redirect = events::madness_discard_redirect(definition)
+        .map_err(|error| effect_error(entry, error))?
+        .ok_or_else(|| invalid_state("madness card lacks its authored redirect metadata"))?;
+    if redirect.mana != *mana {
+        return Err(invalid_state(
+            "madness cast choice cost disagrees with the authored redirect cost",
+        ));
+    }
+    Ok(cast_instead.then_some(redirect))
+}
+
+/// Clear the active madness exile designation and build the ordinary graveyard
+/// proposal when a player declines to cast a madness card from exile (CR 702.35a).
+#[allow(dead_code)]
+pub(crate) fn decline_madness_to_graveyard(
+    state: &mut State,
+    entry: &StackEntry,
+    exiled_object: ObjectRef,
+) -> Result<ZoneProposal, Error> {
+    let actor = entry.object.controller;
+    let card = state.object(exiled_object)?;
+    if card.zone != Zone::Exile || card.face_down || card.owner != actor {
+        return Err(invalid_state(
+            "declined madness card must be face-up in its owner's exile",
+        ));
+    }
+    if !state.has_live_madness(actor, exiled_object) {
+        return Err(invalid_state(
+            "declined madness card lacks an active madness exile designation",
+        ));
+    }
+    let cleared = state.clear_exile_designation(exiled_object);
+    if cleared.is_none() {
+        return Err(invalid_state(
+            "declined madness designation disappeared before clearing",
+        ));
+    }
+    zone_proposal_for(state, entry, exiled_object, Zone::Graveyard, None)
 }
 
 /// Checks whether a target requirement encodes an owned graveyard permanent

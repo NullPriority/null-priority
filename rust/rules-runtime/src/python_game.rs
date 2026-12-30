@@ -7,7 +7,7 @@ use crate::game::scheduler::{self, PriorityEdit};
 use crate::game::state::{DeckSetup, RegisteredMatchSetup, SeatId, Snapshot};
 use crate::game::view::motion::{self, VisibleBoundary};
 use crate::game::view::{Observation, browser};
-use crate::game::wire::{Command, Error, Viewer};
+use crate::game::wire::{Command, Error, ErrorCode, Viewer};
 use crate::game::{Catalog, Game, Transition};
 use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyBytes};
 
@@ -15,9 +15,112 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
+    fmt,
     sync::{Arc, Mutex},
 };
+
+/// Typed errors emitted by the thin PyO3 transport adapter.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum NativeAdapterError {
+    UnknownCapabilityProfile(String),
+    UnknownPolicyVersion(String),
+    PilotSeatAlreadyConfigured { seat: SeatId },
+    ReplayPilotAuthorityMismatch { seat: SeatId },
+    ReplayMissingPilot { seat: SeatId },
+    ReplayPilotConfigurationMismatch { seat: SeatId },
+    PriorityEditNotApplied { seat: SeatId, policy_revision: u64 },
+    DigestLengthMismatch { actual: usize },
+}
+
+impl fmt::Display for NativeAdapterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownCapabilityProfile(profile) => {
+                write!(f, "Unknown native capability profile '{profile}'")
+            }
+            Self::UnknownPolicyVersion(version) => {
+                write!(f, "Unknown native policy version '{version}'")
+            }
+            Self::PilotSeatAlreadyConfigured { seat } => {
+                write!(f, "The native policy seat {} is already configured", seat.0)
+            }
+            Self::ReplayPilotAuthorityMismatch { seat } => write!(
+                f,
+                "The native replay changed its pilot authority for seat {}",
+                seat.0
+            ),
+            Self::ReplayMissingPilot { seat } => {
+                write!(f, "The replay has no configured pilot for seat {}", seat.0)
+            }
+            Self::ReplayPilotConfigurationMismatch { seat } => write!(
+                f,
+                "The native replay changed its pilot configuration for seat {}",
+                seat.0
+            ),
+            Self::PriorityEditNotApplied {
+                seat,
+                policy_revision,
+            } => write!(
+                f,
+                "The recorded priority change for seat {} was not applied (revision {policy_revision})",
+                seat.0
+            ),
+            Self::DigestLengthMismatch { actual } => write!(
+                f,
+                "SHA-256 snapshot digest produced unexpected length {actual} (expected 32)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for NativeAdapterError {}
+
+/// Typed reasons a private pilot checkpoint bundle failed closed on restore.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum PilotRestoreError {
+    MalformedBundle,
+    VersionMismatch { expected: u32, actual: u32 },
+    BindingMismatch,
+    SeatCountMismatch { expected: usize, actual: usize },
+    DuplicateSeat { seat: SeatId },
+    UnknownPolicyVersion { seat: SeatId, preset: String },
+    MissingSeat { seat: SeatId },
+    IncompatibleCheckpoint { seat: SeatId },
+}
+
+impl fmt::Display for PilotRestoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MalformedBundle => f.write_str("Malformed native pilot bundle"),
+            Self::VersionMismatch { expected, actual } => write!(
+                f,
+                "Native pilot bundle version mismatch (expected {expected}, got {actual})"
+            ),
+            Self::BindingMismatch => f.write_str("Native pilot bundle binding mismatch"),
+            Self::SeatCountMismatch { expected, actual } => write!(
+                f,
+                "Native pilot bundle seat count mismatch (expected {expected}, got {actual})"
+            ),
+            Self::DuplicateSeat { seat } => {
+                write!(f, "Duplicate pilot configuration for seat {}", seat.0)
+            }
+            Self::UnknownPolicyVersion { seat, preset } => write!(
+                f,
+                "Unknown pilot policy version '{preset}' for seat {}",
+                seat.0
+            ),
+            Self::MissingSeat { seat } => {
+                write!(f, "Missing pilot checkpoint for seat {}", seat.0)
+            }
+            Self::IncompatibleCheckpoint { seat } => {
+                write!(f, "Incompatible pilot checkpoint for seat {}", seat.0)
+            }
+        }
+    }
+}
+
+impl std::error::Error for PilotRestoreError {}
 
 #[pyclass(frozen)]
 struct NativeGameCatalog {
@@ -49,18 +152,27 @@ struct PilotBinding {
 }
 
 impl PilotBinding {
-    fn new(snapshot: &Snapshot, bytes: &[u8], catalog_fingerprint: &str) -> Self {
+    fn try_new(
+        snapshot: &Snapshot,
+        bytes: &[u8],
+        catalog_fingerprint: &str,
+    ) -> Result<Self, NativeAdapterError> {
         let state = snapshot.state();
-        Self {
+        let raw_digest = digest(&SHA256, bytes);
+        let digest_bytes = raw_digest.as_ref();
+        let snapshot_digest: [u8; 32] =
+            digest_bytes
+                .try_into()
+                .map_err(|_| NativeAdapterError::DigestLengthMismatch {
+                    actual: digest_bytes.len(),
+                })?;
+        Ok(Self {
             game_id: state.game_id().to_owned(),
             catalog_fingerprint: catalog_fingerprint.to_owned(),
             revision: state.revision(),
             turn: state.turn_sequence(),
-            snapshot_digest: digest(&SHA256, bytes)
-                .as_ref()
-                .try_into()
-                .expect("SHA-256 always returns 32 bytes"),
-        }
+            snapshot_digest,
+        })
     }
 }
 
@@ -107,19 +219,49 @@ impl PilotBundle {
         binding: PilotBinding,
         configurations: Vec<(u16, String, u64)>,
     ) -> Option<BTreeMap<SeatId, ConfiguredPilot>> {
-        let bundle: Self = serde_json::from_slice(bytes).ok()?;
-        if bundle.version != Self::VERSION
-            || bundle.binding != binding
-            || bundle.seats.len() != configurations.len()
-        {
-            return None;
+        Self::restore_checked(bytes, binding, configurations).ok()
+    }
+
+    fn restore_checked(
+        bytes: &[u8],
+        binding: PilotBinding,
+        configurations: Vec<(u16, String, u64)>,
+    ) -> Result<BTreeMap<SeatId, ConfiguredPilot>, PilotRestoreError> {
+        let bundle: Self =
+            serde_json::from_slice(bytes).map_err(|_| PilotRestoreError::MalformedBundle)?;
+        if bundle.version != Self::VERSION {
+            return Err(PilotRestoreError::VersionMismatch {
+                expected: Self::VERSION,
+                actual: bundle.version,
+            });
+        }
+        if bundle.binding != binding {
+            return Err(PilotRestoreError::BindingMismatch);
+        }
+        if bundle.seats.len() != configurations.len() {
+            return Err(PilotRestoreError::SeatCountMismatch {
+                expected: configurations.len(),
+                actual: bundle.seats.len(),
+            });
         }
         let mut seats = bundle.seats;
+        let mut seen = BTreeSet::new();
         let mut restored = BTreeMap::new();
         for (seat, preset, config_epoch) in configurations {
             let seat = SeatId(seat);
-            let preset = PolicyVersion::from_id(&preset)?;
-            let checkpoint = seats.remove(&seat)?;
+            if !seen.insert(seat) {
+                return Err(PilotRestoreError::DuplicateSeat { seat });
+            }
+            let preset_id = preset;
+            let preset = PolicyVersion::from_id(&preset_id).ok_or_else(|| {
+                PilotRestoreError::UnknownPolicyVersion {
+                    seat,
+                    preset: preset_id,
+                }
+            })?;
+            let checkpoint = seats
+                .remove(&seat)
+                .ok_or(PilotRestoreError::MissingSeat { seat })?;
             let policy = Policy::restore(
                 checkpoint,
                 ExpectedPolicy {
@@ -129,7 +271,7 @@ impl PilotBundle {
                 },
                 binding.turn,
             )
-            .ok()?;
+            .map_err(|_| PilotRestoreError::IncompatibleCheckpoint { seat })?;
             restored.insert(
                 seat,
                 ConfiguredPilot {
@@ -139,7 +281,13 @@ impl PilotBundle {
                 },
             );
         }
-        seats.is_empty().then_some(restored)
+        if !seats.is_empty() {
+            return Err(PilotRestoreError::SeatCountMismatch {
+                expected: restored.len(),
+                actual: restored.len() + seats.len(),
+            });
+        }
+        Ok(restored)
     }
 }
 
@@ -273,7 +421,8 @@ impl NativeGame {
             if pilots.is_empty() {
                 None
             } else {
-                let binding = PilotBinding::new(&snapshot, &bytes, &self.catalog_fingerprint);
+                let binding = PilotBinding::try_new(&snapshot, &bytes, &self.catalog_fingerprint)
+                    .map_err(py_error)?;
                 let seats = pilots
                     .iter()
                     .map(|(seat, pilot)| (*seat, pilot.policy.checkpoint(pilot.config_epoch)))
@@ -294,10 +443,11 @@ impl NativeGame {
 #[pymethods]
 impl NativeGameCatalog {
     #[new]
-    fn new(py: Python<'_>, data: Vec<u8>) -> PyResult<Self> {
+    #[pyo3(signature = (data, profile = None))]
+    fn new(py: Python<'_>, data: Vec<u8>, profile: Option<String>) -> PyResult<Self> {
         py.detach(move || {
-            let catalog =
-                load_catalog_for_profile(&data, DEFAULT_CATALOG_PROFILE).map_err(py_error)?;
+            let expected = parse_capability_profile(profile.as_deref()).map_err(py_error)?;
+            let catalog = load_catalog_for_profile(&data, expected).map_err(py_error)?;
             Ok(Self { catalog })
         })
     }
@@ -307,7 +457,7 @@ impl NativeGameCatalog {
     }
 
     fn profile(&self) -> &str {
-        &self.catalog.provenance().profile
+        self.catalog.profile().name()
     }
 
     fn schema_version(&self) -> u16 {
@@ -334,7 +484,7 @@ impl NativeGameCatalog {
     }
 
     fn supports_priority_controls(&self) -> bool {
-        self.catalog.provenance().profile == "commander_review"
+        supports_priority_controls_for(self.catalog.profile())
     }
 
     fn card_snapshot(&self) -> (&str, &str) {
@@ -382,7 +532,11 @@ impl NativeGameCatalog {
         py.detach(move || {
             let game_snapshot: Snapshot = decode_json(&snapshot)?;
             let binding = (!configurations.is_empty())
-                .then(|| PilotBinding::new(&game_snapshot, &snapshot, self.catalog.fingerprint()));
+                .then(|| {
+                    PilotBinding::try_new(&game_snapshot, &snapshot, self.catalog.fingerprint())
+                })
+                .transpose()
+                .map_err(py_error)?;
             let game = restore_game(&self.catalog, game_snapshot).map_err(py_error)?;
             let mut handle = NativeGame::from_game(game, self.catalog.fingerprint());
             let Some(binding) = binding else {
@@ -414,11 +568,13 @@ impl NativeGame {
         py.detach(|| {
             let seat = SeatId(seat);
             let version = PolicyVersion::from_id(version)
-                .ok_or_else(|| py_error("Unknown native policy version"))?;
+                .ok_or_else(|| py_error(NativeAdapterError::UnknownPolicyVersion(version.to_owned())))?;
             let mut pilots = self.pilots.lock().map_err(py_error)?;
             if let Some(configured) = pilots.get(&seat) {
                 if configured.config_epoch != config_epoch || configured.preset != version {
-                    return Err(py_error("The native policy seat is already configured"));
+                    return Err(py_error(NativeAdapterError::PilotSeatAlreadyConfigured {
+                        seat,
+                    }));
                 }
                 return Ok(());
             }
@@ -671,26 +827,34 @@ impl NativeGame {
             match input {
                 RecordedInput::Command { command, pilot } => {
                     if pilots.contains_key(&command.pilot) != pilot.is_some() {
-                        return Err(py_error("The native replay changed its pilot authority"));
+                        return Err(py_error(
+                            NativeAdapterError::ReplayPilotAuthorityMismatch {
+                                seat: command.pilot,
+                            },
+                        ));
                     }
                     if let Some(pilot) = &pilot {
-                        let configured = pilots
-                            .get(&command.pilot)
-                            .ok_or_else(|| py_error("The replay has no configured pilot"))?;
+                        let configured = pilots.get(&command.pilot).ok_or_else(|| {
+                            py_error(NativeAdapterError::ReplayMissingPilot {
+                                seat: command.pilot,
+                            })
+                        })?;
                         if pilot.seat != command.pilot
                             || pilot.config_epoch != configured.config_epoch
                             || pilot.preset != configured.preset.id()
                         {
                             return Err(py_error(
-                                "The native replay changed its pilot configuration",
+                                NativeAdapterError::ReplayPilotConfigurationMismatch {
+                                    seat: command.pilot,
+                                },
                             ));
                         }
                     }
                     submit_command(&mut game, &command).map_err(py_error)?;
                     if let Some(pilot) = pilot {
-                        let configured = pilots
-                            .get_mut(&pilot.seat)
-                            .ok_or_else(|| py_error("The replay lost its configured pilot"))?;
+                        let configured = pilots.get_mut(&pilot.seat).ok_or_else(|| {
+                            py_error(NativeAdapterError::ReplayMissingPilot { seat: pilot.seat })
+                        })?;
                         configured.policy = Policy::restore(
                             pilot.memory,
                             ExpectedPolicy {
@@ -702,6 +866,7 @@ impl NativeGame {
                         )
                         .map_err(py_error)?;
                     }
+                    self.capabilities.lock().map_err(py_error)?.invalidate();
                 }
                 RecordedInput::Priority { seat, edit } => {
                     apply_priority_edit(&mut game, seat, &edit)?;
@@ -825,6 +990,18 @@ impl NativeGame {
 // `python` cdylib and the CPython-free `np_native` binary.
 const DEFAULT_CATALOG_PROFILE: CapabilityProfile = CapabilityProfile::CommanderReview;
 
+const fn supports_priority_controls_for(profile: CapabilityProfile) -> bool {
+    matches!(profile, CapabilityProfile::CommanderReview)
+}
+
+fn parse_capability_profile(name: Option<&str>) -> Result<CapabilityProfile, NativeAdapterError> {
+    match name {
+        None => Ok(DEFAULT_CATALOG_PROFILE),
+        Some(other) => CapabilityProfile::from_name(other)
+            .map_err(|_| NativeAdapterError::UnknownCapabilityProfile(other.to_owned())),
+    }
+}
+
 fn decode_json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> PyResult<T> {
     serde_json::from_slice(bytes).map_err(py_error)
 }
@@ -875,7 +1052,10 @@ fn apply_priority_edit(game: &mut Game, seat: SeatId, edit: &PriorityEdit) -> Py
     let before = game.priority_status(viewer).map_err(py_error)?;
     let after = game.edit_priority(viewer, edit).map_err(py_error)?;
     if before.policy_revision == after.policy_revision {
-        return Err(py_error("The recorded priority change was not applied"));
+        return Err(py_error(NativeAdapterError::PriorityEditNotApplied {
+            seat,
+            policy_revision: before.policy_revision,
+        }));
     }
     Ok(())
 }
@@ -902,11 +1082,15 @@ fn authorize_browser_request(
     )
 }
 
-fn encode_browser_result(result: Result<serde_json::Value, Error>) -> PyResult<Vec<u8>> {
+fn encode_browser_result_value(result: Result<serde_json::Value, Error>) -> serde_json::Value {
     match result {
-        Ok(value) => encode(&value),
-        Err(error) => encode(&json!({"ok": false, "code": error.code})),
+        Ok(value) => value,
+        Err(error) => json!({"ok": false, "code": error.code}),
     }
+}
+
+fn encode_browser_result(result: Result<serde_json::Value, Error>) -> PyResult<Vec<u8>> {
+    encode(&encode_browser_result_value(result))
 }
 
 fn py_record(
@@ -932,4 +1116,224 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<NativeGameCatalog>()?;
     module.add_class::<NativeGame>()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_binding() -> PilotBinding {
+        PilotBinding {
+            game_id: "native_test".to_owned(),
+            catalog_fingerprint: "fp-1".to_owned(),
+            revision: 7,
+            turn: 3,
+            snapshot_digest: [0x11; 32],
+        }
+    }
+
+    #[test]
+    fn capability_profile_parsing_and_priority_support() {
+        assert_eq!(
+            parse_capability_profile(None),
+            Ok(CapabilityProfile::CommanderReview)
+        );
+        assert_eq!(
+            parse_capability_profile(Some("traditional")),
+            Ok(CapabilityProfile::Traditional)
+        );
+        assert_eq!(
+            parse_capability_profile(Some("commander_duel")),
+            Ok(CapabilityProfile::CommanderDuel)
+        );
+        assert_eq!(
+            parse_capability_profile(Some("commander_review")),
+            Ok(CapabilityProfile::CommanderReview)
+        );
+        assert_eq!(
+            parse_capability_profile(Some("unknown_profile")),
+            Err(NativeAdapterError::UnknownCapabilityProfile(
+                "unknown_profile".to_owned()
+            ))
+        );
+
+        assert!(supports_priority_controls_for(
+            CapabilityProfile::CommanderReview
+        ));
+        assert!(!supports_priority_controls_for(
+            CapabilityProfile::CommanderDuel
+        ));
+        assert!(!supports_priority_controls_for(
+            CapabilityProfile::Traditional
+        ));
+    }
+
+    #[test]
+    fn viewer_and_browser_error_encoding_have_no_python_fallback() {
+        assert_eq!(viewer_from_seat(None), Viewer::Spectator);
+        assert_eq!(viewer_from_seat(Some(2)), Viewer::Seat(SeatId(2)));
+
+        assert_eq!(
+            encode_browser_result_value(Ok(json!({"ok": true, "revision": 4}))),
+            json!({"ok": true, "revision": 4})
+        );
+        assert_eq!(
+            encode_browser_result_value(Err(Error::new(
+                ErrorCode::StaleRevision,
+                "stale view"
+            ))),
+            json!({"ok": false, "code": "stale_revision"})
+        );
+    }
+
+    fn expect_restore_err(
+        result: Result<BTreeMap<SeatId, ConfiguredPilot>, PilotRestoreError>,
+    ) -> PilotRestoreError {
+        match result {
+            Ok(_) => panic!("expected PilotRestoreError"),
+            Err(err) => err,
+        }
+    }
+
+    #[test]
+    fn pilot_bundle_restore_fails_closed_with_typed_errors() {
+        let binding = sample_binding();
+        assert_eq!(
+            expect_restore_err(PilotBundle::restore_checked(
+                b"not-json",
+                sample_binding(),
+                Vec::new()
+            )),
+            PilotRestoreError::MalformedBundle
+        );
+
+        let wrong_version = serde_json::to_vec(&json!({
+            "version": 99,
+            "binding": &binding,
+            "seats": {},
+        }))
+        .unwrap();
+        assert_eq!(
+            expect_restore_err(PilotBundle::restore_checked(
+                &wrong_version,
+                sample_binding(),
+                Vec::new()
+            )),
+            PilotRestoreError::VersionMismatch {
+                expected: PilotBundle::VERSION,
+                actual: 99,
+            }
+        );
+
+        let mut other_binding = sample_binding();
+        other_binding.catalog_fingerprint = "fp-2".to_owned();
+        let wrong_binding = serde_json::to_vec(&json!({
+            "version": PilotBundle::VERSION,
+            "binding": &other_binding,
+            "seats": {},
+        }))
+        .unwrap();
+        assert_eq!(
+            expect_restore_err(PilotBundle::restore_checked(
+                &wrong_binding,
+                sample_binding(),
+                Vec::new()
+            )),
+            PilotRestoreError::BindingMismatch
+        );
+
+        let empty_seats = serde_json::to_vec(&json!({
+            "version": PilotBundle::VERSION,
+            "binding": &binding,
+            "seats": {},
+        }))
+        .unwrap();
+        assert_eq!(
+            expect_restore_err(PilotBundle::restore_checked(
+                &empty_seats,
+                sample_binding(),
+                vec![(0, "bounded-tactics-v3".to_owned(), 1)],
+            )),
+            PilotRestoreError::SeatCountMismatch {
+                expected: 1,
+                actual: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn pilot_bundle_restore_rejects_duplicate_seats_and_unknown_policy() {
+        let binding = sample_binding();
+        let checkpoint_a = serde_json::to_value(
+            Policy::with_version(SeatId(0), 42, PolicyVersion::V3).checkpoint(1),
+        )
+        .unwrap();
+        let checkpoint_b = serde_json::to_value(
+            Policy::with_version(SeatId(1), 43, PolicyVersion::V3).checkpoint(1),
+        )
+        .unwrap();
+        let payload = serde_json::to_vec(&json!({
+            "version": PilotBundle::VERSION,
+            "binding": &binding,
+            "seats": {
+                "0": checkpoint_a,
+                "1": checkpoint_b,
+            },
+        }))
+        .unwrap();
+
+        assert_eq!(
+            expect_restore_err(PilotBundle::restore_checked(
+                &payload,
+                sample_binding(),
+                vec![
+                    (0, "bounded-tactics-v3".to_owned(), 1),
+                    (0, "bounded-tactics-v3".to_owned(), 1),
+                ],
+            )),
+            PilotRestoreError::DuplicateSeat { seat: SeatId(0) }
+        );
+
+        assert_eq!(
+            expect_restore_err(PilotBundle::restore_checked(
+                &payload,
+                sample_binding(),
+                vec![
+                    (0, "no-such-policy".to_owned(), 1),
+                    (1, "bounded-tactics-v3".to_owned(), 1),
+                ],
+            )),
+            PilotRestoreError::UnknownPolicyVersion {
+                seat: SeatId(0),
+                preset: "no-such-policy".to_owned(),
+            }
+        );
+
+        assert_eq!(
+            expect_restore_err(PilotBundle::restore_checked(
+                &payload,
+                sample_binding(),
+                vec![
+                    (0, "bounded-tactics-v3".to_owned(), 1),
+                    (2, "bounded-tactics-v3".to_owned(), 1),
+                ],
+            )),
+            PilotRestoreError::MissingSeat { seat: SeatId(2) }
+        );
+
+        let restored = match PilotBundle::restore_checked(
+            &payload,
+            sample_binding(),
+            vec![
+                (0, "bounded-tactics-v3".to_owned(), 1),
+                (1, "bounded-tactics-v3".to_owned(), 1),
+            ],
+        ) {
+            Ok(restored) => restored,
+            Err(err) => panic!("matching bundle must restore cleanly: {err}"),
+        };
+        assert_eq!(restored.len(), 2);
+        assert!(restored.contains_key(&SeatId(0)));
+        assert!(restored.contains_key(&SeatId(1)));
+    }
 }

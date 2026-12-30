@@ -1,13 +1,15 @@
 //! Shared destruction preparation, finite regeneration and actual departures.
 
+use super::library_disclosure::emit_optional_cause;
 use super::replacement_order::{
     self, Application, Candidate, EventPath, ReplacementClass, RuleOccurrence,
+    require_nonzero_event,
 };
 use super::tap::{CommittedTapCause, TapPlan, append_committed_tap, publish_tap_observers};
 use super::zone::commit_zone_change_before_publication;
 use super::{
     CounterAmountUpdate, Event, EventError, EventId, EventKind, ZoneArrival, ZoneDraft,
-    ZoneOptions, ZoneProgress, ZoneProposal, emit, emit_caused, event_at,
+    ZoneOptions, ZoneProgress, ZoneProposal, emit_caused, event_at,
     prepare_zone_with_options, tail,
 };
 use crate::game::artifacts::recipient::RegenerationPolicy;
@@ -79,7 +81,14 @@ impl RegenerationState {
         }
         let mut active = BTreeSet::new();
         for row in &self.0 {
-            if row.created.0 == 0 || row.expires_in_turn == 0 || !active.insert(row.created) {
+            if require_nonzero_event(
+                row.created,
+                "duplicate or invalid active regeneration shield",
+            )
+            .is_err()
+                || row.expires_in_turn == 0
+                || !active.insert(row.created)
+            {
                 return Err(EventError::Invalid(
                     "duplicate or invalid active regeneration shield",
                 ));
@@ -388,6 +397,13 @@ enum DestructionDisposition {
     DestroyTo(Zone),
 }
 
+fn shield_counter_replaces_cause(cause: DestructionCause) -> bool {
+    // CR 122.1c: the destruction-replacement half of a shield counter applies
+    // only to destruction caused by an effect, not to lethal/deathtouch SBAs
+    // (which are instead protected by the damage-prevention half when allowed).
+    matches!(cause, DestructionCause::Effect { .. })
+}
+
 /// Unified CR 701.8 / 614 / 122.1c / 122.1h destruction disposition classifier.
 #[allow(clippy::too_many_arguments)]
 fn classify_destruction_disposition(
@@ -422,8 +438,9 @@ fn classify_destruction_disposition(
             },
         ));
     }
-    // CR 122.1c: shield counters replace destruction from effects, lethal damage,
-    // and deathtouch damage by removing one shield counter instead of destroying.
+    // CR 122.1c: shield counters replace destruction caused by an effect by
+    // removing one shield counter instead of destroying (even if regeneration
+    // is denied). Lethal/deathtouch SBA destruction is not an effect.
     let available_shield_counters = if state.rules_profile().edition()
         == crate::game::rules_profile::RulesEdition::StateAuthority
     {
@@ -438,7 +455,9 @@ fn classify_destruction_disposition(
         .get(&proposal.subject)
         .copied()
         .unwrap_or(0);
-    if available_shield_counters > spent_shield_counters {
+    if shield_counter_replaces_cause(proposal.cause)
+        && available_shield_counters > spent_shield_counters
+    {
         options.push((
             RuleOccurrence::Artifact {
                 provider: proposal.subject,
@@ -476,12 +495,17 @@ fn classify_destruction_disposition(
     }
     // CR 122.1h: a permanent with a finality counter put into a graveyard from
     // the battlefield is exiled instead.
-    let destination = if state.has_finality_counter(proposal.subject) {
+    Ok(DestructionDisposition::DestroyTo(destruction_destination(
+        state.has_finality_counter(proposal.subject),
+    )))
+}
+
+fn destruction_destination(has_finality_counter: bool) -> Zone {
+    if has_finality_counter {
         Zone::Exile
     } else {
         Zone::Graveyard
-    };
-    Ok(DestructionDisposition::DestroyTo(destination))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -846,11 +870,7 @@ pub fn commit_destructions(
                 }
             }
         };
-        let consumed = if let Some(cause) = row.proposal.cause.event() {
-            emit_caused(state, cause, kind)?
-        } else {
-            emit(state, kind)?
-        };
+        let consumed = emit_optional_cause(state, row.proposal.cause.event(), kind)?;
         if let Some(tap) = tap {
             let cause = CommittedTapCause::Regeneration { receipt: consumed };
             let event = append_committed_tap(state, &tap, cause)?;
@@ -863,4 +883,49 @@ pub fn commit_destructions(
         umbra_protected,
         shield_protected,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finality_counter_redirects_destruction_to_exile() {
+        assert_eq!(destruction_destination(false), Zone::Graveyard);
+        assert_eq!(destruction_destination(true), Zone::Exile);
+    }
+
+    #[test]
+    fn shield_counter_replaces_effect_destruction_only() {
+        assert!(shield_counter_replaces_cause(DestructionCause::Effect {
+            event: None
+        }));
+        assert!(shield_counter_replaces_cause(DestructionCause::Effect {
+            event: Some(EventId(5))
+        }));
+        assert!(!shield_counter_replaces_cause(DestructionCause::LethalDamage));
+        assert!(!shield_counter_replaces_cause(DestructionCause::Deathtouch));
+    }
+
+    #[test]
+    fn destruction_replacement_serde_roundtrips_all_variants() {
+        let variants = [
+            DestructionReplacement::Regeneration {
+                shield: EventId(42),
+            },
+            DestructionReplacement::UmbraArmor {
+                aura: ObjectRef {
+                    id: crate::game::state::ObjectId(7),
+                    incarnation: 2,
+                },
+                stamp: 99,
+            },
+            DestructionReplacement::ShieldCounter,
+        ];
+        for variant in variants {
+            let encoded = serde_json::to_vec(&variant).unwrap();
+            let decoded: DestructionReplacement = serde_json::from_slice(&encoded).unwrap();
+            assert_eq!(decoded, variant);
+        }
+    }
 }

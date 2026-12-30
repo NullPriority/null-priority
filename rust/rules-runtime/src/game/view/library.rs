@@ -59,7 +59,7 @@ enum LibraryForm<'a> {
     Selection {
         cards: &'a ChoiceSlot,
         ordered: bool,
-        hand: bool,
+        operand: PrivateOperand,
     },
 }
 
@@ -88,6 +88,20 @@ impl<'a> LibraryForm<'a> {
             LibraryInstruction::SearchBasicLand { destination } => Ok(Self::Search {
                 cards: slot("search_cards")?,
                 destination,
+            }),
+            LibraryInstruction::Selection {
+                selection:
+                    crate::game::artifacts::private_selection::LibrarySelection::SearchLand {
+                        search:
+                            crate::game::artifacts::private_selection::LandSearch {
+                                placement:
+                                    crate::game::artifacts::private_selection::LandPlacement::HandRevealed,
+                                ..
+                            },
+                    },
+            } => Ok(Self::Search {
+                cards: slot("search_cards")?,
+                destination: BasicLandDestination::HandRevealed,
             }),
             LibraryInstruction::Selection { .. }
             | LibraryInstruction::Shuffle
@@ -137,7 +151,7 @@ impl<'a> LibraryChoice<'a> {
             form: LibraryForm::Selection {
                 cards,
                 ordered: advice.ordered,
-                hand: matches!(&advice.operand, PrivateOperand::Hand(_)),
+                operand: advice.operand,
             },
         }))
     }
@@ -253,14 +267,122 @@ impl<'a> LibraryChoice<'a> {
             LibraryForm::Selection {
                 cards,
                 ordered,
-                hand,
-            } => (
-                json!({"name": "selection_cards", "control": "refs", "label": if *ordered {"Order cards"} else {"Choose cards"},
-                    "required": cards.min > 0, "minimum": cards.min, "maximum": cards.max, "ordered": ordered, "options": options}),
-                json!({"operation": "private_selection", "preview_cards": previews,
-                    "presentation": {"title": if *hand {"Choose from the hand"} else {"Choose from the library"}}}),
-                "Confirm selection",
-            ),
+                operand,
+            } => {
+                use crate::game::artifacts::private_selection::{
+                    HandSelection, LandPlacement, LibraryRestDestination, LibrarySelection,
+                };
+                let (zone, kind, title, count, rest_destination) = match operand {
+                    PrivateOperand::Hand(HandSelection::Discard { count }) => (
+                        "hand",
+                        "discard",
+                        "Choose cards to discard",
+                        Some(*count),
+                        None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::DiscardAll) => (
+                        "hand",
+                        "discard_all",
+                        "Discard your hand",
+                        None,
+                        None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutLand) => (
+                        "hand",
+                        "put_land",
+                        "Choose a land from your hand",
+                        None,
+                        None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutLandTapped) => (
+                        "hand",
+                        "put_land_tapped",
+                        "Choose a land from your hand",
+                        None,
+                        None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { count }) => (
+                        "hand",
+                        "put_card_to_library_top",
+                        if *ordered {
+                            "Order cards to put on top of your library"
+                        } else {
+                            "Choose a card to put on top of your library"
+                        },
+                        Some(*count),
+                        None,
+                    ),
+                    PrivateOperand::Library(LibrarySelection::OrderTop { .. }) => (
+                        "library",
+                        "order_top",
+                        "Order the top cards of your library",
+                        None,
+                        None,
+                    ),
+                    PrivateOperand::Library(LibrarySelection::TopToHand { .. }) => (
+                        "library",
+                        "top_to_hand",
+                        "Choose from the library",
+                        None,
+                        None,
+                    ),
+                    PrivateOperand::Library(LibrarySelection::TopToHandAndRest {
+                        take,
+                        rest,
+                        ..
+                    }) => (
+                        "library",
+                        "top_to_hand_and_rest",
+                        "Choose cards to put into your hand",
+                        Some(*take),
+                        Some(match rest {
+                            LibraryRestDestination::Bottom => "bottom",
+                            LibraryRestDestination::Graveyard => "graveyard",
+                        }),
+                    ),
+                    PrivateOperand::Library(LibrarySelection::SearchLand { .. }) => (
+                        "library",
+                        "search_land",
+                        "Choose cards from the search",
+                        None,
+                        None,
+                    ),
+                };
+                let mut context = json!({
+                    "operation": "private_selection",
+                    "selection_zone": zone,
+                    "selection_kind": kind,
+                    "preview_cards": previews,
+                    "presentation": {"title": title},
+                });
+                if let Some(count) = count {
+                    context["count"] = json!(count);
+                }
+                if let Some(rest_destination) = rest_destination {
+                    context["rest_destination"] = json!(rest_destination);
+                }
+                if matches!(
+                    operand,
+                    PrivateOperand::Library(LibrarySelection::SearchLand { search })
+                        if search.placement == LandPlacement::HandRevealed
+                ) {
+                    context["search_spec"] = json!({"destination": "hand", "reveal": true});
+                }
+                (
+                    json!({
+                        "name": "selection_cards",
+                        "control": "refs",
+                        "label": if *ordered { "Order cards" } else { title },
+                        "required": cards.min > 0,
+                        "minimum": cards.min,
+                        "maximum": cards.max,
+                        "ordered": ordered,
+                        "options": options,
+                    }),
+                    context,
+                    "Confirm selection",
+                )
+            }
         };
         Ok((
             json!({"v": 1, "submit_label": label, "fields": [field]}),

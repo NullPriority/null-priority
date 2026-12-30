@@ -195,3 +195,134 @@ fn eligible_card<'a>(
 fn illegal(detail: &'static str) -> Error {
     Error::new(ErrorCode::IllegalAction, detail)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, Catalog, ManaColor, ManaCost, fixture_ability,
+        fixture_catalog_v6,
+    };
+    use crate::game::rules_profile::RulesProfile;
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, State, Zone};
+
+    const CREATURE_ID: &str = "50000000-0000-0000-0000-000000000001";
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+
+    fn soulbond_catalog() -> Catalog {
+        let pin = "4".repeat(64);
+        fixture_catalog_v6(vec![CardDefinition {
+            id: CREATURE_ID.into(),
+            name: "Soulbond Fixture".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{CREATURE_ID}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }])
+        .unwrap()
+    }
+
+    #[test]
+    fn soulbond_candidates_pairing_and_expiry_enforce_exact_incarnations() {
+        let catalog = soulbond_catalog();
+        let make = |owner: SeatId| FixtureCard {
+            definition: CREATURE_ID.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let config = GameConfig {
+            rules_profile: RulesProfile::for_catalog_schema(6),
+            ..GameConfig::default()
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "soulbond-test".into(),
+                seed: 9,
+                first_player: A,
+                config,
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![make(A), make(A), make(A), make(B)],
+            },
+        )
+        .unwrap();
+        let a_ids = state.objects_in(A, Zone::Battlefield);
+        let first = state.card(a_ids[0]).unwrap().reference();
+        let second = state.card(a_ids[1]).unwrap().reference();
+        let third = state.card(a_ids[2]).unwrap().reference();
+        let opponent = state.card(state.objects_in(B, Zone::Battlefield)[0]).unwrap().reference();
+
+        let prepared = {
+            let read = CharacteristicRead::new(&state, &catalog);
+            assert_eq!(
+                soulbond_candidates(&read, first, A, None).unwrap(),
+                vec![second, third]
+            );
+            assert!(soulbond_candidates(&read, first, A, Some(opponent)).unwrap().is_empty());
+            assert!(prepare_soulbond(&read, first, first, A).is_err());
+            assert!(prepare_soulbond(&read, first, opponent, A).is_err());
+            prepare_soulbond(&read, first, second, A).unwrap()
+        };
+        let pair = state.commit_soulbond(&catalog, prepared).unwrap();
+        assert_eq!(pair.partner(first), Some(second));
+        assert_eq!(pair.partner(second), Some(first));
+        assert_eq!(pair.partner(third), None);
+
+        {
+            let read = CharacteristicRead::new(&state, &catalog);
+            assert_eq!(live_soulbond_partner(&read, first).unwrap(), Some(second));
+            // Paired creature is excluded from new candidate offers.
+            assert_eq!(
+                soulbond_candidates(&read, third, A, None).unwrap(),
+                Vec::<ObjectRef>::new()
+            );
+            assert!(validate_soulbond_book(&read).is_ok());
+        }
+
+        // Moving one paired creature off the battlefield forgets the pair cleanly,
+        // freeing the surviving creature to pair again.
+        state.move_object(second, Zone::Graveyard, None).unwrap();
+        assert!(state.soulbond_pairs().is_empty());
+        let read = CharacteristicRead::new(&state, &catalog);
+        assert_eq!(live_soulbond_partner(&read, first).unwrap(), None);
+        assert_eq!(soulbond_candidates(&read, third, A, None).unwrap(), vec![first]);
+    }
+}

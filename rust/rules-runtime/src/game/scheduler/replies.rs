@@ -70,6 +70,9 @@ pub(crate) const SCRY_TOP: &str = "scry_top";
 pub(crate) const SCRY_BOTTOM: &str = "scry_bottom";
 pub(crate) const SEARCH_CARDS: &str = "search_cards";
 pub(crate) const SELECTION_CARDS: &str = "selection_cards";
+pub(crate) const APNAP_CARDS: &str = "apnap_cards";
+pub(crate) const MADNESS_CAST: &str = "madness_cast";
+pub(crate) const OPTIONAL_MANA_PAYMENT: &str = "optional_mana_payment";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct OrderedLibraryPartition {
@@ -147,6 +150,42 @@ pub(crate) fn decode_selection_cards(
     max: usize,
 ) -> Result<Vec<ObjectRef>, Error> {
     decode_card_selection(selection, SELECTION_CARDS, offered, min, max)
+}
+
+/// Validates a per-player `choose_cards_apnap` selection against the exact
+/// issued incarnation set and bounds.
+pub(crate) fn decode_apnap_cards(
+    selection: &Selection,
+    offered: &[ObjectRef],
+    min: usize,
+    max: usize,
+) -> Result<Vec<ObjectRef>, Error> {
+    decode_card_selection(selection, APNAP_CARDS, offered, min, max)
+}
+
+/// Strict closed-domain decoder for binary option choices such as
+/// `MadnessCastChoice` and `OfferOptionalManaPayment`. Rejects missing slots,
+/// extra slots, duplicate values, and forged option IDs.
+pub(crate) fn decode_binary_choice(
+    selection: &Selection,
+    slot: &str,
+    accept_id: &str,
+    decline_id: &str,
+) -> Result<bool, Error> {
+    let values = match selection.choices.as_slice() {
+        [choice] if choice.slot == slot => choice.values.as_slice(),
+        _ => return Err(slot_error(slot, "Expected exactly the offered choice slot")),
+    };
+    let [ChoiceValue::Option { id }] = values else {
+        return Err(slot_error(slot, "Expected exactly one option choice"));
+    };
+    if id == accept_id {
+        Ok(true)
+    } else if id == decline_id {
+        Ok(false)
+    } else {
+        Err(slot_error(slot, "Option was not offered"))
+    }
 }
 
 fn decode_card_selection(
@@ -354,5 +393,44 @@ mod tests {
                 .code,
             ErrorCode::InvalidState
         );
+    }
+
+    #[test]
+    fn apnap_and_binary_choice_decoders_reject_invalid_shapes() {
+        let [first, second] = [object(10, 1), object(11, 2)];
+        let reply = Selection {
+            choices: vec![choices(APNAP_CARDS, &[second, first])],
+        };
+        assert_eq!(
+            decode_apnap_cards(&reply, &[first, second], 2, 2).unwrap(),
+            vec![second, first]
+        );
+        assert!(decode_apnap_cards(&reply, &[first, second], 1, 1).is_err());
+        assert!(decode_apnap_cards(&Selection::default(), &[first, second], 1, 2).is_err());
+
+        let accept = Selection {
+            choices: vec![ChoiceInput {
+                slot: MADNESS_CAST.into(),
+                values: vec![ChoiceValue::Option { id: "cast".into() }],
+            }],
+        };
+        let decline = Selection {
+            choices: vec![ChoiceInput {
+                slot: OPTIONAL_MANA_PAYMENT.into(),
+                values: vec![ChoiceValue::Option {
+                    id: "decline".into(),
+                }],
+            }],
+        };
+        assert_eq!(
+            decode_binary_choice(&accept, MADNESS_CAST, "cast", "decline").unwrap(),
+            true
+        );
+        assert_eq!(
+            decode_binary_choice(&decline, OPTIONAL_MANA_PAYMENT, "pay", "decline").unwrap(),
+            false
+        );
+        assert!(decode_binary_choice(&accept, OPTIONAL_MANA_PAYMENT, "pay", "decline").is_err());
+        assert!(decode_binary_choice(&Selection::default(), MADNESS_CAST, "cast", "decline").is_err());
     }
 }

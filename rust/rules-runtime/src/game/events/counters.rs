@@ -1,7 +1,9 @@
 //! Validate and commit exact counter changes after replacement preparation.
 
-use super::{EventError, EventId, EventKind, emit, emit_caused, event_at, tail};
-use crate::game::artifacts::{AbilityId, CounterKind, cost::CostSlotId};
+use super::library_disclosure::emit_optional_cause;
+use super::occurrences::discover_counter_placed;
+use super::{EventError, EventId, EventKind, event_at, tail};
+use crate::game::artifacts::{AbilityId, Catalog, CounterKind, cost::CostSlotId};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
 
@@ -236,13 +238,96 @@ pub fn commit_counters(
                 payment: result.payment,
             }
         };
-        let event = match result.cause {
-            Some(cause) => emit_caused(state, cause, kind)?,
-            None => emit(state, kind)?,
-        };
+        let event = emit_optional_cause(state, result.cause, kind)?;
         receipts.push(CounterReceipt { event, update });
     }
     Ok(receipts)
+}
+
+/// Publish `discover_counter_placed` for every actual positive counter
+/// placement receipt across all counter kinds (including lore, defense,
+/// loyalty, finality, stun, poison, rad, energy, +1/+1, -1/-1, and keyword
+/// counters).
+pub(super) fn discover_placed_counters(
+    state: &mut State,
+    catalog: &Catalog,
+    receipts: &[CounterReceipt],
+) -> Result<(), EventError> {
+    for receipt in receipts {
+        if receipt.update.after > receipt.update.before {
+            discover_counter_placed(
+                state,
+                catalog,
+                receipt.event,
+                receipt.update.object,
+                counter_name(receipt.update.counter),
+                receipt.update.after - receipt.update.before,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Commit prepared counter changes and discover placed-counter triggers for
+/// every actual positive placement without altering `commit_counters`'s
+/// signature for existing callers that lack a `&Catalog`.
+pub fn commit_counters_with_catalog(
+    state: &mut State,
+    catalog: &Catalog,
+    prepared: PreparedCounters,
+) -> Result<Vec<CounterReceipt>, EventError> {
+    let receipts = commit_counters(state, prepared)?;
+    discover_placed_counters(state, catalog, &receipts)?;
+    Ok(receipts)
+}
+
+/// Ordered replacement modification on a counter placement (e.g. Hardened
+/// Scales, Doubling Season, Vorinclex). Under CR 614.6 / CR 122.6, placing 0
+/// counters is unaffected by replacement effects.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CounterModification {
+    Add(u32),
+    Multiply(u32),
+}
+
+pub fn apply_counter_modifications(
+    amount: u32,
+    modifiers: &[CounterModification],
+) -> Result<u32, EventError> {
+    if amount == 0 {
+        return Ok(0);
+    }
+    let mut current = amount;
+    for modifier in modifiers {
+        current = match *modifier {
+            CounterModification::Add(delta) => current
+                .checked_add(delta)
+                .ok_or(EventError::Invalid("counter placement modification overflow"))?,
+            CounterModification::Multiply(factor) => current
+                .checked_mul(factor)
+                .ok_or(EventError::Invalid("counter placement multiplication overflow"))?,
+        };
+    }
+    Ok(current)
+}
+
+/// CR 704.5q: compute annihilated pairs and surviving counts for `+1/+1` and
+/// `-1/-1` counters on the same permanent.
+pub fn pair_annihilated_pt_counters(plus_one: u32, minus_one: u32) -> (u32, u32, u32) {
+    let removed = plus_one.min(minus_one);
+    (removed, plus_one - removed, minus_one - removed)
+}
+
+/// Construct the CR 122.1d replacement leg removing one stun counter instead
+/// of untapping a tapped permanent.
+pub(super) fn stun_removal_leg(object: ObjectRef) -> ResolvedCounterLeg {
+    ResolvedCounterLeg {
+        object,
+        counter: CounterKind::Stun,
+        direction: CounterDirection::Remove,
+        amount: 1,
+        cause: None,
+    }
 }
 
 /// Build ordered single-counter removal transitions (e.g. shield counters
@@ -270,4 +355,63 @@ pub(super) fn ordered_removal_updates(
         *remaining = after;
     }
     Ok(updates)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::ObjectId;
+
+    #[test]
+    fn counter_modifications_respect_order_zero_noop_and_overflow() {
+        assert_eq!(
+            apply_counter_modifications(
+                0,
+                &[CounterModification::Add(1), CounterModification::Multiply(2)],
+            )
+            .unwrap(),
+            0
+        );
+        // Add then multiply: (1 + 1) * 2 = 4.
+        assert_eq!(
+            apply_counter_modifications(
+                1,
+                &[CounterModification::Add(1), CounterModification::Multiply(2)],
+            )
+            .unwrap(),
+            4
+        );
+        // Multiply then add: (1 * 2) + 1 = 3.
+        assert_eq!(
+            apply_counter_modifications(
+                1,
+                &[CounterModification::Multiply(2), CounterModification::Add(1)],
+            )
+            .unwrap(),
+            3
+        );
+        assert!(apply_counter_modifications(u32::MAX, &[CounterModification::Add(1)]).is_err());
+        assert!(
+            apply_counter_modifications(u32::MAX, &[CounterModification::Multiply(2)]).is_err()
+        );
+    }
+
+    #[test]
+    fn pt_counter_annihilation_and_stun_leg_match_cr_rules() {
+        assert_eq!(pair_annihilated_pt_counters(3, 2), (2, 1, 0));
+        assert_eq!(pair_annihilated_pt_counters(2, 5), (2, 0, 3));
+        assert_eq!(pair_annihilated_pt_counters(4, 4), (4, 0, 0));
+        assert_eq!(pair_annihilated_pt_counters(0, 3), (0, 0, 3));
+
+        let object = ObjectRef {
+            id: ObjectId(5),
+            incarnation: 1,
+        };
+        let leg = stun_removal_leg(object);
+        assert_eq!(leg.object, object);
+        assert_eq!(leg.counter, CounterKind::Stun);
+        assert_eq!(leg.direction, CounterDirection::Remove);
+        assert_eq!(leg.amount, 1);
+        assert_eq!(leg.cause, None);
+    }
 }

@@ -10,8 +10,38 @@ use crate::game::events::{
     PaidCounterRemoval, commit_counters, counter_name, prepare_counter_payment,
 };
 use crate::game::layers::{CharacteristicRead, MatchContext, public_condition_holds};
+use crate::game::scheduler::{Step, turn};
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
+
+pub(super) fn in_combat_phase(state: &State) -> bool {
+    matches!(
+        turn(state).step,
+        Step::BeginningCombat
+            | Step::DeclareAttackers
+            | Step::DeclareBlockers
+            | Step::CombatDamage
+            | Step::EndCombat
+    )
+}
+
+pub(super) fn limits_permit(
+    state: &State,
+    card: &Card,
+    ability: &AbilityId,
+    requirements: &ActivationRequirements,
+    context: Option<super::PriorityContext>,
+) -> Result<bool, Error> {
+    requirements.validate_limits()?;
+    if !requirements.has_limits() {
+        return Ok(true);
+    }
+    let uses = state.activation_uses_this_turn(card.reference(), ability);
+    let your_turn = context.is_some_and(|ctx| ctx.is_active_player);
+    let sorcery_timing = context.is_some_and(super::PriorityContext::sorcery_timing);
+    let in_combat = in_combat_phase(state);
+    Ok(requirements.limits_permit(uses, your_turn, in_combat, sorcery_timing))
+}
 
 fn is_live_equipment(facts: &crate::game::layers::CharacteristicFacts) -> bool {
     facts.zone == Zone::Battlefield
@@ -79,13 +109,15 @@ pub(super) fn holds(
     source: &Card,
     requirements: &ActivationRequirements,
 ) -> Result<bool, Error> {
+    requirements.validate_source_counter()?;
+    requirements.validate_limits()?;
+    if requirements.mana_self_damage == Some(0) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Mana self-damage amount must be positive",
+        ));
+    }
     if let Some(cost) = requirements.source_counter {
-        if cost.amount == 0 {
-            return Err(Error::new(
-                ErrorCode::InvalidArtifact,
-                "Source counter payment must be positive",
-            ));
-        }
         let current = source
             .counters
             .get(counter_name(cost.counter))

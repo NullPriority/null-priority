@@ -30,6 +30,49 @@ pub struct GoadDesignation {
 }
 
 impl State {
+    pub fn is_goaded(&self, object: ObjectRef) -> bool {
+        self.require_battlefield_object(object)
+            .is_ok_and(|card| !card.goad_designations.is_empty())
+    }
+
+    pub fn is_goaded_by(&self, object: ObjectRef, goader: SeatId) -> bool {
+        self.goad_expiry_for(object, goader).is_some()
+    }
+
+    pub fn is_goaded_by_multiple(&self, object: ObjectRef) -> bool {
+        self.goad_designation_count(object) >= 2
+    }
+
+    pub fn goad_designation_count(&self, object: ObjectRef) -> usize {
+        self.goad_designations_for(object).len()
+    }
+
+    pub fn goad_designations_for(&self, object: ObjectRef) -> &[GoadDesignation] {
+        self.require_battlefield_object(object)
+            .map_or(&[], |card| card.goad_designations.as_slice())
+    }
+
+    pub fn goad_expiry_for(&self, object: ObjectRef, goader: SeatId) -> Option<GoadExpiry> {
+        let entries = self.goad_designations_for(object);
+        let index = entries
+            .binary_search_by_key(&goader, |entry| entry.goader)
+            .ok()?;
+        Some(entries[index].expiry)
+    }
+
+    pub fn goaders(&self, object: ObjectRef) -> impl Iterator<Item = SeatId> + '_ {
+        self.goad_designations_for(object)
+            .iter()
+            .map(|entry| entry.goader)
+    }
+
+    /// Goaders who are still in the game (departed goaders keep their retained
+    /// designation until their would-be next turn boundary expires it).
+    pub fn active_goaders(&self, object: ObjectRef) -> impl Iterator<Item = SeatId> + '_ {
+        self.goaders(object)
+            .filter(|&seat| self.player(seat).is_ok_and(|player| player.in_game))
+    }
+
     /// Return the new applicable lifetime, or None if the same goader's
     /// existing designation already supplies this full duration.
     pub(crate) fn prepare_goad_designation(
@@ -196,5 +239,145 @@ impl State {
             Some(EventKind::PermanentGoaded { permanent, goader, expiry })
                 if (*permanent, *goader, *expiry) == (object, designation.goader, designation.expiry)
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::{FixtureCard, ObjectKind};
+
+    fn permanent(state: &mut State, owner: SeatId) -> ObjectRef {
+        state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn goad_expires_on_goaders_next_turn_and_preserves_rest_of_game_and_serde() {
+        let mut state = super::super::tests::match_state(801, 3);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let carol = SeatId(2);
+        let creature = permanent(&mut state, carol);
+
+        let d_alice = GoadDesignation {
+            goader: alice,
+            expiry: GoadExpiry::NextTurn { turns_begun: 1 },
+            created: EventId(1),
+        };
+        let d_bob = GoadDesignation {
+            goader: bob,
+            expiry: GoadExpiry::RestOfGame,
+            created: EventId(2),
+        };
+        for d in [d_alice, d_bob] {
+            let json = serde_json::to_string(&d).unwrap();
+            let round: GoadDesignation = serde_json::from_str(&json).unwrap();
+            assert_eq!(round, d);
+        }
+
+        state
+            .object_mut(creature)
+            .unwrap()
+            .goad_designations
+            .extend([d_alice, d_bob]);
+        assert!(state.is_goaded(creature));
+        assert!(state.is_goaded_by(creature, alice));
+        assert!(state.is_goaded_by(creature, bob));
+        assert!(!state.is_goaded_by(creature, carol));
+        assert!(state.has_goad_expiring_for(alice));
+        assert!(!state.has_goad_expiring_for(bob));
+
+        // Carol's turn does not expire Alice's goad.
+        let expired_carol = state.begin_player_turn(carol).unwrap();
+        assert!(expired_carol.is_empty());
+        assert!(state.is_goaded_by(creature, alice));
+
+        // Alice's next turn expires Alice's NextTurn goad but keeps Bob's RestOfGame.
+        let expired_alice = state.begin_player_turn(alice).unwrap();
+        assert_eq!(expired_alice, vec![creature]);
+        assert!(!state.is_goaded_by(creature, alice));
+        assert!(state.is_goaded_by(creature, bob));
+
+        // Zone change clears remaining goad designations.
+        let exiled = state.move_object(creature, Zone::Exile, None).unwrap();
+        assert!(!state.is_goaded(creature));
+        assert!(!state.is_goaded(exiled));
+    }
+
+    #[test]
+    fn multiplayer_goad_by_multiple_tracks_active_goaders_and_departed_expiry() {
+        let mut state = super::super::tests::match_state(802, 4);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let carol = SeatId(2);
+        let dave = SeatId(3);
+        let creature = permanent(&mut state, dave);
+
+        state
+            .object_mut(creature)
+            .unwrap()
+            .goad_designations
+            .extend([
+                GoadDesignation {
+                    goader: alice,
+                    expiry: GoadExpiry::NextTurn { turns_begun: 1 },
+                    created: EventId(1),
+                },
+                GoadDesignation {
+                    goader: bob,
+                    expiry: GoadExpiry::NextTurn { turns_begun: 1 },
+                    created: EventId(2),
+                },
+                GoadDesignation {
+                    goader: carol,
+                    expiry: GoadExpiry::RestOfGame,
+                    created: EventId(3),
+                },
+            ]);
+        assert!(state.is_goaded_by_multiple(creature));
+        assert_eq!(state.goad_designation_count(creature), 3);
+        assert_eq!(
+            state.goaders(creature).collect::<Vec<_>>(),
+            vec![alice, bob, carol]
+        );
+        assert_eq!(
+            state.goad_expiry_for(creature, carol),
+            Some(GoadExpiry::RestOfGame)
+        );
+
+        // Departing bob removes him from active_goaders while preserving the retained
+        // designation until bob's departed turn boundary fires.
+        state.player_mut(bob).unwrap().in_game = false;
+        assert_eq!(
+            state.active_goaders(creature).collect::<Vec<_>>(),
+            vec![alice, carol]
+        );
+        assert!(state.is_goaded_by(creature, bob));
+        assert!(state.has_goad_expiring_for(bob));
+
+        // Alice's turn expires only alice's NextTurn goad.
+        assert_eq!(state.begin_player_turn(alice).unwrap(), vec![creature]);
+        assert!(state.is_goaded_by_multiple(creature));
+        assert_eq!(
+            state.goaders(creature).collect::<Vec<_>>(),
+            vec![bob, carol]
+        );
+
+        // Expire bob's departed turn goad directly; carol's RestOfGame survives.
+        assert_eq!(state.expire_goad_designations(bob, 1), vec![creature]);
+        assert!(!state.is_goaded_by_multiple(creature));
+        assert_eq!(state.goaders(creature).collect::<Vec<_>>(), vec![carol]);
     }
 }

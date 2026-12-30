@@ -978,4 +978,112 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn activity_and_trace_redact_hidden_library_and_manifest_events_for_opponents() {
+        let secret_id = "60000000-0000-4000-8000-000000000040";
+        let secret_name = "SENTINEL_EVENT_SECRET_LAND";
+        let catalog = fixture_catalog(vec![super::super::fixture_land_definition(
+            secret_id,
+            secret_name,
+        )])
+        .unwrap();
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "view-events-privacy".into(),
+                seed: 19,
+                first_player: owner,
+                config: GameConfig {
+                    trace_level: TraceLevel::Debug,
+                    ..GameConfig::default()
+                },
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![crate::game::state::FixtureCard {
+                    definition: secret_id.into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Library,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let reference = state.cards().next().unwrap().reference();
+        events::emit(
+            &mut state,
+            EventKind::LibraryTopRevealed {
+                owner,
+                object: reference,
+                definition: secret_id.into(),
+            },
+        )
+        .unwrap();
+        events::emit(
+            &mut state,
+            EventKind::LibraryAction {
+                actor: owner,
+                owner,
+                action: events::LibraryActionKind::Surveil {
+                    requested: 1,
+                    looked: 1,
+                    graveyard: 0,
+                },
+            },
+        )
+        .unwrap();
+        events::emit(
+            &mut state,
+            EventKind::LibraryAction {
+                actor: owner,
+                owner,
+                action: events::LibraryActionKind::Explore {
+                    subject: reference,
+                    revealed_land: true,
+                    graveyard: false,
+                    counter_placed: false,
+                },
+            },
+        )
+        .unwrap();
+        events::emit(
+            &mut state,
+            EventKind::SelectedLibraryRevealed {
+                owner,
+                contents: vec![events::ExileFace {
+                    object: reference,
+                    definition: secret_id.into(),
+                }],
+            },
+        )
+        .unwrap();
+        events::emit(
+            &mut state,
+            EventKind::ObjectManifested {
+                object: reference,
+                controller: owner,
+            },
+        )
+        .unwrap();
+
+        for viewer in [Viewer::Seat(opponent), Viewer::Spectator] {
+            let live = serde_json::to_string(&page(&catalog, &state, viewer, 0, 50, false, None).unwrap()).unwrap();
+            let trace = serde_json::to_string(&trace_page(&catalog, &state, viewer, 0, 50, false, None).unwrap()).unwrap();
+            for payload in [&live, &trace] {
+                assert!(!payload.contains(secret_name));
+                assert!(!payload.contains(secret_id));
+                assert!(payload.contains("permanent.manifest"));
+                assert!(payload.contains("library.reveal"));
+            }
+        }
+    }
 }

@@ -1,7 +1,12 @@
 use super::{CombatError, SlotInputs, declaration_slot_id, invalid_selection, invalid_state};
-use crate::game::artifacts::{Catalog, Keyword};
+use crate::game::artifacts::{
+    AbilityKind, Catalog, GrantedAbility, Keyword, RecipientBinding,
+};
 use crate::game::events::{self, DamageProposal, DamageSource, DamageTarget, EventId, EventKind};
-use crate::game::layers::{CharacteristicRead, EffectiveCreature, current_characteristics, effective_creature};
+use crate::game::layers::{
+    CharacteristicFacts, CharacteristicRead, EffectiveCreature, MatchContext,
+    active_source_abilities, current_characteristics, effective_creature, public_condition_holds,
+};
 use crate::game::state::{ObjectRef, SeatId, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue};
 use serde::{Deserialize, Serialize};
@@ -112,8 +117,8 @@ fn next_damage_step(
     }
 }
 
-fn creature_participates_in_step(
-    state: &State,
+fn participates_in_damage_step(
+    ordinary_second_damage: &BTreeSet<ObjectRef>,
     source: ObjectRef,
     creature: &EffectiveCreature,
     step: DamageStep,
@@ -121,17 +126,25 @@ fn creature_participates_in_step(
     match step {
         DamageStep::FirstStrike => has_first_strike(creature),
         DamageStep::OrdinaryAfterFirstStrike => {
-            state.combat.ordinary_second_damage.contains(&source)
+            ordinary_second_damage.contains(&source)
                 || creature.has_keyword(Keyword::DoubleStrike)
         }
         DamageStep::Ordinary => true,
     }
 }
 
+fn creature_participates_in_step(
+    state: &State,
+    source: ObjectRef,
+    creature: &EffectiveCreature,
+    step: DamageStep,
+) -> bool {
+    participates_in_damage_step(&state.combat.ordinary_second_damage, source, creature, step)
+}
+
 /// Unified combat-damage keyword traits for a source creature.
-/// Note: `infect`, `wither`, and `toxic` are modeled here so damage math is
-/// single-sourced; populating them from card data requires adding those
-/// keyword variants in `artifacts.rs` and counter application in `events/damage.rs`.
+/// Consistent with `events::damage::CommitPlan::build` for `deathtouch`,
+/// `trample`, `lifelink`, `infect`, `wither`, `toxic`, and commander damage.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CombatDamageTraits {
     pub deathtouch: bool,
@@ -141,6 +154,85 @@ pub struct CombatDamageTraits {
     pub wither: bool,
     pub toxic: u32,
     pub commander: Option<crate::game::state::CommanderDesignationId>,
+}
+
+/// Resolve the total active Toxic N value for a creature from any live
+/// self-scoped `GrantedAbility::Toxic { value }` modifiers on its card,
+/// falling back to counting `Keyword::Toxic` instances when no numeric grant
+/// is present (CR 702.164a-b).
+pub(crate) fn toxic_value_for_facts(
+    state: &State,
+    catalog: &Catalog,
+    facts: &CharacteristicFacts,
+) -> Result<u32, CombatError> {
+    let read = CharacteristicRead::new(state, catalog);
+    let mut total = 0_u32;
+    let context = MatchContext {
+        controller: facts.controller,
+        source: Some(facts.reference),
+    };
+    if let Some(active) = active_source_abilities(&read, facts.reference)? {
+        for ability in active.programs {
+            let modifiers = match &ability.kind {
+                AbilityKind::QualifiedContinuous { modifier } => std::slice::from_ref(modifier),
+                AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.as_slice(),
+                _ => &[],
+            };
+            for modifier in modifiers {
+                if !matches!(
+                    &modifier.base.recipients,
+                    RecipientBinding::SourceObject { .. }
+                ) {
+                    continue;
+                }
+                let condition_met = match &modifier.condition {
+                    Some(condition) => public_condition_holds(
+                        state,
+                        catalog,
+                        condition,
+                        context,
+                        Some(facts.reference),
+                    )?,
+                    None => true,
+                };
+                if !condition_met {
+                    continue;
+                }
+                for granted in &modifier.granted_abilities {
+                    if let GrantedAbility::Toxic { value } = granted {
+                        total = total.saturating_add(*value);
+                    }
+                }
+            }
+        }
+    }
+    if total == 0 {
+        total = facts
+            .keywords
+            .iter()
+            .filter(|&&keyword| keyword == Keyword::Toxic)
+            .count() as u32;
+    }
+    Ok(total)
+}
+
+/// Build a `DamageSource` with `infect`, `wither`, and `toxic` populated live
+/// from current layer characteristics so combat and creature-damage paths match
+/// `events::damage::CommitPlan::build`.
+pub(crate) fn damage_source_with_traits(
+    state: &State,
+    catalog: &Catalog,
+    facts: &CharacteristicFacts,
+    commander: Option<crate::game::state::CommanderDesignationId>,
+) -> Result<DamageSource, CombatError> {
+    let mut source = DamageSource::from_facts_for_catalog(facts, commander, catalog);
+    source.keywords.infect |= facts.has_keyword(Keyword::Infect);
+    source.keywords.wither |= facts.has_keyword(Keyword::Wither);
+    let toxic = toxic_value_for_facts(state, catalog, facts)?;
+    if toxic > 0 {
+        source.keywords.toxic = source.keywords.toxic.max(toxic);
+    }
+    Ok(source)
 }
 
 impl CombatDamageTraits {
@@ -153,14 +245,38 @@ impl CombatDamageTraits {
             deathtouch: creature.has_keyword(Keyword::Deathtouch),
             trample: creature.has_keyword(Keyword::Trample),
             lifelink: creature.has_keyword(Keyword::Lifelink),
-            infect: false,
-            wither: false,
-            toxic: 0,
+            infect: creature.has_keyword(Keyword::Infect),
+            wither: creature.has_keyword(Keyword::Wither),
+            toxic: creature
+                .keywords
+                .iter()
+                .filter(|&&keyword| keyword == Keyword::Toxic)
+                .count() as u32,
             commander: state
                 .rules_profile()
                 .combat_modes()
                 .resolve_commander_designation(commander),
         }
+    }
+
+    pub fn from_facts(
+        state: &State,
+        catalog: &Catalog,
+        facts: &CharacteristicFacts,
+        commander: Option<crate::game::state::CommanderDesignationId>,
+    ) -> Result<Self, CombatError> {
+        Ok(Self {
+            deathtouch: facts.has_keyword(Keyword::Deathtouch),
+            trample: facts.has_keyword(Keyword::Trample),
+            lifelink: facts.has_keyword(Keyword::Lifelink),
+            infect: facts.has_keyword(Keyword::Infect),
+            wither: facts.has_keyword(Keyword::Wither),
+            toxic: toxic_value_for_facts(state, catalog, facts)?,
+            commander: state
+                .rules_profile()
+                .combat_modes()
+                .resolve_commander_designation(commander),
+        })
     }
 }
 
@@ -799,7 +915,7 @@ pub fn damage_proposals(
                 })
                 .ok_or_else(|| invalid_state("A combat damage source is no longer present"))?;
             Ok(DamageProposal {
-                source: DamageSource::from_facts_for_catalog(&facts, card.commander, catalog),
+                source: damage_source_with_traits(state, catalog, &facts, card.commander)?,
                 target: row.target,
                 amount: row.amount,
                 combat: true,
@@ -1017,5 +1133,165 @@ mod tests {
         assert_eq!(animated_battle.minus_one_counters, 2);
         assert_eq!(animated_battle.marked_damage, 0);
         assert_eq!(animated_battle.defense_counters_removed, 2);
+
+        // CR 120.3c/d/e/h: triple-type creature + planeswalker + battle applies all three.
+        let tri_role = compute_damage_outcome_for_recipient(
+            ordinary,
+            creature,
+            DamageRecipientKind {
+                creature: true,
+                planeswalker: true,
+                battle: true,
+            },
+            3,
+            true,
+        );
+        assert_eq!(tri_role.marked_damage, 3);
+        assert!(tri_role.deathtouch_mark);
+        assert_eq!(tri_role.loyalty_counters_removed, 3);
+        assert_eq!(tri_role.defense_counters_removed, 3);
+    }
+
+    #[test]
+    fn first_strike_double_strike_and_ordinary_step_participation() {
+        let fs = crate::game::combat::test_obj(1, 1);
+        let ds = crate::game::combat::test_obj(2, 1);
+        let ordinary = crate::game::combat::test_obj(3, 1);
+        let late_entrant = crate::game::combat::test_obj(4, 1);
+        let ordinary_second_damage = BTreeSet::from([ordinary]);
+
+        let fs_creature = EffectiveCreature {
+            power: 2,
+            toughness: 2,
+            keywords: vec![Keyword::FirstStrike],
+        };
+        let ds_creature = EffectiveCreature {
+            power: 2,
+            toughness: 2,
+            keywords: vec![Keyword::DoubleStrike],
+        };
+        let plain_creature = EffectiveCreature {
+            power: 2,
+            toughness: 2,
+            keywords: vec![],
+        };
+
+        assert!(has_first_strike(&fs_creature));
+        assert!(has_first_strike(&ds_creature));
+        assert!(!has_first_strike(&plain_creature));
+
+        // First-strike step: only FirstStrike and DoubleStrike participate.
+        assert!(participates_in_damage_step(&ordinary_second_damage, fs, &fs_creature, DamageStep::FirstStrike));
+        assert!(participates_in_damage_step(&ordinary_second_damage, ds, &ds_creature, DamageStep::FirstStrike));
+        assert!(!participates_in_damage_step(&ordinary_second_damage, ordinary, &plain_creature, DamageStep::FirstStrike));
+
+        // Ordinary-after-first-strike step: DoubleStrike and roster members participate.
+        assert!(!participates_in_damage_step(&ordinary_second_damage, fs, &fs_creature, DamageStep::OrdinaryAfterFirstStrike));
+        assert!(participates_in_damage_step(&ordinary_second_damage, ds, &ds_creature, DamageStep::OrdinaryAfterFirstStrike));
+        assert!(participates_in_damage_step(&ordinary_second_damage, ordinary, &plain_creature, DamageStep::OrdinaryAfterFirstStrike));
+        assert!(!participates_in_damage_step(&ordinary_second_damage, late_entrant, &plain_creature, DamageStep::OrdinaryAfterFirstStrike));
+
+        // Ordinary step without first strike: every combatant participates.
+        assert!(participates_in_damage_step(&ordinary_second_damage, ordinary, &plain_creature, DamageStep::Ordinary));
+        assert!(participates_in_damage_step(&ordinary_second_damage, late_entrant, &plain_creature, DamageStep::Ordinary));
+    }
+
+    #[test]
+    fn combat_damage_traits_wire_infect_wither_and_toxic_from_effective() {
+        use crate::game::artifacts::{
+            AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+            fixture_ability, fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, Zone};
+
+        let pin = "1".repeat(64);
+        let uuid = "00000000-0000-0000-0000-000000000101".to_owned();
+        let def = CardDefinition {
+            id: uuid.clone(),
+            name: "toxic_striker".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(3),
+            toughness: Some(3),
+            keywords: vec![
+                Keyword::Deathtouch,
+                Keyword::Trample,
+                Keyword::Lifelink,
+                Keyword::Infect,
+                Keyword::Wither,
+                Keyword::Toxic,
+            ],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{uuid}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        };
+        let catalog = fixture_catalog_v6_with_tokens(vec![def], vec![]).unwrap();
+        let fixture = Fixture {
+            game_id: "damage-traits-test".into(),
+            seed: 1,
+            first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label: "A".into(), life: 40 },
+                FixturePlayer { label: "B".into(), life: 40 },
+            ],
+            cards: vec![FixtureCard {
+                definition: uuid,
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            }],
+        };
+        let state = State::from_fixture(&catalog, fixture).unwrap();
+        let card_ref = state.battlefield().next().unwrap().reference();
+        let creature = EffectiveCreature {
+            power: 3,
+            toughness: 3,
+            keywords: vec![
+                Keyword::Deathtouch,
+                Keyword::Trample,
+                Keyword::Lifelink,
+                Keyword::Infect,
+                Keyword::Wither,
+                Keyword::Toxic,
+                Keyword::Toxic,
+            ],
+        };
+        let traits = CombatDamageTraits::from_effective(&state, &creature, None);
+        assert!(traits.deathtouch);
+        assert!(traits.trample);
+        assert!(traits.lifelink);
+        assert!(traits.infect);
+        assert!(traits.wither);
+        assert_eq!(traits.toxic, 2);
+
+        let facts = current_characteristics(&state, &catalog, card_ref).unwrap().unwrap();
+        let src = damage_source_with_traits(&state, &catalog, &facts, None).unwrap();
+        assert!(src.keywords.infect);
+        assert!(src.keywords.wither);
+        assert_eq!(src.keywords.toxic, 1);
     }
 }
