@@ -873,6 +873,41 @@ def _domain_capabilities(operation):
             "library.shuffle.fixed_controller",
             "zone.change.destination_replacement",
         )
+    if operation == "variable_kicker_etb_counters":
+        return (
+            "casting.kicker.fixed_mana",
+            "casting.kicker.positive_generic_x",
+            "counter.placement.quantity_replacement",
+            "counter.producer.dynamic_self_entry",
+            "quantity_expression.source_entry_x",
+            "trigger.condition.source_entry_cast",
+            "trigger.entry.fixed_kicked_result",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "variable_kicker_etb_tokens":
+        return (
+            "casting.kicker.fixed_mana",
+            "casting.kicker.positive_generic_x",
+            "quantity_expression.source_entry_x",
+            "token.creation.fixed_definition",
+            "token.creation.quantity_replacement",
+            "trigger.condition.source_entry_cast",
+            "trigger.entry.fixed_kicked_result",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "variable_kicker_entry_counters":
+        return (
+            "casting.kicker.fixed_mana",
+            "casting.kicker.positive_generic_x",
+            "counter.placement.quantity_replacement",
+            "counter.producer.dynamic_self_entry",
+            "replacement.kicker.fixed_entry",
+            "zone.change.destination_replacement",
+        )
     if operation == "etb_if_madness_paid_return_gy":
         return (
             "card.return.own_graveyard_to_owner_hand",

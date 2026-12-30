@@ -237,6 +237,17 @@ def _prepare_op_bound_effect(host, item, raw_effect):
     from ..rules.attack_return_linked_exile import OPERATION as ATTACK_RETURN_LINKED_EXILE_OP, bind_attack_return_linked_exile
     from ..rules.etb_counter_on_convoke_payers import OPERATION as ETB_CONVOKE_PAYERS_OP, bind_etb_counter_on_convoke_payers
     from ..rules.etb_grouped_target_counters import OPERATION as ETB_GROUPED_COUNTERS_OP, bind_etb_grouped_target_counters
+    from ..rules.variable_kicker_effects import (
+        OP_ETB_COUNTERS as VAR_KICKER_ETB_COUNTERS_OP,
+        OP_ETB_TOKENS as VAR_KICKER_ETB_TOKENS_OP,
+        VARIABLE_KICKER_ENTRY_FIELD as VAR_KICKER_ENTRY_FIELD,
+    )
+
+    def _bind_var_kicker_entry(_host, item, raw_effect):
+        receipt = (getattr(item, "context", None) or {}).get(VAR_KICKER_ENTRY_FIELD)
+        if receipt is None:
+            raise ValueError("Missing sealed variable kicker entry receipt")
+        return {**raw_effect, VAR_KICKER_ENTRY_FIELD: receipt}
 
     binding = {
         SORCERER_CLASS_DAMAGE: bind_sorcerer_class_damage,
@@ -262,6 +273,8 @@ def _prepare_op_bound_effect(host, item, raw_effect):
         ATTACK_RETURN_LINKED_EXILE_OP: bind_attack_return_linked_exile,
         ETB_CONVOKE_PAYERS_OP: bind_etb_counter_on_convoke_payers,
         ETB_GROUPED_COUNTERS_OP: bind_etb_grouped_target_counters,
+        VAR_KICKER_ETB_COUNTERS_OP: _bind_var_kicker_entry,
+        VAR_KICKER_ETB_TOKENS_OP: _bind_var_kicker_entry,
     }.get(raw_effect.get("op"))
     if binding is not None:
         try:

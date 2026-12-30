@@ -255,6 +255,12 @@ def _entry_condition_actual(host, field, condition, *, source, context):
     )
     if field == MADNESS_ENTRY_CONDITION_FIELD:
         return madness_entry_condition_holds(condition, context, source=source)
+    from .rules.variable_kicker_effects import (
+        VARIABLE_KICKER_CONDITION_FIELD,
+        variable_kicker_entry_condition_holds,
+    )
+    if field == VARIABLE_KICKER_CONDITION_FIELD:
+        return variable_kicker_entry_condition_holds(condition, context, source=source)
     if field in {'unpaid_creature_entry_group_has_first_member', 'source_entry_cast_by_controller',
                  'entrant_cast_by_controller_from_nonhand', ENTRY_HASTE_CONDITION}:
         from .rules.entry_cast_information import entry_condition_actual

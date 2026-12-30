@@ -126,6 +126,7 @@ def declared_spell_context(proposal,details,selected_option,costs,*,provenance,l
         **paid_entry_copy_cast_context(selected_option),
         **multikicker_cast_context(selected_option),
         **paired_kicker_stack_context(selected_option),
+        **__import__('quorune.rules.variable_kicker_effects', fromlist=('variable_kicker_stack_context',)).variable_kicker_stack_context(selected_option),
         **replicate_cast_context(selected_option),
         **conspire_cast_context(selected_option),
         **casualty_cast_context(selected_option),

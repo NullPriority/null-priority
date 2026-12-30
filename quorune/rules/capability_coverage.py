@@ -195,6 +195,14 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .etb_counter_on_convoke_payers import DEPENDENCIES as ECP_DEPS, MECHANIC as ECP_MECH
     from .etb_grouped_target_counters import DEPENDENCIES as EGTC_DEPS, MECHANIC as EGTC_MECH
     from .etb_if_madness_paid_return_gy import DEPENDENCIES as ETB_MADNESS_GY_DEPS, MECHANIC as ETB_MADNESS_GY_MECH
+    from .variable_kicker_effects import (
+        ETB_COUNTER_DEPENDENCIES as VK_ETB_CTR_DEPS,
+        ETB_TOKEN_DEPENDENCIES as VK_ETB_TOK_DEPS,
+        ENTRY_COUNTER_DEPENDENCIES as VK_ENTRY_CTR_DEPS,
+        MECHANIC_ETB_COUNTERS as VK_ETB_CTR_MECH,
+        MECHANIC_ETB_TOKENS as VK_ETB_TOK_MECH,
+        MECHANIC_ENTRY_COUNTERS as VK_ENTRY_CTR_MECH,
+    )
     from .dies_create_token_triggers import (
         MULTI_TOKEN_AURA_DEPENDENCIES as DCT_MULTI_DEPS,
         MULTI_TOKEN_AURA_MECHANIC as DCT_MULTI_MECH,
@@ -234,6 +242,9 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (ECP_DEPS, ECP_MECH),
         (EGTC_DEPS, EGTC_MECH),
         (ETB_MADNESS_GY_DEPS, ETB_MADNESS_GY_MECH),
+        (VK_ETB_CTR_DEPS, VK_ETB_CTR_MECH),
+        (VK_ETB_TOK_DEPS, VK_ETB_TOK_MECH),
+        (VK_ENTRY_CTR_DEPS, VK_ENTRY_CTR_MECH),
         (DCT_MULTI_DEPS, DCT_MULTI_MECH),
         (DCT_UPKEEP_DEPS, DCT_UPKEEP_MECH),
         (OCLB_DEPS, OCLB_MECH),

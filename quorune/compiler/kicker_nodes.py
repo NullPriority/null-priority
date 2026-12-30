@@ -72,6 +72,15 @@ def fixed_mana_kicker_keyword_node(
         if variable is not None and variable.line_index == span.line - 1:
             spec = variable
     if spec is None:
+        from .variable_kicker_effects_templates import variable_kicker_keyword_node
+        vk_node = variable_kicker_keyword_node(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            record=record, capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals,
+        )
+        if vk_node is not None:
+            return vk_node
+    if spec is None:
         residual_id = append_residual(
             residuals,
             kind="keyword_grammar",
@@ -150,7 +159,12 @@ def fixed_kicked_entry_node(
 
         paired_entry = compile_paired_kicked_entry(material_line)
         if paired_entry is None:
-            return None
+            from .variable_kicker_effects_templates import variable_kicker_effect_node
+            return variable_kicker_effect_node(
+                node_id=node_id, line=line, material_line=material_line, span=span,
+                capability_registry=capability_registry, capability_profile=capability_profile,
+                residuals=residuals,
+            )
         residual_id = append_residual(
             residuals,
             kind="replacement_effect",

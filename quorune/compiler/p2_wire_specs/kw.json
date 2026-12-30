@@ -239,230 +239,6 @@
       ]
     },
     {
-      "handler_id": "kw2-ck-kangee-aerie-keeper",
-      "source": "p2_wire_kw2_cycling_kicker",
-      "card_name": "Kangee, Aerie Keeper",
-      "face_name": "Kangee, Aerie Keeper",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Kicker {X}{2} (You may pay an additional {X}{2} as you cast this spell.)"
-          },
-          "node_index": 0,
-          "kind": "keyword_ability",
-          "active_zone": "all",
-          "event": "cast.cost",
-          "template_id": "variable-mana-kicker-v1",
-          "effects": [
-            {
-              "op": "kw2_variable_mana_kicker",
-              "p2_kw2_cycling_kicker_version": 1
-            }
-          ],
-          "mechanics": [
-            "kicker",
-            "cr-107-3a-variable-x",
-            "cr-702-33a-kicker"
-          ],
-          "handlers": [
-            {
-              "event": "cast.cost",
-              "handler_id": "casting.kicker.variable-mana.v1",
-              "kicker": {
-                "ability_id": "ab1",
-                "allow_zero_x": true,
-                "colored_unique_x_only": false,
-                "cost_text": "{X}{2}",
-                "fixed_mana": {
-                  "B": 0,
-                  "C": 0,
-                  "G": 0,
-                  "GENERIC": 2,
-                  "R": 0,
-                  "U": 0,
-                  "W": 0
-                },
-                "line_index": 0,
-                "oracle_line": "Kicker {X}{2} (You may pay an additional {X}{2} as you cast this spell.)",
-                "schema_version": 1,
-                "x_symbols": 1
-              },
-              "schema_version": 1
-            }
-          ],
-          "runtime_coverage": [
-            "optional_additional_variable_mana_cost",
-            "kicked_cast_fact",
-            "requires_effect_lowering"
-          ],
-          "capability_deps": [
-            "casting.kicker.fixed_mana"
-          ],
-          "lowerable": false,
-          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
-        }
-      ]
-    },
-    {
-      "handler_id": "kw2-ck-verdeloth-the-ancient",
-      "source": "p2_wire_kw2_cycling_kicker",
-      "card_name": "Verdeloth the Ancient",
-      "face_name": "Verdeloth the Ancient",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Kicker {X} (You may pay an additional {X} as you cast this spell.)"
-          },
-          "node_index": 0,
-          "kind": "keyword_ability",
-          "active_zone": "all",
-          "event": "cast.cost",
-          "template_id": "variable-mana-kicker-v1",
-          "effects": [
-            {
-              "op": "kw2_variable_mana_kicker",
-              "p2_kw2_cycling_kicker_version": 1
-            }
-          ],
-          "mechanics": [
-            "kicker",
-            "cr-107-3a-variable-x",
-            "cr-702-33a-kicker"
-          ],
-          "handlers": [
-            {
-              "event": "cast.cost",
-              "handler_id": "casting.kicker.variable-mana.v1",
-              "kicker": {
-                "ability_id": "ab1",
-                "allow_zero_x": true,
-                "colored_unique_x_only": false,
-                "cost_text": "{X}",
-                "fixed_mana": {
-                  "B": 0,
-                  "C": 0,
-                  "G": 0,
-                  "GENERIC": 0,
-                  "R": 0,
-                  "U": 0,
-                  "W": 0
-                },
-                "line_index": 0,
-                "oracle_line": "Kicker {X} (You may pay an additional {X} as you cast this spell.)",
-                "schema_version": 1,
-                "x_symbols": 1
-              },
-              "schema_version": 1
-            }
-          ],
-          "runtime_coverage": [
-            "optional_additional_variable_mana_cost",
-            "kicked_cast_fact",
-            "requires_effect_lowering"
-          ],
-          "capability_deps": [
-            "casting.kicker.fixed_mana"
-          ],
-          "lowerable": false,
-          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
-        }
-      ]
-    },
-    {
-      "handler_id": "kw2-ck-emblazoned-golem",
-      "source": "p2_wire_kw2_cycling_kicker",
-      "card_name": "Emblazoned Golem",
-      "face_name": "Emblazoned Golem",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Kicker {X} (You may pay an additional {X} as you cast this spell.)"
-          },
-          "node_index": 0,
-          "kind": "keyword_ability",
-          "active_zone": "all",
-          "event": "cast.cost",
-          "template_id": "variable-mana-kicker-v1",
-          "effects": [
-            {
-              "op": "kw2_variable_mana_kicker",
-              "p2_kw2_cycling_kicker_version": 1
-            }
-          ],
-          "mechanics": [
-            "kicker",
-            "cr-107-3a-variable-x",
-            "cr-702-33a-kicker"
-          ],
-          "handlers": [
-            {
-              "event": "cast.cost",
-              "handler_id": "casting.kicker.variable-mana.v1",
-              "kicker": {
-                "ability_id": "ab1",
-                "allow_zero_x": true,
-                "colored_unique_x_only": true,
-                "cost_text": "{X}",
-                "fixed_mana": {
-                  "B": 0,
-                  "C": 0,
-                  "G": 0,
-                  "GENERIC": 0,
-                  "R": 0,
-                  "U": 0,
-                  "W": 0
-                },
-                "line_index": 0,
-                "oracle_line": "Kicker {X} (You may pay an additional {X} as you cast this spell.)",
-                "schema_version": 1,
-                "x_symbols": 1
-              },
-              "schema_version": 1
-            }
-          ],
-          "runtime_coverage": [
-            "optional_additional_variable_mana_cost",
-            "kicked_cast_fact",
-            "requires_effect_lowering"
-          ],
-          "capability_deps": [
-            "casting.kicker.fixed_mana"
-          ],
-          "lowerable": false,
-          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
-        },
-        {
-          "match": {
-            "equals": "Spend only colored mana on X. No more than one mana of each color may be spent this way."
-          },
-          "node_index": 1,
-          "kind": "static_ability",
-          "active_zone": "all",
-          "event": "cast.cost",
-          "template_id": "kicker-colored-unique-x-restriction-v1",
-          "effects": [
-            {
-              "op": "kw2_colored_unique_x_restriction",
-              "p2_kw2_cycling_kicker_version": 1
-            }
-          ],
-          "mechanics": [
-            "kicker",
-            "cr-107-3a-variable-x",
-            "cr-702-33a-kicker"
-          ],
-          "runtime_coverage": [
-            "colored_unique_x_spend_restriction"
-          ],
-          "capability_deps": [
-            "casting.kicker.fixed_mana"
-          ],
-          "lowerable": true,
-          "reason": "Colored unique X restriction requires trusted casting.kicker.fixed_mana closure."
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-ck-zethi-arcane-blademaster",
       "source": "p2_wire_kw2_cycling_kicker",
       "card_name": "Zethi, Arcane Blademaster",
@@ -601,7 +377,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "Ceaseless Tempest \u2014 Whenever Storm deals combat damage to a player,"
+            "startswith": "Ceaseless Tempest — Whenever Storm deals combat damage to a player,"
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -944,7 +720,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "The Last Centurion \u2014 When you cast this spell from anywhere other than exile,"
+            "startswith": "The Last Centurion — When you cast this spell from anywhere other than exile,"
           },
           "kind": "triggered_ability",
           "active_zone": "stack",
@@ -1100,7 +876,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "I. AM. TALKING! \u2014 Whenever The Eleventh Doctor deals combat damage to a player,"
+            "startswith": "I. AM. TALKING! — Whenever The Eleventh Doctor deals combat damage to a player,"
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -1168,7 +944,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Destroy target artifact."
+            "startswith": "• Destroy target artifact."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1198,7 +974,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Target creature gets +1/+1 and gains trample"
+            "startswith": "• Target creature gets +1/+1 and gains trample"
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1230,7 +1006,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Remove two time counters from target permanent or suspended card."
+            "startswith": "• Remove two time counters from target permanent or suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1299,7 +1075,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Remove two time counters from each permanent and each suspended card."
+            "startswith": "• Remove two time counters from each permanent and each suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1329,7 +1105,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Put two time counters on each permanent with a time counter on it and each suspended card."
+            "startswith": "• Put two time counters on each permanent with a time counter on it and each suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1397,7 +1173,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Remove X time counters from target permanent or suspended card."
+            "startswith": "• Remove X time counters from target permanent or suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1427,7 +1203,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Put X time counters on target permanent with a time counter on it or suspended card."
+            "startswith": "• Put X time counters on target permanent with a time counter on it or suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1495,7 +1271,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Remove two time counters from target permanent or suspended card."
+            "startswith": "• Remove two time counters from target permanent or suspended card."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -1525,7 +1301,7 @@
         },
         {
           "match": {
-            "startswith": "\u2022 Put two time counters on target permanent with a time counter on it or suspended card."
+            "startswith": "• Put two time counters on target permanent with a time counter on it or suspended card."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",

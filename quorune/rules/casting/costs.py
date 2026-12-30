@@ -233,9 +233,24 @@ def _with_kicker_cost(
     ):
         return None
     from ...paired_kicker import PairedManaKickerSpec
+    from ..variable_kicker_effects import VariableManaKickerSpec, build_variable_kicker_cast_option
 
     if isinstance(kicker, PairedManaKickerSpec):
         optional_costs.extend(kicker.cast_cost_options())
+    elif isinstance(kicker, VariableManaKickerSpec):
+        optional_costs.append(
+            {
+                "id": "kicked",
+                "kind": "kicker",
+                "label": f"Kicker {kicker.cost_text}",
+                "requirements": dict(kicker.fixed_mana),
+                "kicker_fingerprint": kicker.fingerprint,
+                "variable_mana_kicker": True,
+                "colored_unique_x_only": kicker.colored_unique_x_only,
+                "allow_zero_x": kicker.allow_zero_x,
+                "ability_id": kicker.ability_id,
+            }
+        )
     else:
         optional_costs.append(kicker.cast_cost_option())
     result["optional_costs"] = optional_costs

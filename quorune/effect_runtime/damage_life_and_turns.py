@@ -1969,6 +1969,23 @@ HANDLERS = {
     'upkeep_sacrifice_self_return_named_haste': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.dies_create_token_triggers', fromlist=('execute_upkeep_sacrifice_return_named_haste',),
     ).execute_upkeep_sacrifice_return_named_haste(host, effect, actor=actor, operation=operation, reason=reason),
+    'variable_kicker_etb_counters': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.variable_kicker_effects', fromlist=('resolve_variable_kicker_etb_counters',),
+    ).resolve_variable_kicker_etb_counters(
+        host, effect, actor=actor, reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
+    'variable_kicker_etb_tokens': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.variable_kicker_effects', fromlist=('resolve_variable_kicker_etb_tokens',),
+    ).resolve_variable_kicker_etb_tokens(
+        host, effect, actor=actor, reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
+    'variable_kicker_entry_counters': lambda host, effect, *, actor, operation, reason: (_ for _ in ()).throw(
+        __import__('quorune.errors', fromlist=('GameRuleError',)).GameRuleError(
+            'variable_kicker_entry_counters applies as a self-replacement during zone entry'
+        )
+    ),
     'put_counters_on_grouped_targets': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_grouped_target_counters', fromlist=('execute_etb_grouped_target_counters_effect',),
     ).execute_etb_grouped_target_counters_effect(host, effect, actor=actor, operation=operation, reason=reason),

@@ -276,6 +276,7 @@ def _generated_static_declaration(node: Any) -> bool:
         PERMANENT_ADDITIONAL_COST_COVERAGE in node.runtime_coverage
         or static_attack_declaration(node)
         or node.template_id == PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE
+        or node.template_id == "variable-kicker-entry-counters-v1"
         or node.handlers
         or (node.kind == "triggered_ability" and node.event == FIXED_TRIGGERED_MANA_EVENT
             and tuple(node.capability_dependencies) in ((FIXED_TRIGGERED_MANA_CAPABILITY,), (CHOSEN_TRIGGERED_MANA_CAPABILITY,),

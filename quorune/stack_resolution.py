@@ -663,6 +663,7 @@ def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackI
     from .rules.ravenous import resolving_ravenous_entry
     from .rules.paid_alternative_cast_facts import resolving_paid_alternative_entry
     from .rules.etb_if_madness_paid_return_gy import resolving_madness_paid_entry
+    from .rules.variable_kicker_effects import resolving_variable_kicker_entry
     from .rules.paradigm import schedule_paradigm_resolution
     schedule_paradigm_resolution(host, item)
     from .rules.third_resolved_source_trigger import complete_third_source_trigger
@@ -671,7 +672,7 @@ def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackI
     _finish_craft_return(host, item)
     shuffle_owner = _printed_shuffle_owner(host, item, destination)
     library_position = _printed_library_position(host, item, destination)
-    with resolving_entry_cast_information(host,item),resolving_ravenous_entry(host,item),resolving_paid_alternative_entry(host,item),resolving_madness_paid_entry(host,item):
+    with resolving_entry_cast_information(host,item),resolving_ravenous_entry(host,item),resolving_paid_alternative_entry(host,item),resolving_madness_paid_entry(host,item),resolving_variable_kicker_entry(host,item):
         _complete_stack_resolution(host, item=item, destination=destination,
             prepared_replacement=prepared_replacement, library_position=library_position)
         if shuffle_owner is not None:

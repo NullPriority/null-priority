@@ -1270,6 +1270,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as DIES_DIST_CTR_MECH,
         dies_distribute_source_counters_node_capabilities,
     )
+    from .variable_kicker_effects import (
+        ALL_MECHANICS as VK_ALL_MECHS,
+        variable_kicker_node_capabilities,
+    )
     from .etb_if_madness_paid_return_gy import (
         MECHANIC as ETB_MADNESS_GY_MECH,
         etb_if_madness_paid_return_gy_node_capabilities,
@@ -1407,6 +1411,8 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         return dies_distribute_source_counters_node_capabilities(
             effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema
         )
+    if any(m in mechanics for m in VK_ALL_MECHS):
+        return variable_kicker_node_capabilities(effects, target_schema, cost_schema)
     if ETB_MADNESS_GY_MECH in mechanics:
         return etb_if_madness_paid_return_gy_node_capabilities(effects, target_schema, cost_schema)
     if ETB_GROUPED_COUNTERS_MECH in mechanics:

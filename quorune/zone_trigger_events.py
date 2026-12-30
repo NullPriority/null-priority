@@ -259,6 +259,7 @@ class ZoneChangeOccurrence:
     composition: CompositionZoneFact | Mapping[str,Any] | None = None
     paid_alternative_entry_information: Mapping[str,Any] | None = None
     madness_entry_information: Mapping[str, Any] | None = None
+    variable_kicker_entry_information: Mapping[str, Any] | None = None
     discard_effect_origin: DiscardEffectOrigin | None = None
     putting_player: str | None = None
     exiling_controller: str | None = None
@@ -339,6 +340,9 @@ class ZoneChangeOccurrence:
         except (ValueError,TypeError) as exc:raise ZoneTriggerEventError(str(exc)) from exc
         from .rules.etb_if_madness_paid_return_gy import validated_madness_entry_occurrence
         try: object.__setattr__(self, 'madness_entry_information', validated_madness_entry_occurrence(self))
+        except (ValueError,TypeError) as exc:raise ZoneTriggerEventError(str(exc)) from exc
+        from .rules.variable_kicker_effects import validated_variable_kicker_entry_occurrence
+        try: object.__setattr__(self, 'variable_kicker_entry_information', validated_variable_kicker_entry_occurrence(self))
         except (ValueError,TypeError) as exc:raise ZoneTriggerEventError(str(exc)) from exc
         if type(self.schema_version) is not int or self.schema_version not in {1, 2}:
             raise ZoneTriggerEventError(
@@ -452,6 +456,8 @@ class ZoneChangeOccurrence:
             result['paid_alternative_entry_information']=thaw_value(self.paid_alternative_entry_information)
         if self.madness_entry_information is not None:
             result['madness_entry_information'] = thaw_value(self.madness_entry_information)
+        if self.variable_kicker_entry_information is not None:
+            result['variable_kicker_entry_information'] = thaw_value(self.variable_kicker_entry_information)
         if self.previous_copy_snapshot is not None:
             result["previous_copy_snapshot"] = thaw_value(self.previous_copy_snapshot)
         if self.current_copy_snapshot is not None:
@@ -741,6 +747,9 @@ def normalized_zone_trigger_events(
     if occurrence.madness_entry_information is not None:
         from .rules.etb_if_madness_paid_return_gy import madness_entry_event_context
         common.update(madness_entry_event_context(occurrence))
+    if occurrence.variable_kicker_entry_information is not None:
+        from .rules.variable_kicker_effects import variable_kicker_entry_event_context
+        common.update(variable_kicker_entry_event_context(occurrence))
     if occurrence.declared_cast_costs is not None:
         from .declared_cast_cost_model import DeclaredCastCostFacts
         common['declared_cast_cost_instances'] = list(DeclaredCastCostFacts.from_dict(occurrence.declared_cast_costs).chosen_instances())

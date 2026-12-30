@@ -619,6 +619,20 @@ def _zone_change_snapshot_effects(
                     ),
                     copy_possible=bool(copies[subject.object_id]),
                 ))
+        if subject.origin == "stack" and subject.cast_option == "kicked":
+            from ..rules.variable_kicker_effects import variable_kicker_entry_effects_from_program
+            for effect_program in host.semantics.programs_for_oracle(record.oracle_id):
+                if (
+                    effect_program.active_zone == "all"
+                    and effect_program.event == "zone.change"
+                    and getattr(effect_program, "effects", ())
+                    and host.semantic_program_is_current_trusted(effect_program)
+                ):
+                    self_entry_effects.extend(
+                        variable_kicker_entry_effects_from_program(
+                            host, card, subject, effect_program, component_id=f"{effect_program.key}:fx",
+                        )
+                    )
     effects=(
                 *ambient_effects,
                 *owned_graveyard_turn_play_replacements(host, host.state.players),

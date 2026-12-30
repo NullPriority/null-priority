@@ -67,7 +67,20 @@ def fixed_source_entry_or_step_trigger_node(**kwargs: Any) -> OracleNode | None:
         return counterparts
     from .paid_alternative_cast_results import paid_alternative_entry_trigger_node
     paid_alternative=paid_alternative_entry_trigger_node(**kwargs)
-    return paid_alternative if paid_alternative is not None else fixed_kicked_entry_trigger_node(**kwargs)
+    if paid_alternative is not None:
+        return paid_alternative
+    from .variable_kicker_effects_templates import variable_kicker_effect_node
+    vk_trig = variable_kicker_effect_node(
+        node_id=kwargs['node_id'], line=kwargs['line'], material_line=kwargs['material_line'],
+        span=kwargs['span'], card_name=kwargs.get('card_name'),
+        capability_registry=kwargs['capability_registry'],
+        capability_profile=kwargs['capability_profile'],
+        residuals=kwargs['residuals'],
+        trusted_mechanics=kwargs.get('trusted_mechanics', frozenset()),
+    )
+    if vk_trig is not None:
+        return vk_trig
+    return fixed_kicked_entry_trigger_node(**kwargs)
 
 
 def fixed_kicked_entry_trigger_node(

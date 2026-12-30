@@ -108,7 +108,8 @@ class FixedManaKickerRegistry(RuntimeComponentRegistry[object, FixedManaKickerSp
 @lru_cache(maxsize=1)
 def default_fixed_mana_kicker_registry() -> FixedManaKickerRegistry:
     from .nonmana_kicker import FixedNonmanaKickerHandler
-    registry = FixedManaKickerRegistry((FixedManaKickerHandler(), FixedNonmanaKickerHandler(), PairedManaKickerHandler()))
+    from ..rules.variable_kicker_effects import VariableManaKickerHandler
+    registry = FixedManaKickerRegistry((FixedManaKickerHandler(), FixedNonmanaKickerHandler(), PairedManaKickerHandler(), VariableManaKickerHandler()))
     return registry.freeze_with_capabilities(load_default_capability_registry())
 
 

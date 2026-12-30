@@ -37,6 +37,64 @@ def expand_optional_mana_costs(host, card, base, schema, *, seat=None, program=N
             additional[POSITIVE_GENERIC_KICKER_X] = paid_x
             additional["x_value_policy"] = None
             additional_vector["GENERIC"] += paid_x
+        if additional.get("variable_mana_kicker") is True:
+            from ..variable_kicker_effects import (
+                COLORED_UNIQUE_X_SPENT_FIELD,
+                VARIABLE_KICKER_FACT_FIELD,
+            )
+            if hint:
+                additional["x_value_policy"] = None
+                additional[VARIABLE_KICKER_FACT_FIELD] = {
+                    "schema_version": 1,
+                    "ability_id": additional.get("ability_id", "kicker:0"),
+                    "kicker_fingerprint": additional["kicker_fingerprint"],
+                    "kicked": True,
+                    "chosen_x": 0,
+                    "mana_spent_on_x": {} if additional.get("colored_unique_x_only") else None,
+                }
+            else:
+                if submission.get("cost_option") != str(additional["id"]):
+                    continue
+                paid_x = 0 if announced_x is None else announced_x
+                if type(paid_x) is not int or paid_x < 0:
+                    continue
+                if not additional.get("allow_zero_x", True) and paid_x == 0:
+                    continue
+                mana_spent = None
+                if additional.get("colored_unique_x_only"):
+                    raw_spent = submission.get(COLORED_UNIQUE_X_SPENT_FIELD)
+                    if not isinstance(raw_spent, Mapping) or paid_x > 5:
+                        continue
+                    valid_colors = {"W", "U", "B", "R", "G"}
+                    bad = False
+                    total = 0
+                    norm_spent = {}
+                    for k, v in raw_spent.items():
+                        if type(v) is not int or v < 0:
+                            bad = True
+                            break
+                        if v == 0:
+                            continue
+                        if k not in valid_colors or v > 1:
+                            bad = True
+                            break
+                        norm_spent[k] = v
+                        total += v
+                        additional_vector[k] += v
+                    if bad or total != paid_x:
+                        continue
+                    mana_spent = norm_spent
+                else:
+                    additional_vector["GENERIC"] += paid_x
+                additional["x_value_policy"] = None
+                additional[VARIABLE_KICKER_FACT_FIELD] = {
+                    "schema_version": 1,
+                    "ability_id": additional.get("ability_id", "kicker:0"),
+                    "kicker_fingerprint": additional["kicker_fingerprint"],
+                    "kicked": True,
+                    "chosen_x": paid_x,
+                    "mana_spent_on_x": mana_spent,
+                }
         for base_option in base:
             combined = host._mana_vector(base_option["requirements"])
             for symbol, amount in additional_vector.items():
