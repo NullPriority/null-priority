@@ -17,7 +17,7 @@ from quorune.mana_source_counter_payment_model import MANA_AUTO_PAYMENT_PREFEREN
 from quorune.mana_source_discovery import available_mana_sources
 from quorune.mana_undo import mana_tag_for_ability
 from quorune.protocol import PROTOCOL_VERSION
-from quorune.runtime import GameActor
+from quorune.runtime import GameActor, GameActorUnavailable, GameLifecycleConflict
 from quorune.util import normalize_mana_bundle
 
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
@@ -97,6 +97,46 @@ def _build_optional_costs(host: Any, seat: str, enabled_map: Mapping[str, bool],
     return result
 
 
+_NATIVE_QUOTE_ERROR_CODES = {
+    "stale_revision": "stale_revision",
+    "stale_view": "stale_revision",
+    "stale_decision": "stale_revision",
+    "stale_action": "stale_revision",
+    "invalid_selection": "unpayable",
+    "illegal_action": "unpayable",
+}
+
+
+def _capability_matches(host: Any, seat: str, capability: str) -> bool:
+    expected_cap = host.permissions.capability_for(f"pilot:{seat}", actor=seat)
+    return expected_cap is not None and expected_cap.token == capability
+
+
+def _preview_response(
+    ok: bool,
+    code: str,
+    expected_view_revision: int,
+    decision_id: str,
+    action_id: str,
+    *,
+    plans: list[dict[str, Any]] | None = None,
+    optional_costs: list[dict[str, Any]] | None = None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "ok": ok,
+        "code": code,
+        "expected_view_revision": expected_view_revision,
+        "decision_id": decision_id,
+        "action_id": action_id,
+        "plans": plans if plans is not None else [],
+        "available_optional_costs": optional_costs if optional_costs is not None else [],
+    }
+    if reason is not None:
+        payload["reason"] = reason
+    return payload
+
+
 def _preview_error(
     code: str,
     expected_view_revision: int,
@@ -105,16 +145,10 @@ def _preview_error(
     reason: str,
     optional_costs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return {
-        "ok": False,
-        "code": code,
-        "expected_view_revision": expected_view_revision,
-        "decision_id": decision_id,
-        "action_id": action_id,
-        "plans": [],
-        "available_optional_costs": optional_costs if optional_costs is not None else [],
-        "reason": reason,
-    }
+    return _preview_response(
+        False, code, expected_view_revision, decision_id, action_id,
+        optional_costs=optional_costs, reason=reason,
+    )
 
 
 def _validate_preview_offer(
@@ -139,18 +173,16 @@ def _validate_preview_offer(
         return None, _preview_error(
             "stale_revision", state.revision, decision_id, action_id, "The decision is no longer active.",
         )
-    if capability is not None:
-        expected_cap = host.permissions.capability_for(f"pilot:{seat}", actor=seat)
-        if expected_cap is None or expected_cap.token != capability:
-            return None, _preview_error(
-                "unsupported",
-                state.revision,
-                decision_id,
-                action_id,
-                "Capability token does not match the active decision.",
-            )
+    if capability is not None and not _capability_matches(host, seat, capability):
+        return None, _preview_error(
+            "unsupported",
+            state.revision,
+            decision_id,
+            action_id,
+            "Capability token does not match the active decision.",
+        )
     legal_actions = decision.payload_by_actor.get(seat, {}).get("legal", {}).get("actions", ())
-    offer = next((row for row in legal_actions if row.get("id") == action_id), None)
+    offer = next((row for row in legal_actions if isinstance(row, Mapping) and row.get("id") == action_id), None)
     if offer is None:
         return None, _preview_error(
             "unsupported", state.revision, decision_id, action_id, "Action is not currently offered to this seat.",
@@ -361,15 +393,7 @@ def compute_mana_preview(
 
     reqs, spend_ctx, snow_req = _extract_requirements_for_offer(host, seat, offer, choices or {})
     if not reqs and not snow_req:
-        return {
-            "ok": True,
-            "code": "ok",
-            "expected_view_revision": state.revision,
-            "decision_id": decision_id,
-            "action_id": action_id,
-            "plans": [],
-            "available_optional_costs": [],
-        }
+        return _preview_response(True, "ok", state.revision, decision_id, action_id)
 
     enabled_map = dict(optional_payments or {})
     (
@@ -394,15 +418,10 @@ def compute_mana_preview(
     plan_wire, opt_costs = _assemble_preview_plan(
         host, seat, state, plan, starting_pool, sources, extort_specs, enabled_map,
     )
-    return {
-        "ok": True,
-        "code": "ok",
-        "expected_view_revision": state.revision,
-        "decision_id": decision_id,
-        "action_id": action_id,
-        "plans": [plan_wire],
-        "available_optional_costs": opt_costs,
-    }
+    return _preview_response(
+        True, "ok", state.revision, decision_id, action_id,
+        plans=[plan_wire], optional_costs=opt_costs,
+    )
 
 
 def register_mana_preview_routes(app: FastAPI) -> None:
@@ -417,6 +436,8 @@ def register_mana_preview_routes(app: FastAPI) -> None:
         try:
             guest_id = guest["guest_id"]
             _, seat = runtime.store.game_access(game_id, guest_id)
+            if seat is None:
+                raise HTTPException(status_code=403, detail="Only a seated player can preview payments")
             if body.game_id != game_id:
                 raise HTTPException(status_code=422, detail="game_id does not match route")
             if game_id in runtime.native_games:
@@ -431,12 +452,15 @@ def register_mana_preview_routes(app: FastAPI) -> None:
             actor = await runtime.actor(game_id)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
+        except GameLifecycleConflict as exc:
+            raise HTTPException(status_code=409, detail="Payment preview is unavailable for this match state") from exc
+        except GameActorUnavailable as exc:
+            raise HTTPException(status_code=503, detail="Native payment preview is unavailable") from exc
         session = getattr(actor, "session", None)
         host = getattr(session, "engine", None)
         if host is None:
             raise HTTPException(status_code=503, detail="Game session is unavailable")
-        expected_cap = host.permissions.capability_for(f"pilot:{seat}", actor=seat)
-        if expected_cap is None or expected_cap.token != body.capability:
+        if not _capability_matches(host, seat, body.capability):
             raise HTTPException(status_code=403, detail="Invalid capability token")
         opt_map = {item.id: item.enabled for item in body.optional_payments}
         return compute_mana_preview(
@@ -453,24 +477,27 @@ def register_mana_preview_routes(app: FastAPI) -> None:
         )
 
 
-def _native_quote_response(body: ManaPreviewRequest, quote: dict[str, Any]) -> dict[str, Any]:
+def _native_quote_response(body: ManaPreviewRequest, quote: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(quote, Mapping) or not isinstance(quote.get("ok"), bool):
+        raise HTTPException(status_code=503, detail="Native payment quote is unavailable")
     if not quote["ok"]:
-        if quote["code"] in {"unauthorized_capability", "foreign_pilot"}:
+        raw_code = quote.get("code")
+        if raw_code in {"unauthorized_capability", "foreign_pilot"}:
             raise HTTPException(status_code=403, detail="Invalid capability token")
-        code = {
-            "stale_revision": "stale_revision", "stale_view": "stale_revision",
-            "stale_decision": "stale_revision", "invalid_selection": "unpayable",
-            "illegal_action": "unpayable",
-        }.get(quote["code"], "unsupported")
-        return _preview_error(code, body.expected_view_revision, body.decision_id, body.action_id,
-                              "The native rules cannot extend this payment.")
-    return {
-        "ok": True, "code": "ok", "expected_view_revision": body.expected_view_revision,
-        "decision_id": body.decision_id, "action_id": body.action_id, "plans": [],
-        "available_optional_costs": [],
-        "native_quote": {
-            "can_finish": quote["can_finish"], "fields": quote["fields"],
-            **({"price": quote["price"]} if "price" in quote else {}),
-            **({"updates": quote["updates"]} if "updates" in quote else {}),
-        },
+        code = _NATIVE_QUOTE_ERROR_CODES.get(raw_code, "unsupported") if isinstance(raw_code, str) else "unsupported"
+        return _preview_error(
+            code, body.expected_view_revision, body.decision_id, body.action_id,
+            "The native rules cannot extend this payment.",
+        )
+    can_finish = quote.get("can_finish")
+    fields = quote.get("fields")
+    if not isinstance(can_finish, bool) or not isinstance(fields, list):
+        raise HTTPException(status_code=503, detail="Native payment quote is unavailable")
+    response = _preview_response(True, "ok", body.expected_view_revision, body.decision_id, body.action_id)
+    response["native_quote"] = {
+        "can_finish": can_finish,
+        "fields": fields,
+        **({"price": quote["price"]} if "price" in quote else {}),
+        **({"updates": quote["updates"]} if "updates" in quote else {}),
     }
+    return response

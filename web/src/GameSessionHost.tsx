@@ -113,6 +113,14 @@ import { countOpponentTargets, deriveCombatAndDetachedState } from "./gameSessio
 import { renderSessionRailPanel, renderSessionStackPanel } from "./gameSession/SessionRightRail.tsx";
 import { SessionDetachBoardsControl, SessionPriorityTools, SessionToolbar } from "./gameSession/SessionToolbar.tsx";
 import { renderSessionContextualChoice, renderSessionStagedChoice } from "./gameSession/SessionDecisionChoices.tsx";
+import {
+  faceDownPlaceholder,
+  isBattleProtectorDecision,
+  isUnauthorizedFaceDownCard,
+  nativeDecisionDetail,
+  safeProjectedLabel,
+  sanitizeFaceDownCard,
+} from "./table/session/nativeQuoteDomains.ts";
 import type { ChoiceValues } from "./choices.ts";
 import { SessionDecisionTray } from "./gameSession/SessionDecisionTray.tsx";
 import { TabletopStageView } from "./gameSession/TabletopStageView.tsx";
@@ -373,9 +381,9 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const declarations = useMeridianCombat(combatView, battlefieldAttacks, canStageCombat, act);
   const meridianCombat = entering ?? declarations;
   const choiceMinimized = Boolean(selectedAction && minimizedChoice === view?.decision?.id);
-  const minimizeInsteadOfCancel = canMinimizeChoice(view?.decision);
+  const minimizeInsteadOfCancel = canMinimizeChoice(view?.decision) || isBattleProtectorDecision(view?.decision);
   const currentChoiceDetail = lesson.opening ? "The opening hand is fixed for this lesson. Mulligans are available in normal matches."
-    : view?.decision ? decisionDetail(view.decision) : "";
+    : view?.decision ? decisionDetail(view.decision) || nativeDecisionDetail(view.decision) : "";
   const choiceValues = draft?.values ?? {};
   const stack = asList(view?.state.stack);
   const hasStack = stack.length > 0;
@@ -576,11 +584,14 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const stackTargets = tracedStackItem.targets
     ? asList(tracedStackItem.targets).map(String) : [];
   const labelFor = (ref: string) => {
-    const name = labels.get(ref) ?? "Unavailable object";
+    const name = safeProjectedLabel(visibleCards.get(ref), labels.get(ref), currentView.principal, ref);
     const position = stackPositions.get(ref);
     return position && stack.length > 1 ? `${name} · Stack #${position}` : name;
   };
-  const describeEvent = (event: PublicGameEvent) => publicEventSummary(event, (ref) => labels.get(ref));
+  const describeEvent = (event: PublicGameEvent) => publicEventSummary(event, (ref) => {
+    const card = visibleCards.get(ref);
+    return isUnauthorizedFaceDownCard(card, currentView.principal) ? faceDownPlaceholder(card) : labels.get(ref);
+  });
   const latestPublicEvent = logHistory.events[0] ?? projectedPublicEvents(currentView).at(-1);
   // Use only public events in this projection. Never infer a win condition
   // from the board or present a private choice as a match highlight.
@@ -819,11 +830,12 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   );
 
   function inspectChoice(card: JsonValue, anchor?: HTMLElement) {
-    const ref = asRecord(card).id;
+    const safeCard = sanitizeFaceDownCard(card, currentView.principal) ?? card;
+    const ref = asRecord(safeCard).id;
     if (typeof ref === "string" && currentView.decision) {
       setChoicePreview({ decision: currentView.decision.id, contextualOffer, ref, anchor });
     }
-    setInspectedCard(card);
+    setInspectedCard(safeCard);
   }
   const clearChoicePreview = () => setChoicePreview(undefined);
   const renderContextualChoice = (action: LegalAction, presentation: DecisionPresentation, hidden = false) =>

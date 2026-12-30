@@ -7,7 +7,7 @@ record commit is unreachable until the same writer publishes that index.
 from __future__ import annotations
 
 from base64 import b64decode
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -20,14 +20,111 @@ from typing import Any, Iterable
 from .native_rewind_tape import AcceptedStep, NativeRewindTape, TapeHead
 
 
+SAVE_NAME = "native-match.json"
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 _TIMELINE = re.compile(r"[a-f0-9]{32}")
 _SAFE_INTEGER = 2**53 - 1
 _REWIND_PAGE_SIZE = 60
+_UNSET: Any = object()
 
 
-def _ordinal(value: int) -> bool:
+def _ordinal(value: object) -> bool:
     return type(value) is int and 0 <= value <= _SAFE_INTEGER
+
+
+def resolve_save_file(directory: Path) -> Path:
+    """Resolve the active match record without following changed directory or file paths."""
+    if directory.resolve() != directory:
+        raise ValueError("The native save path changed")
+    save = directory / SAVE_NAME
+    if save.resolve() != save:
+        raise ValueError("The native save path changed")
+    return save
+
+
+def read_record(path: Path) -> dict[str, Any]:
+    """Decode a persisted native JSON record and guarantee a mapping root."""
+    record = json.loads(path.read_bytes())
+    if not isinstance(record, dict):
+        raise ValueError("Invalid native save record")
+    return record
+
+
+def read_tape_head(record: Mapping[str, Any]) -> TapeHead:
+    """Parse an optional persisted TapeHead without leaking raw TypeErrors."""
+    raw = record.get("tape_head")
+    if raw is None:
+        return TapeHead()
+    if not isinstance(raw, dict):
+        raise ValueError("Invalid native rewind tape head")
+    try:
+        return TapeHead(**raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid native rewind tape head") from exc
+
+
+def verify_checkpoint_scope(
+    record: Mapping[str, Any],
+    *,
+    game_id: str,
+    catalog: str | None = None,
+    revision: int | None = None,
+    timeline: str | None = _UNSET,
+    require_local_ai_companion: bool = False,
+) -> None:
+    """Verify outer storage binding before trusting or restoring opaque native bytes."""
+    if record.get("game_id") != game_id:
+        raise ValueError("The native checkpoint belongs to a different history")
+    if catalog is not None and record.get("catalog") != catalog:
+        raise ValueError("The native checkpoint belongs to a different history")
+    if revision is not None and record.get("revision") != revision:
+        raise ValueError("The native checkpoint belongs to a different history")
+    if timeline is not _UNSET and record.get("timeline") != timeline:
+        raise ValueError("The native checkpoint belongs to a different history")
+    if require_local_ai_companion and record.get("local_ai") and not record.get("policy_checkpoint"):
+        raise ValueError("The native rewind boundary is missing its Local AI companion")
+
+
+def decode_checkpoint_pair(
+    record: Mapping[str, Any], *, require_companion: bool = False,
+) -> tuple[bytes, bytes | None]:
+    """Decode snapshot and optional policy companion with strict base64 validation."""
+    raw_snapshot = record.get("snapshot")
+    if not isinstance(raw_snapshot, str):
+        raise ValueError("The native checkpoint snapshot is missing or invalid")
+    try:
+        snapshot = b64decode(raw_snapshot, validate=True)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("The native checkpoint snapshot is invalid") from exc
+    if require_companion and record.get("local_ai") and "policy_checkpoint" not in record:
+        raise ValueError("The native rewind boundary is missing its Local AI companion")
+    if "policy_checkpoint" not in record:
+        return snapshot, None
+    raw_companion = record["policy_checkpoint"]
+    if not isinstance(raw_companion, str):
+        raise ValueError("The native checkpoint policy companion is invalid")
+    try:
+        companion = b64decode(raw_companion, validate=True)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("The native checkpoint policy companion is invalid") from exc
+    return snapshot, companion
+
+
+def validate_boundary_point(point: object) -> dict[str, Any]:
+    """Ensure a tape step boundary dict carries well-typed public fields."""
+    if not isinstance(point, dict):
+        raise ValueError("Invalid native rewind boundary descriptor")
+    for key in ("revision", "turn"):
+        if not _ordinal(point.get(key)):
+            raise ValueError("The native rewind boundary has an invalid ordinal")
+    for key in ("phase", "step", "decision"):
+        if not isinstance(point.get(key), str):
+            raise ValueError("The native rewind boundary has an invalid field")
+    active = point.get("active_seat")
+    seat = point.get("seat")
+    if not isinstance(active, str) or active not in "ABCD" or len(active) != 1 or seat not in (None, *"ABCD"):
+        raise ValueError("The native rewind boundary has an invalid seat")
+    return point
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +152,10 @@ class NativeBoundary:
             raise ValueError("The native rewind boundary has an invalid timeline")
         if self.active_seat not in "ABCD" or len(self.active_seat) != 1 or self.seat not in (None, *"ABCD"):
             raise ValueError("The native rewind boundary has an invalid seat")
+        if not all(isinstance(value, str) for value in (self.phase, self.step, self.decision)):
+            raise ValueError("The native rewind boundary has an invalid field")
+        if not isinstance(self.turn_start, bool):
+            raise ValueError("The native rewind boundary has an invalid turn flag")
 
     def public_row(self) -> dict[str, Any]:
         return {
@@ -157,7 +258,11 @@ def read_prefix(raw: object) -> tuple[NativeBoundary, ...]:
 
 
 def rewind_rows(prefix: tuple[NativeBoundary, ...], offset: int = 0, *, command: int | None = None) -> list[dict[str, Any]]:
+    if not _ordinal(offset):
+        raise ValueError("Invalid native rewind offset")
     if command is not None:
+        if not _ordinal(command):
+            raise ValueError("Invalid native rewind command")
         boundary = next((row for row in prefix if row.command == command), None)
         return [boundary.public_row()] if boundary is not None else []
     end = max(0, len(prefix) - offset)
@@ -170,12 +275,12 @@ def paired_checkpoint(
 ) -> dict[str, Any]:
     """Check the outer storage binding before opaque Game/policy restore."""
     saved = json.loads(raw)
-    if (not isinstance(saved, dict) or saved.get("game_id") != game_id
-            or saved.get("catalog") != catalog or saved.get("revision") != revision
-            or saved.get("timeline") != timeline):
+    if not isinstance(saved, dict):
         raise ValueError("The native checkpoint belongs to a different history")
-    if saved.get("local_ai") and not saved.get("policy_checkpoint"):
-        raise ValueError("The native rewind boundary is missing its Local AI companion")
+    verify_checkpoint_scope(
+        saved, game_id=game_id, catalog=catalog, revision=revision, timeline=timeline,
+        require_local_ai_companion=True,
+    )
     return saved
 
 
@@ -199,13 +304,16 @@ class NativeHistoryIndex:
         self._root = root
 
     def sources(self, game_id: str, directory: Path, record: dict[str, Any]) -> Iterator[HistorySource]:
+        if not isinstance(record, dict) or not isinstance(record.get("catalog"), str):
+            raise ValueError("The native rewind archive belongs to a different match")
         catalog = record["catalog"]
         through = None
         visited: set[str] = set()
         while True:
-            if record["game_id"] != game_id or record["catalog"] != catalog:
-                raise ValueError("The native rewind archive belongs to a different match")
-            head = TapeHead(**record["tape_head"]) if "tape_head" in record else TapeHead()
+            verify_checkpoint_scope(record, game_id=game_id, catalog=catalog)
+            if not _ordinal(record.get("revision")):
+                raise ValueError("The native rewind archive has an invalid revision")
+            head = read_tape_head(record)
             tape = NativeRewindTape(directory, record.get("timeline"))
             position = TapeHead()
             steps: list[tuple[TapeHead, AcceptedStep]] = []
@@ -217,28 +325,33 @@ class NativeHistoryIndex:
                 position = TapeHead(entry.ordinal + 1, entry.end, entry.offset, entry.digest)
             if steps:
                 last = steps[-1][1]
-                companion = b64decode(record["policy_checkpoint"], validate=True) if "policy_checkpoint" in record else None
-                hashes = checkpoint_hashes(b64decode(record["snapshot"], validate=True), companion)
+                snapshot, companion = decode_checkpoint_pair(record)
+                hashes = checkpoint_hashes(snapshot, companion)
                 if last.revision != record["revision"] or hashes != (last.snapshot, last.companion):
                     raise ValueError("The native rewind tape does not verify the current saved boundary")
             yield HistorySource(directory, record, through, tuple(steps))
             parent = record.get("history_parent")
             if parent is None:
                 return
-            proposal, cutoff = parent["archive"], parent["before_revision"]
-            if (not isinstance(proposal, str) or len(proposal) != 32
-                    or any(ch not in "0123456789abcdef" for ch in proposal) or proposal in visited
-                    or type(cutoff) is not int or cutoff < 0 or cutoff > record["revision"]):
+            if not isinstance(parent, dict):
+                raise ValueError("Invalid native rewind ancestry")
+            proposal = parent.get("archive")
+            cutoff = parent.get("before_revision")
+            expected_sha = parent.get("record_sha256")
+            if (not isinstance(proposal, str) or not _TIMELINE.fullmatch(proposal) or proposal in visited
+                    or not _ordinal(cutoff) or cutoff > record["revision"]
+                    or not isinstance(expected_sha, str) or not _DIGEST.fullmatch(expected_sha)):
                 raise ValueError("Invalid native rewind ancestry")
             visited.add(proposal)
             through = cutoff if through is None else min(through, cutoff)
             directory = self._root / ".rewinds" / game_id / proposal / "original"
-            if directory.resolve() != directory:
-                raise ValueError("The native rewind ancestor location changed")
-            prior = (directory / "native-match.json").read_bytes()
-            if sha256(prior).hexdigest() != parent.get("record_sha256"):
+            save = resolve_save_file(directory)
+            prior = save.read_bytes()
+            if sha256(prior).hexdigest() != expected_sha:
                 raise ValueError("The native rewind ancestor bytes changed")
             record = json.loads(prior)
+            if not isinstance(record, dict) or not _ordinal(record.get("revision")) or record["revision"] < cutoff:
+                raise ValueError("Invalid native rewind ancestry")
 
     def candidates(self, game_id: str, directory: Path, record: dict[str, Any]) -> list[tuple[HistorySource, NativeBoundary, TapeHead | None]]:
         candidates: dict[int, tuple[HistorySource, NativeBoundary, TapeHead | None]] = {}
@@ -249,7 +362,7 @@ class NativeHistoryIndex:
                     candidates.setdefault(row.revision, (source, row, None))
             previous_turn = old[-1].turn if old else None
             for position, step in source.steps:
-                point = step.boundary
+                point = validate_boundary_point(step.boundary)
                 if not step.advances or point.get("decision_id") is None:
                     continue
                 revision = point["revision"]

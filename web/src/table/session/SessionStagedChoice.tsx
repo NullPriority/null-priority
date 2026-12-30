@@ -4,29 +4,44 @@ import { AbilitySummary } from "../../tabletop/AbilitySummary";
 import { isFacePayment } from "../../tabletop/compactPayment";
 import { cardName } from "../../CardSurface";
 import { choiceRules, ChoiceFormView } from "../../ChoiceForm";
-import { castsWithNoTargets, executableChoices, type ChoiceValues } from "../../choices";
+import { castsWithNoTargets, executableChoices, record, type ChoiceValues } from "../../choices";
 import { api } from "../../api";
-import type { ChoiceForm, JsonValue, LegalAction, ManaPreviewResponse } from "../../generated/protocol";
+import type { JsonValue, LegalAction, ManaPreviewResponse } from "../../generated/protocol";
 import { ManaText } from "../../ManaText";
 import type { ProjectedView } from "../../protocol";
 import { SeatLabel } from "../../SeatLabel";
 import { activationCostLabel, cardActionCost, choiceSubmitLabel, manaCostOptionLabels } from "../../tablePresentation";
 import { dismissInlineChoiceOnEscape } from "../../useStagedChoiceFocus";
-import { clearChangedDependencies, mergeNativeQuoteDomains, nativeQuoteKey } from "./nativeQuoteDomains.ts";
+import {
+  clearChangedDependencies,
+  clearFallbackPaymentExtensions,
+  dedupeErrors,
+  findNativeLibraryPartitionPairs,
+  formatNativeManaPrice,
+  isBattleProtectorDecision,
+  isEscapeActionContext,
+  mergeNativePaymentFields,
+  mergeNativeQuoteDomains,
+  nativeChoiceValidationIssues,
+  nativeQuoteKey,
+  normalizeNativeChoiceForm,
+  sanitizeFaceDownCard,
+  syncLibraryPartitionDraft,
+} from "./nativeQuoteDomains.ts";
 
 function useNativePayment(action: LegalAction, view: ProjectedView, values: ChoiceValues) {
   const [checked, setChecked] = useState<{ key: string; result?: ManaPreviewResponse }>();
-  const currentGame = view.state.game;
-  const game = currentGame && typeof currentGame === "object" && !Array.isArray(currentGame) ? currentGame.id : undefined;
+  const gameId = record(view.state.game).id;
+  const game = typeof gameId === "string" ? gameId : undefined;
   const decision = view.decision?.id;
   const capability = view.decision?.cap;
   const revision = view.viewRevision;
   const prefix = JSON.stringify(action.form ? executableChoices(action.form, values) : values);
-  const key = action.native_payment_quote === true && typeof game === "string" && decision && capability
+  const key = action.native_payment_quote === true && game && decision && capability
     ? nativeQuoteKey({ game, principal: view.principal, timeline: view.timeline, revision, decision, capability, offer: action.id }, prefix)
     : undefined;
   useEffect(() => {
-    if (!key || typeof game !== "string" || !decision || !capability) return;
+    if (!key || !game || !decision || !capability) return;
     let current = true;
     api.manaPreview(game, {
       protocol_version: "3.0", game_id: game, decision_id: decision, action_id: action.id,
@@ -40,37 +55,20 @@ function useNativePayment(action: LegalAction, view: ProjectedView, values: Choi
   }, [key, game, decision, capability, revision, action.id, prefix]);
   if (!key) return undefined;
   const matching = checked?.key === key ? checked : undefined;
+  const quote = matching?.result?.native_quote;
   return {
-    fields: matching?.result?.native_quote?.fields,
-    updates: matching?.result?.native_quote?.updates,
-    price: matching?.result?.native_quote?.price,
-    canFinish: matching?.result?.native_quote?.can_finish === true,
+    fields: quote?.fields,
+    updates: quote?.updates,
+    price: quote?.price,
+    canFinish: quote?.can_finish === true,
     problem: matching && !matching.result?.ok
       ? matching.result?.reason ?? "The current payment could not be checked." : "",
     pending: !matching,
   };
 }
 
-function nativePaymentForm(form: ChoiceForm, quoted: ChoiceForm["fields"], values: ChoiceValues): ChoiceForm {
-  return { ...form, fields: form.fields.map(field => {
-    if (field.native_payment_role !== "extension") return field;
-    const next = quoted.find(candidate => candidate.name === field.name);
-    if (field.control !== "refs" || !Array.isArray(field.options)) return next ?? field;
-    const chosen = typeof field.name === "string" ? values[field.name] : undefined;
-    const allowed = new Set(
-      Array.isArray(next?.options) ? next.options.flatMap(option =>
-        option && typeof option === "object" && !Array.isArray(option) ? [option.value] : [],
-      ) : [],
-    );
-    const valuesInUse = Array.isArray(chosen) ? chosen : [];
-    const options = field.options.filter(option => option && typeof option === "object" && !Array.isArray(option)
-      && (allowed.has(option.value) || valuesInUse.includes(option.value)));
-    return { ...field, ...next, options };
-  }) };
-}
-
 export function SessionStagedChoice({
-  compactPayment, presentation, formRef, seat, sourceCard, heading, detail, action, view, values, errors, labelFor,
+  compactPayment, presentation, formRef, seat, sourceCard, visibleCards, heading, detail, action, view, values, errors, labelFor,
   minimizedOnDismiss, manualMana, submitting, submitDisabled, onInspect, clearInspection,
   onPin, onDismiss, onChange, onManualPayment, onSubmit,
 }: {
@@ -79,6 +77,7 @@ export function SessionStagedChoice({
   formRef: RefObject<HTMLFormElement | null>;
   seat?: string;
   sourceCard?: JsonValue;
+  visibleCards?: ReadonlyMap<string, JsonValue>;
   heading: string;
   detail: string;
   action: LegalAction;
@@ -100,42 +99,50 @@ export function SessionStagedChoice({
 }) {
   const nativePayment = useNativePayment(action, view, values);
   const price = nativePayment?.price;
-  const manaPrice = price && [
-    ...(price.generic === "0" ? [] : [`{${price.generic}}`]),
-    ...price.colored.flatMap((amount, index) => {
-      const symbol = "WUBRGC"[index];
-      return amount && symbol ? [`${amount > 1 ? `${amount} × ` : ""}{${symbol}}`] : [];
-    }),
-  ].join(" + ");
+  const manaPrice = formatNativeManaPrice(price);
   const paymentForm = action.form && nativePayment?.fields
-    ? nativePaymentForm(action.form, nativePayment.fields, values) : action.form;
+    ? mergeNativePaymentFields(action.form, nativePayment.fields, values) : action.form;
   const quoted = paymentForm && nativePayment?.updates
     ? mergeNativeQuoteDomains(paymentForm, values, nativePayment.updates) : undefined;
   const invalidQuote = Boolean(nativePayment?.updates && !quoted);
-  const renderedForm = quoted?.form ?? paymentForm;
+  const baseForm = quoted?.form ?? paymentForm;
+  const renderedForm = baseForm
+    ? normalizeNativeChoiceForm(baseForm, {
+        principal: view.principal,
+        cards: visibleCards,
+        isEscape: isEscapeActionContext(action, values),
+      })
+    : undefined;
   const renderedValues = quoted?.choices ?? values;
-  const blockedPayment = Boolean(nativePayment && (!nativePayment.canFinish || invalidQuote));
+  const nativeIssues = renderedForm ? nativeChoiceValidationIssues(renderedForm, renderedValues) : [];
+  const displayedErrors = dedupeErrors(errors, nativeIssues);
+  const blockedPayment = Boolean(nativePayment && (!nativePayment.canFinish || invalidQuote)) || nativeIssues.length > 0;
+  const hasLibraryPartition = findNativeLibraryPartitionPairs(renderedForm).length > 0;
+  const safeSourceCard = sanitizeFaceDownCard(sourceCard, view.principal);
+  const safeInspect = (card: JsonValue, anchor?: HTMLElement) => {
+    onInspect(sanitizeFaceDownCard(card, view.principal) ?? card, anchor);
+  };
+  const safePin = (card: JsonValue) => {
+    onPin(sanitizeFaceDownCard(card, view.principal) ?? card);
+  };
   const changeValues = (next: ChoiceValues) => {
-    if (action.native_quote_dependencies) {
-      onChange(clearChangedDependencies(values, next, action.native_quote_dependencies));
-      return;
-    }
-    const mode = action.form?.fields.find(field => field.native_payment_role === "mode")?.name;
-    if (typeof mode === "string" && JSON.stringify(next[mode]) !== JSON.stringify(values[mode])) {
-      const reset = { ...next };
-      for (const field of action.form?.fields ?? []) {
-        if (field.native_payment_role === "extension" && typeof field.name === "string") delete reset[field.name];
-      }
-      onChange(reset);
-    } else {
-      onChange(next);
-    }
+    const updated = action.native_quote_dependencies
+      ? clearChangedDependencies(values, next, action.native_quote_dependencies)
+      : clearFallbackPaymentExtensions(action.form, values, next);
+    onChange(syncLibraryPartitionDraft(renderedForm, values, updated));
   };
   const ability = presentation?.docked && action.action === "activate" && !minimizedOnDismiss;
+  const battleProtector = isBattleProtectorDecision(view.decision);
+  const description = action.action === "activate" ? <ManaText text={activationCostLabel(action)} />
+    : action.action === "concede" ? "Leave as a player and stay to watch the table."
+      : action.action === "cast" ? <ManaText text={cardActionCost([action]) || "Review the spell’s choices."} />
+        : battleProtector ? (detail || "Choose an eligible player to protect this battle.")
+          : detail;
   const cancel = <button type="button" className="secondary-button" data-keyboard-choice={ability && !action.form || undefined} data-testid="cancel-choice" onClick={onDismiss}>
     {minimizedOnDismiss ? "Minimize choice" : "Cancel"}
   </button>;
   return <form ref={formRef} data-ability={ability ? action.form ? "form" : "confirm" : undefined} data-compact-payment={compactPayment || undefined} data-face-payment={compactPayment && isFacePayment(action)||undefined}
+    data-battle-protector={battleProtector || undefined}
     className={presentation ? "choice-dialog adaptive-staged-choice" : "choice-dialog"}
     data-seat={seat} role={presentation ? undefined : "dialog"} aria-modal={presentation ? undefined : true}
     aria-labelledby="choice-dialog-title" aria-describedby="choice-dialog-description"
@@ -145,38 +152,36 @@ export function SessionStagedChoice({
     }}
     onKeyDown={presentation?.expanded === false ? event => dismissInlineChoiceOnEscape(event, onDismiss) : undefined}>
     {ability ? <div className="ability-overview">
-      <AbilitySummary action={action} source={sourceCard} view={view} headingId="choice-dialog-title"
-        detailId="choice-dialog-description" inspect={sourceCard ? content =>
-          <button type="button" className="ability-inspect" aria-label={`Inspect ${cardName(sourceCard)}`}
-            onMouseEnter={event => onInspect(sourceCard, event.currentTarget)} onMouseLeave={clearInspection}
-            onClick={() => { if (presentation.expanded) presentation.toggle(); onPin(sourceCard); }}>
+      <AbilitySummary action={action} source={safeSourceCard} view={view} headingId="choice-dialog-title"
+        detailId="choice-dialog-description" inspect={safeSourceCard ? content =>
+          <button type="button" className="ability-inspect" aria-label={`Inspect ${cardName(safeSourceCard)}`}
+            onMouseEnter={event => safeInspect(safeSourceCard, event.currentTarget)} onMouseLeave={clearInspection}
+            onClick={() => { if (presentation.expanded) presentation.toggle(); safePin(safeSourceCard); }}>
             {content}
           </button> : undefined} />
     </div> : <header>
       <div>
         {!compactPayment && <SeatLabel seat={seat} />}
-        <h2 id="choice-dialog-title">{sourceCard ? <button type="button" className="choice-title-card"
-          onMouseEnter={event => onInspect(sourceCard, event.currentTarget)}
-          onFocus={event => onInspect(sourceCard, event.currentTarget)}
+        <h2 id="choice-dialog-title">{safeSourceCard ? <button type="button" className="choice-title-card"
+          onMouseEnter={event => safeInspect(safeSourceCard, event.currentTarget)}
+          onFocus={event => safeInspect(safeSourceCard, event.currentTarget)}
           onMouseLeave={clearInspection} onBlur={clearInspection}
-          onClick={() => { if (presentation?.expanded) presentation.toggle(); onPin(sourceCard); }}>{heading}</button> : heading}</h2>
-        <p id="choice-dialog-description">{action.action === "activate" ? <ManaText text={activationCostLabel(action)} />
-          : action.action === "concede" ? "Leave as a player and stay to watch the table."
-            : action.action === "cast" ? <ManaText text={cardActionCost([action]) || "Review the spell’s choices."} />
-              : detail}</p>
+          onClick={() => { if (presentation?.expanded) presentation.toggle(); safePin(safeSourceCard); }}>{heading}</button> : heading}</h2>
+        <p id="choice-dialog-description">{description}</p>
       </div>
       {!compactPayment && cancel}
     </header>}
     <div className="adaptive-choice-body">
-      {renderedForm && action.action !== "concede" && <ChoiceFormView form={renderedForm} modeText={choiceRules(sourceCard, view, action)}
-        values={renderedValues} onChange={changeValues} labelFor={labelFor} view={view} onInspect={onInspect}
+      {hasLibraryPartition && <p className="choice-help" role="status">Assign every looked-at card to either the top of your library or your graveyard.</p>}
+      {renderedForm && action.action !== "concede" && <ChoiceFormView form={renderedForm} modeText={choiceRules(safeSourceCard, view, action)}
+        values={renderedValues} onChange={changeValues} labelFor={labelFor} view={view} onInspect={safeInspect}
         onEndInspection={clearInspection} costLabels={manaCostOptionLabels(action)} />}
       {nativePayment?.problem && <p role="alert">{nativePayment.problem}</p>}
       {invalidQuote && <p role="alert">The current choices could not be checked.</p>}
       {nativePayment?.pending && <p role="status">Checking payment…</p>}
       {price && <p role="status">Mana required <ManaText text={manaPrice || "{0}"} /></p>}
-      {errors.length > 0 && <ul className="choice-errors" data-testid="choice-errors" role="alert">
-        {errors.map(error => <li key={error}>{error}</li>)}
+      {displayedErrors.length > 0 && <ul className="choice-errors" data-testid="choice-errors" role="alert">
+        {displayedErrors.map(error => <li key={error}>{error}</li>)}
       </ul>}
     </div>
     <div className="choice-submit-row">

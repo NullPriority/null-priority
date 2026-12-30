@@ -30,9 +30,11 @@ from .codex_seat_config import LOCAL_AI_MODEL
 from .local_ai import _local_assignments
 from .native_catalog_archive import CatalogIdentity, CatalogPin, NativeCatalogArchive
 from .native_game_control import MatchNotifications, NativePilotSchedule, PilotProgress
-from .native_game_history import (HistorySource, NativeBoundary, NativeCheckpointPrefix, NativeHistoryIndex,
-                                  atomic_bytes, checkpoint_hashes, paired_checkpoint, policy_wire_revision, read_prefix,
-                                  rewind_rows, scheduler_policy_revision)
+from .native_game_history import (
+    HistorySource, NativeBoundary, NativeCheckpointPrefix, NativeHistoryIndex, SAVE_NAME, atomic_bytes,
+    checkpoint_hashes, decode_checkpoint_pair, paired_checkpoint, policy_wire_revision, read_prefix, read_record,
+    read_tape_head, resolve_save_file, rewind_rows, scheduler_policy_revision, verify_checkpoint_scope,
+)
 from .native_rewind_tape import AcceptedStep, NativeRewindTape, TapeHead
 from .practice import lesson_for_room
 from .room_rules import BROWSER_REVIEW_PROFILE
@@ -41,8 +43,11 @@ from .store import RoomStartSpec, ServerStore, StoreConflict, StoreForbidden, St
 
 
 _GAME_PREFIX = "native_"
-_SAVE_NAME = "native-match.json"
+_SAVE_NAME = SAVE_NAME
 _SAVE_VERSION = 1
+_SUPPORTED_ROOM_PROFILES = frozenset({"commander_duel", "commander_multiplayer"})
+_MATCH_STATUSES = frozenset({"active", "paused", "complete", "aborted"})
+_LIFECYCLE_TARGETS = frozenset({"active", "paused", "aborted"})
 _PILOT_VERSION = "bounded-tactics-v2"
 _CURRENT_PILOT_VERSION = "bounded-tactics-v3"
 _CONTINUATION_PILOT_VERSION = "bounded-context-v4"
@@ -163,36 +168,52 @@ class NativeGames:
     def starting(self) -> bool:
         return bool(self._starts)
 
+    def _load_catalog_locked(self) -> _Catalog:
+        if self._catalog is None:
+            if self._pack is None:
+                raise GameActorUnavailable("The native match requires its pinned game pack")
+            raw = self._pack.read_bytes()
+            self._catalog, _ = self._verify_pack(raw)
+            self._catalog_bytes = raw
+        return self._catalog
+
     def _load_catalog(self) -> _Catalog:
         with self._catalog_lock:
-            if self._catalog is None:
-                if self._pack is None:
-                    raise GameActorUnavailable("The native match requires its pinned game pack")
-                raw = self._pack.read_bytes()
-                self._catalog, _ = self._verify_pack(raw)
-                self._catalog_bytes = raw
-            return self._catalog
+            return self._load_catalog_locked()
 
     @staticmethod
-    def _verify_pack(raw: bytes) -> tuple[_Catalog, CatalogIdentity]:
+    def _catalog_identity(catalog: _Catalog) -> CatalogIdentity:
+        if not hasattr(catalog, "_archive_identity"):
+            raise GameActorUnavailable("The native extension needs its matching archive adapter")
+        try:
+            payload = json.loads(catalog._archive_identity())
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid native catalog identity payload")
+            return CatalogIdentity(**payload)
+        except (TypeError, ValueError) as exc:
+            raise GameActorUnavailable("The native catalog provenance is invalid") from exc
+
+    @classmethod
+    def _verify_pack(cls, raw: bytes) -> tuple[_Catalog, CatalogIdentity]:
         from _quorune_rules_native import NativeGameCatalog
 
         catalog = NativeGameCatalog(raw)
-        if not hasattr(catalog, "_archive_identity"):
-            raise GameActorUnavailable("The native extension needs its matching archive adapter")
-        return catalog, CatalogIdentity(**json.loads(catalog._archive_identity()))
+        return catalog, cls._catalog_identity(catalog)
+
+    def _retain_current_catalog_locked(self, catalog: _Catalog) -> CatalogPin:
+        if catalog is not self._catalog or self._catalog_bytes is None:
+            raise GameActorUnavailable("The selected native catalog changed")
+        identity = self._catalog_identity(catalog)
+        try:
+            pin = self._catalog_archive.retain(self._catalog_bytes, identity)
+        except ValueError as exc:
+            raise GameActorUnavailable("The verified native catalog could not be archived") from exc
+        self._remember_catalog(catalog, pin)
+        return pin
 
     def _retain_current_catalog(self, catalog: _Catalog) -> CatalogPin:
         with self._catalog_lock:
-            if catalog is not self._catalog or self._catalog_bytes is None:
-                raise GameActorUnavailable("The selected native catalog changed")
-            identity = CatalogIdentity(**json.loads(catalog._archive_identity()))
-            try:
-                pin = self._catalog_archive.retain(self._catalog_bytes, identity)
-            except ValueError as exc:
-                raise GameActorUnavailable("The verified native catalog could not be archived") from exc
-            self._remember_catalog(catalog, pin)
-            return pin
+            return self._retain_current_catalog_locked(catalog)
 
     def _remember_catalog(self, catalog: _Catalog, pin: CatalogPin) -> None:
         fingerprint = pin.identity.fingerprint
@@ -204,7 +225,9 @@ class NativeGames:
     def _load_saved_catalog(self, data: dict[str, Any]) -> tuple[_Catalog, CatalogPin]:
         if self._pack is None or not self._pack.is_file():
             raise GameActorUnavailable("The native match requires its pinned game pack")
-        fingerprint = data["catalog"]
+        fingerprint = data.get("catalog")
+        if not isinstance(fingerprint, str) or not fingerprint:
+            raise GameActorUnavailable("The native save is missing its catalog identity")
         raw_pin = data.get("catalog_pin")
         expected = CatalogPin.from_saved(raw_pin) if raw_pin is not None else None
         with self._catalog_lock:
@@ -213,17 +236,15 @@ class NativeGames:
                     fingerprint, expected, self._verify_pack, cached=self._archived_catalogs.get(fingerprint),
                 )
             except FileNotFoundError:
-                catalog = None
-            else:
-                self._require_review_profile(catalog)
-                self._remember_catalog(catalog, pin)
-                return catalog, pin
-        # Old saves predate archival pins. Only the original exact selected catalog can seed an absent archive.
-        selected = self._load_catalog()
-        self._require_review_profile(selected)
-        if expected is not None or selected.fingerprint() != fingerprint:
-            raise GameActorUnavailable("The match requires its original approved native catalog")
-        return selected, self._retain_current_catalog(selected)
+                # Old saves predate archival pins. Only the original exact selected catalog can seed an absent archive.
+                selected = self._load_catalog_locked()
+                self._require_review_profile(selected)
+                if expected is not None or selected.fingerprint() != fingerprint:
+                    raise GameActorUnavailable("The match requires its original approved native catalog")
+                return selected, self._retain_current_catalog_locked(selected)
+            self._require_review_profile(catalog)
+            self._remember_catalog(catalog, pin)
+            return catalog, pin
 
     @staticmethod
     def _require_review_profile(catalog: _Catalog) -> None:
@@ -262,6 +283,15 @@ class NativeGames:
             raise GameActorUnavailable("The native save path changed")
         return directory
 
+    def _save_path(self, game_id: str) -> Path:
+        try:
+            return resolve_save_file(self._directory(game_id))
+        except ValueError as exc:
+            raise GameActorUnavailable("The native save path changed") from exc
+
+    def _owner(self, game_id: str) -> _OwnedMatch:
+        return self._owners.get(game_id) or self._open(game_id)
+
     def _setup_seat(self, label: str, deck: DeckDefinition) -> dict[str, Any]:
         if (deck.represented_slots or deck.color_declaration or deck.commander_pairing
                 or any(entry.board not in {"commander", "mainboard"} or entry.circled for entry in deck.entries)):
@@ -280,6 +310,8 @@ class NativeGames:
         return {"label": label, "library": library, "commanders": [commander.oracle_id]}
 
     def _check_compatible_room(self, room_id: str, spec: RoomStartSpec) -> dict[str, tuple[int, str]]:
+        if spec.profile not in _SUPPORTED_ROOM_PROFILES:
+            raise StoreConflict("The native profile does not support this room format")
         if spec.codex_seats or spec.campaign_id or len(spec.decks) not in {2, 3, 4}:
             raise StoreConflict("The native profile requires an ordinary room with two to four players")
         local_ai = _local_assignments(self._store, room_id=room_id)
@@ -322,7 +354,11 @@ class NativeGames:
         self._verify_catalog_snapshot(catalog)
         if priority_controls and not catalog.supports_priority_controls():
             raise StoreConflict("Native priority controls are unavailable for this verified profile")
+        if starting_life is not None and (type(starting_life) is not int or starting_life < 1):
+            raise StoreConflict("The native profile requires a positive integer starting life")
         seats = tuple(spec.decks)
+        if first_player not in seats:
+            raise StoreConflict("Choose an occupied starting seat in this room")
         players = [self._setup_seat(seat, spec.decks[seat]) for seat in seats]
         game_id = _GAME_PREFIX + uuid4().hex
         setup = {
@@ -395,11 +431,7 @@ class NativeGames:
         fingerprint = owner.catalog_pin.identity.fingerprint
         directory = self._directory(game_id)
         directory.mkdir(parents=True, exist_ok=True)
-        if directory.resolve() != directory:
-            raise GameActorUnavailable("The native save path changed")
-        save = directory / _SAVE_NAME
-        if save.resolve() != save:
-            raise GameActorUnavailable("The native save path changed")
+        save = self._save_path(game_id)
         include_pilots = bool(owner.local_ai and not owner.pilot_recovery_required)
         snapshot, companion, descriptor = owner.match._snapshot_record(include_pilots)
         if include_pilots and companion is None:
@@ -414,9 +446,12 @@ class NativeGames:
         if root_checkpoint:
             head = TapeHead()
             if owner.saved_revision is not None:
-                previous = json.loads(save.read_bytes())
-                if (previous["revision"] != owner.saved_revision or previous.get("timeline") != owner.timeline
-                        or previous["game_id"] != game_id or previous["catalog"] != fingerprint or owner.saved_boundary is None):
+                previous = read_record(save)
+                verify_checkpoint_scope(
+                    previous, game_id=game_id, catalog=fingerprint,
+                    revision=owner.saved_revision, timeline=owner.timeline,
+                )
+                if owner.saved_boundary is None:
                     raise GameActorUnavailable("The native rewind prefix changed")
                 previous.update(boundary=owner.saved_boundary, tape_head=asdict(head), catalog_pin=asdict(owner.catalog_pin))
                 anchor = _encode(previous)
@@ -488,10 +523,8 @@ class NativeGames:
             raise GameActorUnavailable("The match does not bind this native save")
         lease = self._records.acquire_writer(game_id)
         try:
-            save = directory / _SAVE_NAME
-            if save.resolve() != save:
-                raise GameActorUnavailable("The native save path changed")
-            data = json.loads(save.read_bytes())
+            save = self._save_path(game_id)
+            data = read_record(save)
             catalog, pin = self._load_saved_catalog(data)
             match, pilot_recovery = self._match_from_checkpoint(game_id, catalog, data)
             seats = tuple(data["seats"])
@@ -501,21 +534,23 @@ class NativeGames:
             lifecycle = capture["lifecycle"]
             revision = lifecycle["state_revision"]
             status = data["status"]
+            raw_receipts = data.get("receipts")
             if (revision != data["revision"] or row["state_revision"] > revision
                     or lifecycle["game_id"] != game_id
                     or tuple(data["seats"]) != tuple(capture["state"]["players"])
-                    or status not in {"active", "paused", "complete", "aborted"}
-                    or (status == "complete") != lifecycle["game_over"]):
+                    or status not in _MATCH_STATUSES
+                    or (status == "complete") != lifecycle["game_over"]
+                    or not isinstance(raw_receipts, dict)):
                 raise GameActorUnavailable("The native save and control plane describe different states")
             receipts = {key: (digest, CommandReceipt.from_dict(receipt))
-                        for key, (digest, receipt) in data["receipts"].items()}
+                        for key, (digest, receipt) in raw_receipts.items()}
             owner = _OwnedMatch(
                 match, lease, seats, revision, status, pin, receipts, data["pause_reason"],
                 pause_kind=data.get("pause_kind", "administrative_stop"), local_ai=local_ai,
                 pilot_version=preset, pilot_recovery_required=pilot_recovery,
                 timeline=data.get("timeline"), history=read_prefix(data.get("history", [])), saved_revision=revision,
                 saved_boundary=data.get("boundary") or json.loads(match._snapshot_record(False)[2]),
-                tape_head=TapeHead(**data["tape_head"]) if "tape_head" in data else None,
+                tape_head=read_tape_head(data) if "tape_head" in data else None,
                 tape_origin=data.get("tape_origin"),
                 history_parent=data.get("history_parent"),
             )
@@ -564,6 +599,13 @@ class NativeGames:
             raise StoreForbidden("The authenticated seat is outside this match")
         return owner.seats.index(seat)
 
+    @classmethod
+    def _player_seat(cls, owner: _OwnedMatch, seat: str | None) -> int:
+        seat_index = cls._seat(owner, seat)
+        if seat_index is None:
+            raise StoreForbidden("Only a seated player can access this native action")
+        return seat_index
+
     @staticmethod
     def _lifecycle(owner: _OwnedMatch, capture: dict[str, Any]) -> dict[str, Any]:
         lifecycle = capture["lifecycle"]
@@ -593,10 +635,11 @@ class NativeGames:
         self, game_id: str, token: str, guest_id: str, seat: str | None, cursor_key: str, full: bool, live: bool,
     ) -> dict[str, Any]:
         self._membership(game_id, token, guest_id, seat)
-        owner = self._owners.get(game_id) or self._open(game_id)
+        owner = self._owner(game_id)
         seat_id = self._seat(owner, seat)
         prior = owner.motion_cursors.get(cursor_key) if live and not full else None
         if prior is not None and (prior.guest_id, prior.seat, prior.timeline) != (guest_id, seat, owner.timeline):
+            owner.motion_cursors.pop(cursor_key, None)
             prior = None
         principal_binding = guest_id if seat_id is not None and owner.status == "active" else None
         if live:
@@ -644,7 +687,7 @@ class NativeGames:
         after: int, limit: int, newest: bool, before: int | None,
     ) -> dict[str, Any]:
         self._membership(game_id, token, guest_id, seat)
-        owner = self._owners.get(game_id) or self._open(game_id)
+        owner = self._owner(game_id)
         return json.loads(owner.match.activity(self._seat(owner, seat), after, limit, newest, before))
 
     async def public_events(
@@ -655,18 +698,18 @@ class NativeGames:
 
     async def rewind_inspect(self, game_id: str) -> dict[str, Any]:
         def inspect() -> dict[str, Any]:
-            owner = self._owners.get(game_id) or self._open(game_id)
+            owner = self._owner(game_id)
             return self._lifecycle(owner, self._capture(owner.match))
         return await self._run(game_id, inspect)
 
     async def rewind_targets(self, game_id: str, *, offset: int = 0, command: int | None = None) -> list[dict[str, Any]]:
         def targets() -> list[dict[str, Any]]:
-            owner = self._owners.get(game_id) or self._open(game_id)
+            owner = self._owner(game_id)
             if owner.pilot_recovery_required:
                 return []
-            path = self._directory(game_id)
-            data = json.loads((path / _SAVE_NAME).read_bytes())
-            candidates = self._history_index.candidates(game_id, path, data)
+            save = self._save_path(game_id)
+            data = read_record(save)
+            candidates = self._history_index.candidates(game_id, save.parent, data)
             return rewind_rows(tuple(row for _, row, _ in candidates), offset, command=command)
         return await self._run(game_id, targets)
 
@@ -681,13 +724,24 @@ class NativeGames:
         if root.rows == 0 and sha256(anchor_bytes).hexdigest() != source.record.get("tape_origin"):
             raise ValueError("The native rewind starting checkpoint changed")
         anchor = json.loads(anchor_bytes)
-        if anchor.get("tape_head") != asdict(root) or anchor.get("timeline") != source.record.get("timeline"):
+        if not isinstance(anchor, dict):
+            raise ValueError("Invalid paired native checkpoint")
+        verify_checkpoint_scope(
+            anchor, game_id=game_id, catalog=catalog.fingerprint(),
+            timeline=source.record.get("timeline"),
+        )
+        if anchor.get("tape_head") != asdict(root):
             raise ValueError("The paired native checkpoint changed its replay boundary")
-        snapshot = b64decode(anchor["snapshot"], validate=True)
-        companion = b64decode(anchor["policy_checkpoint"], validate=True) if "policy_checkpoint" in anchor else None
+        if (anchor.get("seats") != source.record.get("seats")
+                or anchor.get("local_ai", []) != source.record.get("local_ai", [])):
+            raise ValueError("The paired native checkpoint seats differ from this match")
+        if not isinstance(anchor.get("receipts"), dict) or not isinstance(source.record.get("receipts"), dict):
+            raise ValueError("The native rewind receipts are invalid")
+        snapshot, companion = decode_checkpoint_pair(anchor, require_companion=True)
         if root.rows:
             accepted = source.steps[root.rows - 1][1]
-            if checkpoint_hashes(snapshot, companion) != (accepted.snapshot, accepted.companion):
+            if (anchor.get("revision") != accepted.revision
+                    or checkpoint_hashes(snapshot, companion) != (accepted.snapshot, accepted.companion)):
                 raise ValueError("The paired native checkpoint does not verify its accepted receipt")
         scratch, recovery = self._match_from_checkpoint(game_id, catalog, anchor)
         if recovery:
@@ -735,11 +789,14 @@ class NativeGames:
             raise ValueError("The approved native rewind could not be installed") from failure
 
     def prepare_rewind(self, game_id: str, original: Path, prepared: Path, vote: dict[str, Any]) -> list[str]:
-        current_bytes = (original / _SAVE_NAME).read_bytes()
+        current_bytes = resolve_save_file(original).read_bytes()
         current = json.loads(current_bytes)
-        if (current["status"] != "paused" or current["revision"] != vote["from_revision"]
+        if not isinstance(current, dict) or not isinstance(current.get("receipts"), dict):
+            raise ValueError("Invalid native rewind source record")
+        if (current.get("status") != "paused" or current.get("revision") != vote["from_revision"]
                 or current.get("timeline") != vote.get("timeline_id")):
             raise ValueError("The native rewind source is no longer at its authorized pause")
+        verify_checkpoint_scope(current, game_id=game_id)
         target = vote["target"]
         candidate = next((item for item in self._history_index.candidates(game_id, original, current)
                           if item[1].public_row() == target), None)
@@ -785,7 +842,7 @@ class NativeGames:
 
     @staticmethod
     def installed_rewind(directory: Path) -> str | None:
-        return json.loads((directory / _SAVE_NAME).read_bytes()).get("timeline")
+        return read_record(resolve_save_file(directory)).get("timeline")
 
     def _priority_holds(
         self, game_id: str, token: str, guest_id: str, seat: str,
@@ -793,11 +850,10 @@ class NativeGames:
     ) -> dict[str, Any]:
         self._membership(game_id, token, guest_id, seat)
         admit()
-        owner = self._owners.get(game_id) or self._open(game_id)
+        owner = self._owner(game_id)
         if owner.status in {"aborted", "complete"}:
             raise GameLifecycleConflict("This seat cannot change priority settings now")
-        seat_index = self._seat(owner, seat)
-        assert seat_index is not None
+        seat_index = self._player_seat(owner, seat)
         if owner.timeline is not None and settings is not None and "policy" not in settings:
             raise PriorityPolicyConflict("Review the current priority settings before updating a rewound match.")
         if settings is not None and (policy := settings.get("policy")) is not None:
@@ -853,17 +909,20 @@ class NativeGames:
         decision: str, action: str, capability: str, choices: dict[str, Any],
     ) -> dict[str, Any]:
         self._membership(game_id, token, guest_id, seat)
-        owner = self._owners.get(game_id) or self._open(game_id)
+        owner = self._owner(game_id)
         if owner.status != "active":
             return {"ok": False, "code": "game_inactive"}
         decision_id, offer = self._wire_index(decision, 64), self._wire_index(action, 32)
         if decision_id is None or offer is None:
             return {"ok": False, "code": "stale_decision" if decision_id is None else "stale_action"}
-        seat_id = self._seat(owner, seat)
-        assert seat_id is not None
-        return json.loads(owner.match._quote_authorized(seat_id, guest_id, capability, _encode({
-            "expected_revision": revision, "decision_id": decision_id, "offer_id": offer, "choices": choices,
-        })))
+        seat_id = self._player_seat(owner, seat)
+        try:
+            payload = _encode({
+                "expected_revision": revision, "decision_id": decision_id, "offer_id": offer, "choices": choices,
+            })
+        except (ValueError, TypeError, RecursionError):
+            return {"ok": False, "code": "invalid_selection"}
+        return json.loads(owner.match._quote_authorized(seat_id, guest_id, capability, payload))
 
     async def quote_payment(
         self, game_id: str, token: str, guest_id: str, seat: str, *,
@@ -874,7 +933,7 @@ class NativeGames:
         )
 
     def _pilot_step(self, game_id: str) -> PilotProgress:
-        owner = self._owners.get(game_id) or self._open(game_id)
+        owner = self._owner(game_id)
         if not owner.local_ai or owner.pilot_recovery_required or owner.status in {"complete", "aborted"}:
             return "closed"
         if owner.status != "active":
@@ -911,8 +970,8 @@ class NativeGames:
         self, game_id: str, token: str, guest_id: str, seat: str, envelope: CommandEnvelope,
     ) -> CommandReceipt:
         self._membership(game_id, token, guest_id, seat)
-        owner = self._owners.get(game_id) or self._open(game_id)
-        seat_id = self._seat(owner, seat)
+        owner = self._owner(game_id)
+        seat_id = self._player_seat(owner, seat)
 
         def reject(code: str, summary: str) -> CommandReceipt:
             return CommandReceipt(False, code, summary, game_id, envelope.command_id,
@@ -937,7 +996,6 @@ class NativeGames:
             return reject("stale_decision", "The decision is no longer current")
         if offer is None:
             return reject("stale_action", "The action is not in the current native catalog")
-        assert seat_id is not None
         try:
             response, issued = owner.match._submit_authorized(seat_id, guest_id, envelope.capability, _encode({
                 "expected_revision": envelope.expected_view_revision, "decision_id": decision_id,
@@ -978,7 +1036,9 @@ class NativeGames:
     def _change_lifecycle(
         self, game_id: str, status: str, reason: str | None, admit: Callable[[dict[str, Any]], object],
     ) -> dict[str, Any]:
-        owner = self._owners.get(game_id) or self._open(game_id)
+        if status not in _LIFECYCLE_TARGETS:
+            raise GameLifecycleConflict("Unsupported native match lifecycle transition")
+        owner = self._owner(game_id)
         capture = self._capture(owner.match)
         admit(self._lifecycle(owner, capture))
         if owner.status == status:
