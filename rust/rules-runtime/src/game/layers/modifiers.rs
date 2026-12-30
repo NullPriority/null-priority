@@ -11,6 +11,7 @@ use crate::game::artifacts::{
     AbilityKind, CardDefinition, CardType, Catalog, ContinuousModifier, Keyword,
 };
 use crate::game::attachments::current_object_attachment;
+use crate::game::combat::declaration_rules::DeclarationRestriction;
 use crate::game::state::{Card, ObjectRef, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use crate::stat_operations::{self, Stats};
@@ -62,6 +63,8 @@ pub struct TimedModifier {
     pub(super) duration: Duration,
     pub(super) applied_turn: u64,
     pub(super) modifier: Modifier,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) declaration_rule: Option<DeclarationRestriction>,
 }
 
 #[derive(Clone, Copy)]
@@ -116,6 +119,7 @@ pub(super) struct ResultValues {
     pub(super) toughness: Option<i32>,
     pub(super) keywords: Vec<Keyword>,
     pub(super) protection: Vec<ProtectionQuality>,
+    pub(super) declaration_rules: Vec<DeclarationRestriction>,
 }
 
 impl ResultValues {
@@ -125,6 +129,7 @@ impl ResultValues {
             toughness: printed.toughness,
             keywords: printed.keywords.clone(),
             protection: Vec::new(),
+            declaration_rules: Vec::new(),
         }
     }
 }
@@ -133,6 +138,7 @@ struct AdditiveValues {
     stats: Stats,
     keywords: Vec<Keyword>,
     protection: Vec<ProtectionQuality>,
+    declaration_rules: Vec<DeclarationRestriction>,
 }
 
 impl AdditiveValues {
@@ -164,6 +170,12 @@ impl AdditiveValues {
         }
     }
 
+    fn apply_declaration_rule(&mut self, rule: &DeclarationRestriction) {
+        if !self.declaration_rules.contains(rule) {
+            self.declaration_rules.push(rule.clone());
+        }
+    }
+
     fn finish(self) -> Result<ResultValues, Error> {
         let narrow = |value: Option<i64>| {
             value
@@ -176,6 +188,7 @@ impl AdditiveValues {
             toughness: narrow(self.stats.1)?,
             keywords: self.keywords,
             protection: self.protection,
+            declaration_rules: self.declaration_rules,
         })
     }
 }
@@ -201,7 +214,8 @@ fn binding_matches(
     binding: &RecipientBinding,
 ) -> Result<bool, Error> {
     Ok(match binding {
-        RecipientBinding::Battlefield { .. } => true,
+        RecipientBinding::Battlefield { .. }
+        | RecipientBinding::BattlefieldOfChosenColor { .. } => true,
         RecipientBinding::AttachedObject { .. } => {
             current_object_attachment(state, source.reference())?
                 .is_some_and(|link| link.recipient == recipient.reference())
@@ -224,6 +238,7 @@ pub(super) fn current_values(
         stats: (base.power.map(i64::from), base.toughness.map(i64::from)),
         keywords: base.keywords,
         protection: base.protection,
+        declaration_rules: base.declaration_rules,
     };
     let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
         - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
@@ -237,10 +252,10 @@ pub(super) fn current_values(
             continue;
         }
         let predicate = effect.recipients.predicate();
-        if predicate.power.is_some() {
+        if predicate.needs_completed_facts() {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
-                "static modifier requires unavailable live power dependencies",
+                "static modifier requires unavailable completed characteristic dependencies",
             ));
         }
         let context = MatchContext {
@@ -249,6 +264,20 @@ pub(super) fn current_values(
         };
         if !earlier.matches(predicate, context) {
             continue;
+        }
+        if matches!(
+            effect.recipients,
+            RecipientBinding::BattlefieldOfChosenColor { .. }
+        ) {
+            let color = state.chosen_color(source.reference()).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "live chosen-color modifier requires its entry designation",
+                )
+            })?;
+            if !earlier.has_color(color) {
+                continue;
+            }
         }
         if let StaticEffect::Qualified(qualified) = active {
             if let Some(condition) = &qualified.condition
@@ -269,6 +298,9 @@ pub(super) fn current_values(
                 values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
             }
             values.apply_protection(&qualified.protection);
+            for rule in &qualified.declaration_rules {
+                values.apply_declaration_rule(rule);
+            }
         }
         values.apply(&effect.modifier, opcode)?;
     }
@@ -278,6 +310,9 @@ pub(super) fn current_values(
                 return Err(turn_duration_error());
             }
             values.apply(&effect.modifier, opcode)?;
+            if let Some(rule) = &effect.declaration_rule {
+                values.apply_declaration_rule(rule);
+            }
         }
     }
     values.finish()
@@ -290,6 +325,52 @@ pub fn add_until_end_of_turn(
     modifier: Modifier,
 ) -> Result<(), Error> {
     add_until_end_of_turn_set(state, catalog, &[target], modifier)
+}
+
+pub fn add_declaration_restriction_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    rule: DeclarationRestriction,
+) -> Result<(), Error> {
+    rule.validate(catalog.schema_version())?;
+    let recipient = temporary_recipient(state, target)?;
+    if !definition(catalog, recipient)?.has_type(CardType::Creature) {
+        return Err(Error::new(
+            ErrorCode::IllegalAction,
+            "temporary declaration restriction requires a creature",
+        ));
+    }
+    let applied_turn = state.turn_sequence();
+    state.continuous_effects.push(TimedModifier {
+        target,
+        duration: Duration::UntilEndOfTurn,
+        applied_turn,
+        modifier: Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: Vec::new(),
+        },
+        declaration_rule: Some(rule),
+    });
+    Ok(())
+}
+
+fn temporary_recipient(state: &State, target: ObjectRef) -> Result<&Card, Error> {
+    state
+        .card(target.id)
+        .filter(|card| {
+            card.reference() == target
+                && card.zone == Zone::Battlefield
+                && !card.phased_out
+                && !card.face_down
+        })
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::IllegalAction,
+                "temporary modifier needs a current battlefield incarnation",
+            )
+        })
 }
 
 /// Install a checked, already-selected group as one journal change.
@@ -317,20 +398,7 @@ pub fn add_until_end_of_turn_set(
                     "temporary modifier recipient repeated",
                 ));
             }
-            let card = state
-                .card(target.id)
-                .filter(|card| {
-                    card.reference() == *target
-                        && card.zone == Zone::Battlefield
-                        && !card.phased_out
-                        && !card.face_down
-                })
-                .ok_or_else(|| {
-                    Error::new(
-                        ErrorCode::IllegalAction,
-                        "temporary modifier needs a current battlefield incarnation",
-                    )
-                })?;
+            let card = temporary_recipient(state, *target)?;
             let printed = definition(catalog, card)?;
             if modifier.changes_stats() {
                 if !printed.has_type(CardType::Creature) {
@@ -359,6 +427,7 @@ pub fn add_until_end_of_turn_set(
             duration: Duration::UntilEndOfTurn,
             applied_turn,
             modifier: modifier.clone(),
+            declaration_rule: None,
         }));
     Ok(())
 }
@@ -384,12 +453,18 @@ pub fn expire_end_of_turn(state: &mut State) {
         .retain(|effect| !matches!(effect.duration, Duration::UntilEndOfTurn));
 }
 
-pub fn validate_journal(state: &State) -> Result<(), Error> {
+pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
     for effect in &state.continuous_effects {
         if effect.applied_turn != state.turn_sequence() {
             return Err(turn_duration_error());
         }
-        if !effect.modifier.is_valid() || !state.recognized_incarnation(effect.target) {
+        let valid = match &effect.declaration_rule {
+            Some(rule) => {
+                effect.modifier.is_empty() && rule.validate(catalog.schema_version()).is_ok()
+            }
+            None => effect.modifier.is_valid(),
+        };
+        if !valid || !state.recognized_incarnation(effect.target) {
             return Err(Error::new(
                 ErrorCode::InvalidState,
                 "malformed continuous modifier or unknown object incarnation",

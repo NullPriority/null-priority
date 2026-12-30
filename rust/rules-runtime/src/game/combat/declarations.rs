@@ -1,3 +1,4 @@
+use super::declaration_rules::allows_block_assignment;
 use super::protection::{ProtectionSource, protected_from};
 use super::{
     Attack, AttackAssignment, Block, BlockAssignment, CombatError, CombatEvent, defenders, emit,
@@ -13,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct AttackOption {
     pub attacker: ObjectRef,
     pub defenders: Vec<SeatId>,
+    pub required: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -52,6 +54,7 @@ pub fn attacker_offers(
             offers.push(AttackOption {
                 attacker,
                 defenders: defenders.clone(),
+                required: combat.required_attackers.contains(&attacker),
             });
         }
     }
@@ -98,9 +101,19 @@ pub(super) fn commit_attackers(
             to_tap.push(assignment.attacker);
         }
     }
+    super::attack_obligations::required_attack_is_satisfied(
+        options
+            .iter()
+            .filter(|option| option.required)
+            .map(|option| option.attacker),
+        &declared,
+    )?;
     to_tap.sort_unstable();
-    for attacker in to_tap {
-        state.set_tapped(attacker, true)?;
+    let record_taps = state.combat.beginning.is_some();
+    if !record_taps {
+        for &attacker in &to_tap {
+            state.set_tapped(attacker, true)?;
+        }
     }
     assignments.sort_by_key(|assignment| assignment.attacker);
     state.combat.attackers_declared = true;
@@ -115,6 +128,15 @@ pub(super) fn commit_attackers(
         .collect();
     if assignments.is_empty() {
         return Ok(());
+    }
+    if record_taps {
+        crate::game::events::commit_ordinary_taps(
+            state,
+            catalog,
+            &to_tap,
+            true,
+            crate::game::events::CommittedTapCause::Attack,
+        )?;
     }
     super::attack_events::publish(catalog, state, actor, assignments)
 }
@@ -172,6 +194,7 @@ pub fn blocker_offers(
         for (attacker, abilities) in &attacks {
             if (attacker.has_keyword(Keyword::Flying) && !reaches_flying)
                 || protected_from(&attacker.protection, Some(source))?
+                || !allows_block_assignment(attacker, &creature)
                 || abilities.iter().any(|ability| match &ability.kind {
                     AbilityKind::BlockerRestriction { restriction } => matches(
                         &creature,

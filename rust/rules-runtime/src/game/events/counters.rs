@@ -1,8 +1,9 @@
 //! Validate and commit exact counter changes after replacement preparation.
 
 use super::{EventError, EventId, EventKind, emit, emit_caused, event_at, tail};
-use crate::game::artifacts::CounterKind;
-use crate::game::state::{ObjectRef, State, Zone};
+use crate::game::artifacts::{AbilityId, CounterKind, cost::CostSlotId};
+use crate::game::state::{ObjectRef, SeatId, State, Zone};
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CounterDirection {
@@ -30,10 +31,38 @@ pub struct CounterAmountUpdate {
     pub after: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CounterPaymentCause {
+    pub payer: SeatId,
+    pub ability: AbilityId,
+    pub slot: CostSlotId,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PaidCounterRemoval {
+    pub payer: SeatId,
+    pub ability: AbilityId,
+    pub slot: CostSlotId,
+    pub subject: ObjectRef,
+    pub counter: CounterKind,
+    pub amount: u32,
+}
+
+impl PaidCounterRemoval {
+    fn cause(&self) -> CounterPaymentCause {
+        CounterPaymentCause {
+            payer: self.payer,
+            ability: self.ability.clone(),
+            slot: self.slot,
+        }
+    }
+}
+
 struct CounterResult {
     update: CounterAmountUpdate,
     cause: Option<EventId>,
+    payment: Option<CounterPaymentCause>,
 }
 
 pub struct PreparedCounters {
@@ -50,6 +79,7 @@ pub struct CounterReceipt {
 pub fn counter_name(kind: CounterKind) -> &'static str {
     match kind {
         CounterKind::PlusOnePlusOne => "+1/+1",
+        CounterKind::Page => "page",
     }
 }
 
@@ -113,9 +143,65 @@ pub fn prepare_resolved_counters(
         results.push(CounterResult {
             update,
             cause: leg.cause,
+            payment: None,
         });
     }
     Ok(PreparedCounters { updates, results })
+}
+
+/// This admission binds the actual paid object and reason; the existing
+/// mutation atom and CounterRemoved receipt still commit the result.
+pub fn prepare_counter_payment(
+    state: &State,
+    paid: &PaidCounterRemoval,
+) -> Result<PreparedCounters, EventError> {
+    let source = state.object(paid.subject)?;
+    if paid.amount == 0
+        || paid.ability.is_empty()
+        || !state.player(paid.payer)?.in_game
+        || source.zone != Zone::Battlefield
+        || source.face_down
+        || source.phased_out
+        || source.controller != paid.payer
+    {
+        return Err(EventError::Invalid(
+            "counter payment lacks its authorized exact source",
+        ));
+    }
+    let mut prepared = prepare_resolved_counters(
+        state,
+        vec![ResolvedCounterLeg {
+            object: paid.subject,
+            counter: paid.counter,
+            direction: CounterDirection::PayRemoval,
+            amount: paid.amount,
+            cause: None,
+        }],
+    )?;
+    let [result] = prepared.results.as_mut_slice() else {
+        return Err(EventError::Invalid(
+            "paid counter removal has no actual result",
+        ));
+    };
+    result.payment = Some(paid.cause());
+    Ok(prepared)
+}
+
+pub fn validate_paid_counter_removal(
+    state: &State,
+    removal: EventId,
+    paid: &PaidCounterRemoval,
+) -> Result<(), EventError> {
+    if !matches!(event_at(state, removal).map(|row| &row.kind),
+        Some(EventKind::CounterRemoved { subject, counter, amount, payment: Some(cause) })
+            if (*subject, counter.as_str(), *amount, cause)
+                == (paid.subject, counter_name(paid.counter), paid.amount, &paid.cause()))
+    {
+        return Err(EventError::Invalid(
+            "paid counter removal does not match the actual committed cost",
+        ));
+    }
+    Ok(())
 }
 
 pub fn commit_counters(
@@ -149,6 +235,7 @@ pub fn commit_counters(
                 subject: update.object,
                 counter,
                 amount: update.before - update.after,
+                payment: result.payment,
             }
         };
         let event = match result.cause {

@@ -4,9 +4,11 @@ from quorune.characteristic_evaluation import type_parts
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.cycling_abilities import CYCLING_HANDLER_ID, OrdinaryCyclingAbilitySpec
 
+from quorune.semantic_runtime.cast_costs import FixedSpellCostReductionHandler
+
 from .context import COLORS, PackError
 from .predicates import lower_object_predicate
-from . import costs, library, quantities, targets
+from . import activation_extensions, costs, library, quantities, targets
 ZERO = dict.fromkeys(("GENERIC", *COLORS), 0)
 CATALOG = "activation.catalog.pinned.v1"
 FIXED = "ability.activated.mana.fixed-output.v1"
@@ -53,10 +55,14 @@ def _vector(raw, symbols, maximum):
     return raw
 
 
-def _activated(cost, result, *, timing="priority", restriction=None):
+def _activated(cost, result, *, timing="priority", restriction=None, access=None, requirements=None):
     payload = {"timing": timing, "cost": cost, "result": result}
     if restriction is not None:
         payload["spend_restriction"] = restriction
+    if access is not None:
+        payload["access"] = access
+    if requirements:
+        payload["requirements"] = requirements
     return {"kind": "activated", "activation": payload}
 
 
@@ -85,7 +91,7 @@ def _metadata(context, ability, raw):
         and ability.ability_id == f"ability:catalog:front:{suffix}"
     )
     face = context.current_face
-    if (not identity and context.schema_version == 4 and context.record.layout == "modal_dfc"
+    if (not identity and context.schema_version >= 4 and context.record.layout == "modal_dfc"
             and face is not None and context.is_current_face(ability)
             and type(suffix) is str and suffix.startswith("ab")
             and suffix[2:].isascii() and suffix[2:].isdigit()):
@@ -182,7 +188,7 @@ def _canonical_equip(context, ability, descriptor, expected, raw, mana):
 
 
 def _cycling(context, ability):
-    if (context.schema_version != 4 or ability.active_zone != "hand"
+    if (context.schema_version < 4 or ability.active_zone != "hand"
             or ability.event_condition is not None or ability.trigger_limit is not None
             or ability.destination is not None or len(ability.handlers) != 2
             or ability.target_schema is not None
@@ -226,7 +232,7 @@ def _cycling(context, ability):
 
 def verified_cycling_shadow(context, shell):
     """A structural catalog duplicate corroborates, never emits, the real activation."""
-    if (context.schema_version != 4 or shell.event != "activate" or shell.active_zone != "hand"
+    if (context.schema_version < 4 or shell.event != "activate" or shell.active_zone != "hand"
             or shell.effects or shell.cost_schema is not None or shell.target_schema is not None
             or shell.capability_dependencies or len(shell.handlers) != 1):
         return None
@@ -256,13 +262,25 @@ def verified_cycling_shadow(context, shell):
     return ability.key if row == {**expected, "ability": carrier} else None
 
 
+def object_costs(context, ability):
+    if context.schema_version < 5 or ability.event != "activate":
+        return None
+    rows = [handler["ability"] for handler in ability.handlers if handler.get("handler_id") == CATALOG]
+    if len(rows) != 1:
+        raise PackError("Selected activation costs require the unique pinned catalog")
+    return activation_extensions.selected_goblin_payment(
+        ability, rows[0].get("choices"), schema_version=context.schema_version,
+    )
+
+
 def lower(context, ability):
     """Return the kind of a checked activation. Common lowering owns its effect order."""
     if ability.event != "activate":
         return None
-    if ability.active_zone == "hand" and context.schema_version == 4:
+    if ability.active_zone == "hand" and context.schema_version >= 4:
         return _cycling(context, ability)
-    if (ability.active_zone != "battlefield" or ability.destination is not None
+    graveyard = context.schema_version >= 5 and ability.active_zone == "graveyard"
+    if (not graveyard and ability.active_zone != "battlefield" or ability.destination is not None
             or ability.trigger_limit is not None or ability.event_condition is not None):
         raise PackError("Activation requires the ordinary battlefield window")
     catalogs = [handler for handler in ability.handlers if handler.get("handler_id") == CATALOG]
@@ -283,11 +301,42 @@ def lower(context, ability):
                 "color_set_mana_output": raw.get("color_set_mana_output"),
                 "mana_spend_restriction": raw.get("mana_spend_restriction"),
                 **{name: raw[name] for name in names}}
+    authorities = [handler for handler in ability.handlers if handler is not catalog]
+    access, supplemental, chosen_output = None, None, None
+    requirements = {}
+    if context.schema_version >= 5:
+        if graveyard:
+            if len(authorities) != 1:
+                raise PackError("Graveyard activation requires its unique self-return authority")
+            access = activation_extensions.own_graveyard_return(ability, authorities[0], raw)
+            expected["zones"] = ["graveyard"]
+        supplemental = object_costs(context, ability)
+        if supplemental is not None:
+            expected["choices"] = raw["choices"]
+        counter = activation_extensions.source_counter(ability, raw.get("source_counter_removal_cost"))
+        if counter is not None:
+            requirements["source_counter"] = counter
+            expected["source_counter_removal_cost"] = raw["source_counter_removal_cost"]
+        conditions = raw.get("activation_conditions")
+        if conditions != []:
+            if not isinstance(conditions, list) or len(conditions) != 1:
+                raise PackError("Activation needs one exact shared public condition")
+            requirements["condition"] = quantities.lower_activation_condition(
+                conditions[0], schema_version=context.schema_version,
+            )
+            expected["activation_conditions"] = conditions
+        if raw.get("dynamic_mana_output") is not None:
+            if not raw["mana_ability"] or len(authorities) != 1:
+                raise PackError("Dynamic mana needs one exact activated production authority")
+            chosen_output = activation_extensions.source_chosen_color(ability, authorities[0], raw)
+            expected["dynamic_mana_output"] = raw["dynamic_mana_output"]
+        if (requirements or supplemental is not None) and (graveyard or raw["mana_ability"]):
+            raise PackError("This activation's checked conditions or selected prices require a battlefield stack ability")
     search = raw.get("library_search_types")
     if search != []:
-        if (context.schema_version != 4 or search != ["basic land"]
+        if (context.schema_version < 4 or search != ["basic land"]
                 or raw["mana_ability"] or raw["sorcery_speed"]
-                or not raw["tap_source"] or not raw["sacrifice_source"]
+                or (context.schema_version < 5 and not raw["tap_source"]) or not raw["sacrifice_source"]
                 or ability.target_schema is not None or len(ability.effects) != 1
                 or library.lower(context, ability.effects[0], []) is None):
             raise PackError("The activation's exact typed basic-land search body was not corroborated")
@@ -298,30 +347,31 @@ def lower(context, ability):
     cost = _cost(mana, tap_source=raw["tap_source"], sacrifice_source=raw["sacrifice_source"])
     restriction = raw["mana_spend_restriction"]
     if restriction is not None and (
-        context.schema_version != 4 or restriction != "creature_spell_only" or not raw["mana_ability"]
+        context.schema_version < 4 or restriction != "creature_spell_only" or not raw["mana_ability"]
         or "mana.activated.restricted_fixed_output" not in ability.capability_dependencies
     ):
         raise PackError("Mana restriction lacks its exact V4 creature-only producer proof")
 
     if _canonical_equip(context, ability, catalog, expected, raw, mana):
-        if len(ability.handlers) != 1:
+        if len(ability.handlers) != 1 or requirements or supplemental is not None:
             raise PackError("Equip source carries an unported activation handler")
         return _activated(cost, {"kind": "stack"}, timing="sorcery")
 
     expected_cost = {**COMMON_COST, "mana": mana, "tap_source": raw["tap_source"],
                      "sacrifice_source": raw["sacrifice_source"], "text": meta["cost_text"],
-                     "source_counter_removal_cost": None}
+                     "source_counter_removal_cost": raw.get("source_counter_removal_cost")}
+    if supplemental is not None:
+        expected_cost["choices"] = ability.cost_schema["choices"]
     if (raw.get("builtin_semantic_key") != ability.key or ability.cost_schema != expected_cost
             or ability.target_schema != raw["target_schema"] or raw["sorcery_speed"]):
         raise PackError("Activation price, targets or timing differ from source declarations")
     if raw["mana_ability"]:
-        authorities = [handler for handler in ability.handlers if handler is not catalog]
         if (len(authorities) != 1 or not raw["tap_source"] or raw["sacrifice_source"]
                 or ability.effects or ability.target_schema is not None):
             raise PackError("The admitted mana source requires a closed tap price and no result rider")
-        result = _mana_result(ability, authorities[0], raw, meta, mana)
+        result = chosen_output or _mana_result(ability, authorities[0], raw, meta, mana)
         if any(mana.values()):
-            if context.schema_version not in {3, 4}:
+            if context.schema_version < 3:
                 raise PackError("Priced mana requires the current native bundle version")
             costs.check_priced_mana_input(
                 mana, tap_source=raw["tap_source"], sacrifice_source=raw["sacrifice_source"],
@@ -332,11 +382,14 @@ def lower(context, ability):
         })):
             raise PackError("Restricted tap requires a wholly fixed five-color output domain")
         return _activated(cost, result, restriction=restriction)
+    if access is not None:
+        return _activated(cost, {"kind": "stack"}, access=access)
     if (len(ability.handlers) != 1 or raw["fixed_mana_outputs"] != [] or raw["color_set_mana_output"] is not None
-            or (not raw["tap_source"] and not raw["sacrifice_source"] and not any(mana.values()))
+            or (not raw["tap_source"] and not raw["sacrifice_source"] and not any(mana.values())
+                and supplemental is None and "source_counter" not in requirements)
             or not ability.effects):
         raise PackError("Ordinary activation requires an admitted paid price and ordered result")
-    return _activated(cost, {"kind": "stack"})
+    return _activated(cost, {"kind": "stack"}, requirements=requirements)
 
 
 def lower_v1(context, ability):
@@ -368,7 +421,7 @@ def equip_payload(context, ability):
 
 
 def lower_cast_cost(context, ability):
-    if context.schema_version in {3, 4}:
+    if context.schema_version >= 3:
         term = quantities.lower_public_count_reduction(ability, schema_version=context.schema_version)
         if term is not None:
             return {"kind": "cast_cost", "modifier": {
@@ -386,25 +439,34 @@ def lower_cast_cost(context, ability):
             or ability.destination is not None):
         raise PackError("Cast-cost reduction must have its exact static source scope")
     descriptor = ability.handlers[0]
-    raw = descriptor.get("modifier") or {}
-    if (type(raw.get("mana_adjustment")) is not dict or set(raw["mana_adjustment"]) != {"GENERIC"}):
-        raise PackError("Only fixed generic reductions are admitted")
-    generic = raw["mana_adjustment"]["GENERIC"]
-    power = raw.get("minimum_spell_power")
-    expected = {
-        "affected_controller": "source_controller", "cast_origin_zones": [], "excluded_cast_origin_zones": [],
-        "mana_adjustment": {"GENERIC": generic}, "maximum_mana_value": None, "minimum_mana_value": None,
-        "minimum_spell_power": power, "multiplier": None, "ordinal": "any",
-        "predicates_any": [ObjectQuerySpec(types_all=("creature",)).to_dict()],
-        "schema_version": 4, "turn_relation": "any",
-    }
-    if (type(generic) is not int or not -65535 <= generic < 0
-            or type(power) is not int or not 0 <= power < 2**31
-            or descriptor != {"event": "cast.cost.modify", "handler_id": REDUCTION, "schema_version": 3, "modifier": expected}
-            or not {"casting.cost.modifier.fixed_query", "casting.cost.modifier.minimum_spell_power"}
-            <= set(ability.capability_dependencies)):
-        raise PackError("Unsupported fixed power-based cast reduction operands")
-    return {"kind": "cast_cost", "modifier": {
-        "predicate": lower_object_predicate(expected["predicates_any"][0], zones=["stack"], power={"at_least": power}),
-        "generic_reduction": -generic,
-    }}
+    if (type(descriptor.get("schema_version")) is not int or descriptor["schema_version"] != 3
+            or "casting.cost.modifier.fixed_query" not in ability.capability_dependencies):
+        raise PackError("unsupported cast reduction handler or capability")
+    try:
+        typed = FixedSpellCostReductionHandler().validate(descriptor)
+    except (TypeError, ValueError) as error:
+        raise PackError("invalid typed fixed spell price modifier") from error
+    if (typed.to_dict() != descriptor["modifier"] or typed.affected_controller.value != "source_controller"
+            or typed.ordinal.value != "any" or typed.turn_relation.value != "any"
+            or typed.cast_origin_zones or typed.excluded_cast_origin_zones or typed.multiplier is not None
+            or typed.minimum_mana_value is not None or typed.maximum_mana_value is not None
+            or typed.spell_qualification is not None or typed.requires_x_cost
+            or len(typed.predicates_any) != 1 or len(typed.mana_adjustment) != 1):
+        raise PackError("fixed spell reduction has unrepresented ordinal, origin, union or price terms")
+    (symbol, adjustment), = typed.mana_adjustment
+    if symbol != "GENERIC" or not -65535 <= adjustment < 0:
+        raise PackError("only fixed generic spell discounts are admitted")
+    (query,) = typed.predicates_any
+    power = typed.minimum_spell_power
+    if typed.schema_version == 4:
+        if (type(power) is not int or not 0 <= power < 2**31
+                or query != ObjectQuerySpec(types_all=("creature",))
+                or "casting.cost.modifier.minimum_spell_power" not in ability.capability_dependencies):
+            raise PackError("unsupported fixed power-based cast reduction operands")
+    elif typed.schema_version != 2 or context.schema_version < 5 or power is not None:
+        raise PackError("unsupported fixed cast reduction modifier version")
+    predicate = lower_object_predicate(
+        query.to_dict(), zones=["stack"], power=None if power is None else {"at_least": power},
+        schema_version=context.schema_version,
+    )
+    return {"kind": "cast_cost", "modifier": {"predicate": predicate, "generic_reduction": -adjustment}}

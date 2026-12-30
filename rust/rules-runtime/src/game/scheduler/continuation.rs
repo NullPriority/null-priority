@@ -1,4 +1,4 @@
-use super::choices::decision_for;
+use super::choices::{cleanup_discard_count, decision_for};
 use super::turn::directed_from;
 use super::types::AfterChecks;
 use super::{
@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), Error> {
     combat::validate_checkpoint(catalog, state)?;
     super::policies::validate_restored(state)?;
+    super::turn::validate_restored_agenda(catalog, state)?;
     events::validate_waiting_trigger_receipts(state, catalog)?;
     let scheduler = &state.scheduler;
     let turn = turn(state);
@@ -36,6 +37,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             ));
         }
         validate_stack_entry(catalog, state, entry)?;
+        effects::validate_previous_result(state, catalog, entry)?;
         placement::validate_public_announcement(state, entry)?;
     }
     if state.result().is_some() {
@@ -53,7 +55,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
     }
     validate_pending_header(state, pending)?;
     if stack(state).iter().any(|entry| entry.targets_checked)
-        && (!matches!(pending.kind, PendingKind::Effect(_))
+        && (!matches!(pending.kind, PendingKind::Effect(_) | PendingKind::Entry(_))
             || stack(state)
                 .iter()
                 .rev()
@@ -101,6 +103,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             }
             effects::validate_continuation(state, catalog, entry, continuation)?;
         }
+        PendingKind::Entry(frame) => frame.validate(catalog, state, pending.actor)?,
         PendingKind::CommanderZone { request, resume } => {
             validate_check_resume(state, resume)?;
             let card = state.object(request.object)?;
@@ -153,11 +156,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             placement::validate_target_request(catalog, state, pending.actor, trigger, remaining)?;
         }
         PendingKind::CleanupDiscard { count } => {
-            let player = state.player(pending.actor)?;
-            let expected = state
-                .objects_in(pending.actor, Zone::Hand)
-                .len()
-                .saturating_sub(player.max_hand_size);
+            let expected = cleanup_discard_count(catalog, state, pending.actor)?;
             if turn.step != Step::Cleanup
                 || turn.active != pending.actor
                 || *count == 0
@@ -260,7 +259,15 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                     )
                 })?;
             let matches = match object.kind {
-                StackKind::Spell => matches!(ability.kind, AbilityKind::Spell),
+                StackKind::Spell => {
+                    use crate::game::artifacts::cast_permissions::CastMethod;
+                    let overload = entry
+                        .paid_cost
+                        .as_ref()
+                        .is_some_and(|paid| paid.declaration.cast_method == CastMethod::Overload);
+                    matches!(ability.kind, AbilityKind::Spell) && !overload
+                        || matches!(ability.kind, AbilityKind::OverloadedSpell { .. }) && overload
+                }
                 StackKind::TriggeredAbility => {
                     matches!(ability.kind, AbilityKind::Triggered { .. })
                 }
@@ -273,7 +280,7 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                 return Err(invalid_state("Stack operation does not match its artifact"));
             }
             placement::validate_stack_receipt(catalog, state, entry, ability)?;
-            validate_paid_action(state, entry, ability, body.instructions)?;
+            validate_paid_action(catalog, state, entry, ability, body.instructions)?;
             body.instructions.len()
         }
         None => return Err(invalid_state("Stack object has no executable ability")),
@@ -285,13 +292,17 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
 }
 
 fn validate_paid_action(
+    catalog: &Catalog,
     state: &State,
     entry: &StackEntry,
     ability: &crate::game::artifacts::AbilityDefinition,
     instructions: &[crate::game::artifacts::Operation],
 ) -> Result<(), Error> {
-    use crate::game::artifacts::{ActivationAccess, Operation, cost::ObjectCost};
-    use crate::game::events::{EventKind, PaidDepartureKind};
+    use crate::game::artifacts::{
+        ActivationAccess, Operation,
+        cost::{CostSlotId, ObjectCost},
+    };
+    use crate::game::events::{EventKind, PaidCounterRemoval, PaidDepartureKind};
 
     let announcement = entry
         .action_announcement
@@ -316,7 +327,15 @@ fn validate_paid_action(
     };
     let cycling = source_cost == Some((Zone::Hand, PaidDepartureKind::Discard));
     let Some(paid) = &entry.paid_cost else {
-        if activated_damage || cycling || ability.costs.is_some() {
+        if activated_damage
+            || cycling
+            || ability.costs.is_some()
+            || catalog.schema_version() >= 5
+                && matches!(
+                    entry.object.kind,
+                    StackKind::Spell | StackKind::ActivatedAbility
+                )
+        {
             return Err(invalid_state(
                 "Stack action requires its exact paid-cost receipt",
             ));
@@ -334,10 +353,26 @@ fn validate_paid_action(
     } else {
         paid.announced_source == source
     };
-    let spent = match announcement.map(|row| &row.kind) {
-        Some(EventKind::SpellCast { spent, .. } | EventKind::AbilityActivated { spent, .. }) => {
+    let action = announcement
+        .ok_or_else(|| invalid_state("Paid action is missing its committed announcement"))?;
+    let spent = match &action.kind {
+        EventKind::SpellCast {
+            spent,
+            origin,
+            kicker_paid,
+            ..
+        } => {
+            if catalog.schema_version() >= 5 && *kicker_paid != paid.declaration.kicker_paid {
+                return Err(invalid_state(
+                    "Cast announcement differs from its paid Kicker declaration",
+                ));
+            }
+            crate::game::actions::validate_cast_method_receipt(
+                state, catalog, entry, ability, *origin,
+            )?;
             spent
         }
+        EventKind::AbilityActivated { spent, .. } => spent,
         _ => {
             return Err(invalid_state(
                 "Paid action is missing its announced mana receipt",
@@ -350,12 +385,48 @@ fn validate_paid_action(
         || paid.mana_spent != *spent
         || activated_damage && paid.source_damage.is_none()
         || cycling && paid.source_payment.is_none()
+        || catalog.schema_version() >= 5 && source_cost.is_some() && paid.source_payment.is_none()
     {
         return Err(invalid_state(
             "Stack payment differs from its announce binding",
         ));
     }
+    let counter_cost = match &ability.kind {
+        AbilityKind::Activated { activation } => activation.requirements.source_counter,
+        _ => None,
+    };
+    match (counter_cost, paid.counter) {
+        (None, None) => {}
+        (Some(cost), Some(receipt))
+            if (receipt.object, receipt.counter, receipt.amount)
+                == (paid.announced_source, cost.counter, cost.amount)
+                && receipt.removal < action.id =>
+        {
+            events::validate_paid_counter_removal(
+                state,
+                receipt.removal,
+                &PaidCounterRemoval {
+                    payer: paid.payer,
+                    ability: paid.ability.clone(),
+                    slot: CostSlotId::SOURCE,
+                    subject: receipt.object,
+                    counter: receipt.counter,
+                    amount: receipt.amount,
+                },
+            )?;
+        }
+        _ => {
+            return Err(invalid_state(
+                "Stack counter payment differs from its authored price",
+            ));
+        }
+    }
     for choice in &paid.objects {
+        if catalog.schema_version() >= 5 && choice.departure_event >= action.id {
+            return Err(invalid_state(
+                "Paid object departure must precede announcement",
+            ));
+        }
         let kind = match ability
             .costs
             .as_ref()
@@ -369,7 +440,7 @@ fn validate_paid_action(
                 ));
             }
         };
-        events::paid_departure(
+        let receipt = events::paid_departure(
             state,
             choice.object,
             choice.departure_event,
@@ -378,8 +449,23 @@ fn validate_paid_action(
             choice.slot,
             kind,
         )?;
+        if choice.object == paid.announced_source
+            && (receipt.before.definition != entry.object.program.card
+                || paid
+                    .source_damage
+                    .is_some_and(|damage| receipt.damage_source() != Some(damage)))
+        {
+            return Err(invalid_state(
+                "Paid selection changed its original source facts",
+            ));
+        }
     }
     if let Some(payment) = paid.source_payment {
+        if catalog.schema_version() >= 5 && payment.departure_event >= action.id {
+            return Err(invalid_state(
+                "Paid source departure must precede announcement",
+            ));
+        }
         let (origin, kind) = source_cost.ok_or_else(|| {
             invalid_state("Paid departure does not match an authored source cost")
         })?;

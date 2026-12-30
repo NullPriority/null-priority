@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from base64 import b64decode, b64encode
-from collections.abc import Callable
+from collections import OrderedDict
+from collections.abc import Callable, Iterator
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 import json
@@ -18,6 +20,7 @@ from uuid import uuid4
 
 from quorune.carddb import CardDatabase
 from quorune.deck import CommanderDeckInventory, DeckDefinition
+from quorune.native_rules import native as projection_runtime
 from quorune.persistence import DirectoryGamePersistence, GAME_ID_RE, GameWriterBusy
 from quorune.priority_hold_sync import PriorityPolicyConflict
 from quorune.protocol import PROTOCOL_VERSION, view_hash
@@ -26,9 +29,11 @@ from quorune.service import CommandEnvelope, CommandReceipt
 
 from .codex_seat_config import LOCAL_AI_MODEL
 from .local_ai import _local_assignments
+from .native_catalog_archive import CatalogIdentity, CatalogPin, NativeCatalogArchive
 from .native_game_control import MatchNotifications, NativePilotSchedule, PilotProgress
 from .native_game_history import (NativeBoundary, NativeCheckpointPrefix, atomic_bytes, paired_checkpoint,
                                   policy_wire_revision, read_prefix, rewind_rows, scheduler_policy_revision)
+from .native_rewind_tape import AcceptedStep, NativeRewindTape, TapeHead
 from .practice import lesson_for_room
 from .room_rules import BROWSER_REVIEW_PROFILE
 from .spectator_delay import room_delay_seconds
@@ -41,25 +46,30 @@ _SAVE_VERSION = 1
 _PILOT_VERSION = "bounded-tactics-v2"
 _CURRENT_PILOT_VERSION = "bounded-tactics-v3"
 _CONTINUATION_PILOT_VERSION = "bounded-context-v4"
-_REWIND_PREFIX_LIMIT = 64
+_PRIVATE_CHOICE_PILOT_VERSION = "bounded-continuations-v5"
+_ARCHIVED_CATALOG_CACHE = 8
+_CHECKPOINT_INTERVAL = 12
 
 
 class _Match(Protocol):
     def observe(self, seat: int | None = None, include_events: bool = False) -> bytes: ...
+    def _observe_transport(self, seat: int | None, cursor: object | None, timeline: str | None) -> tuple[bytes, object]: ...
     def activity(self, seat: int | None, after: int, limit: int, newest: bool, before: int | None) -> bytes: ...
-    def submit(self, seat: int, data: bytes) -> bytes: ...
+    def _submit_recorded(self, seat: int, data: bytes) -> tuple[bytes, bytes | None]: ...
     def quote_payment(self, seat: int, data: bytes) -> bytes: ...
     def _snapshot_record(self, include_pilots: bool) -> tuple[bytes, bytes | None, bytes]: ...
     def _fork_timeline(self, epoch: int) -> None: ...
     def _configure_pilot(self, seat: int, seed: int, version: str, config_epoch: int) -> None: ...
-    def _pilot_step(self) -> bytes: ...
-    def _priority_holds(self, seat: int, seats: list[str], settings: bytes | None, legacy_nonce: str) -> bytes: ...
+    def _pilot_step_recorded(self) -> tuple[bytes, bytes | None]: ...
+    def _priority_holds_recorded(self, seat: int, seats: list[str], settings: bytes | None, legacy_nonce: str) -> tuple[bytes, bytes | None]: ...
+    def _replay_recorded(self, input: bytes) -> None: ...
 
 
 class _Catalog(Protocol):
     def fingerprint(self) -> str: ...
     def profile(self) -> str: ...
     def schema_version(self) -> int: ...
+    def _archive_identity(self) -> bytes: ...
     def supports_priority_controls(self) -> bool: ...
     def card_snapshot(self) -> tuple[str, str]: ...
     def create(self, setup: bytes) -> _Match: ...
@@ -70,12 +80,25 @@ class _Catalog(Protocol):
 
 
 @dataclass(slots=True)
+class _MotionCursor:
+    guest_id: str
+    seat: str | None
+    timeline: str | None
+    principal: str
+    revision: int
+    state: dict[str, Any]
+    view_hash: str
+    boundary: object
+
+
+@dataclass(slots=True)
 class _OwnedMatch:
     match: _Match
     lease: BinaryIO
     seats: tuple[str, ...]
     revision: int
     status: str
+    catalog_pin: CatalogPin
     receipts: dict[str, tuple[str, CommandReceipt]] = field(default_factory=dict)
     pause_reason: str | None = None
     pause_kind: str = "administrative_stop"
@@ -85,9 +108,22 @@ class _OwnedMatch:
     timeline: str | None = None
     history: tuple[NativeBoundary, ...] = ()
     saved_revision: int | None = None
+    saved_boundary: dict[str, Any] | None = None
+    tape_head: TapeHead | None = None
+    tape_origin: str | None = None
+    history_parent: dict[str, Any] | None = None
     last_persistence_seconds: float | None = None
     grant: tuple[str, str, str, int, str] | None = field(default=None, repr=False)
     cursors: dict[str, int] = field(default_factory=dict)
+    motion_cursors: dict[str, _MotionCursor] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class _HistorySource:
+    directory: Path
+    record: dict[str, Any]
+    through: int | None
+    steps: tuple[tuple[TapeHead, AcceptedStep], ...]
 
 
 def _encode(value: Any) -> bytes:
@@ -113,6 +149,9 @@ class NativeGames:
         self._hub = hub
         self._pilots = NativePilotSchedule(hub, self._advance_local_ai)
         self._catalog: _Catalog | None = None
+        self._catalog_bytes: bytes | None = None
+        self._catalog_archive = NativeCatalogArchive(records.root)
+        self._archived_catalogs: OrderedDict[str, tuple[_Catalog, CatalogPin]] = OrderedDict()
         self._catalog_lock = Lock()
         self._locks: dict[str, asyncio.Lock] = {}
         self._owners: dict[str, _OwnedMatch] = {}
@@ -134,10 +173,62 @@ class NativeGames:
             if self._catalog is None:
                 if self._pack is None:
                     raise GameActorUnavailable("The native match requires its pinned game pack")
-                from _quorune_rules_native import NativeGameCatalog
-
-                self._catalog = NativeGameCatalog(self._pack.read_bytes())
+                raw = self._pack.read_bytes()
+                self._catalog, _ = self._verify_pack(raw)
+                self._catalog_bytes = raw
             return self._catalog
+
+    @staticmethod
+    def _verify_pack(raw: bytes) -> tuple[_Catalog, CatalogIdentity]:
+        from _quorune_rules_native import NativeGameCatalog
+
+        catalog = NativeGameCatalog(raw)
+        if not hasattr(catalog, "_archive_identity"):
+            raise GameActorUnavailable("The native extension needs its matching archive adapter")
+        return catalog, CatalogIdentity(**json.loads(catalog._archive_identity()))
+
+    def _retain_current_catalog(self, catalog: _Catalog) -> CatalogPin:
+        with self._catalog_lock:
+            if catalog is not self._catalog or self._catalog_bytes is None:
+                raise GameActorUnavailable("The selected native catalog changed")
+            identity = CatalogIdentity(**json.loads(catalog._archive_identity()))
+            try:
+                pin = self._catalog_archive.retain(self._catalog_bytes, identity)
+            except ValueError as exc:
+                raise GameActorUnavailable("The verified native catalog could not be archived") from exc
+            self._remember_catalog(catalog, pin)
+            return pin
+
+    def _remember_catalog(self, catalog: _Catalog, pin: CatalogPin) -> None:
+        fingerprint = pin.identity.fingerprint
+        self._archived_catalogs[fingerprint] = (catalog, pin)
+        self._archived_catalogs.move_to_end(fingerprint)
+        if len(self._archived_catalogs) > _ARCHIVED_CATALOG_CACHE:
+            self._archived_catalogs.popitem(last=False)
+
+    def _load_saved_catalog(self, data: dict[str, Any]) -> tuple[_Catalog, CatalogPin]:
+        if self._pack is None or not self._pack.is_file():
+            raise GameActorUnavailable("The native match requires its pinned game pack")
+        fingerprint = data["catalog"]
+        raw_pin = data.get("catalog_pin")
+        expected = CatalogPin.from_saved(raw_pin) if raw_pin is not None else None
+        with self._catalog_lock:
+            try:
+                catalog, pin = self._catalog_archive.open(
+                    fingerprint, expected, self._verify_pack, cached=self._archived_catalogs.get(fingerprint),
+                )
+            except FileNotFoundError:
+                catalog = None
+            else:
+                self._require_review_profile(catalog)
+                self._remember_catalog(catalog, pin)
+                return catalog, pin
+        # Old saves predate archival pins. Only the original exact selected catalog can seed an absent archive.
+        selected = self._load_catalog()
+        self._require_review_profile(selected)
+        if expected is not None or selected.fingerprint() != fingerprint:
+            raise GameActorUnavailable("The match requires its original approved native catalog")
+        return selected, self._retain_current_catalog(selected)
 
     @staticmethod
     def _require_review_profile(catalog: _Catalog) -> None:
@@ -194,8 +285,8 @@ class NativeGames:
         return {"label": label, "library": library, "commanders": [commander.oracle_id]}
 
     def _check_compatible_room(self, room_id: str, spec: RoomStartSpec) -> dict[str, tuple[int, str]]:
-        if spec.codex_seats or spec.campaign_id or len(spec.decks) not in {2, 4}:
-            raise StoreConflict("The native profile requires an ordinary duel or four-player room")
+        if spec.codex_seats or spec.campaign_id or len(spec.decks) not in {2, 3, 4}:
+            raise StoreConflict("The native profile requires an ordinary room with two to four players")
         local_ai = _local_assignments(self._store, room_id=room_id)
         with self._store._connection() as connection:
             if room_delay_seconds(connection, room_id) is not None:
@@ -251,16 +342,18 @@ class NativeGames:
             match = catalog.create(_encode(setup))
         except RuntimeError as exc:
             raise StoreConflict("The native rules profile cannot start one or more of the submitted decks.") from exc
+        pin = self._retain_current_catalog(catalog)
         directory = self._directory(game_id)
         with self._records.acquire_writer(game_id) as lease:
             capture = self._capture(match)
             lifecycle = capture["lifecycle"]
             revision = int(lifecycle["state_revision"])
             schema = catalog.schema_version()
-            preset = (_CONTINUATION_PILOT_VERSION if schema >= 4 else
+            preset = (_PRIVATE_CHOICE_PILOT_VERSION if schema >= 5 else
+                      _CONTINUATION_PILOT_VERSION if schema >= 4 else
                       _CURRENT_PILOT_VERSION if priority_controls or schema >= 3 else _PILOT_VERSION)
             owner = _OwnedMatch(
-                match, lease, seats, revision, "active", local_ai=tuple(local_ai),
+                match, lease, seats, revision, "active", pin, local_ai=tuple(local_ai),
                 pilot_version=preset,
             )
             self._configure_pilots(game_id, owner, local_ai)
@@ -268,7 +361,7 @@ class NativeGames:
             def save_start() -> None:
                 if self._check_compatible_room(room_id, spec) != local_ai:
                     raise StoreConflict("The Local AI assignments changed while starting")
-                self._write(game_id, owner, catalog.fingerprint())
+                self._write(game_id, owner)
 
             self._store.commit_started_game(
                 room_id, game_id, str(directory), revision, expected_roster=spec.roster,
@@ -301,12 +394,16 @@ class NativeGames:
         except (ImportError, OSError, RuntimeError, sqlite3.DatabaseError) as exc:
             raise GameActorUnavailable("The native match could not be created") from exc
 
-    def _write(self, game_id: str, owner: _OwnedMatch, fingerprint: str) -> None:
+    def _write(self, game_id: str, owner: _OwnedMatch, issued: bytes | None = None,
+               client_receipt: tuple[str, str, dict[str, Any]] | None = None) -> None:
+        fingerprint = owner.catalog_pin.identity.fingerprint
         directory = self._directory(game_id)
         directory.mkdir(parents=True, exist_ok=True)
         if directory.resolve() != directory:
             raise GameActorUnavailable("The native save path changed")
         save = directory / _SAVE_NAME
+        if save.resolve() != save:
+            raise GameActorUnavailable("The native save path changed")
         include_pilots = bool(owner.local_ai and not owner.pilot_recovery_required)
         snapshot, companion, descriptor = owner.match._snapshot_record(include_pilots)
         if include_pilots and companion is None:
@@ -314,40 +411,53 @@ class NativeGames:
         boundary = json.loads(descriptor)
         if boundary["revision"] != owner.revision:
             raise GameActorUnavailable("The native checkpoint boundary changed")
-        history = owner.history
-        prefix = NativeCheckpointPrefix(directory)
-        if (len(owner.seats) - len(owner.local_ai) >= 2 and owner.saved_revision is not None
-                and owner.saved_revision < owner.revision and not owner.pilot_recovery_required):
-            previous = json.loads(save.read_bytes())
-            point = previous.get("boundary")
-            if (previous["revision"] != owner.saved_revision or previous.get("timeline") != owner.timeline
-                    or previous["game_id"] != game_id or previous["catalog"] != fingerprint):
-                raise GameActorUnavailable("The native rewind prefix changed")
-            if point and point.get("decision_id") is not None:
-                previous.pop("history", None)
-                digest = prefix.stage(_encode(previous))
-                turn_start = history[-1].turn != point["turn"] if history else owner.saved_revision == 0
-                row = NativeBoundary(owner.saved_revision, owner.saved_revision, point["turn"], point["active_seat"],
-                                     point["phase"], point["step"], point["decision"], point["seat"], digest, owner.timeline, turn_start)
-                history = (*history, row)[-_REWIND_PREFIX_LIMIT:]
+        tape = NativeRewindTape(directory, owner.timeline)
+        head = owner.tape_head
+        tape_origin = owner.tape_origin
+        root_checkpoint = head is None and not owner.pilot_recovery_required
+        if root_checkpoint:
+            head = TapeHead()
+            if owner.saved_revision is not None:
+                previous = json.loads(save.read_bytes())
+                if (previous["revision"] != owner.saved_revision or previous.get("timeline") != owner.timeline
+                        or previous["game_id"] != game_id or previous["catalog"] != fingerprint or owner.saved_boundary is None):
+                    raise GameActorUnavailable("The native rewind prefix changed")
+                previous.update(boundary=owner.saved_boundary, tape_head=asdict(head), catalog_pin=asdict(owner.catalog_pin))
+                anchor = _encode(previous)
+                atomic_bytes(tape.checkpoint_path(head), anchor)
+                tape_origin = sha256(anchor).hexdigest()
+        if issued is not None and head is not None and not owner.pilot_recovery_required:
+            if owner.saved_boundary is None:
+                raise GameActorUnavailable("The native rewind command has no committed predecessor")
+            step = AcceptedStep(owner.saved_boundary, owner.revision, sha256(snapshot).hexdigest(),
+                                sha256(companion).hexdigest() if companion is not None else None, issued, client_receipt)
+            head = tape.stage(head, step.encode())
         record = {
             "version": _SAVE_VERSION, "game_id": game_id, "catalog": fingerprint, "seats": owner.seats,
+            "catalog_pin": asdict(owner.catalog_pin),
             "revision": owner.revision, "status": owner.status, "pause_reason": owner.pause_reason,
             "pause_kind": owner.pause_kind, "local_ai": owner.local_ai, "pilot_version": owner.pilot_version,
             "snapshot": b64encode(snapshot).decode("ascii"),
             **({"policy_checkpoint": b64encode(companion).decode("ascii")} if companion is not None else {}),
             "receipts": {key: [digest, receipt.to_dict()] for key, (digest, receipt) in owner.receipts.items()},
-            "timeline": owner.timeline, "boundary": boundary, "history": [asdict(row) for row in history],
+            "timeline": owner.timeline, "boundary": boundary, "history": [asdict(row) for row in owner.history],
+            **({"tape_head": asdict(head)} if head is not None else {}),
+            **({"history_parent": owner.history_parent} if owner.history_parent is not None else {}),
         }
-        atomic_bytes(save, _encode(record))
-        if history != owner.history:
-            owner.history = history
-            try:
-                prefix.prune(history)
-            except OSError:
-                # History retention can be retried after the authoritative save commits.
-                pass
+        if head is not None and root_checkpoint and owner.saved_revision is None:
+            anchor = _encode(record)
+            atomic_bytes(tape.checkpoint_path(head), anchor)
+            tape_origin = sha256(anchor).hexdigest()
+        if tape_origin is not None:
+            record["tape_origin"] = tape_origin
+        raw = _encode(record)
+        if head is not None and issued is not None and head != owner.tape_head and head.rows % _CHECKPOINT_INTERVAL == 0:
+            atomic_bytes(tape.checkpoint_path(head), raw)
+        atomic_bytes(save, raw)
         owner.saved_revision = owner.revision
+        owner.saved_boundary = boundary
+        owner.tape_head = head
+        owner.tape_origin = tape_origin
 
     @staticmethod
     def _capture(match: _Match, seat: int | None = None) -> dict[str, Any]:
@@ -382,12 +492,11 @@ class NativeGames:
             raise GameActorUnavailable("The match does not bind this native save")
         lease = self._records.acquire_writer(game_id)
         try:
-            catalog = self._load_catalog()
-            self._require_review_profile(catalog)
             save = directory / _SAVE_NAME
             if save.resolve() != save:
                 raise GameActorUnavailable("The native save path changed")
             data = json.loads(save.read_bytes())
+            catalog, pin = self._load_saved_catalog(data)
             match, pilot_recovery = self._match_from_checkpoint(game_id, catalog, data)
             seats = tuple(data["seats"])
             local_ai = tuple(data.get("local_ai", ()))
@@ -405,10 +514,14 @@ class NativeGames:
             receipts = {key: (digest, CommandReceipt.from_dict(receipt))
                         for key, (digest, receipt) in data["receipts"].items()}
             owner = _OwnedMatch(
-                match, lease, seats, revision, status, receipts, data["pause_reason"],
+                match, lease, seats, revision, status, pin, receipts, data["pause_reason"],
                 pause_kind=data.get("pause_kind", "administrative_stop"), local_ai=local_ai,
                 pilot_version=preset, pilot_recovery_required=pilot_recovery,
                 timeline=data.get("timeline"), history=read_prefix(data.get("history", [])), saved_revision=revision,
+                saved_boundary=data.get("boundary") or json.loads(match._snapshot_record(False)[2]),
+                tape_head=TapeHead(**data["tape_head"]) if "tape_head" in data else None,
+                tape_origin=data.get("tape_origin"),
+                history_parent=data.get("history_parent"),
             )
             self._sync_index(game_id, owner)
             if (row["state_revision"], row["status"]) != (owner.revision, owner.status):
@@ -426,10 +539,11 @@ class NativeGames:
         if (owner := self._owners.pop(game_id, None)) is not None:
             owner.lease.close()
 
-    def _commit(self, game_id: str, owner: _OwnedMatch) -> None:
+    def _commit(self, game_id: str, owner: _OwnedMatch, issued: bytes | None = None,
+                client_receipt: tuple[str, str, dict[str, Any]] | None = None) -> None:
         started = perf_counter()
         try:
-            self._write(game_id, owner, self._load_catalog().fingerprint())
+            self._write(game_id, owner, issued, client_receipt)
             self._sync_index(game_id, owner)
             owner.last_persistence_seconds = round(perf_counter() - started, 6)
             self._changed.add(game_id)
@@ -465,7 +579,8 @@ class NativeGames:
             "decisions": owner.revision,
             "events": capture["state"]["event"],
             "native_pilot_recovery_required": owner.pilot_recovery_required,
-            "native_rewind_ready": bool(owner.history) and not owner.pilot_recovery_required,
+            "native_rewind_ready": (len(owner.seats) - len(owner.local_ai) >= 2 and not owner.pilot_recovery_required
+                                    and bool(owner.history or owner.revision and owner.tape_head and owner.tape_head.rows)),
             "timeline_id": owner.timeline,
             "persistence": {
                 "pending": False,
@@ -479,11 +594,19 @@ class NativeGames:
         }
 
     def _observe(
-        self, game_id: str, token: str, guest_id: str, seat: str | None, cursor_key: str,
+        self, game_id: str, token: str, guest_id: str, seat: str | None, cursor_key: str, full: bool, live: bool,
     ) -> dict[str, Any]:
         self._membership(game_id, token, guest_id, seat)
         owner = self._owners.get(game_id) or self._open(game_id)
-        capture = json.loads(owner.match.observe(self._seat(owner, seat), True))
+        seat_id = self._seat(owner, seat)
+        prior = owner.motion_cursors.get(cursor_key) if live and not full else None
+        if prior is not None and (prior.guest_id, prior.seat, prior.timeline) != (guest_id, seat, owner.timeline):
+            prior = None
+        if live:
+            raw, boundary = owner.match._observe_transport(seat_id, prior.boundary if prior else None, owner.timeline)
+        else:
+            raw, boundary = owner.match.observe(seat_id, True), None
+        capture = json.loads(raw)
         decision = capture["decision"] if owner.status == "active" else None
         if decision is not None and seat is not None:
             key = (seat, guest_id, decision["id"], owner.revision)
@@ -493,19 +616,35 @@ class NativeGames:
         packet_no = owner.cursors.get(cursor_key, 0) + 1
         owner.cursors[cursor_key] = packet_no
         state = capture["state"]
+        principal = capture["principal"]
+        digest = view_hash(state)
+        packet = None
+        if (prior is not None and prior.principal == principal and owner.status in {"active", "complete"}
+                and capture.get("motion_from") == prior.revision):
+            delta = projection_runtime.begin_projection_packet(
+                PROTOCOL_VERSION, principal, False, False, prior.view_hash, digest, state, prior.state,
+                decision, None, deepcopy, True,
+            )
+            if delta is not None:
+                packet, _ = delta
+                packet.update(pkt=packet_no, events=capture["events"])
+        if packet is None:
+            packet = {
+                "v": PROTOCOL_VERSION, "mode": "full", "pkt": packet_no, "principal": principal,
+                "view_revision": owner.revision, "base": None, "view": digest, "state": state,
+                "decision": decision, "events": capture.get("snapshot_events", capture["events"]),
+            }
+        if live and boundary is not None:
+            owner.motion_cursors[cursor_key] = _MotionCursor(guest_id, seat, owner.timeline, principal, owner.revision, state, digest, boundary)
         return {
-            "packet": {
-                "v": PROTOCOL_VERSION, "mode": "full", "pkt": packet_no, "principal": capture["principal"],
-                "view_revision": owner.revision, "base": None, "view": view_hash(state), "state": state,
-                "decision": decision, "events": capture["events"],
-            },
+            "packet": packet,
             "lifecycle": self._lifecycle(owner, capture),
         }
 
     async def observe(
-        self, game_id: str, token: str, guest_id: str, seat: str | None, cursor_key: str, *, full: bool,
+        self, game_id: str, token: str, guest_id: str, seat: str | None, cursor_key: str, *, full: bool, live: bool = False,
     ) -> dict[str, Any]:
-        return await self._run(game_id, self._observe, game_id, token, guest_id, seat, cursor_key)
+        return await self._run(game_id, self._observe, game_id, token, guest_id, seat, cursor_key, full, live)
 
     def _activity(
         self, game_id: str, token: str, guest_id: str, seat: str | None,
@@ -530,8 +669,130 @@ class NativeGames:
     async def rewind_targets(self, game_id: str, *, offset: int = 0, command: int | None = None) -> list[dict[str, Any]]:
         def targets() -> list[dict[str, Any]]:
             owner = self._owners.get(game_id) or self._open(game_id)
-            return rewind_rows(owner.history, offset, command=command)
+            if owner.pilot_recovery_required:
+                return []
+            path = self._directory(game_id)
+            data = json.loads((path / _SAVE_NAME).read_bytes())
+            candidates = self._rewind_candidates(game_id, path, data)
+            return rewind_rows(tuple(row for _, row, _ in candidates), offset, command=command)
         return await self._run(game_id, targets)
+
+    @staticmethod
+    def _checkpoint_hashes(snapshot: bytes, companion: bytes | None) -> tuple[str, str | None]:
+        return sha256(snapshot).hexdigest(), sha256(companion).hexdigest() if companion is not None else None
+
+    def _history_sources(self, game_id: str, directory: Path, record: dict[str, Any]) -> Iterator[_HistorySource]:
+        catalog = record["catalog"]
+        through = None
+        visited: set[str] = set()
+        while True:
+            if record["game_id"] != game_id or record["catalog"] != catalog:
+                raise ValueError("The native rewind archive belongs to a different match")
+            head = TapeHead(**record["tape_head"]) if "tape_head" in record else TapeHead()
+            tape = NativeRewindTape(directory, record.get("timeline"))
+            position = TapeHead()
+            steps: list[tuple[TapeHead, AcceptedStep]] = []
+            for entry in tape.committed(head):
+                step = AcceptedStep.decode(entry.receipt)
+                if steps and steps[-1][1].revision != step.boundary["revision"]:
+                    raise ValueError("The native rewind tape does not reach its next boundary")
+                steps.append((position, step))
+                position = TapeHead(entry.ordinal + 1, entry.end, entry.offset, entry.digest)
+            if steps:
+                last = steps[-1][1]
+                companion = b64decode(record["policy_checkpoint"], validate=True) if "policy_checkpoint" in record else None
+                hashes = self._checkpoint_hashes(b64decode(record["snapshot"], validate=True), companion)
+                if last.revision != record["revision"] or hashes != (last.snapshot, last.companion):
+                    raise ValueError("The native rewind tape does not verify the current saved boundary")
+            yield _HistorySource(directory, record, through, tuple(steps))
+            parent = record.get("history_parent")
+            if parent is None:
+                return
+            proposal, cutoff = parent["archive"], parent["before_revision"]
+            if (not isinstance(proposal, str) or len(proposal) != 32
+                    or any(ch not in "0123456789abcdef" for ch in proposal) or proposal in visited
+                    or type(cutoff) is not int or cutoff < 0 or cutoff > record["revision"]):
+                raise ValueError("Invalid native rewind ancestry")
+            visited.add(proposal)
+            through = cutoff if through is None else min(through, cutoff)
+            directory = self._root / ".rewinds" / game_id / proposal / "original"
+            if directory.resolve() != directory:
+                raise ValueError("The native rewind ancestor location changed")
+            prior = (directory / _SAVE_NAME).read_bytes()
+            if sha256(prior).hexdigest() != parent.get("record_sha256"):
+                raise ValueError("The native rewind ancestor bytes changed")
+            record = json.loads(prior)
+
+    def _rewind_candidates(self, game_id: str, directory: Path, record: dict[str, Any]) -> list[tuple[_HistorySource, NativeBoundary, TapeHead | None]]:
+        candidates: dict[int, tuple[_HistorySource, NativeBoundary, TapeHead | None]] = {}
+        for source in self._history_sources(game_id, directory, record):
+            old = read_prefix(source.record.get("history", []))
+            for row in old:
+                if source.through is None or row.revision < source.through:
+                    candidates.setdefault(row.revision, (source, row, None))
+            previous_turn = old[-1].turn if old else None
+            for position, step in source.steps:
+                point = step.boundary
+                if not step.advances or point.get("decision_id") is None:
+                    continue
+                revision = point["revision"]
+                if source.through is not None and revision >= source.through:
+                    continue
+                turn_start = previous_turn != point["turn"] if previous_turn is not None else revision == 0
+                previous_turn = point["turn"]
+                row = NativeBoundary(revision, revision, point["turn"], point["active_seat"], point["phase"], point["step"],
+                                     point["decision"], point["seat"], position.tail_digest, source.record.get("timeline"), turn_start)
+                candidates.setdefault(revision, (source, row, position))
+        return [candidates[key] for key in sorted(candidates)]
+
+    def _replay_to_boundary(self, game_id: str, catalog: _Catalog, source: _HistorySource, position: TapeHead) -> dict[str, Any]:
+        tape = NativeRewindTape(source.directory, source.record.get("timeline"))
+        anchors = [TapeHead(), *(head for head, _ in source.steps
+                     if head.rows <= position.rows and head.rows > 0 and head.rows % _CHECKPOINT_INTERVAL == 0)]
+        root = next((head for head in reversed(anchors) if tape.checkpoint_path(head).is_file()), None)
+        if root is None:
+            raise ValueError("The native rewind has no paired starting checkpoint")
+        anchor_bytes = tape.checkpoint_path(root).read_bytes()
+        if root.rows == 0 and sha256(anchor_bytes).hexdigest() != source.record.get("tape_origin"):
+            raise ValueError("The native rewind starting checkpoint changed")
+        anchor = json.loads(anchor_bytes)
+        if anchor.get("tape_head") != asdict(root) or anchor.get("timeline") != source.record.get("timeline"):
+            raise ValueError("The paired native checkpoint changed its replay boundary")
+        snapshot = b64decode(anchor["snapshot"], validate=True)
+        companion = b64decode(anchor["policy_checkpoint"], validate=True) if "policy_checkpoint" in anchor else None
+        if root.rows:
+            accepted = source.steps[root.rows - 1][1]
+            if self._checkpoint_hashes(snapshot, companion) != (accepted.snapshot, accepted.companion):
+                raise ValueError("The paired native checkpoint does not verify its accepted receipt")
+        scratch, recovery = self._match_from_checkpoint(game_id, catalog, anchor)
+        if recovery:
+            raise ValueError("The native rewind cannot restore the original Local AI state")
+        includes_pilots = bool(anchor.get("local_ai"))
+        receipts = dict(anchor["receipts"])
+        selected = None
+        for offset in range(root.rows, len(source.steps) + 1):
+            if offset == position.rows:
+                snapshot, companion, boundary = scratch._snapshot_record(includes_pilots)
+                point = json.loads(boundary)
+                selected = {**anchor, "snapshot": b64encode(snapshot).decode("ascii"), "boundary": point,
+                            "revision": point["revision"], "receipts": dict(receipts)}
+                if companion is not None:
+                    selected["policy_checkpoint"] = b64encode(companion).decode("ascii")
+            if offset == len(source.steps):
+                break
+            step = source.steps[offset][1]
+            scratch._replay_recorded(step.issued)
+            snapshot, companion, _ = scratch._snapshot_record(includes_pilots)
+            if self._checkpoint_hashes(snapshot, companion) != (step.snapshot, step.companion):
+                raise ValueError("The native rewind replay diverged from a committed paired checkpoint")
+            if step.client_receipt is not None:
+                key, digest, receipt = step.client_receipt
+                if key in receipts:
+                    raise ValueError("The native rewind replay reused a response receipt")
+                receipts[key] = [digest, receipt]
+        if selected is None or receipts != source.record["receipts"]:
+            raise ValueError("The native rewind did not verify the complete committed response prefix")
+        return selected
 
     def rewind_directory(self, game_id: str) -> Path:
         return self._directory(game_id)
@@ -549,21 +810,30 @@ class NativeGames:
             raise ValueError("The approved native rewind could not be installed") from failure
 
     def prepare_rewind(self, game_id: str, original: Path, prepared: Path, vote: dict[str, Any]) -> list[str]:
-        current = json.loads((original / _SAVE_NAME).read_bytes())
+        current_bytes = (original / _SAVE_NAME).read_bytes()
+        current = json.loads(current_bytes)
         if (current["status"] != "paused" or current["revision"] != vote["from_revision"]
                 or current.get("timeline") != vote.get("timeline_id")):
             raise ValueError("The native rewind source is no longer at its authorized pause")
-        history = read_prefix(current.get("history", []))
         target = vote["target"]
-        chosen = next((row for row in history if row.public_row() == target), None)
-        if chosen is None:
+        candidate = next((item for item in self._rewind_candidates(game_id, original, current)
+                          if item[1].public_row() == target), None)
+        if candidate is None:
             raise ValueError("The selected native rewind boundary is no longer available")
-        prefix = NativeCheckpointPrefix(original)
-        catalog = self._load_catalog()
-        data = paired_checkpoint(prefix.read(chosen), game_id=game_id, catalog=catalog.fingerprint(),
-                                 revision=chosen.revision, timeline=chosen.timeline)
+        source, chosen, position = candidate
+        catalog, pin = self._load_saved_catalog(current)
+        if position is None:
+            prefix = NativeCheckpointPrefix(source.directory)
+            data = paired_checkpoint(prefix.read(chosen), game_id=game_id, catalog=catalog.fingerprint(),
+                                     revision=chosen.revision, timeline=chosen.timeline)
+        else:
+            data = self._replay_to_boundary(game_id, catalog, source, position)
+            if data["revision"] != chosen.revision or data.get("timeline") != chosen.timeline:
+                raise ValueError("The replay changed the selected native boundary")
         if data["seats"] != current["seats"] or data.get("local_ai", []) != current.get("local_ai", []):
             raise ValueError("The native rewind seats differ from this match")
+        if data.get("catalog_pin") is not None and CatalogPin.from_saved(data["catalog_pin"]) != pin:
+            raise ValueError("The native rewind requires its original verified catalog pin")
         match, recovery = self._match_from_checkpoint(game_id, catalog, data)
         if recovery:
             raise ValueError("The native rewind checkpoint cannot restore its Local AI authority")
@@ -574,14 +844,18 @@ class NativeGames:
         boundary = json.loads(descriptor)
         if boundary != data["boundary"] or data.get("local_ai") and companion is None:
             raise ValueError("The native rewind changed the selected Game boundary")
-        ancestors = tuple(row for row in history if row.command < chosen.command)
-        prefix.copy_prefix(NativeCheckpointPrefix(prepared), ancestors)
-        restored = {**data, "timeline": timeline, "history": [asdict(row) for row in ancestors],
+        initial = TapeHead()
+        restored = {**data, "timeline": timeline, "catalog_pin": asdict(pin), "history": [],
+                    "tape_head": asdict(initial), "history_parent": {"archive": vote["id"], "before_revision": chosen.revision,
+                                                                           "record_sha256": sha256(current_bytes).hexdigest()},
                     "status": "paused", "pause_reason": "Match rewound by a unanimous vote",
                     "pause_kind": "administrative_stop", "snapshot": b64encode(snapshot).decode("ascii")}
         if companion is not None:
             restored["policy_checkpoint"] = b64encode(companion).decode("ascii")
-        atomic_bytes(prepared / _SAVE_NAME, _encode(restored))
+        restored.pop("tape_origin", None)
+        raw = _encode(restored)
+        atomic_bytes(NativeRewindTape(prepared, timeline).checkpoint_path(initial), raw)
+        atomic_bytes(prepared / _SAVE_NAME, _encode({**restored, "tape_origin": sha256(raw).hexdigest()}))
         return [receipt["command_id"] for key, (_, receipt) in current["receipts"].items() if key not in data["receipts"]]
 
     @staticmethod
@@ -608,13 +882,16 @@ class NativeGames:
                 raise PriorityPolicyConflict("The match timeline changed. Review the current priority settings.") from exc
             settings = {**settings, "policy": {**policy, "expected_revision": revision}}
         try:
-            reply = json.loads(owner.match._priority_holds(
+            response, issued = owner.match._priority_holds_recorded(
                 seat_index, list(owner.seats), _encode(settings) if settings is not None else None,
                 uuid4().hex if settings is not None and "policy" not in settings else "",
-            ))
+            )
+            reply = json.loads(response)
             accepted = reply["ok"]
             if accepted and reply["changed"]:
-                self._commit(game_id, owner)
+                if issued is None:
+                    raise GameActorUnavailable("The native priority change has no replay receipt")
+                self._commit(game_id, owner, issued)
         except BaseException:
             if settings is not None:
                 self._evict(game_id)
@@ -692,7 +969,8 @@ class NativeGames:
         if owner.status != "active":
             return "waiting"
         try:
-            step = json.loads(owner.match._pilot_step())
+            response, issued = owner.match._pilot_step_recorded()
+            step = json.loads(response)
             if not step["ok"]:
                 owner.status = "paused"
                 owner.pause_kind = "native_pilot_stop"
@@ -705,7 +983,9 @@ class NativeGames:
             owner.revision = step["revision"]
             owner.status = step["status"]
             owner.grant = None
-            self._commit(game_id, owner)
+            if issued is None:
+                raise GameActorUnavailable("The native pilot move has no replay receipt")
+            self._commit(game_id, owner, issued)
         except BaseException:
             self._evict(game_id)
             raise
@@ -754,10 +1034,11 @@ class NativeGames:
             return reject("stale_action", "The action is not in the current native catalog")
         assert seat_id is not None
         try:
-            native = json.loads(owner.match.submit(seat_id, _encode({
+            response, issued = owner.match._submit_recorded(seat_id, _encode({
                 "expected_revision": envelope.expected_view_revision, "decision_id": int(envelope.decision_id),
                 "offer_id": offer, "choices": envelope.choices,
-            })))
+            }))
+            native = json.loads(response)
             accepted = native["ok"]
         except BaseException:
             self._evict(game_id)
@@ -777,7 +1058,9 @@ class NativeGames:
             receipt = CommandReceipt(True, "accepted", "Accepted native action", game_id, envelope.command_id,
                                      envelope.decision_id, owner.revision, True, tuple(native["event_ids"]))
             owner.receipts[key] = digest, receipt
-            self._commit(game_id, owner)
+            if issued is None:
+                raise GameActorUnavailable("The native response has no replay receipt")
+            self._commit(game_id, owner, issued, (key, digest, receipt.to_dict()))
         except BaseException:
             self._evict(game_id)
             raise
@@ -816,6 +1099,7 @@ class NativeGames:
         async with self._locks.setdefault(game_id, asyncio.Lock()):
             if (owner := self._owners.get(game_id)) is not None:
                 owner.cursors.pop(cursor_key, None)
+                owner.motion_cursors.pop(cursor_key, None)
 
     @staticmethod
     async def _shielded[T](task: asyncio.Task[T]) -> T:

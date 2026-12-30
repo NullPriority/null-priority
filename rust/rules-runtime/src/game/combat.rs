@@ -1,8 +1,10 @@
 //! Combat declarations and assignment state. The scheduler owns turn timing.
 
 mod attack_events;
+mod attack_obligations;
 pub mod creature_damage;
 mod damage;
+pub mod declaration_rules;
 mod declarations;
 pub mod protection;
 pub mod restrictions;
@@ -19,13 +21,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub use super::sba::CommanderZoneDecision;
 pub use attack_events::{
-    AttackDeclaration, AttackRecipient, DeclaredAttack, attack_recipient,
-    attack_recipient_for_declaration, declaration_id,
+    AttackDeclaration, AttackRecipient, DeclaredAttack, DeclaredCommander, attack_recipient,
+    attack_recipient_for_declaration, declaration_id, mentor_eligible_target,
+    publish_unblocked_attackers,
 };
+pub use attack_obligations::install_created_attack_grants;
 pub use damage::{
     DamageAssignment, DamageAssignmentOption, assign_damage, automatic_damage, begin_damage_step,
-    damage_actors, damage_offers, damage_proposals, finish_damage_step, has_second_damage_step,
-    in_first_strike_step, pending_damage_actor, public_damage_step,
+    damage_actors, damage_offers, damage_proposals, finish_damage_step,
+    finish_damage_step_with_receipt, has_second_damage_step, in_first_strike_step,
+    pending_damage_actor, public_damage_step,
 };
 pub use declarations::{
     AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers, declare_blockers,
@@ -75,7 +80,13 @@ struct Block {
 pub struct CombatState {
     attacking_player: Option<SeatId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    beginning: Option<events::EventId>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    required_attackers: BTreeSet<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     declaration: Option<events::EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unblocked: Option<events::EventId>,
     attackers_declared: bool,
     had_attackers: bool,
     blockers_declared: BTreeSet<SeatId>,
@@ -104,10 +115,24 @@ pub enum CombatEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         declaration: Option<AttackDeclaration>,
     },
+    CreatedAttackersGranted {
+        beginning: events::EventId,
+        recipients: Vec<ObjectRef>,
+    },
     BlockersDeclared {
         player: SeatId,
         blockers: Vec<BlockAssignment>,
         automatic: bool,
+    },
+    DamageCommitted {
+        turn: u64,
+        step: u8,
+        first_strike: bool,
+        damage: Vec<events::EventId>,
+    },
+    AttackersUnblocked {
+        declaration: events::EventId,
+        attackers: Vec<ObjectRef>,
     },
     Ended {
         attackers: usize,
@@ -120,6 +145,61 @@ pub fn begin_combat(state: &mut State) {
         attacking_player: Some(state.active_player()),
         ..CombatState::default()
     };
+}
+
+pub fn begin_combat_with_receipt(
+    state: &mut State,
+    beginning: events::EventId,
+) -> Result<(), CombatError> {
+    let actor = state.active_player();
+    if super::scheduler::turn(state).step != super::scheduler::Step::BeginningCombat {
+        return Err(invalid_state(
+            "Combat can only open at its actual beginning step",
+        ));
+    }
+    attack_obligations::validate_beginning(state, beginning, actor)?;
+    begin_combat(state);
+    state.combat.beginning = Some(beginning);
+    Ok(())
+}
+
+/// Remove only this exact object from the current combat. Other creatures that
+/// blocked it retain their declared relationship and deal no damage to it.
+pub fn remove_from_combat(state: &mut State, object: ObjectRef) -> Result<bool, CombatError> {
+    if !removal_status(state, object)? {
+        return Ok(false);
+    }
+    state
+        .combat
+        .attacks
+        .retain(|row| row.assignment.attacker != object);
+    state
+        .combat
+        .blocks
+        .retain(|row| row.assignment.blocker != object);
+    state.combat.ordinary_second_damage.remove(&object);
+    // Retain the declaration and was_blocked on every surviving attacker.
+    Ok(true)
+}
+
+pub fn validate_removal_from_combat(state: &State, object: ObjectRef) -> Result<(), CombatError> {
+    removal_status(state, object).map(|_| ())
+}
+
+fn removal_status(state: &State, object: ObjectRef) -> Result<bool, CombatError> {
+    if state.object(object)?.zone != super::state::Zone::Battlefield {
+        return Err(invalid_state(
+            "Removing from combat requires the current permanent",
+        ));
+    }
+    let present = state.combat.attacks().any(|row| row.attacker == object)
+        || state.combat.blocks().any(|row| row.blocker == object);
+    if present && damage::has_unfinished_assignments(state) {
+        return Err(invalid_state(
+            "Cannot remove a participant from a held damage assignment",
+        ));
+    }
+    Ok(present)
 }
 
 pub fn end_combat(state: &mut State) -> Result<(), CombatError> {
@@ -161,6 +241,7 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
         };
     };
     if active != state.active_player()
+        || (catalog.schema_version() >= 5) != combat.beginning.is_some()
         || (!combat.attackers_declared && combat.had_attackers)
         || (!combat.had_attackers && (!combat.attacks.is_empty() || !combat.blocks.is_empty()))
     {
@@ -168,6 +249,8 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
             "Invalid restored combat anchor or declaration state",
         ));
     }
+    attack_obligations::validate_grants(state, active)?;
+    attack_events::validate_unblocked(state)?;
     let mut attacks = BTreeMap::new();
     for attack in &combat.attacks {
         let AttackAssignment { attacker, defender } = attack.assignment;
@@ -232,13 +315,15 @@ pub fn offer(
             attacker_offers(catalog, state, actor)?
                 .into_iter()
                 .map(|option| {
-                    optional_target_slot(
+                    let mut slot = optional_target_slot(
                         option.attacker,
                         option
                             .defenders
                             .into_iter()
                             .map(|seat| Target::Player { seat }),
-                    )
+                    );
+                    slot.min = u16::from(option.required);
+                    slot
                 })
                 .collect(),
         ),

@@ -5,7 +5,7 @@ use super::{
     ManaColor, ObjectPredicate, Operation, Pack, PackProvenance, TargetRequirement,
     TokenDefinition, TriggerEvent, fingerprint, unique,
 };
-use crate::game::effects::validate_ability_operations;
+use crate::game::effects::admission::admit_ability_body;
 use crate::game::state::Zone;
 use crate::game::wire::ErrorCode;
 use serde::Serialize;
@@ -145,7 +145,7 @@ pub(super) fn canonical_hex(value: &str, length: usize) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn oracle_id(value: &str) -> bool {
+pub(super) fn oracle_id(value: &str) -> bool {
     let mut components = value.split('-');
     [8, 4, 4, 4, 12].into_iter().all(|width| {
         components
@@ -295,6 +295,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     }
     if ((land || instant_or_sorcery) && card.card_types.len() != 1)
         || (card.basic && !land)
+        || (card.snow && (version < 5 || instant_or_sorcery || card.token))
         || (creature != actual_power || creature != actual_toughness)
         || definitions.len() > 1
         || (!creature
@@ -312,35 +313,58 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     }
 
     if card.token
-        && (card.card_types != [CardType::Creature]
-            || card.legendary
+        && (card.legendary
             || card.basic
             || card.source.commander_legal
             || !card.color_identity.is_empty()
-            || !card.abilities.is_empty())
+            || !(((card.card_types == [CardType::Creature]
+                || version >= 5 && card.card_types == [CardType::Artifact, CardType::Creature])
+                && card.abilities.is_empty())
+                || (version >= 5 && super::token::is_exact_treasure(card))))
     {
         return Err(invalid("derivative card must be a closed token template"));
     }
 
     let mut spell_count = 0;
     let mut mana_count = 0;
-    let mut entry_count = 0;
+    let mut entry_axes = BTreeSet::new();
     let mut unit_mana_alternatives = true;
+    let mut cast_permissions = Vec::new();
+    let mut overload_body = false;
     let equipped_source =
         card.has_type(CardType::Artifact) && card.subtypes.iter().any(|name| name == "equipment");
     let has_equip = equipped_source && card.abilities.iter().any(ordinary_equip);
+    let has_color_designation = card.abilities.iter().any(|ability| {
+        matches!(
+            ability.kind,
+            AbilityKind::Entry {
+                rule: super::EntryRule::ChooseColor
+            }
+        )
+    });
     for ability in &card.abilities {
         if version < 3 && !legacy_kind(ability) {
             return Err(invalid("ability requires a schema-v3 capability proof"));
         }
         if let Some(cost) = &ability.costs {
-            if ability.kind != AbilityKind::Spell {
-                return Err(invalid(
-                    "additional object costs require an admitted spell program",
-                ));
-            }
-            cost.validate()
-                .map_err(|error| invalid(&error.to_string()))?;
+            let checked = match &ability.kind {
+                AbilityKind::Spell => cost.validate(),
+                AbilityKind::Activated { activation }
+                    if version >= 5
+                        && activation.result == ActivationResult::Stack
+                        && !cost.objects.is_empty()
+                        && cost.x_units == 0
+                        && cost.kicker.is_none() =>
+                {
+                    cost.validate_for_activation()
+                }
+                _ => {
+                    return Err(invalid(
+                        "additional object costs require an admitted spell or V5 activation program",
+                    ));
+                }
+            };
+            checked.map_err(|error| invalid(&error.to_string()))?;
             if version < 4 && (cost.x_units != 0 || cost.kicker.is_some()) {
                 return Err(invalid("announced X or Kicker requires schema-v4"));
             }
@@ -381,12 +405,44 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             .iter()
             .chain(ability.modes.iter().flat_map(|mode| &mode.targets))
         {
+            if matches!(target, TargetRequirement::MentorAttackingCreature)
+                && (version < 5
+                    || !matches!(
+                        ability.kind,
+                        AbilityKind::Triggered {
+                            event: TriggerEvent::SelfAttacked
+                        }
+                    )
+                    || !matches!(
+                        ability.instructions.as_slice(),
+                        [Operation::AddCounters {
+                            target: 0,
+                            kind: super::CounterKind::PlusOnePlusOne,
+                            count: 1,
+                        }]
+                    ))
+            {
+                return Err(invalid(
+                    "Mentor target requires its exact V5 source attack trigger",
+                ));
+            }
             if let TargetRequirement::Object { predicate }
             | TargetRequirement::OwnGraveyard { predicate, .. } = target
             {
                 predicate
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?;
+                if predicate.token.is_some()
+                    || (version < 5 && predicate.requires_v5())
+                    || predicate
+                        .keywords_all
+                        .iter()
+                        .any(|keyword| *keyword != super::Keyword::Defender)
+                {
+                    return Err(invalid(
+                        "typed keyword or token predicate is outside this target scope",
+                    ));
+                }
                 if version < 4
                     && (predicate.requires_v4()
                         || matches!(
@@ -418,6 +474,42 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     return Err(invalid("spell instruction body differs from its card form"));
                 }
             }
+            AbilityKind::OverloadedSpell { mana } => {
+                if version < 5
+                    || !instant_or_sorcery
+                    || ability.instructions.is_empty()
+                    || !ability.modes.is_empty()
+                    || ability.costs.is_some()
+                    || std::mem::replace(&mut overload_body, true)
+                    || ManaColor::ALL.into_iter().any(|color| {
+                        color != ManaColor::Colorless
+                            && mana.colored[color.index()] != 0
+                            && !card.color_identity.contains(&color)
+                    })
+                {
+                    return Err(invalid("invalid exact V5 alternate Overload spell program"));
+                }
+            }
+            AbilityKind::CastPermission { permission } => {
+                check_static_shell(false, ability, &invalid)?;
+                if version < 5 || land || card.token {
+                    return Err(invalid(
+                        "cast permission requires a V5 printed spell source",
+                    ));
+                }
+                permission.validate().map_err(invalid)?;
+                let kind = std::mem::discriminant(permission);
+                if cast_permissions.contains(&kind) {
+                    return Err(invalid("duplicate canonically authored cast permission"));
+                }
+                cast_permissions.push(kind);
+            }
+            AbilityKind::UnlimitedHandSize => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 5 {
+                    return Err(invalid("hand-size authority requires schema-v5"));
+                }
+            }
             AbilityKind::Activated { activation } => {
                 if instant_or_sorcery
                     && !(version >= 4 && activation.access == super::ActivationAccess::CyclingHand)
@@ -426,7 +518,9 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                         "spell-side activated ability has no admitted source scope",
                     ));
                 }
-                activation.validate().map_err(invalid)?;
+                activation
+                    .validate(ability.costs.as_ref())
+                    .map_err(invalid)?;
                 if version < 4
                     && (activation.access != super::ActivationAccess::BattlefieldController
                         || activation.spend_restriction.is_some())
@@ -435,8 +529,23 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                         "activation access or spend restriction requires schema-v4",
                     ));
                 }
+                if version < 5
+                    && (!activation.requirements.is_empty()
+                        || activation.access == super::ActivationAccess::OwnGraveyard)
+                {
+                    return Err(invalid(
+                        "conditional or graveyard activation requires schema-v5",
+                    ));
+                }
                 match &activation.result {
                     ActivationResult::Mana(output) => {
+                        if matches!(output, super::ManaOutput::ChosenColor)
+                            && (version < 5 || !has_color_designation)
+                        {
+                            return Err(invalid(
+                                "chosen color mana requires the same source's V5 entry designation",
+                            ));
+                        }
                         mana_count += 1;
                         unit_mana_alternatives &= output.unit_alternatives();
                         if !ability.targets.is_empty() || !ability.instructions.is_empty() {
@@ -452,6 +561,10 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                         if !activation.cost.costs_mana()
                             && !activation.cost.tap_source
                             && !activation.cost.sacrifice_source
+                            && ability
+                                .costs
+                                .as_ref()
+                                .is_none_or(|cost| cost.objects.is_empty())
                             && !(version >= 4 && has_equip && ordinary_equip(ability)) =>
                     {
                         return Err(invalid(
@@ -466,6 +579,8 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     || ability.instructions.is_empty()
                     || !event.is_closed()
                     || (version < 4 && event.requires_v4())
+                    || (version < 5 && event.requires_v5())
+                    || (event.requires_equipment() && !equipped_source)
                 {
                     return Err(invalid("unsupported triggered ability form"));
                 }
@@ -477,6 +592,18 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     .map_err(|error| invalid(&error.to_string()))?;
                 if version < 4 && modifier.requires_v4() {
                     return Err(invalid("continuous modifier requires schema-v4"));
+                }
+                if version < 5 && modifier.requires_v5() {
+                    return Err(invalid("continuous modifier requires schema-v5"));
+                }
+                if matches!(
+                    modifier.recipients,
+                    RecipientBinding::BattlefieldOfChosenColor { .. }
+                ) && !has_color_designation
+                {
+                    return Err(invalid(
+                        "chosen-color modifier requires the same source's entry designation",
+                    ));
                 }
                 if matches!(
                     &modifier.recipients,
@@ -505,6 +632,17 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 {
                     return Err(invalid("cast cost modifier requires schema-v4"));
                 }
+                if modifier.predicate.requires_v5()
+                    || (version < 5
+                        && modifier
+                            .quantity
+                            .as_ref()
+                            .is_some_and(super::QueryQuantity::requires_v5))
+                {
+                    return Err(invalid(
+                        "cast price qualifier is outside this versioned prospective source scope",
+                    ));
+                }
                 modifier
                     .predicate
                     .validate()
@@ -525,7 +663,13 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 rule.validate()
                     .map_err(|error| invalid(&error.to_string()))?;
-                entry_count += 1;
+                if (version < 5 && (rule.requires_entry_choice_carrier() || !entry_axes.is_empty()))
+                    || !entry_axes.insert(rule.stacking_axis())
+                {
+                    return Err(invalid(
+                        "entry rule requires schema-v5 or repeats an authored entry axis",
+                    ));
+                }
             }
             AbilityKind::StatDefinition { definition } => {
                 check_static_shell(instant_or_sorcery || !creature, ability, &invalid)?;
@@ -535,14 +679,29 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 if version < 4 && definition.quantity.requires_v4() {
                     return Err(invalid("stat definition requires schema-v4"));
                 }
+                if version < 5 && definition.quantity.requires_v5() {
+                    return Err(invalid("stat definition requires schema-v5"));
+                }
             }
             AbilityKind::QualifiedContinuous { modifier } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 modifier
-                    .validate()
+                    .validate(version)
                     .map_err(|error| invalid(&error.to_string()))?;
                 if version < 4 && modifier.requires_v4() {
                     return Err(invalid("qualified modifier requires schema-v4"));
+                }
+                if version < 5 && modifier.requires_v5() {
+                    return Err(invalid("qualified modifier requires schema-v5"));
+                }
+                if matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::BattlefieldOfChosenColor { .. }
+                ) && !has_color_designation
+                {
+                    return Err(invalid(
+                        "chosen-color modifier requires the same source's entry designation",
+                    ));
                 }
                 if matches!(
                     modifier.base.recipients,
@@ -602,10 +761,15 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
         && land
         && !card.basic
         && matches!(card.abilities.as_slice(), [ability] if nonmana_search_land(ability));
+    if version >= 5 && land && !distinct_intrinsic_mana(card, mana_count) {
+        return Err(invalid(
+            "multiple basic land subtypes require exact distinct intrinsic mana abilities",
+        ));
+    }
     if spell_count != usize::from(!land && !card.token)
         || (land && mana_count == 0 && !nonmana_land)
         || (mana_count > 1 && !unit_mana_alternatives)
-        || entry_count > 1
+        || (overload_body && spell_count != 1)
     {
         return Err(invalid("missing or duplicated card-form semantics"));
     }
@@ -623,6 +787,45 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     Ok(())
 }
 
+fn distinct_intrinsic_mana(card: &CardDefinition, mana_count: usize) -> bool {
+    let expected: Vec<_> = card
+        .subtypes
+        .iter()
+        .filter_map(|subtype| {
+            let color = match subtype.as_str() {
+                "plains" => ManaColor::White,
+                "island" => ManaColor::Blue,
+                "swamp" => ManaColor::Black,
+                "mountain" => ManaColor::Red,
+                "forest" => ManaColor::Green,
+                _ => return None,
+            };
+            Some((subtype, color))
+        })
+        .collect();
+    if expected.len() <= 1 {
+        return true;
+    }
+    mana_count == expected.len() && expected.into_iter().all(|(subtype, color)| {
+        let mut bundle = [0; 6];
+        bundle[color.index()] = 1;
+        let id = format!("{}:static:front:intrinsic-mana-{subtype}", card.id);
+        card.abilities.iter().any(|ability| {
+            ability.id == id && ability.targets.is_empty() && ability.instructions.is_empty()
+                && ability.costs.is_none() && ability.modes.is_empty()
+                && matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.access == super::ActivationAccess::BattlefieldController
+                        && activation.timing == ActivationTiming::Priority
+                        && activation.cost.tap_source
+                        && !activation.cost.sacrifice_source
+                        && !activation.cost.costs_mana()
+                        && activation.requirements.is_empty()
+                        && activation.spend_restriction.is_none()
+                        && activation.result == ActivationResult::Mana(super::ManaOutput::FixedBundle(bundle)))
+        })
+    })
+}
+
 pub(super) fn ordinary_equip(ability: &super::AbilityDefinition) -> bool {
     matches!(&ability.kind, AbilityKind::Activated { activation }
         if activation.timing == ActivationTiming::Sorcery
@@ -630,6 +833,7 @@ pub(super) fn ordinary_equip(ability: &super::AbilityDefinition) -> bool {
             && activation.result == ActivationResult::Stack
             && !activation.cost.tap_source
             && !activation.cost.sacrifice_source
+            && activation.requirements.is_empty()
             && activation.spend_restriction.is_none())
         && ability.targets.as_slice()
             == [TargetRequirement::Object {
@@ -689,7 +893,7 @@ pub(super) fn materialize_tokens(
     let mut rows = Vec::with_capacity(tokens.len());
     for token in tokens {
         let invalid = |reason: &str| ArtifactError::new(format!("Token {}: {reason}", token.id));
-        if !token.validate_shape()
+        if !token.validate_for_pack(version)
             || !seen.insert(&token.id)
             || parent_cards.contains_key(token.id.as_str())
         {
@@ -735,10 +939,11 @@ pub(super) fn materialize_tokens(
             card_types: token.card_types.clone(),
             legendary: false,
             basic: false,
+            snow: false,
             token: true,
             subtypes: token.subtypes.clone(),
-            power: Some(token.power),
-            toughness: Some(token.toughness),
+            power: token.power,
+            toughness: token.toughness,
             keywords: token.keywords.clone(),
             colors: token.colors.clone(),
             color_identity: Vec::new(),
@@ -806,62 +1011,33 @@ pub(super) fn visit_issues(
     }
     for card in catalog.cards() {
         for ability in &card.abilities {
-            if let Err(error) = validate_ability_operations(catalog, ability) {
-                issue(ArtifactIssue {
-                    stage: AdmissionStage::Ability,
-                    card: Some(card.id.clone()),
-                    ability: Some(ability.id.clone()),
-                    deck: None,
-                    code: error.code,
-                    capability: error
-                        .unsupported
-                        .as_ref()
-                        .map(|context| context.capability.clone()),
-                    instruction_path: None,
-                    mode: None,
-                    detail: format!("{}: {}: {error}", card.name, ability.id),
-                })?;
-            }
-            let bodies = std::iter::once((None, &ability.instructions)).chain(
-                ability
-                    .modes
-                    .iter()
-                    .map(|mode| (Some(mode.id), &mode.instructions)),
-            );
-            for (mode, body) in bodies {
-                let mut errors = Vec::new();
-                super::instruction_path::visit_instruction_paths(body, |path, operation| {
-                    if catalog.schema_version() < 4 && operation.requires_v4() {
-                        errors.push((
-                            path.clone(),
-                            super::Error::new(
-                                ErrorCode::InvalidArtifact,
-                                "instruction requires schema-v4",
-                            ),
-                        ));
-                        return;
+            for body in std::iter::once(None).chain(ability.modes.iter().map(Some)) {
+                let mode = body.map(|mode| mode.id);
+                match admit_ability_body(catalog, ability, body) {
+                    Ok(results) => {
+                        for result in results {
+                            normalized(&ability.id, mode, result.path, result.operand);
+                        }
                     }
-                    match super::effect_operands::normalize(operation.clone()) {
-                        Ok(effect) => normalized(&ability.id, mode, path.clone(), effect),
-                        Err(error) => errors.push((path.clone(), error)),
+                    Err(failures) => {
+                        for failure in failures {
+                            let error = failure.error;
+                            issue(ArtifactIssue {
+                                stage: AdmissionStage::Ability,
+                                card: Some(card.id.clone()),
+                                ability: Some(ability.id.clone()),
+                                deck: None,
+                                code: error.code,
+                                capability: error
+                                    .unsupported
+                                    .as_ref()
+                                    .map(|context| context.capability.clone()),
+                                instruction_path: failure.path,
+                                mode,
+                                detail: format!("{}: {}: {error}", card.name, ability.id),
+                            })?;
+                        }
                     }
-                })
-                .map_err(|reason| ArtifactError::new(format!("{}: {reason}", ability.id)))?;
-                for (path, error) in errors {
-                    issue(ArtifactIssue {
-                        stage: AdmissionStage::Ability,
-                        card: Some(card.id.clone()),
-                        ability: Some(ability.id.clone()),
-                        deck: None,
-                        code: error.code,
-                        capability: error
-                            .unsupported
-                            .as_ref()
-                            .map(|context| context.capability.clone()),
-                        instruction_path: Some(path),
-                        mode,
-                        detail: format!("{}: {}: {error}", card.name, ability.id),
-                    })?;
                 }
             }
         }
@@ -900,6 +1076,30 @@ pub(super) fn visit_issues(
                 instruction_path: None,
                 mode: None,
                 detail: format!("Deck {}: {problem}", deck.name),
+            })?;
+        }
+    }
+    let mut registration_ids = BTreeSet::new();
+    for deck in catalog.registered_decks() {
+        let error = if registration_ids.insert(&deck.id) {
+            deck.validate(catalog).err()
+        } else {
+            Some(ArtifactError::new(format!(
+                "Registration {}: duplicate identifier",
+                deck.name
+            )))
+        };
+        if let Some(error) = error {
+            issue(ArtifactIssue {
+                stage: AdmissionStage::Deck,
+                card: None,
+                ability: None,
+                deck: Some(deck.name.clone()),
+                code: ErrorCode::InvalidArtifact,
+                capability: None,
+                instruction_path: None,
+                mode: None,
+                detail: error.to_string(),
             })?;
         }
     }

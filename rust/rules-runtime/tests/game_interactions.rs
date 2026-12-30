@@ -18,6 +18,8 @@ use std::sync::Arc;
 
 #[path = "game_interactions/cohort_interactions.rs"]
 mod cohort_interactions;
+#[path = "game_interactions/registered_constructed.rs"]
+mod registered_constructed;
 
 const A: SeatId = SeatId(0);
 const B: SeatId = SeatId(1);
@@ -33,6 +35,7 @@ const GORECLAW: &str = "befb211f-37ca-4083-98d4-9ff1f28be3f2";
 const BALOTH: &str = "3191c6ca-4d25-4ba3-bfe1-4aeab1295573";
 const COURSER: &str = "e876d1fc-3acd-41a3-a34b-2bfa83204393";
 const FOREST: &str = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6";
+const ANTHEM: &str = "e3886fe8-9b76-4613-8891-4ec74657c087";
 
 fn card(definition: &str, seat: SeatId, zone: Zone, commander: bool) -> FixtureCard {
     FixtureCard {
@@ -830,6 +833,9 @@ fn native_v3_unsummon_profile_admission_and_owner_hand_return() {
                 );
                 json!({"setup_rejected": error})
             }
+            GameFormat::Constructed => {
+                unreachable!("no Constructed case uses the V3 profile fixture")
+            }
         };
         observed.push(json!({
             "requested_review_profile": expected,
@@ -878,6 +884,14 @@ fn offered_creature_cast(game: &Game, definition: &str) -> bool {
         .any(|offer| matches!(offer.action, Action::Cast { source: card, .. } if card == source))
 }
 
+fn assert_green_cast(accepted: &Transition, power: i32, green: u32) {
+    assert!(accepted.events.iter().any(|event| matches!(
+        &event.kind,
+        EventKind::SpellCast { seat: A, facts: Some(facts), spent: [0, 0, 0, 0, paid, 0], .. }
+            if facts.power == Some(power) && *paid == green
+    )));
+}
+
 fn commit_green_price(
     catalog: Arc<Catalog>,
     mut game: Game,
@@ -907,11 +921,7 @@ fn commit_green_price(
     assert_eq!(snapshot(&game), before_quote);
     let mut commands = Vec::new();
     let accepted = submit(&mut game, &mut commands, input.clone());
-    assert!(accepted.events.iter().any(|event| matches!(
-        &event.kind,
-        EventKind::SpellCast { seat: A, facts: Some(facts), spent: [0, 0, 0, 0, paid, 0], .. }
-            if facts.power == Some(power) && *paid == green
-    )));
+    assert_green_cast(&accepted, power, green);
     let mut restored =
         Game::restore(catalog, game.snapshot()).expect("restore paid creature spell");
     assert_eq!(
@@ -970,6 +980,207 @@ fn native_v2_real_goreclaw_prices_prospective_power_threshold() {
                 "undiscounted_courser": undiscounted,
                 "two_forests_courser_offered": false,
                 "two_forests_without_goreclaw_baloth_offered": false,
+            }),
+        );
+    }
+}
+
+fn real_pricing_pod(catalog: Arc<Catalog>, forests: usize) -> Game {
+    let mut cards = vec![
+        card(GORECLAW, A, Zone::Battlefield, false),
+        card(GORECLAW, B, Zone::Battlefield, false),
+        card(ANTHEM, A, Zone::Battlefield, false),
+        card(BALOTH, A, Zone::Hand, false),
+        card(COURSER, A, Zone::Hand, false),
+        card(UNSUMMON, B, Zone::Hand, false),
+        card(ISLAND, B, Zone::Battlefield, false),
+    ];
+    cards.extend((0..forests).map(|_| card(FOREST, A, Zone::Battlefield, false)));
+    Game::from_checked_fixture(
+        catalog,
+        Fixture {
+            game_id: format!("goreclaw-pod-{forests}-forests"),
+            seed: 41,
+            config: GameConfig::default(),
+            first_player: A,
+            players: ["A", "B", "C", "D"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .collect(),
+            cards,
+        },
+    )
+    .expect("review-profile four-seat pricing fixture")
+}
+
+fn pass_pricing_pod(game: &mut Game, commands: &mut Vec<Command>, first: SeatId) -> Transition {
+    let mut order = [A, B, SeatId(2), SeatId(3)];
+    let start = order.iter().position(|seat| *seat == first).unwrap();
+    order.rotate_left(start);
+    let (&last, passes) = order.split_last().expect("four seats");
+    for &seat in passes {
+        pass(game, commands, seat);
+    }
+    pass(game, commands, last)
+}
+
+fn return_reducer(game: &mut Game, commands: &mut Vec<Command>, reducer: ObjectRef) {
+    pass(game, commands, A);
+    pay_and_cast(
+        game,
+        commands,
+        B,
+        ISLAND,
+        UNSUMMON,
+        Target::Object { object: reducer },
+    );
+}
+
+fn resolve_reducer_return(game: &mut Game, commands: &mut Vec<Command>, reducer: ObjectRef) {
+    let resolved = pass_pricing_pod(game, commands, B);
+    assert!(resolved.events.iter().any(|event| matches!(
+        event.kind,
+        EventKind::ZoneChanged {
+            from: Some(old), to: None, origin: Zone::Battlefield, destination: Zone::Hand, ..
+        } if old == reducer
+    )));
+    assert!(
+        !observe(game, Viewer::Spectator)
+            .player(A)
+            .unwrap()
+            .hand
+            .iter()
+            .any(|item| { item.definition.as_deref() == Some(GORECLAW) })
+    );
+    let returned = find_object(game, A, GORECLAW);
+    assert_eq!(returned.id, reducer.id);
+    assert_ne!(returned, reducer);
+    assert!(
+        observe(game, Viewer::Spectator)
+            .player(B)
+            .unwrap()
+            .battlefield
+            .iter()
+            .any(|item| { item.definition.as_deref() == Some(GORECLAW) })
+    );
+}
+
+#[test]
+#[ignore = "requires the reviewed real V4 pack with Goreclaw, Unsummon, and Glorious Anthem"]
+fn native_v4_goreclaw_pod_prices_current_controller_and_keeps_paid_spell_after_response() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("pinned V4 artifact");
+    let catalog = Arc::new(
+        Catalog::from_json_for(&fs::read(path).unwrap(), CapabilityProfile::CommanderReview)
+            .expect("exact review pack"),
+    );
+    assert_eq!(catalog.schema_version(), 4);
+    let mut paid = real_pricing_pod(catalog.clone(), 2);
+    let initial = paid.snapshot();
+    let reducer = find_object(&paid, A, GORECLAW);
+    let baloth = find_object(&paid, A, BALOTH);
+    assert!(!offered_creature_cast(&paid, COURSER));
+    let cast = command(
+        &paid,
+        A,
+        |action| matches!(action, Action::Cast { source, .. } if *source == baloth),
+        None,
+    );
+    let quote_request = PaymentQuoteRequest {
+        expected_revision: cast.expected_revision,
+        decision_id: cast.decision_id,
+        offer_id: cast.offer_id,
+        prefix: cast.selection.clone(),
+    };
+    let initial_bytes = snapshot(&paid);
+    assert!(
+        paid.quote_payment(Viewer::Seat(A), &quote_request)
+            .unwrap()
+            .can_finish
+    );
+    let mut foreign = cast.clone();
+    foreign.pilot = SeatId(2);
+    reject_unchanged(&mut paid, &foreign, ErrorCode::ForeignPilot);
+    assert_eq!(snapshot(&paid), initial_bytes);
+
+    let mut accepted = Vec::new();
+    assert_green_cast(&submit(&mut paid, &mut accepted, cast.clone()), 4, 2);
+    return_reducer(&mut paid, &mut accepted, reducer);
+    let held = paid.snapshot();
+    let held_index = accepted.len();
+    resolve_reducer_return(&mut paid, &mut accepted, reducer);
+    assert_eq!(stack_names(&paid), ["Rumbling Baloth"]);
+    pass_pricing_pod(&mut paid, &mut accepted, A);
+    assert!(stack_names(&paid).is_empty());
+    let projected = observe(&paid, Viewer::Spectator);
+    assert!(
+        projected
+            .player(A)
+            .unwrap()
+            .battlefield
+            .iter()
+            .any(|item| item.definition.as_deref() == Some(BALOTH) && item.power == Some(5))
+    );
+
+    let mut reopened = Game::restore(catalog.clone(), held.clone()).expect("held response restore");
+    reject_unchanged(&mut reopened, &cast, ErrorCode::StaleRevision);
+    for command in &accepted[held_index..] {
+        reopened
+            .submit(command)
+            .expect("issued replay from held response");
+    }
+    assert_eq!(snapshot(&reopened), snapshot(&paid));
+
+    let mut removed_first = Game::restore(catalog.clone(), initial.clone()).unwrap();
+    let mut removed_commands = Vec::new();
+    return_reducer(&mut removed_first, &mut removed_commands, reducer);
+    resolve_reducer_return(&mut removed_first, &mut removed_commands, reducer);
+    assert!(!offered_creature_cast(&removed_first, BALOTH));
+    assert!(!offered_creature_cast(&removed_first, COURSER));
+    assert_eq!(
+        removed_first
+            .quote_payment(Viewer::Seat(A), &quote_request)
+            .unwrap_err()
+            .code,
+        ErrorCode::StaleRevision
+    );
+
+    let mut future_bonus = real_pricing_pod(catalog.clone(), 3);
+    let courser = find_object(&future_bonus, A, COURSER);
+    let cast_courser = command(
+        &future_bonus,
+        A,
+        |action| matches!(action, Action::Cast { source, .. } if *source == courser),
+        None,
+    );
+    let mut courser_commands = Vec::new();
+    let cast_result = submit(&mut future_bonus, &mut courser_commands, cast_courser);
+    assert_green_cast(&cast_result, 3, 3);
+    pass_pricing_pod(&mut future_bonus, &mut courser_commands, A);
+    assert!(
+        observe(&future_bonus, Viewer::Spectator)
+            .player(A)
+            .unwrap()
+            .battlefield
+            .iter()
+            .any(|item| item.definition.as_deref() == Some(COURSER) && item.power == Some(4))
+    );
+
+    if let Some(directory) = std::env::var_os("NP_NATIVE_M2_3_CERT_RECEIPT_DIR") {
+        store(
+            &PathBuf::from(directory).join("goreclaw-pod-pricing.json"),
+            &json!({
+                "catalog_fingerprint": catalog.fingerprint(),
+                "review_profile": catalog.profile(),
+                "initial": initial,
+                "held": held,
+                "commands_to_held": &accepted[..held_index],
+                "commands_after_restore": &accepted[held_index..],
+                "terminal_snapshot": paid.snapshot(),
+                "removed_before_prompt": {"commands": removed_commands, "terminal": removed_first.snapshot()},
+                "future_battlefield_bonus": {"commands": courser_commands, "cast_events": cast_result.events},
             }),
         );
     }

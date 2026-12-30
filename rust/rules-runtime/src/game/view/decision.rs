@@ -4,6 +4,7 @@ use super::Observation;
 use super::browser::label;
 use super::forms::{choice_field, options};
 use super::library::{LibraryChoice, unscoped_candidate};
+use crate::game::events::ZoneChoiceKind;
 use crate::game::scheduler::Step;
 use crate::game::state::ObjectRef;
 use crate::game::wire::{Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode};
@@ -71,6 +72,14 @@ pub(super) fn project_decision(
             private_kind = Some(choice.decision_kind());
             context = private_context;
             row["form"] = form;
+        } else if let Some(advice) = observation.private_selection_advice()
+            && let Some(choice) = LibraryChoice::for_private_selection(decision.id, offer, advice)?
+        {
+            let artwork_seat = label(observation, advice.owner).ok_or_else(unscoped_candidate)?;
+            let (form, private_context) = choice.project(artwork_seat)?;
+            private_kind = Some(choice.decision_kind());
+            context = private_context;
+            row["form"] = form;
         } else if !offer.choices.is_empty() {
             let mut fields = offer
                 .choices
@@ -78,6 +87,25 @@ pub(super) fn project_decision(
                 .enumerate()
                 .map(|(index, slot)| choice_field(observation, slot, index))
                 .collect::<Result<Vec<Value>, Error>>()?;
+            if let Some(entry) = observation
+                .entry_advice()
+                .filter(|entry| entry.offer == offer.id)
+            {
+                private_kind = Some("semantic.choice");
+                let title = match entry.kind {
+                    ZoneChoiceKind::EntryPayLife { .. } => "Choose how the permanent enters",
+                    ZoneChoiceKind::EntryColor { .. } => "Choose a color",
+                    ZoneChoiceKind::CommanderDestination => "Choose a destination",
+                };
+                context["presentation"] = json!({"title": title});
+                if let Some(card) = entry
+                    .visible_source
+                    .and_then(|source| observation.visible_card(source))
+                {
+                    context["presentation"]["source"] = json!(card.public_ref);
+                }
+                row["label"] = json!(title);
+            }
             if let Some(slot) = trigger_order {
                 let choices = options(observation, slot)?;
                 let field = fields.iter_mut().find(|field| field["name"] == "triggers");

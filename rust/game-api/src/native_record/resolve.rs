@@ -139,6 +139,7 @@ impl PassAnchor {
             dealt,
             combat: false,
             affected: Some(affected),
+            equipment,
         } = &damage.kind
         else {
             return Err(unsupported(
@@ -165,6 +166,7 @@ impl PassAnchor {
             || !matches!(source, DamageSource { object: Some(object), controller, .. } if *object == top.object && *controller == top.controller)
             || *target != top.target
             || *affected != top.target
+            || !equipment.is_empty()
             || attempted != dealt
             || *dealt == 0
             || top

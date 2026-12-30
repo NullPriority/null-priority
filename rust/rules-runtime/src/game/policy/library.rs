@@ -4,8 +4,10 @@ use std::collections::BTreeSet;
 
 use super::super::artifacts::CardType;
 use super::super::artifacts::library::LibraryInstruction;
+use super::super::artifacts::private_selection::{HandSelection, LandPlacement, LibrarySelection};
+use super::super::effects::PrivateOperand;
 use super::super::state::{ObjectRef, SeatId};
-use super::super::view::Observation;
+use super::super::view::{LibraryCandidateView, Observation, PlayerView};
 use super::super::wire::{Action, ChoiceInput, ChoiceSlot, ChoiceValue, Offer, Selection, Target};
 
 /// Outer None is an ordinary offer. An authenticated library prompt that we cannot
@@ -98,9 +100,137 @@ pub(super) fn selection(
                 };
                 vec![basic_search(slot, value)?]
             }
+            _ => return None,
         };
         Some(Selection { choices })
     })())
+}
+
+/// Select the exact ordered batch that the current native private prompt grants.
+/// The same occurrence identifier is used only for equality and validation.
+pub(super) fn private_selection(
+    player: &PlayerView,
+    operand: PrivateOperand,
+    slot: &ChoiceSlot,
+    observed: &[LibraryCandidateView],
+) -> Option<Selection> {
+    if slot.id != "selection_cards"
+        || slot.min > slot.max
+        || observed.len() != slot.options.len()
+        || !observed
+            .iter()
+            .zip(&slot.options)
+            .all(|(row, option)| &row.issued == option)
+    {
+        return None;
+    }
+    let mut distinct = BTreeSet::new();
+    if !observed
+        .iter()
+        .all(|row| object(&row.issued).is_some_and(|reference| distinct.insert(reference)))
+    {
+        return None;
+    }
+
+    let hand_lands = player
+        .hand
+        .iter()
+        .filter(|card| card.card_types.contains(&CardType::Land))
+        .count();
+    let board_lands = player
+        .battlefield
+        .iter()
+        .filter(|card| card.card_types.contains(&CardType::Land))
+        .count();
+    let board_lands_named = |row: &LibraryCandidateView| {
+        player
+            .battlefield
+            .iter()
+            .filter(|card| card.definition.as_ref() == Some(&row.definition))
+            .count()
+    };
+    let mut ranked: Vec<_> = observed
+        .iter()
+        .map(|row| {
+            let land = row.card_types.contains(&CardType::Land);
+            let value = match operand {
+                PrivateOperand::Hand(HandSelection::Discard { .. }) => {
+                    let value = draw_card_value(row, hand_lands, board_lands);
+                    -value
+                }
+                PrivateOperand::Hand(HandSelection::PutLand)
+                | PrivateOperand::Library(LibrarySelection::SearchLand { .. }) => {
+                    if land {
+                        12 - board_lands_named(row).min(10) as i32
+                    } else {
+                        return None;
+                    }
+                }
+                PrivateOperand::Library(
+                    LibrarySelection::OrderTop { .. } | LibrarySelection::TopToHand { .. },
+                ) => draw_card_value(row, hand_lands, board_lands),
+            };
+            Some((value, &row.issued))
+        })
+        .collect::<Option<Vec<_>>>()?;
+
+    // A stable tie keeps the engine's present choice order.
+    ranked.sort_by_key(|(value, _)| std::cmp::Reverse(*value));
+    let desired = match operand {
+        PrivateOperand::Library(LibrarySelection::OrderTop { .. }) => {
+            if usize::from(slot.min) != ranked.len() || slot.min != slot.max {
+                return None;
+            }
+            ranked.len()
+        }
+        PrivateOperand::Library(LibrarySelection::TopToHand { .. }) => usize::from(slot.min),
+        PrivateOperand::Hand(HandSelection::Discard { .. }) => usize::from(slot.min),
+        PrivateOperand::Hand(HandSelection::PutLand) => ranked.len().min(1),
+        PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
+            let useful =
+                if search.placement == LandPlacement::FirstTappedSecondToHand && hand_lands < 5 {
+                    2
+                } else {
+                    1
+                };
+            useful.min(ranked.len())
+        }
+    };
+    if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&desired) || desired > ranked.len()
+    {
+        return None;
+    }
+    let chosen = ranked
+        .into_iter()
+        .take(desired)
+        .map(|(_, value)| value.clone())
+        .collect();
+    Some(Selection {
+        choices: vec![ChoiceInput {
+            slot: slot.id.clone(),
+            values: chosen,
+        }],
+    })
+}
+
+fn draw_card_value(candidate: &LibraryCandidateView, hand_lands: usize, board_lands: usize) -> i32 {
+    if candidate.card_types.contains(&CardType::Land) {
+        return if board_lands < 4 && hand_lands < 2 {
+            11
+        } else {
+            0
+        };
+    }
+    let demand = candidate.mana_cost.map_or(0, |cost| {
+        usize::from(cost.generic) + cost.colored.into_iter().map(usize::from).sum::<usize>()
+    });
+    if demand > board_lands.saturating_add(2) {
+        2
+    } else if candidate.card_types.contains(&CardType::Creature) {
+        7
+    } else {
+        6
+    }
 }
 
 fn object(choice: &ChoiceValue) -> Option<ObjectRef> {

@@ -16,11 +16,21 @@ SKILL = Path(".agents/skills/native-migration")
 ASSETS = SKILL / "assets"
 EXPORTER = Path("scripts/native_game_pack.py")
 LEGACY = SKILL / "scripts/legacy_fixture.py"
+STARTERS = SKILL / "scripts/coverage_report.py"
+STARTER_INPUTS = (
+    STARTERS,
+    Path("server/duel_decks.py"),
+    Path("server/campaign_data/starter_decks.json"),
+    Path("server/campaign_data/starter_cards.json"),
+)
 RULES = Path("rust/rules-runtime")
 RECORD = Path("rust/game-api")
 RECEIPT_KIND = "null-priority-game-profiles"
 
 BASE_ROSTERS = ("interaction-roster.json", "mechanic-roster.json", "stateful-roster.json")
+V4_ROSTERS = ("continuation-roster.json", "continuation-controls.json")
+SCRY_DECKS = ASSETS / "interaction-decks.json"
+SCRY_REFERENCE_DECK = "Jedit Board Control"
 PROFILE_NAMES = ("traditional", "commander_duel", "commander_review")
 PACKS = (
     ("pack-v1", 1, None, BASE_ROSTERS[:1]),
@@ -38,17 +48,20 @@ PACK_ENV = {
     "NP_NATIVE_TRADITIONAL_PACK_V3": "traditional-v3",
     "NP_NATIVE_COMMANDER_DUEL_PACK_V3": "commander_duel-v3",
     "NP_NATIVE_COMMANDER_REVIEW_PACK_V3": "commander_review-v3",
+    "NP_NATIVE_SCRY_FORK_PACK": "scry-fork-v4",
 }
 RECORD_ENV = {
     "NP_NATIVE_LEGACY_RECORD_FIXTURE": "legacy",
     "NP_NATIVE_LEGACY_STACK_FIXTURE": "legacy-stack",
     "NP_NATIVE_LEGACY_RESOLUTION_FIXTURE": "legacy-resolution",
+    "NP_NATIVE_LEGACY_SCRY_FORK_FIXTURE": "legacy-scry-fork",
 }
 TRANSCRIPT_ENV = {
     "NP_NATIVE_CERT_RECEIPT_DIR": "v1-transcripts",
     "NP_NATIVE_M2_CERT_RECEIPT_DIR": "v2-transcripts",
     "NP_NATIVE_M2_1_CERT_RECEIPT_DIR": "v3-transcripts",
     "NP_NATIVE_M2_2_CERT_RECEIPT_DIR": "v4-transcripts",
+    "NP_NATIVE_M2_3_CERT_RECEIPT_DIR": "v5-transcripts",
 }
 ADAPTER_TESTS = (
     "tests.test_native_game_app.NativeApplicationTests",
@@ -61,6 +74,19 @@ V4_ADAPTER_TESTS = (
     "test_paid_opt_private_scry_reconnects_and_draws_the_selected_top",
     "tests.test_native_game_history.NativePrivateApplicationTests."
     "test_private_basic_land_search_can_commit_a_tapped_land_or_fail_to_find",
+)
+V5_ADAPTER_TESTS = (
+    "tests.test_native_game_history.NativePrivateApplicationTests."
+    "test_native_rewind_reopens_a_paired_boundary_with_two_humans_and_two_local_ai",
+    "tests.test_native_game_history.NativePrivateApplicationTests."
+    "test_real_ponder_private_order_reopens_then_offers_separate_shuffle_consent",
+    "tests.test_native_game_history.NativePrivateApplicationTests."
+    "test_breeding_pool_entry_choice_pauses_before_public_arrival",
+    *V4_ADAPTER_TESTS,
+)
+CONSTRUCTED_ADAPTER_TESTS = (
+    "tests.test_native_game_history.NativePrivateApplicationTests."
+    "test_private_registered_city_local_adapter_preserves_held_ordinary_choice",
 )
 ADAPTER_WORKER = """
 from importlib.machinery import ExtensionFileLoader
@@ -149,29 +175,71 @@ def run_stage(repo: Path, out: Path, label: str, command: list[str], env: dict[s
     return result.returncode
 
 
-def freeze_plan(args: argparse.Namespace, repo: Path) -> list:
+def freeze_plan(args: argparse.Namespace, repo: Path, supplement: Path | None) -> list:
     plans = [(label, version, profile, tuple(repo / ASSETS / name for name in rosters))
              for label, version, profile, rosters in PACKS]
-    if args.review_schema is not None or args.review_roster is not None or args.review_supplement is not None:
+    if args.review_schema is not None or args.review_roster is not None or supplement is not None:
         if args.review_schema is None or args.review_schema < 4 or args.review_roster is None:
             raise ValueError("A next review schema (4 or higher) requires an explicit additional roster")
         extra = args.review_roster if args.review_roster.is_absolute() else repo / args.review_roster
-        rosters = (*(repo / ASSETS / name for name in BASE_ROSTERS), extra)
+        baseline = tuple(repo / ASSETS / name for name in BASE_ROSTERS)
+        if args.review_schema >= 5:
+            prior_roster, prior_supplement = (repo / ASSETS / name for name in V4_ROSTERS)
+            plans.extend((
+                ("stateful-v4", 4, "commander_review", (*baseline, prior_roster)),
+                ("stateful-v4-witnesses", 4, "commander_review", (*baseline, prior_roster, prior_supplement)),
+            ))
+            baseline = (*baseline, prior_roster, prior_supplement)
+        rosters = (*baseline, extra)
         plans.append((f"stateful-v{args.review_schema}", args.review_schema, "commander_review", rosters))
-        if args.review_supplement is not None:
-            supplement = args.review_supplement if args.review_supplement.is_absolute() else repo / args.review_supplement
+        if supplement is not None:
+            supplement = supplement if supplement.is_absolute() else repo / supplement
             plans.append((f"stateful-v{args.review_schema}-witnesses", args.review_schema,
                           "commander_review", (*rosters, supplement)))
+    if args.constructed_roster is not None:
+        plans.append(("constructed-v5", 5, "commander_review", (repo / args.constructed_roster,)))
+    if args.snow_roster is not None:
+        plans.append(("snow-v5", 5, "commander_review", (repo / args.snow_roster,)))
     return plans
 
 
-def verify_review_subset(primary: Path, witnesses: Path) -> None:
+def scry_reference_roster(repo: Path, path: Path) -> dict:
+    source = seal(repo / SCRY_DECKS)
+    original = json.loads(Path(source["path"]).read_bytes())
+    matches = [deck for deck in original["decks"] if deck["name"] == SCRY_REFERENCE_DECK]
+    if len(matches) != 1:
+        raise ValueError("Expected the exact original registered Jedit Scry fixture deck")
+    write_json(path, {"cards": [], "decks": matches})
+    checked_path(source)
+    return source
+
+
+def verify_review_subset(primary: Path, witnesses: Path, *, expected_schema: int | None = None) -> None:
     original = json.loads(primary.read_bytes())
-    expanded = json.loads(witnesses.read_bytes())
+    expanded = original if witnesses == primary else json.loads(witnesses.read_bytes())
+    if expected_schema is not None and (original["schema_version"] != expected_schema
+                                        or original["provenance"]["profile"] != "commander_review"):
+        raise ValueError(f"Review input is not a Commander Review schema {expected_schema} pack: {primary}")
     if (original["schema_version"] != expanded["schema_version"]
-            or original["provenance"]["profile"] != expanded["provenance"]["profile"]
-            or original["decks"] != expanded["decks"]):
-        raise ValueError("Review witness catalog changes the primary schema, profile, or deck lists")
+            or original["provenance"]["profile"] != expanded["provenance"]["profile"]):
+        raise ValueError("Review witness catalog changes the primary schema or profile")
+    old_provenance = dict(original["provenance"])
+    new_provenance = dict(expanded["provenance"])
+    if old_provenance.pop("profile_receipt", None) is None or new_provenance.pop("profile_receipt", None) is None:
+        raise ValueError("Review input lacks its versioned profile receipt")
+    for pack in (original, expanded):
+        # The attestation over the whole program inventory changes with the scope.
+        stamp = pack["provenance"]["profile_receipt"]
+        expected = {key: value for key, value in stamp.items() if key != "card_programs_sha256"}
+        if expected != {"profile": pack["provenance"]["profile"]}:
+            raise ValueError("Review input has a different profile attestation")
+    if old_provenance != new_provenance:
+        raise ValueError("Review witness catalog changes primary source provenance")
+    if original["schema_version"] < 5 and original["decks"] != expanded["decks"]:
+        raise ValueError("Review witness catalog changes the older primary deck lists")
+    for key in ("decks", "registered_decks"):
+        if any(deck not in expanded.get(key, ()) for deck in original.get(key, ())):
+            raise ValueError(f"Review witness catalog changes a primary {key} row")
     reference_cards = {card["id"]: card for card in expanded["cards"]}
     for card in original["cards"]:
         if reference_cards.get(card["id"]) != card:
@@ -179,6 +247,17 @@ def verify_review_subset(primary: Path, witnesses: Path) -> None:
     for derivative in original["token_definitions"]:
         if derivative not in expanded["token_definitions"]:
             raise ValueError("Review witness catalog changes a primary derivative")
+    if "source_slots" in original or "source_slots" in expanded:
+        left = original["source_slots"]
+        right = expanded["source_slots"]
+        fixed = lambda slots: {key: value for key, value in slots.items()
+                               if key not in ("cards", "receipt_sha256")}
+        if fixed(left) != fixed(right):
+            raise ValueError("Review witness catalog changes the primary source-slot scope")
+        indexed = {card["oracle_id"]: card for card in right["cards"]}
+        for card in left["cards"]:
+            if indexed.get(card["oracle_id"]) != card:
+                raise ValueError(f"Review witness catalog changes source annotations for {card['oracle_id']}")
 
 
 def prepare(args: argparse.Namespace) -> int:
@@ -192,12 +271,26 @@ def prepare(args: argparse.Namespace) -> int:
         raise ValueError("Stock extension does not match the provided SHA-256")
     if args.db_sha256 and db_input["sha256"] != args.db_sha256.casefold():
         raise ValueError("Database does not match the provided SHA-256")
-    plans = freeze_plan(args, repo)
-    producer_inputs = [seal(path) for path in producer_sources(repo, plans)]
     output.mkdir(parents=True)
     command_env = os.environ.copy()
     command_env["PYTHONPATH"] = os.pathsep.join((str(stock.parent), str(repo)))
     py = [sys.executable, "-B"]
+    supplement = args.review_supplement
+    source_selections = []
+    if args.starter_deck:
+        source_selections = [seal(repo / path) for path in STARTER_INPUTS]
+        supplement = output / "selected-starter.json"
+        command = [*py, str(repo / STARTERS), "starters", "--deck", args.starter_deck, "--output", str(supplement)]
+        if status := run_stage(repo, output, "starter-selector", command, command_env):
+            return status
+        for entry in source_selections:
+            checked_path(entry)
+    plans = freeze_plan(args, repo, supplement)
+    if args.review_schema is not None and args.review_schema >= 5:
+        original_roster = output / "scry-reference-deck.json"
+        source_selections.append(scry_reference_roster(repo, original_roster))
+        plans.append(("scry-fork-v4", 4, "commander_review", (original_roster,)))
+    producer_inputs = [*source_selections, *(seal(path) for path in producer_sources(repo, plans))]
     packs = {}
     for label, version, profile, rosters in plans:
         pack = output / f"{label}.json"
@@ -217,15 +310,19 @@ def prepare(args: argparse.Namespace) -> int:
         packs[label] = {"artifact": pack_input, "producer": seal(published),
                         "fingerprint": metadata["fingerprint"]}
 
-    if args.review_supplement is not None:
-        name = f"stateful-v{args.review_schema}"
-        verify_review_subset(output / f"{name}.json", output / f"{name}-witnesses.json")
+    for label in packs:
+        if label.endswith("-witnesses"):
+            primary = label.removesuffix("-witnesses")
+            verify_review_subset(output / f"{primary}.json", output / f"{label}.json")
 
     fixtures = {}
-    for name, case in (("legacy", "pass"), ("legacy-stack", "cast-response"),
-                       ("legacy-resolution", "cast-resolution")):
+    legacy_cases = [("legacy", "pass", "pack-v1"), ("legacy-stack", "cast-response", "pack-v1"),
+                    ("legacy-resolution", "cast-resolution", "pack-v1")]
+    if "scry-fork-v4" in packs:
+        legacy_cases.append(("legacy-scry-fork", "scry-fork", "scry-fork-v4"))
+    for name, case, pack_name in legacy_cases:
         directory = output / name
-        command = [*py, str(repo / LEGACY), "--repo", str(repo), "--pack", str(output / "pack-v1.json"),
+        command = [*py, str(repo / LEGACY), "--repo", str(repo), "--pack", str(output / f"{pack_name}.json"),
                    "--db", str(db), "--output", str(directory), "--stock-extension", str(stock),
                    "--stock-extension-sha256", args.stock_extension_sha256, "--case", case]
         if status := run_stage(repo, output, name, command, command_env):
@@ -252,7 +349,7 @@ def verified_test_env(repo: Path, prepared: dict) -> dict[str, str]:
     for name, entry in prepared["packs"].items():
         paths[name] = checked_path(entry["artifact"])
         checked_path(entry["producer"])
-    paths.update({name: checked_path(prepared["fixtures"][name]) for name in RECORD_ENV.values()})
+    paths.update({name: checked_path(entry) for name, entry in prepared["fixtures"].items()})
     paths["card-database"] = checked_path(prepared["card_database"])
     return game_env(paths, prepared["additional_schema"])
 
@@ -261,24 +358,36 @@ def game_env(paths: dict[str, Path], schema: int | None = None) -> dict[str, str
     env = {key: value for key, value in os.environ.items() if not key.startswith("NP_NATIVE_")}
     for roles in (PACK_ENV, RECORD_ENV):
         env.update({key: str(paths[name]) for key, name in roles.items() if name in paths})
-    if schema is None and "stateful-v4" in paths:
-        schema = 4
-    if schema is not None:
-        if type(schema) is not int or schema < 4:
-            raise ValueError("Invalid additional pack schema")
-        label = f"stateful-v{schema}"
+    if schema is not None and (type(schema) is not int or schema < 4):
+        raise ValueError("Invalid additional pack schema")
+    if schema is not None and f"stateful-v{schema}" not in paths:
+        raise ValueError(f"Prepared inputs are missing requested review schema {schema}")
+    if (schema is not None and schema >= 5
+            and not {"scry-fork-v4", "legacy-scry-fork"}.issubset(paths)):
+        raise ValueError("Prepared V5 inputs require the exact paired older held-Scry reference")
+    for version in sorted({4, 5} | ({schema} if schema is not None else set())):
+        label = f"stateful-v{version}"
+        if label not in paths:
+            if f"{label}-witnesses" in paths:
+                raise ValueError(f"Witness pack requires the exact primary {label} input")
+            continue
         primary = paths[label]
         witnesses = paths.get(f"{label}-witnesses", primary)
-        if witnesses != primary:
-            verify_review_subset(primary, witnesses)
-        env[f"NP_NATIVE_GAME_PACK_V{schema}_PRIMARY"] = str(primary)
-        env[f"NP_NATIVE_GAME_PACK_V{schema}"] = str(witnesses)
+        verify_review_subset(primary, witnesses, expected_schema=version)
+        env[f"NP_NATIVE_GAME_PACK_V{version}_PRIMARY"] = str(primary)
+        env[f"NP_NATIVE_GAME_PACK_V{version}"] = str(witnesses)
+    for label, variable in (("constructed-v5", "NP_NATIVE_CONSTRUCTED_PACK_V5"),
+                            ("snow-v5", "NP_NATIVE_SNOW_PACK_V5")):
+        if (control := paths.get(label)) is not None:
+            verify_review_subset(control, control, expected_schema=5)
+            env[variable] = str(control)
     env["MTG_CARD_DB"] = str(paths["card-database"])
     return env
 
 
 def existing_inputs(pairs: list[str], repo: Path, suite: str) -> dict[str, dict]:
-    names = {*PACK_ENV.values(), *RECORD_ENV.values(), "card-database", "stateful-v4", "stateful-v4-witnesses"}
+    names = {*PACK_ENV.values(), *RECORD_ENV.values(), "card-database", "stateful-v4", "stateful-v4-witnesses",
+             "stateful-v5", "stateful-v5-witnesses", "constructed-v5", "snow-v5"}
     inputs = {}
     for pair in pairs:
         name, separator, location = pair.partition("=")
@@ -289,6 +398,8 @@ def existing_inputs(pairs: list[str], repo: Path, suite: str) -> dict[str, dict]
         raise ValueError("Explicit inputs require pack-v1 and card-database")
     if suite in ("record", "both") and "legacy" not in inputs:
         raise ValueError("The ordinary native-record fixture is required for this suite")
+    if "legacy-scry-fork" in inputs and "scry-fork-v4" not in inputs:
+        raise ValueError("The held Scry fork fixture requires its exact source Catalog")
     return inputs
 
 
@@ -311,6 +422,12 @@ def run_adapter(repo: Path, output: Path, env: dict[str, str], receipt: Path, pr
     cases = [("NP_NATIVE_GAME_PACK_V3", ADAPTER_TESTS)]
     if "NP_NATIVE_GAME_PACK_V4" in env:
         cases.append(("NP_NATIVE_GAME_PACK_V4", V4_ADAPTER_TESTS))
+    if "NP_NATIVE_GAME_PACK_V5" in env:
+        env = {**env, "NP_NATIVE_NEXT_CERT_PACK": env["NP_NATIVE_GAME_PACK_V5"]}
+        cases.append(("NP_NATIVE_GAME_PACK_V5", V5_ADAPTER_TESTS))
+        cases.append(("NP_NATIVE_GAME_PACK_V3", ("tests.test_native_catalog_reopen.NativeCatalogReopenTests",)))
+    if "NP_NATIVE_CONSTRUCTED_PACK_V5" in env:
+        cases.append(("NP_NATIVE_CONSTRUCTED_PACK_V5", CONSTRUCTED_ADAPTER_TESTS))
     command = [sys.executable, "-I", "-B", "-c", ADAPTER_WORKER, str(repo), str(library), json.dumps(cases)]
     status = run_stage(repo, output, "native-adapter", command, env)
     checked_path(receipt_input)
@@ -384,7 +501,11 @@ def main() -> int:
     first.add_argument("--db-sha256")
     first.add_argument("--review-schema", type=int)
     first.add_argument("--review-roster", type=Path)
-    first.add_argument("--review-supplement", type=Path)
+    supplemental = first.add_mutually_exclusive_group()
+    supplemental.add_argument("--review-supplement", type=Path)
+    supplemental.add_argument("--starter-deck", help="Exact original published list for the wider review pack")
+    first.add_argument("--constructed-roster", type=Path, help="Exact private registered Constructed control")
+    first.add_argument("--snow-roster", type=Path, help="Exact Snow mana and source controls")
     first.set_defaults(run=prepare)
     second = commands.add_parser("test", help="Verify prepared inputs and run selected native gates")
     for name in ("repo", "evidence", "cargo-target-dir"):
@@ -400,6 +521,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "test" and args.jobs < 1:
         parser.error("--jobs must be at least one")
+    if args.command == "prepare" and args.starter_deck and not (args.review_schema and args.review_roster):
+        parser.error("--starter-deck requires --review-schema and --review-roster")
     if args.command == "test":
         if args.suite == "adapter" and not (args.profiles and args.adapter_receipt):
             parser.error("The adapter suite requires --profiles and --adapter-receipt")

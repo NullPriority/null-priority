@@ -43,6 +43,7 @@ fn fixture_definition(
     let is_creature = card_type == CardType::Creature;
     let pin = "1".repeat(64);
     CardDefinition {
+        snow: false,
         id: id.into(),
         name: if is_creature {
             "Fixture creature"
@@ -131,6 +132,7 @@ fn begin_fixture_resolution(state: &mut State, targets: Vec<Target>) -> StackEnt
         id: StackId(1),
         public_announcement: None,
         paid_cost: None,
+        previous_effect_result: None,
         action_announcement: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,
@@ -432,6 +434,7 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
         activation: ActivationSpec {
             access: Default::default(),
             spend_restriction: None,
+            requirements: Default::default(),
             timing: ActivationTiming::Priority,
             cost: ActivationCost {
                 mana: ManaCost {
@@ -951,8 +954,8 @@ fn loaded_derived_tokens_create_distinct_nonphysical_objects() {
         card_types: vec![CardType::Creature],
         subtypes: vec!["drake".into()],
         colors: vec![ManaColor::Blue],
-        power: 2,
-        toughness: 2,
+        power: Some(2),
+        toughness: Some(2),
         keywords: vec![Keyword::Flying],
         abilities: vec![],
     };
@@ -1382,6 +1385,7 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
             activation: ActivationSpec {
                 access: Default::default(),
                 spend_restriction: None,
+                requirements: Default::default(),
                 timing: ActivationTiming::Sorcery,
                 cost: ActivationCost {
                     mana: ManaCost {

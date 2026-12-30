@@ -51,8 +51,9 @@ def _listed_names(names, description):
 
 
 def _parse_input(config):
-    if not isinstance(config, dict) or set(config) != {"cards", "decks"} or not isinstance(config["decks"], list):
-        raise PackError("input requires exactly cards and decks arrays")
+    if (not isinstance(config, dict) or not {"cards", "decks"} <= config.keys()
+            or config.keys() - {"cards", "decks", "registrations"} or not isinstance(config["decks"], list)):
+        raise PackError("input requires cards and decks arrays with optional registrations")
     names = set(_listed_names(config["cards"], "cards"))
     deck_names = set()
     for deck in config["decks"]:
@@ -76,6 +77,10 @@ def _parse_input(config):
             raise PackError(f"{deck['name']}: commander must be outside main")
         if sum(entry["quantity"] for entry in deck["main"]) != 99:
             raise PackError(f"{deck['name']}: a Commander deck needs 99 main cards and one commander")
+    if "registrations" in config:
+        from scripts.native_pack.registration import source_names
+
+        names.update(source_names(config["registrations"]))
     if not names:
         raise PackError("input is empty")
     return sorted(names), config["decks"]
@@ -86,6 +91,8 @@ def merge_inputs(primary, additional):
     _parse_input(additional)
     merged = {"cards": sorted(set(primary["cards"]).union(additional["cards"])),
               "decks": [*primary["decks"], *additional["decks"]]}
+    if "registrations" in primary or "registrations" in additional:
+        merged["registrations"] = [*primary.get("registrations", ()), *additional.get("registrations", ())]
     _parse_input(merged)
     return merged
 
@@ -236,6 +243,13 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
         metadata = _check_database(db, snapshot)
         records = _lookup_records(db, names)
         packed_decks, _ = _check_decks(db, decks, records)
+        registered = []
+        if "registrations" in config:
+            from scripts.native_pack.registration import lower
+
+            if pack_version < 5:
+                raise PackError("registered deck input requires schema-v5")
+            registered = lower(db, records, config["registrations"], version=pack_version, profile=profile)
         checked_programs = {} if pack_version >= 4 else None
         report = semantic_preflight(
             db, DeckDefinition("Native pack roster", [DeckEntry(name) for name in names], []),
@@ -294,6 +308,8 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
         }
         source_receipt["receipt_sha256"] = hashlib.sha256(canonical_json(source_receipt)).hexdigest()
         payload["source_slots"] = source_receipt
+    if registered:
+        payload["registered_decks"] = registered
     payload["fingerprint"] = hashlib.sha256(canonical_json(payload)).hexdigest()
     return payload, witness
 
@@ -351,7 +367,7 @@ def main():
     cli.add_argument("--db", type=Path, required=True)
     cli.add_argument("--input", type=Path, required=True, help="JSON object containing cards and decks arrays")
     cli.add_argument("--include-input", type=Path, action="append", default=[], help="Merge an exact additional cards/decks input (repeatable)")
-    cli.add_argument("--pack-version", type=int, choices=(1, 2, 3, 4), default=PACK_SCHEMA_VERSION)
+    cli.add_argument("--pack-version", type=int, choices=(1, 2, 3, 4, 5), default=PACK_SCHEMA_VERSION)
     cli.add_argument("--profile", choices=AUTHORING_PROFILES, default=PROFILE, help="Exact stock capability profile for compilation and binding")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--receipt", type=Path, help="Write the source/V2/ability coverage evidence separately")

@@ -34,6 +34,19 @@ def roster():
     return {"cards": [], "decks": decks}
 
 
+def selected_starters(names):
+    """Reuse a published list for complete-game tests. The census always calls roster()."""
+    full = roster()
+    if not names:
+        return full
+    lookup = {row["name"]: row for row in full["decks"]}
+    require(len(lookup) == len(full["decks"]), "Duplicate starter name")
+    require(len(names) == len(set(names)), "Repeated starter request")
+    missing = sorted(set(names).difference(lookup))
+    require(not missing, f"Unknown published starter names: {missing}")
+    return {"cards": [], "decks": [lookup[name] for name in names]}
+
+
 def load(path):
     return json.loads(path.read_bytes())
 
@@ -256,7 +269,10 @@ def summarize(args):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="mode", required=True)
-    sub.add_parser("starters").add_argument("--output", type=Path, required=True)
+    starters = sub.add_parser("starters")
+    starters.add_argument("--output", type=Path, required=True)
+    starters.add_argument("--deck", action="append",
+                          help="Exact published name for a gameplay fixture. Omit to retain every deck in coverage.")
     report = sub.add_parser("report")
     for name in ("census", "inventory", "state", "reconciliation", "roster", "output"):
         report.add_argument("--" + name, type=Path, required=True)
@@ -266,7 +282,7 @@ def main():
     report.add_argument("--verification-log", type=Path)
     report.add_argument("--suite-receipt", type=Path)
     args = cli.parse_args()
-    result = roster() if args.mode == "starters" else summarize(args)
+    result = selected_starters(args.deck) if args.mode == "starters" else summarize(args)
     with args.output.open("x", encoding="utf8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2)
         stream.write("\n")

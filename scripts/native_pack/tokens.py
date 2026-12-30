@@ -52,12 +52,15 @@ def lower_fixed_creature_token(context, effect):
         # complete literal token type lines. Keep the source and exact suffix.
         type_line = type_line.replace(" \ufffd ", " \u2014 ", 1)
     types, subtypes, supertypes = type_parts(type_line)
-    if types != {"creature"} or not subtypes or supertypes - {"token"}:
+    represented_types = types == {"creature"} or (
+        context.schema_version >= 5 and types == {"artifact", "creature"}
+    )
+    if not represented_types or not subtypes or supertypes - {"token"}:
         return None
     # The ordinary type-line helper intentionally ignores unknown left-hand words.
     # A closed derivative accepts only its known ordinary creature type.
     head = type_line.replace("\u2013", "\u2014").partition("\u2014")[0].casefold().split()
-    if head != ["token", "creature"]:
+    if not head or head[0] != "token" or len(head[1:]) != len(types) or set(head[1:]) != types:
         return None
     power = _printed_integer(values["power"])
     toughness = _printed_integer(values["toughness"])
@@ -66,21 +69,20 @@ def lower_fixed_creature_token(context, effect):
     if power is None or toughness is None or colors is None or keywords is None or "colorless" in colors:
         return None
 
-    parent_ability = context.current_ability.key
-    card_id = context.record.oracle_id
+    return _register(context, effect, {
+        "card_types": sorted(types), "subtypes": sorted(subtypes), "colors": colors,
+        "power": power, "toughness": toughness, "keywords": keywords, "abilities": [],
+    })
+
+
+def _register(context, effect, traits):
     token_id, path = context.token_scope()
     definition = {
         "id": token_id,
-        "parent_card": card_id,
-        "parent_ability": parent_ability,
+        "parent_card": context.record.oracle_id,
+        "parent_ability": context.current_ability.key,
         "name": effect["name"],
-        "card_types": ["creature"],
-        "subtypes": sorted(subtypes),
-        "colors": colors,
-        "power": power,
-        "toughness": toughness,
-        "keywords": keywords,
-        "abilities": [],
+        **traits,
     }
     if path is not None:
         definition["instruction_path"] = path
@@ -90,7 +92,58 @@ def lower_fixed_creature_token(context, effect):
     return {"op": "create_token", "token": token_id, "count": effect["quantity"]}
 
 
+def _treasure(context, effect):
+    if not fixed_token_effect_shape_is_closed(effect) or "tapped" in effect:
+        raise PackError("Treasure result must be one ordinary controller creation")
+    values = effect["characteristics"]
+    if (values != {"type_line": "Token Artifact \u2014 Treasure", "literal_token_name_version": 1,
+                   "activated_ability_profile": "tap_sac_any_color_mana_v1",
+                   "display_text": "{T}, Sacrifice this token: Add one mana of any color."}
+            or type(values["literal_token_name_version"]) is not int or effect["quantity"] != 1
+            or not {"token.creation.fixed_definition", "mana.activated.fixed_output"} <= set(context.current_ability.capability_dependencies)):
+        raise PackError("Treasure result lacks its exact typed token mana activation")
+    token, _ = context.token_scope()
+    mana = {"kind": "one_from", "value": {"kind": "fixed_colors",
+            "value": [COLORS[color] for color in "WUBRG"]}}
+    ability = {
+        "id": f"{token}:mana:0", "targets": [], "instructions": [],
+        "kind": {"kind": "activated", "activation": {
+            "timing": "priority",
+            "cost": {"mana": {"generic": 0, "colored": [0] * 6},
+                     "tap_source": True, "sacrifice_source": True},
+            "result": {"kind": "mana", "value": mana},
+        }},
+    }
+    return _register(context, effect, {"card_types": ["artifact"], "subtypes": ["treasure"],
+                    "colors": [], "keywords": [], "abilities": [ability]})
+
+
+def _attack_this_combat(context, effect):
+    source = context.current_ability
+    fields = {"created_token_attack_this_combat", "created_token_haste_version"}
+    if ((source.event, source.active_zone) != ("step.begin", "battlefield")
+            or source.event_condition != {"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "step", "op": "eq", "value": "beginning_combat"},
+            ]}
+            or any(type(effect.get(field)) is not int or effect[field] != 1 for field in fields)
+            or type(effect.get("quantity")) is not int or effect["quantity"] != 1
+            or not {"token.creation.fixed_attack_this_combat", "token.creation.fixed_temporary_haste"}
+                   <= set(source.capability_dependencies)):
+        raise PackError("token attack grant needs its actual beginning-combat event and fixed haste")
+    token = lower_fixed_creature_token(context, {key: value for key, value in effect.items() if key not in fields})
+    if token is None:
+        raise PackError("attack grant lost its exact created creature")
+    return {"op": "create_token_attack_this_combat", "token": token["token"]}
+
+
 def lower_creature_token(context, effect):
+    if context is not None and context.schema_version >= 5:
+        values = effect.get("characteristics")
+        if isinstance(values, dict) and "activated_ability_profile" in values:
+            return _treasure(context, effect)
+        if "created_token_attack_this_combat" in effect or "created_token_haste_version" in effect:
+            return _attack_this_combat(context, effect)
     quantity = effect.get("quantity")
     if not isinstance(quantity, dict):
         return lower_fixed_creature_token(context, effect)

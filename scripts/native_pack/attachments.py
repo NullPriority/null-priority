@@ -12,11 +12,35 @@ _ENCHANT_HANDLER = "ability.static.enchant.v1"
 _ENCHANT_CAPABILITY = "attachment.aura.simple_object"
 _ENCHANT_COVERAGE = {"generated_oracle_ir", "runtime_static_handler", "enchant"}
 _ATTACH_TEMPLATE = "fixed-source-equipment-attach-trigger-v1"
+_ATTACH_AND_GRANT_TEMPLATE = "bound-effect-program-v1"
+_ATTACH_EFFECT = {
+    "op": "attach",
+    "source": "$source.zone_object",
+    "target": "$target.0",
+    "attachment_kind": "equipment",
+}
+_FIRST_STRIKE_EFFECT = {
+    "op": "grant_keyword_until_end_of_turn",
+    "card": "$target.0",
+    "keyword": "First Strike",
+}
 _ATTACH_CAPABILITIES = {
     "attachment.action.fixed_source",
     "target.revalidate_resolution",
     "trigger.event.normalized_zone_change",
     "trigger.placement.apnap",
+}
+_ATTACH_AND_GRANT_CAPABILITIES = _ATTACH_CAPABILITIES | {
+    "combat.damage.participation.strike_steps",
+    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+    "resolution.effect_program.bound_references",
+    "resolution.effect_program.closed_components",
+}
+_ATTACH_AND_GRANT_COVERAGE = {
+    "generated_oracle_ir", "triggered_ability", "current_ability_fragment_required",
+    "cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change",
+    "closed-effect-program", "bound-effect-program", "cr-701-3-attach",
+    "cr-611-continuous-effects", "cr-115-targets", "first-strike",
 }
 _ENCHANT_CONTROLLERS = {"any": "any", "you": "context_controller"}
 
@@ -53,7 +77,7 @@ def lower_enchant(context, ability):
         raise PackError("Aura requires one exact source-bound Enchant fragment")
     types, subtypes, _ = type_parts(context.current_face.type_line)
     if (
-        context.schema_version not in {3, 4}
+        context.schema_version not in {3, 4, 5}
         or types != {"enchantment"}
         or "aura" not in subtypes
         or subtypes.intersection({"equipment", "fortification"})
@@ -79,7 +103,7 @@ def lower_enchant(context, ability):
     relation = value.get("controller_relation") if isinstance(value, dict) else None
     subject = value.get("object_kind") if isinstance(value, dict) else None
     if (
-        not (subject == "creature" or subject == "land" and context.schema_version == 4)
+        not (subject == "creature" or subject == "land" and context.schema_version >= 4)
         or type(relation) is not str
         or relation not in _ENCHANT_CONTROLLERS
         or not _version_one(handler.get("schema_version"))
@@ -127,15 +151,20 @@ def controlled_creature_equipment_payload(context):
 
 
 def lower_attachment_trigger(context, ability):
-    """Supply a Maul-shaped targeted self-entry payload to the ordinary trigger lowerer."""
-    if ability.provenance.get("template_id") != _ATTACH_TEMPLATE:
+    """Lower the exact source-bound self-entry attachment and any verified follow-on."""
+    template = ability.provenance.get("template_id")
+    attach_and_grant = (
+        context.schema_version == 5 and template == _ATTACH_AND_GRANT_TEMPLATE
+        and bool(ability.effects) and ability.effects[0].get("op") == "attach"
+    )
+    if template != _ATTACH_TEMPLATE and not attach_and_grant:
         return None
     if not _face_source_node(context, ability, "trigger"):
         raise PackError("Equipment entry attachment is outside the exact targeted self-entry profile")
     types, subtypes, _ = type_parts(context.current_face.type_line)
     target = ability.target_schema
     if (
-        context.schema_version not in {3, 4}
+        context.schema_version not in {3, 4, 5}
         or types != {"artifact"}
         or "equipment" not in subtypes
         or subtypes.intersection({"aura", "fortification"})
@@ -149,17 +178,27 @@ def lower_attachment_trigger(context, ability):
         or ability.destination is not None
         or ability.handlers
         or "current_ability_fragment_required" not in ability.coverage
-        or set(ability.capability_dependencies) != _ATTACH_CAPABILITIES
         or not isinstance(target, dict)
         or not _version_one(target.get("count"))
         or target.get("creature") is not True
         or target != targets.EQUIP_CREATURE
-        or tuple(ability.effects) != ({
-            "op": "attach",
-            "source": "$source.zone_object",
-            "target": "$target.0",
-            "attachment_kind": "equipment",
-        },)
     ):
         raise PackError("Equipment entry attachment is outside the exact targeted self-entry profile")
-    return controlled_creature_equipment_payload(context)
+
+    target_requirements, operations = controlled_creature_equipment_payload(context)
+    if not attach_and_grant:
+        if (set(ability.capability_dependencies) != _ATTACH_CAPABILITIES
+                or tuple(ability.effects) != (_ATTACH_EFFECT,)):
+            raise PackError("Equipment entry attachment is outside the exact targeted self-entry profile")
+        return target_requirements, operations
+
+    if (set(ability.capability_dependencies) != _ATTACH_AND_GRANT_CAPABILITIES
+            or set(ability.coverage) != _ATTACH_AND_GRANT_COVERAGE
+            or tuple(ability.effects) != (_ATTACH_EFFECT, _FIRST_STRIKE_EFFECT)):
+        raise PackError("Equipment entry attachment must retain its complete ordered first strike grant")
+    from .instructions import lower as lower_instruction
+
+    grant = lower_instruction(context.for_instruction(1), ability.effects[1], target_requirements)
+    if grant is None:
+        raise PackError("Equipment entry attachment lacks its verified temporary first strike instruction")
+    return target_requirements, [*operations, grant]

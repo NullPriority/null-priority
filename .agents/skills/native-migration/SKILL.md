@@ -50,7 +50,7 @@ $stock = & $py -B -c "from quorune.native_rules import native; print(native.__fi
 if ($LASTEXITCODE) { throw "Stock extension unavailable" }
 $head = git rev-parse HEAD
 if ($LASTEXITCODE) { throw "Source identity unavailable" }
-& $py -B "$s/scripts/prepare_game_profiles.py" prepare --repo . --source-commit $head --db $env:MTG_CARD_DB --stock-extension $stock --stock-extension-sha256 $stockDigest --output "$out/profiles" --review-schema 4 --review-roster "$s/assets/continuation-roster.json" --review-supplement "$s/assets/continuation-controls.json"
+& $py -B "$s/scripts/prepare_game_profiles.py" prepare --repo . --source-commit $head --db $env:MTG_CARD_DB --stock-extension $stock --stock-extension-sha256 $stockDigest --output "$out/profiles" --review-schema 5 --review-roster "$s/assets/registered-roster.json" --starter-deck "The Powder Crew" --constructed-roster "$s/assets/constructed-city-roster.json" --snow-roster "$s/assets/snow-mana-controls.json"
 if ($LASTEXITCODE) { throw "Profile preparation failed" }
 & $py -B "$s/scripts/prepare_game_profiles.py" test --repo . --profiles "$out/profiles/game-profiles.json" --evidence "$out/paired" --cargo-target-dir $env:CARGO_TARGET_DIR --jobs 4 --offline
 if ($LASTEXITCODE) { throw "Paired verification failed" }
@@ -64,6 +64,14 @@ for selecting the ordinary, profiling and adapter builds. The
 covers one-card inventory, production export and strict native diagnostics.
 An artifact may load without a supported game setup for its profile.
 Use a positive setup and the corresponding denial controls.
+
+To recheck several already issued packs with one standalone binary, run
+`scripts/verify_pack_set.py` in this skill. Supply `--binary <path>`,
+`--binary-sha256 <build-digest>` and `--evidence <new-directory>`.
+Repeat `--pack label=commander_review=<file>` with each actual review
+profile and a distinct label. The receipt retains diagnostics even if
+one or more packs are refused. A successful load verifies the artifact
+and its shape. Use ordinary game commands to verify the behavior.
 
 Run `scripts/verify-native-app.ps1` in this skill against the verified
 adapter and review pack. Use its `Http` and `Browser` suites with the
@@ -96,12 +104,23 @@ Pass `--profile-out <path>` to that runner. Use this skill's
 `scripts/profile_native.py --profile <path> --output-dir <new-directory>`
 to inspect the twenty largest self and inclusive costs and the flamegraph.
 Keep unprofiled comparisons separate and disclose any workload differences.
+For a separate interaction-heavy run, export `assets/interaction-decks.json`
+using `--pack-version 4`, then supply the exact fingerprint to the benchmark
+helper with `--suite interaction`. Use `scripts/benchmark_counterbalanced.py`
+for comparisons of two independently built binaries. Retain both orders,
+original seed assignments, endpoints and all failed or capped runs.
 
 ## Measure the migration scope
 
-Use `scripts/coverage_report.py starters --output <new-path>` in this
-skill to build the exact practice roster. Feed the result to the repository's
-`scripts/native_game_pack.py --inventory --pack-version 4 --db <db> --input <roster> --output <inventory>`.
+`scripts/coverage_report.py starters --output <new-path>` builds the
+entire published roster. Keep that unfiltered input for coverage. To exercise
+an exact published deck in a game, pass `--deck "The Powder Crew"` or another
+exact published name. Repeat `--deck` for a matchup. The selector preserves
+original names, card quantities and commander designations. This
+coverage roster sorts mainboard rows by name. Use a verified physical
+registration when reproducing a game whose original slot order matters.
+Use the unchanged full roster as the input to the repository's
+`scripts/native_game_pack.py --inventory --pack-version 5 --db <db> --input <roster> --output <inventory>`.
 Use `rust/migration/state_schema.py --repo . --output <state>` to build
 the original field map from the baseline Git objects. For the second
 storage report, add `--storage-contract m2 --source-receipt <packaged-source.json>
@@ -149,7 +168,21 @@ The report compares exact Oracle IDs and their individual ability keys.
 A surviving ability on an incomplete card stays in scope. The comparison
 writes its report before reporting a dropped card or ability as an error.
 Shape totals overlap and count a card once per shape. It also reports
-failures with no blocked ability row.
+failures with no blocked ability row. Supply `--baseline <baseline.json>`
+to the ranker for direct and transitive demand per registered capability.
+Use the current projection once for this count, even when comparing two
+versions. These counts help prioritize shared work. A dependency on a
+rejected ability can be working correctly.
+
+Use `assets/registered-roster.json` for the 43 registration and timing
+cases. Keep the 34 neighbors in `assets/registered-controls.json` separate.
+Track every refusal and keep the original starter lists unchanged.
+`assets/constructed-city-roster.json` is a separate two-seat Constructed
+test with private registrations under Commander Review. Use 20 life,
+no commander and the original listed quantities.
+`assets/snow-mana-controls.json` exercises production from distinct
+sources on a land. It tests Snow provenance and ordinary mana payments.
+Neither test changes the registration sample or authorizes another profile.
 Resolve regressions against the original source before accepting the
 cohort. For a first inventory omit `--previous`. Preserve incomplete
 programs and unsupported clauses even when an exact sibling executes.

@@ -66,6 +66,7 @@ export async function startPlaytestPod(
   beforeKeep?: (page: Page, index: number) => void | Promise<void>,
   keep = clickMove,
   renderer: "default" | "flat" | "quiet" = "default",
+  start = startRoomGame,
 ): Promise<{ contexts: BrowserContext[]; pages: Page[] }> {
   const contexts = await Promise.all(decks.map((_, index) => index === 0 && hostContext
     ? hostContext : browser.newContext({ viewport })));
@@ -132,7 +133,7 @@ export async function startPlaytestPod(
       await page.getByRole("button", { name: "Save as private", exact: true }).click();
       await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 60_000 });
     }));
-    await startRoomGame(host);
+    await start(host);
     for (const [index, page] of pages.entries()) {
       await beforeKeep?.(page, index);
       await keep(page, page.getByTestId("action-keep"));

@@ -34,6 +34,11 @@ pub enum InstructionBranch {
 #[serde(rename_all = "snake_case")]
 pub enum EffectCondition {
     PaidKicker,
+    PriorZoneCardType {
+        slot: u8,
+        origin: crate::game::state::Zone,
+        card_type: super::CardType,
+    },
 }
 
 impl InstructionPath {

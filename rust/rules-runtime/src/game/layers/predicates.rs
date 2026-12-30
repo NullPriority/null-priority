@@ -2,9 +2,10 @@ use super::definition;
 use super::facts::CharacteristicFacts;
 use super::modifiers::{StaticSources, current_values};
 use crate::game::artifacts::{
-    CardDefinition, CardType, Catalog, ControllerRelation, ManaColor, ObjectPredicate, PowerBound,
+    CardDefinition, CardType, Catalog, ControllerRelation, Keyword, ManaColor, ObjectPredicate,
+    PowerBound,
 };
-use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{Card, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,8 +22,10 @@ pub(super) struct PredicateFacts<'a> {
     types: &'a [CardType],
     subtypes: &'a [String],
     legendary: bool,
+    token: Option<bool>,
     colors: &'a [ManaColor],
     power: Option<i32>,
+    keywords: &'a [Keyword],
 }
 
 impl<'a> PredicateFacts<'a> {
@@ -34,9 +37,15 @@ impl<'a> PredicateFacts<'a> {
             types: &printed.card_types,
             subtypes: &printed.subtypes,
             legendary: printed.legendary,
+            token: Some(card.kind == ObjectKind::Token),
             colors: &printed.colors,
             power: None,
+            keywords: &[],
         }
+    }
+
+    pub(super) fn has_color(&self, color: ManaColor) -> bool {
+        self.colors.contains(&color)
     }
 
     fn matches_stable(&self, query: &ObjectPredicate, context: MatchContext) -> bool {
@@ -69,26 +78,32 @@ impl<'a> PredicateFacts<'a> {
             && query
                 .legendary
                 .is_none_or(|required| required == self.legendary)
-    }
-
-    fn matches_power(&self, bound: Option<PowerBound>) -> bool {
-        bound.is_none_or(|bound| {
-            let (at_least, threshold) = match bound {
-                PowerBound::AtLeast(value) => (true, value),
-                PowerBound::AtMost(value) => (false, value),
-            };
-            // The existing numeric query kernel uses field zero for power.
-            crate::object_query::matches_numeric(
-                self.power.map(i64::from),
-                None,
-                (0, at_least, i64::from(threshold)),
-            )
-        })
+            && query
+                .token
+                .is_none_or(|required| Some(required) == self.token)
     }
 
     pub(super) fn matches(&self, query: &ObjectPredicate, context: MatchContext) -> bool {
-        self.matches_stable(query, context) && self.matches_power(query.power)
+        self.matches_stable(query, context) && matches_completed(self.power, self.keywords, query)
     }
+}
+
+fn matches_completed(power: Option<i32>, keywords: &[Keyword], query: &ObjectPredicate) -> bool {
+    query.power.is_none_or(|bound| {
+        let (at_least, threshold) = match bound {
+            PowerBound::AtLeast(value) => (true, value),
+            PowerBound::AtMost(value) => (false, value),
+        };
+        // The existing numeric query kernel uses field zero for power.
+        crate::object_query::matches_numeric(
+            power.map(i64::from),
+            None,
+            (0, at_least, i64::from(threshold)),
+        )
+    }) && query
+        .keywords_all
+        .iter()
+        .all(|required| keywords.contains(required))
 }
 
 fn matches_source_axes(
@@ -128,7 +143,8 @@ pub fn matches_source_facts(
         && query.types_none.is_empty()
         && query.subtypes_any.is_empty()
         && query.legendary.is_none()
-        && query.power.is_none()
+        && query.token.is_none()
+        && !query.needs_completed_facts()
         && matches_source_axes(reference, controller, colors, query, context)
 }
 
@@ -144,8 +160,10 @@ pub fn matches(
         types: &facts.types,
         subtypes: &facts.subtypes,
         legendary: facts.legendary,
+        token: None,
         colors: &facts.colors,
         power: facts.power,
+        keywords: &facts.keywords,
     }
     .matches(query, context)
 }
@@ -160,8 +178,7 @@ pub fn select_battlefield(
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("layers.select_battlefield");
     let sources = query
-        .power
-        .is_some()
+        .needs_completed_facts()
         .then(|| StaticSources::collect(state, catalog))
         .transpose()?;
     let mut result = Vec::new();
@@ -173,16 +190,17 @@ pub fn select_battlefield(
             ));
         }
         let printed = definition(catalog, card)?;
-        let mut facts = PredicateFacts::before_modifiers(card, printed);
+        let facts = PredicateFacts::before_modifiers(card, printed);
         if !facts.matches_stable(query, context) {
             continue;
         }
         if let Some(sources) = &sources {
-            facts.power = current_values(state, card, printed, sources)?.power;
+            let completed = current_values(state, card, printed, sources)?;
+            if !matches_completed(completed.power, &completed.keywords, query) {
+                continue;
+            }
         }
-        if facts.matches_power(query.power) {
-            result.push(card.reference());
-        }
+        result.push(card.reference());
     }
     Ok(result)
 }

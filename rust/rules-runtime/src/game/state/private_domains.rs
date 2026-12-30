@@ -1,0 +1,263 @@
+//! Exact private domains and checked post-movement library partition.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+use super::{ObjectRef, SeatId, State, StateError, Zone};
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "zone", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PrivateZoneScope {
+    Hand,
+    Library,
+    LibraryTop { requested: usize },
+}
+
+/// A closed private read scope. Only the authenticated scheduler frame can
+/// authorize its actor to select a member. The receipt seals current data.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivateDomain {
+    actor: SeatId,
+    owner: SeatId,
+    scope: PrivateZoneScope,
+    subjects: Vec<ObjectRef>,
+}
+
+impl PrivateDomain {
+    pub fn actor(&self) -> SeatId {
+        self.actor
+    }
+    pub fn owner(&self) -> SeatId {
+        self.owner
+    }
+    pub fn scope(&self) -> PrivateZoneScope {
+        self.scope
+    }
+    pub fn subjects(&self) -> &[ObjectRef] {
+        &self.subjects
+    }
+}
+
+/// Detached mutation preflight. A held choice serializes PrivateDomain and
+/// its declared operands. This value is prepared again on the accepted reply.
+pub(crate) struct PreparedLibraryParcel {
+    owner: SeatId,
+    inspected: Vec<ObjectRef>,
+    removals: Vec<ObjectRef>,
+    keep_top: Vec<ObjectRef>,
+    put_bottom: Vec<ObjectRef>,
+}
+
+impl State {
+    pub(crate) fn hand_objects(&self, owner: SeatId) -> Result<Vec<ObjectRef>, StateError> {
+        if !self.player(owner)?.in_game {
+            return Err(StateError::InvalidMutation(
+                "private hand owner is out of the game",
+            ));
+        }
+        self.objects_in(owner, Zone::Hand)
+            .iter()
+            .map(|&id| {
+                let card = self.card(id).ok_or(StateError::UnknownObject(id))?;
+                if card.owner != owner || card.zone != Zone::Hand {
+                    return Err(StateError::InvalidSnapshot(
+                        "private hand membership is invalid",
+                    ));
+                }
+                Ok(card.reference())
+            })
+            .collect()
+    }
+
+    pub(crate) fn inspect_private_domain(
+        &self,
+        actor: SeatId,
+        owner: SeatId,
+        scope: PrivateZoneScope,
+    ) -> Result<PrivateDomain, StateError> {
+        if actor != owner {
+            return Err(StateError::Unsupported(
+                "private inspection of another seat needs a proved permission",
+            ));
+        }
+        let subjects = match scope {
+            PrivateZoneScope::Hand => self.hand_objects(owner)?,
+            PrivateZoneScope::Library => self.library_objects(owner)?,
+            PrivateZoneScope::LibraryTop { requested } => self.scry_candidates(owner, requested)?,
+        };
+        Ok(PrivateDomain {
+            actor,
+            owner,
+            scope,
+            subjects,
+        })
+    }
+
+    pub(crate) fn validate_private_selection(
+        &self,
+        domain: &PrivateDomain,
+        selected: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        if self.inspect_private_domain(domain.actor, domain.owner, domain.scope)? != *domain {
+            return Err(StateError::InvalidMutation(
+                "private selection domain has changed",
+            ));
+        }
+        let allowed = domain.subjects.iter().copied().collect::<BTreeSet<_>>();
+        let requested = selected.iter().copied().collect::<BTreeSet<_>>();
+        if requested.len() != selected.len() || !requested.is_subset(&allowed) {
+            return Err(StateError::InvalidMutation(
+                "selection repeats or leaves its authorized private domain",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validate a complete partition before any selected card is separated
+    /// by Events. Keep order is top→bottom; bottom insertion is bottom→top.
+    pub(crate) fn prepare_library_parcel(
+        &self,
+        domain: &PrivateDomain,
+        removals: &[ObjectRef],
+        keep_top: &[ObjectRef],
+        put_bottom: &[ObjectRef],
+    ) -> Result<PreparedLibraryParcel, StateError> {
+        if !matches!(domain.scope, PrivateZoneScope::LibraryTop { .. }) {
+            return Err(StateError::InvalidMutation(
+                "a top parcel requires a sealed exact library prefix",
+            ));
+        }
+        let selected = removals
+            .iter()
+            .chain(keep_top)
+            .chain(put_bottom)
+            .copied()
+            .collect::<Vec<_>>();
+        self.validate_private_selection(domain, &selected)?;
+        if selected.len() != domain.subjects.len() {
+            return Err(StateError::InvalidMutation(
+                "the parcel does not account for every inspected occurrence",
+            ));
+        }
+        Ok(PreparedLibraryParcel {
+            owner: domain.owner,
+            inspected: domain.subjects.clone(),
+            removals: removals.to_vec(),
+            keep_top: keep_top.to_vec(),
+            put_bottom: put_bottom.to_vec(),
+        })
+    }
+
+    /// Consume the exact successor identities returned by the committed Events
+    /// cohort. Unknown or still-library replacements cannot masquerade as an
+    /// actual removal. The whole Action transaction rolls back on a mismatch.
+    pub(crate) fn finish_library_parcel(
+        &mut self,
+        parcel: PreparedLibraryParcel,
+        actual_arrivals: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        if parcel.removals.len() != actual_arrivals.len() {
+            return Err(StateError::InvalidMutation(
+                "library parcel has missing actual departures",
+            ));
+        }
+        for (&before, &arrival) in parcel.removals.iter().zip(actual_arrivals) {
+            let card = self.object(arrival)?;
+            if before.id != arrival.id
+                || before.incarnation.checked_add(1) != Some(arrival.incarnation)
+                || card.owner != parcel.owner
+                || card.zone == Zone::Library
+            {
+                return Err(StateError::InvalidMutation(
+                    "library parcel has a foreign or uncommitted departure",
+                ));
+            }
+        }
+        let departed = parcel.removals.into_iter().collect::<BTreeSet<_>>();
+        let remaining = parcel
+            .inspected
+            .into_iter()
+            .filter(|reference| !departed.contains(reference))
+            .collect::<Vec<_>>();
+        self.finish_scry(
+            parcel.owner,
+            remaining.len(),
+            &remaining,
+            &parcel.keep_top,
+            &parcel.put_bottom,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::{FixtureCard, ObjectKind};
+
+    fn place(state: &mut State, owner: SeatId, zone: Zone) -> ObjectRef {
+        state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner,
+                    controller: owner,
+                    zone,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn private_domains_refuse_foreign_or_stale_occurrences_before_movement() {
+        let mut state = super::super::tests::match_state(29, 2);
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let own = place(&mut state, a, Zone::Hand);
+        let other = place(&mut state, b, Zone::Hand);
+        let domain = state
+            .inspect_private_domain(a, a, PrivateZoneScope::Hand)
+            .unwrap();
+        assert_eq!(domain.subjects(), &[own]);
+        assert!(
+            state
+                .inspect_private_domain(b, a, PrivateZoneScope::Hand)
+                .is_err()
+        );
+        assert!(state.validate_private_selection(&domain, &[other]).is_err());
+        assert!(
+            state
+                .validate_private_selection(&domain, &[own, own])
+                .is_err()
+        );
+        state.move_object(own, Zone::Graveyard, None).unwrap();
+        assert!(state.validate_private_selection(&domain, &[]).is_err());
+    }
+
+    #[test]
+    fn parcel_finalizes_only_authenticated_removal_and_the_remaining_order() {
+        let mut state = super::super::tests::match_state(31, 2);
+        let a = SeatId(0);
+        let untouched = place(&mut state, a, Zone::Library);
+        let bottom = place(&mut state, a, Zone::Library);
+        let picked = place(&mut state, a, Zone::Library);
+        let domain = state
+            .inspect_private_domain(a, a, PrivateZoneScope::LibraryTop { requested: 2 })
+            .unwrap();
+        let missing = state
+            .prepare_library_parcel(&domain, &[picked], &[], &[bottom])
+            .unwrap();
+        assert!(state.finish_library_parcel(missing, &[picked]).is_err());
+        assert_eq!(state.top_of_library(a), Some(picked));
+        let prepared = state
+            .prepare_library_parcel(&domain, &[picked], &[], &[bottom])
+            .unwrap();
+        let arrived = state.move_object(picked, Zone::Hand, None).unwrap();
+        state.finish_library_parcel(prepared, &[arrived]).unwrap();
+        assert_eq!(state.library_objects(a).unwrap(), [untouched, bottom]);
+        assert_eq!(state.hand_objects(a).unwrap(), [arrived]);
+    }
+}

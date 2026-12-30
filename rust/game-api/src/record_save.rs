@@ -95,6 +95,17 @@ impl GameRecordDirectory {
         fs::read(path)
     }
 
+    pub(crate) fn read_initial_checkpoint(&self) -> io::Result<Vec<u8>> {
+        let path = self.directory.join("initial-checkpoint.json.gz");
+        let metadata = regular_file(&path)?.ok_or_else(|| invalid("Missing initial checkpoint"))?;
+        if metadata.len() > 32 * 1024 * 1024 {
+            return Err(invalid(
+                "Initial checkpoint archive exceeds the fork admission bound",
+            ));
+        }
+        fs::read(path)
+    }
+
     pub(crate) fn open_journal(&self, name: &str) -> io::Result<Option<BufReader<File>>> {
         if !RECORD_JOURNALS.contains(&name) {
             return Err(invalid("Unknown Game Record journal"));

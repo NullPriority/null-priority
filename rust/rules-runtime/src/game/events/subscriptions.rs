@@ -32,6 +32,7 @@ pub enum SubjectRelation {
     Any,
     Source,
     Other,
+    OwnedCommander,
 }
 
 impl SubjectRelation {
@@ -40,6 +41,7 @@ impl SubjectRelation {
             Self::Any => true,
             Self::Source => source == subject,
             Self::Other => source != subject,
+            Self::OwnedCommander => false,
         }
     }
 }
@@ -129,6 +131,20 @@ pub enum Timing {
         action: LibraryTiming,
         player: PlayerRelation,
     },
+    Attack {
+        subject: AttackSubject,
+    },
+    EquippedCombatDamageToPlayer,
+    Echo,
+    KickedEntry,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttackSubject {
+    Source,
+    OwnedCommander,
+    EquippedCreature,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -173,6 +189,7 @@ pub struct Subscription {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum InterveningCondition {
+    OpponentHasMoreLands,
     BattlefieldCountAtMost {
         quantity: QueryQuantity,
         maximum: i32,
@@ -186,6 +203,7 @@ pub enum InterveningCondition {
 impl InterveningCondition {
     fn validate(&self) -> Result<(), EventError> {
         let (quantity, bound) = match self {
+            Self::OpponentHasMoreLands => return Ok(()),
             Self::BattlefieldCountAtMost { quantity, maximum } => (quantity, *maximum),
             Self::BattlefieldCountAtLeast { quantity, minimum } => (quantity, *minimum),
         };
@@ -208,6 +226,9 @@ impl InterveningCondition {
         context: MatchContext,
     ) -> Result<bool, EventError> {
         let quantity = match self {
+            Self::OpponentHasMoreLands => {
+                return opponent_has_more_lands(state, catalog, context.controller);
+            }
             Self::BattlefieldCountAtMost { quantity, .. }
             | Self::BattlefieldCountAtLeast { quantity, .. } => quantity,
         };
@@ -217,23 +238,69 @@ impl InterveningCondition {
                 "intervening count has no authorized public facts",
             ))?;
         Ok(match self {
+            Self::OpponentHasMoreLands => unreachable!("relative count returns its own result"),
             Self::BattlefieldCountAtMost { maximum, .. } => count <= *maximum,
             Self::BattlefieldCountAtLeast { minimum, .. } => count >= *minimum,
         })
     }
 }
+fn opponent_has_more_lands(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+) -> Result<bool, EventError> {
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut counts = std::collections::BTreeMap::<SeatId, usize>::new();
+    for card in state.battlefield() {
+        if card.phased_out || card.face_down {
+            continue;
+        }
+        if let Some(facts) = read
+            .current(card.reference())
+            .map_err(EventError::Dependency)?
+            .filter(|facts| facts.has_type(CardType::Land))
+        {
+            *counts.entry(facts.controller).or_default() += 1;
+        }
+    }
+    let own = counts.get(&controller).copied().unwrap_or(0);
+    Ok(state
+        .live_seats()
+        .any(|seat| seat != controller && counts.get(&seat).copied().unwrap_or(0) > own))
+}
+
 impl Subscription {
+    pub fn requires_v5(&self) -> bool {
+        self.intervening == Some(InterveningCondition::OpponentHasMoreLands)
+            || matches!(
+                self.timing,
+                Timing::Attack { .. }
+                    | Timing::EquippedCombatDamageToPlayer
+                    | Timing::KickedEntry
+                    | Timing::Echo
+                    | Timing::Zone {
+                        subject: SubjectRelation::OwnedCommander,
+                        ..
+                    }
+            )
+    }
+
     pub fn requires_v4(&self) -> bool {
         let timing = match &self.timing {
             Timing::Tap { .. } | Timing::Library { .. } => true,
             Timing::Zone { predicate, .. } => predicate.requires_v4(),
             Timing::Step { .. } | Timing::Draw { .. } => false,
+            Timing::Attack { .. }
+            | Timing::EquippedCombatDamageToPlayer
+            | Timing::Echo
+            | Timing::KickedEntry => true,
         };
         timing
             || self
                 .intervening
                 .as_ref()
                 .is_some_and(|condition| match condition {
+                    InterveningCondition::OpponentHasMoreLands => true,
                     InterveningCondition::BattlefieldCountAtMost { quantity, .. }
                     | InterveningCondition::BattlefieldCountAtLeast { quantity, .. } => {
                         quantity.requires_v4()
@@ -243,9 +310,20 @@ impl Subscription {
 
     pub fn validate(&self) -> Result<(), EventError> {
         if let Some(condition) = &self.intervening {
-            if !matches!(self.timing, Timing::Step { .. }) {
+            let valid_timing = match condition {
+                InterveningCondition::OpponentHasMoreLands => matches!(
+                    self.timing,
+                    Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Source,
+                        ..
+                    }
+                ),
+                _ => matches!(self.timing, Timing::Step { .. }),
+            };
+            if !valid_timing {
                 return Err(EventError::Unsupported(
-                    "intervening query requires actual step timing",
+                    "intervening query does not match its actual timing",
                 ));
             }
             condition.validate()?;
@@ -253,10 +331,16 @@ impl Subscription {
         match &self.timing {
             Timing::Zone {
                 transition,
+                subject,
                 predicate,
                 mana_value_at_most,
                 ..
             } => {
+                if *subject == SubjectRelation::OwnedCommander && *transition != ZoneTiming::Enter {
+                    return Err(EventError::Unsupported(
+                        "commander relation requires actual arrival",
+                    ));
+                }
                 if mana_value_at_most.is_some() && *transition != ZoneTiming::Enter {
                     return Err(EventError::Unsupported(
                         "prior mana-value lookback is not represented",
@@ -293,6 +377,7 @@ impl Subscription {
                 }
             }
             Timing::Tap {
+                subject,
                 predicate,
                 becomes_tapped,
                 mana_scope,
@@ -303,6 +388,7 @@ impl Subscription {
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Battlefield]
                     || (!*becomes_tapped && *mana_scope != TapManaScope::AnyTap)
+                    || *subject == SubjectRelation::OwnedCommander
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented committed tap subscription",
@@ -329,6 +415,19 @@ impl Subscription {
                     return Err(EventError::Unsupported("unrepresented draw subscription"));
                 }
             }
+            Timing::Attack { .. }
+            | Timing::EquippedCombatDamageToPlayer
+            | Timing::Echo
+            | Timing::KickedEntry => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented combat or upkeep subscription",
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -339,7 +438,11 @@ impl Subscription {
             Timing::Step { .. }
             | Timing::Draw { .. }
             | Timing::Tap { .. }
-            | Timing::Library { .. } => ObservationWindow::AfterCommit,
+            | Timing::Library { .. }
+            | Timing::Attack { .. }
+            | Timing::EquippedCombatDamageToPlayer
+            | Timing::KickedEntry
+            | Timing::Echo => ObservationWindow::AfterCommit,
         }
     }
 }
@@ -390,6 +493,10 @@ pub struct ZoneDetails {
     pub before: Option<CharacteristicFacts>,
     pub token: bool,
     pub mana_value: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commander: Option<crate::game::combat::DeclaredCommander>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicked_entry: Option<EventId>,
 }
 pub struct ZoneMember<'a> {
     pub event: EventId,
@@ -399,6 +506,8 @@ pub struct ZoneMember<'a> {
     pub arrival: Option<&'a CharacteristicFacts>,
     pub token: bool,
     pub mana_value: Option<u32>,
+    pub commander_owner: Option<SeatId>,
+    pub kicked_entry: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -428,15 +537,22 @@ pub fn match_zone_batch(
     window: ObservationWindow,
     members: &[ZoneMember<'_>],
 ) -> Result<Vec<SubscriptionContext>, EventError> {
-    let Timing::Zone {
-        transition,
-        subject,
-        predicate,
-        token,
-        mana_value_at_most,
-    } = &subscription.timing
-    else {
-        return Ok(Vec::new());
+    let (transition, subject, predicate, token, mana_value_at_most) = match &subscription.timing {
+        Timing::Zone {
+            transition,
+            subject,
+            predicate,
+            token,
+            mana_value_at_most,
+        } => (
+            *transition,
+            *subject,
+            Some(predicate),
+            *token,
+            *mana_value_at_most,
+        ),
+        Timing::KickedEntry => (ZoneTiming::Enter, SubjectRelation::Source, None, None, None),
+        _ => return Ok(Vec::new()),
     };
     if transition.window() != window || subscription.source.zone() != observer.zone {
         return Ok(Vec::new());
@@ -476,14 +592,19 @@ pub fn match_zone_batch(
         .ok_or(EventError::Invalid(
             "zone subscription is missing its observation-stage facts",
         ))?;
-        if *transition == ZoneTiming::Dies && !facts.has_type(CardType::Creature) {
+        if transition == ZoneTiming::Dies && !facts.has_type(CardType::Creature) {
             continue;
         }
         if mana_value_at_most
             .is_none_or(|limit| member.mana_value.is_some_and(|value| value <= limit))
             && token.is_none_or(|value| value == member.token)
-            && subject.matches(observer.source, facts.reference)
-            && matches(facts, predicate, relative)
+            && (!matches!(subscription.timing, Timing::KickedEntry) || member.kicked_entry)
+            && (if subject == SubjectRelation::OwnedCommander {
+                member.commander_owner == Some(observer.controller)
+            } else {
+                subject.matches(observer.source, facts.reference)
+            })
+            && predicate.is_none_or(|predicate| matches(facts, predicate, relative))
         {
             matched.push(BoundMember {
                 event: member.event,
@@ -733,6 +854,8 @@ mod tests {
             toughness: Some(2),
             keywords: Vec::new(),
             protection: Vec::new(),
+            declaration_rules: Vec::new(),
+            snow: false,
         }
     }
 
@@ -785,6 +908,8 @@ mod tests {
                 arrival: None,
                 token: index == 4,
                 mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
             })
             .collect();
         assert_eq!(

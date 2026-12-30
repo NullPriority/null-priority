@@ -17,7 +17,10 @@ use _quorune_rules_native::game::{
     Game,
     artifacts::{ArtifactAdmissionReport, CapabilityProfile, CardType, Catalog},
     policy::{DecisionCounts, PilotError, Policy, PolicyVersion},
-    state::{DeckSetup, GameConfig, GameResult, PlayerSetup, SeatId, Snapshot},
+    state::{
+        DeckSetup, GameConfig, GameFormat, GameResult, PlayerSetup, RegisteredMatchSetup,
+        RegisteredSeatSetup, SeatId, Snapshot,
+    },
     view::browser,
     wire::{Command, Error, ErrorCode, Viewer},
 };
@@ -37,12 +40,13 @@ enum Mode {
 enum Format {
     Duel,
     Pod,
+    Constructed,
 }
 
 impl Format {
     fn seats(self) -> usize {
         match self {
-            Self::Duel => 2,
+            Self::Duel | Self::Constructed => 2,
             Self::Pod => 4,
         }
     }
@@ -52,6 +56,7 @@ enum Source {
     Fresh {
         format: Format,
         decks: Vec<String>,
+        registrations: Vec<String>,
         seed: u64,
         first: SeatId,
         life: i32,
@@ -79,7 +84,8 @@ struct Options {
 }
 
 const HELP: &str = "np_native play|session|checkpoint|proof --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 [--review-profile commander_review|commander_duel] | --resume PATH]
-  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3|bounded-context-v4] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--repeat-fixed N] [--profile-out PATH]
+  registered private match: --format constructed --registration ID --registration ID [--seed N --first N --life 20]
+  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3|bounded-context-v4|bounded-continuations-v5] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--repeat-fixed N] [--profile-out PATH]
   session: --principal SEAT|spectator
   checkpoint: --output PATH [--commands PATH]
   proof: --output PRIVATE_PATH [--attempt-index N] [--policy NAME] [--policy-seed N] [--max-decisions N] [--max-ms N]
@@ -93,10 +99,15 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         Some("proof") => Mode::Proof,
         _ => return Err("expected play, session, checkpoint or proof".to_owned()),
     };
-    let (mut fields, decks) = parse_fields(arguments)?;
+    let ParsedFields {
+        options: mut fields,
+        decks,
+        registrations,
+    } = parse_fields(arguments)?;
     let artifact = take_required(&mut fields, "--artifact")?.into();
     let source = if let Some(path) = fields.remove("--resume") {
         if !decks.is_empty()
+            || !registrations.is_empty()
             || [
                 "--format",
                 "--seed",
@@ -114,9 +125,18 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         let format = match take_required(&mut fields, "--format")?.as_str() {
             "duel" => Format::Duel,
             "pod" => Format::Pod,
-            _ => return Err("--format must be duel or pod".to_owned()),
+            "constructed" => Format::Constructed,
+            _ => return Err("--format must be duel, pod or constructed".to_owned()),
         };
-        if decks.len() != format.seats() {
+        if matches!(format, Format::Constructed) {
+            if !decks.is_empty() || registrations.len() != format.seats() {
+                return Err(
+                    "constructed requires exactly 2 --registration IDs in seat order".into(),
+                );
+            }
+        } else if !registrations.is_empty() {
+            return Err("--registration requires --format constructed".into());
+        } else if decks.len() != format.seats() {
             return Err(format!(
                 "supply exactly {} --deck names in seat order",
                 format.seats()
@@ -127,9 +147,19 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         if usize::from(first.0) >= format.seats() {
             return Err("--first is outside this format".to_owned());
         }
-        let life = i32::from(number::<u8>(&mut fields, "--life")?.unwrap_or(40));
-        if life != 40 && (!matches!(format, Format::Duel) || life != 20) {
-            return Err("duels permit 20 or 40 starting life and pods use 40".to_owned());
+        let default_life = if matches!(format, Format::Constructed) {
+            20
+        } else {
+            40
+        };
+        let life = i32::from(number::<u8>(&mut fields, "--life")?.unwrap_or(default_life));
+        match format {
+            Format::Constructed if life != 20 => return Err("constructed starts at 20 life".into()),
+            Format::Duel if !matches!(life, 20 | 40) => {
+                return Err("duels permit 20 or 40 starting life".into());
+            }
+            Format::Pod if life != 40 => return Err("pods use 40 starting life".into()),
+            _ => {}
         }
         let review_profile = fields
             .remove("--review-profile")
@@ -142,6 +172,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         Source::Fresh {
             format,
             decks,
+            registrations,
             seed,
             first,
             life,
@@ -272,26 +303,38 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     })
 }
 
-fn parse_fields(
-    mut arguments: impl Iterator<Item = String>,
-) -> Result<(BTreeMap<String, String>, Vec<String>), String> {
-    let mut fields = BTreeMap::new();
-    let mut decks = Vec::new();
+#[derive(Default)]
+struct ParsedFields {
+    options: BTreeMap<String, String>,
+    decks: Vec<String>,
+    registrations: Vec<String>,
+}
+
+fn parse_fields(mut arguments: impl Iterator<Item = String>) -> Result<ParsedFields, String> {
+    let mut fields = ParsedFields::default();
     while let Some(flag) = arguments.next() {
         let value = arguments
             .next()
             .ok_or_else(|| format!("{flag} requires a value"))?;
-        if flag == "--deck" {
-            decks.push(value);
-        } else if fields.insert(flag.clone(), value).is_some() {
-            return Err(format!("{flag} may be supplied only once"));
+        match flag.as_str() {
+            "--deck" => fields.decks.push(value),
+            "--registration" => fields.registrations.push(value),
+            _ => {
+                if fields.options.insert(flag.clone(), value).is_some() {
+                    return Err(format!("{flag} may be supplied only once"));
+                }
+            }
         }
     }
-    Ok((fields, decks))
+    Ok(fields)
 }
 
 fn check_pack(arguments: impl Iterator<Item = String>) -> Result<ExitCode, String> {
-    let (mut fields, decks) = parse_fields(arguments)?;
+    let ParsedFields {
+        options: mut fields,
+        decks,
+        registrations,
+    } = parse_fields(arguments)?;
     let artifact = PathBuf::from(take_required(&mut fields, "--artifact")?);
     let profile = match take_required(&mut fields, "--review-profile")?.as_str() {
         "commander_review" => CapabilityProfile::CommanderReview,
@@ -305,6 +348,9 @@ fn check_pack(arguments: impl Iterator<Item = String>) -> Result<ExitCode, Strin
     };
     if !decks.is_empty() {
         return Err("--deck is unavailable for check-pack".into());
+    }
+    if !registrations.is_empty() {
+        return Err("--registration is unavailable for check-pack".into());
     }
     if let Some((flag, _)) = fields.first_key_value() {
         return Err(format!("{flag} is unavailable for check-pack"));
@@ -381,12 +427,44 @@ enum StartingPosition {
         life: i32,
         review_profile: CapabilityProfile,
     },
+    Registered {
+        players: Vec<RegisteredSeatSetup>,
+        seed: u64,
+        first: SeatId,
+        config: GameConfig,
+    },
     Resume(Snapshot),
 }
 
 impl StartingPosition {
     fn read_fresh(catalog: &Catalog, source: &Source) -> Result<Self, String> {
         match source {
+            Source::Fresh {
+                format: Format::Constructed,
+                registrations,
+                seed,
+                first,
+                life,
+                review_profile,
+                ..
+            } => Ok(Self::Registered {
+                players: registrations
+                    .iter()
+                    .enumerate()
+                    .map(|(seat, registration_id)| RegisteredSeatSetup {
+                        label: format!("seat-{seat}"),
+                        registration_id: registration_id.clone(),
+                    })
+                    .collect(),
+                seed: *seed,
+                first: *first,
+                config: GameConfig {
+                    format: GameFormat::Constructed,
+                    starting_life: *life,
+                    review_profile: *review_profile,
+                    ..GameConfig::default()
+                },
+            }),
             Source::Fresh {
                 decks,
                 seed,
@@ -442,7 +520,7 @@ impl StartingPosition {
 
     fn seed(&self, index: usize) -> Option<u64> {
         match self {
-            Self::Fresh { seed, .. } => Some(seed + index as u64),
+            Self::Fresh { seed, .. } | Self::Registered { seed, .. } => Some(seed + index as u64),
             Self::Resume(_) => None,
         }
     }
@@ -468,6 +546,21 @@ impl StartingPosition {
                         review_profile: *review_profile,
                         ..GameConfig::default()
                     },
+                },
+            ),
+            Self::Registered {
+                players,
+                first,
+                seed,
+                config,
+            } => Game::create_registered(
+                catalog,
+                RegisteredMatchSetup {
+                    game_id: format!("native-{}-{}", seed + index as u64, index),
+                    players: players.clone(),
+                    seed: seed + index as u64,
+                    first_player: *first,
+                    config: config.clone(),
                 },
             ),
             Self::Resume(snapshot) => Game::restore(catalog, snapshot.clone()),
@@ -651,7 +744,7 @@ fn execute(
             }
         }
     };
-    if options.policy_version == PolicyVersion::V4 && commands.is_none() {
+    if options.policy_version.tracks_decision_counts() && commands.is_none() {
         let mut counts = DecisionCounts::default();
         for individual in policies.values().filter_map(Policy::decision_counts) {
             counts.add(individual);
@@ -773,6 +866,7 @@ fn play(
                 first,
                 life,
                 review_profile,
+                ..
             },
             StartingPosition::Fresh { land_counts, .. },
         ) => {
@@ -785,6 +879,19 @@ fn play(
             }
             setup
         }
+        (
+            Source::Fresh { registrations, .. },
+            StartingPosition::Registered {
+                seed,
+                first,
+                config,
+                ..
+            },
+        ) => json!({
+            "format": "constructed", "registrations": registrations,
+            "seed": seed, "first": first, "starting_life": config.starting_life,
+            "review_profile": config.review_profile,
+        }),
         _ => json!({ "source": "native_checkpoint" }),
     };
     let mut summary = json!({

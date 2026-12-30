@@ -13,6 +13,7 @@ pub enum RecipientRef {
     Controller,
     AnnouncedTarget { slot: u8 },
     TargetController { slot: u8 },
+    TargetOwner { slot: u8 },
     DeclaredAttack,
     Opponents,
     Battlefield { predicate: ObjectPredicate },
@@ -21,9 +22,9 @@ pub enum RecipientRef {
 impl RecipientRef {
     pub fn announced_slot(&self) -> Option<usize> {
         match self {
-            Self::AnnouncedTarget { slot } | Self::TargetController { slot } => {
-                Some(usize::from(*slot))
-            }
+            Self::AnnouncedTarget { slot }
+            | Self::TargetController { slot }
+            | Self::TargetOwner { slot } => Some(usize::from(*slot)),
             _ => None,
         }
     }
@@ -113,8 +114,32 @@ pub struct OptionalControlled {
 }
 
 impl OptionalControlled {
-    /// A free controller choice executes one closed child through ordinary resolution.
     pub fn has_closed_body(&self) -> bool {
+        use super::library::LibraryInstruction;
+        use super::private_selection::HandSelection;
+        self.has_legacy_closed_body()
+            || self.actor == RecipientRef::Controller
+                && matches!(
+                    self.body.as_slice(),
+                    [Operation::Library {
+                        instruction: LibraryInstruction::SearchBasicLand { .. }
+                            | LibraryInstruction::Selection { .. }
+                            | LibraryInstruction::Shuffle
+                    }] | [Operation::ReturnToHand { target: 0 }]
+                        | [Operation::Damage {
+                            amount: 1,
+                            target: 0
+                        }]
+                        | [
+                            Operation::Draw { amount: 2 },
+                            Operation::SelectFromHand {
+                                instruction: HandSelection::Discard { count: 1 }
+                            }
+                        ]
+                )
+    }
+
+    pub(crate) fn has_legacy_closed_body(&self) -> bool {
         self.actor == RecipientRef::Controller
             && match self.body.as_slice() {
                 [Operation::Draw { amount } | Operation::GainLife { amount }] => *amount > 0,

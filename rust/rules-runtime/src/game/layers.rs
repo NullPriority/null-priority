@@ -1,6 +1,7 @@
 //! One current and prospective characteristic evaluator for admitted object predicates.
 
 mod facts;
+mod hand_limit;
 mod modifiers;
 mod predicates;
 mod quantities;
@@ -18,9 +19,11 @@ pub use facts::{
     CastingSubject, CharacteristicFacts, casting_characteristics, current_characteristics,
     effective_creature, printed_mana_value,
 };
+pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub use modifiers::{
-    Duration, Modifier, TimedModifier, add_until_end_of_turn, add_until_end_of_turn_set,
-    expire_end_of_turn, prune_stale_modifiers, validate_journal,
+    Duration, Modifier, TimedModifier, add_declaration_restriction_until_end_of_turn,
+    add_until_end_of_turn, add_until_end_of_turn_set, expire_end_of_turn, prune_stale_modifiers,
+    validate_journal,
 };
 pub use predicates::{MatchContext, matches, matches_source_facts, select_battlefield};
 pub use quantities::{

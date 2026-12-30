@@ -3,6 +3,7 @@
 use super::AbilityId;
 use super::action_targets::{CastCostModifier, TargetRequirement};
 use super::activation::ActivationSpec;
+use super::cast_permissions::CastPermission;
 use super::continuous::{ContinuousModifier, QualifiedContinuousModifier};
 use super::cost::{CostSpec, ModeId};
 use super::damage_rules::DamageRule;
@@ -18,6 +19,13 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AbilityKind {
     Spell,
+    OverloadedSpell {
+        mana: super::ManaCost,
+    },
+    CastPermission {
+        permission: CastPermission,
+    },
+    UnlimitedHandSize,
     Activated {
         activation: ActivationSpec,
     },

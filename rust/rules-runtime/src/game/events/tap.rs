@@ -15,6 +15,7 @@ pub enum CommittedTapCause {
     Effect,
     Cost,
     Attack,
+    Regeneration { receipt: EventId },
     UntapStep,
     ManaCost { positive_output: bool },
 }
@@ -96,14 +97,24 @@ pub(super) fn append_committed_tap(
             "tap receipt differs from the actual transition",
         ));
     }
-    emit(
-        state,
-        EventKind::TapChanged {
-            before: plan.subject.clone(),
-            tapped: plan.tapped,
-            cause,
-        },
-    )
+    let event = EventKind::TapChanged {
+        before: plan.subject.clone(),
+        tapped: plan.tapped,
+        cause,
+    };
+    if let CommittedTapCause::Regeneration { receipt } = cause {
+        if !plan.tapped
+            || !matches!(super::event_at(state, receipt).map(|row| &row.kind),
+                Some(EventKind::RegenerationApplied { subject, .. }) if *subject == plan.subject.reference)
+        {
+            return Err(EventError::Invalid(
+                "regeneration tap lacks its exact committed replacement",
+            ));
+        }
+        super::emit_caused(state, receipt, event)
+    } else {
+        emit(state, event)
+    }
 }
 
 fn matches_tap(
@@ -223,6 +234,11 @@ pub fn commit_ordinary_taps(
         CommittedTapCause::ManaCost { .. } => {
             return Err(EventError::Invalid(
                 "a mana tap must commit its actual production",
+            ));
+        }
+        CommittedTapCause::Regeneration { .. } => {
+            return Err(EventError::Invalid(
+                "regeneration taps commit with destruction",
             ));
         }
         CommittedTapCause::Cost | CommittedTapCause::Attack if !tapped => {

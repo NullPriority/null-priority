@@ -51,6 +51,9 @@ pub enum RuleOccurrence {
     Modifier {
         id: ModifierId,
     },
+    Receipt {
+        event: EventId,
+    },
     Intrinsic {
         subject: ObjectRef,
         rule: IntrinsicRule,

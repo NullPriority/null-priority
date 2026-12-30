@@ -23,6 +23,12 @@ pub(super) fn selection(
     {
         return choice.selection(raw);
     }
+    if let Some(advice) = observation.private_selection_advice()
+        && let Some(decision) = observation.decision.as_ref()
+        && let Some(choice) = LibraryChoice::for_private_selection(decision.id, offer, advice)?
+    {
+        return choice.selection(raw);
+    }
     let mut selected = Vec::with_capacity(raw.len());
     for (key, input) in raw {
         let (_, slot) = offer
@@ -153,6 +159,21 @@ pub(super) fn options<'a>(
                     "confirm" => "Confirm concession".into(),
                     "auto" => "Automatic payment".into(),
                     "manual" => "Manual payment".into(),
+                    "pay_life" if slot.id == "entry_life" => observation
+                        .entry_advice()
+                        .and_then(|entry| match entry.kind {
+                            crate::game::events::ZoneChoiceKind::EntryPayLife { amount } => {
+                                Some(format!("Pay {amount} life"))
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| "Pay life".into()),
+                    "enter_tapped" if slot.id == "entry_life" => "Enter tapped".into(),
+                    "W" if slot.id == "entry_color" => "White".into(),
+                    "U" if slot.id == "entry_color" => "Blue".into(),
+                    "B" if slot.id == "entry_color" => "Black".into(),
+                    "R" if slot.id == "entry_color" => "Red".into(),
+                    "G" if slot.id == "entry_color" => "Green".into(),
                     _ => crate::game::actions::mode_id(value).map_or_else(
                         || format!("Option {}", index + 1),
                         |mode| format!("Mode {}", mode.0),
@@ -327,6 +348,8 @@ fn slot_label(id: &str, index: usize) -> String {
         "mana_output" => "Mana output".into(),
         "trigger_order" => "Trigger order".into(),
         "mode" => "Choose a mode".into(),
+        "entry_life" => "Life payment".into(),
+        "entry_color" => "Color".into(),
         "replacement" => "Replacement choice".into(),
         "keep_legend" => "Legend to keep".into(),
         id if id.starts_with("target_") => format!("Target {}", index + 1),

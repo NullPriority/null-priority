@@ -5,7 +5,7 @@ use super::{
     ProgramRef, SchedulerEvent, StackEntry, StackKind, StackObject, apnap_order, increment,
     invalid_state, live, stack,
 };
-use crate::game::actions::{self, TargetContext};
+use crate::game::actions;
 use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, Catalog, Operation};
 use crate::game::effects;
 use crate::game::events::{
@@ -111,8 +111,7 @@ pub(super) fn resume_target(
     selection: &Selection,
 ) -> Result<Work, Error> {
     let ability = trigger_ability(catalog, &trigger)?;
-    let targets =
-        actions::announced_targets(state, catalog, target_context(&trigger), ability, selection)?;
+    let targets = actions::announced_trigger_targets(state, catalog, &trigger, ability, selection)?;
     place_trigger(state, trigger, targets)?;
     Ok(Work::PlaceBatch {
         triggers: remaining,
@@ -126,15 +125,7 @@ pub(super) fn target_slots(
     trigger: &Trigger,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     let ability = trigger_ability(catalog, trigger)?;
-    actions::target_slots(state, catalog, target_context(trigger), ability)
-}
-
-fn target_context(trigger: &Trigger) -> TargetContext {
-    TargetContext {
-        actor: trigger.controller,
-        source: trigger.source,
-        source_stack: None,
-    }
+    actions::trigger_target_slots(state, catalog, trigger, ability)
 }
 
 fn trigger_ability<'a>(
@@ -283,6 +274,7 @@ fn insert_stack(
         public_announcement: None,
         paid_cost,
         action_announcement: None,
+        previous_effect_result: None,
     });
     Ok((id, controller))
 }

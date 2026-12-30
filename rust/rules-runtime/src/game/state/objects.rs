@@ -15,6 +15,7 @@ struct ZoneArrival {
     origin: Zone,
     source_seat: SeatId,
     destination: Zone,
+    play_permission: Option<super::ConsumedPlayPermission>,
 }
 
 impl State {
@@ -110,6 +111,12 @@ impl State {
                 "unsupported physical commander designation",
             ));
         }
+        let obscures_top =
+            input.zone == Zone::Library && self.library_top_disclosures.contains_key(&input.owner);
+        if obscures_top {
+            self.preflight_library_disclosure_retirement(input.owner)?;
+            self.check_zone_timestamps(2)?;
+        }
         let timestamp = self.next_timestamp()?;
         self.next_object = id;
         if let Some(value) = physical {
@@ -148,6 +155,9 @@ impl State {
             attached_to: None,
             attachment_timestamp: None,
             last_activation_turn: None,
+            chosen_color: None,
+            stack_play_permission: None,
+            registered_copy: None,
             attachments: Default::default(),
             has_left_battlefield: false,
             legacy_identity: None,
@@ -155,6 +165,9 @@ impl State {
         let reference = card.reference();
         self.index_insert(&card);
         self.cards.insert(card.id, card);
+        if obscures_top {
+            self.retire_obscured_library_top(input.owner);
+        }
         Ok(reference)
     }
 
@@ -211,9 +224,22 @@ impl State {
         destination: Zone,
         controller: Option<SeatId>,
     ) -> Result<ObjectRef, StateError> {
-        let plan = self.plan_zone_move(reference, destination, controller, false)?;
-        self.check_zone_timestamps(usize::from(plan.is_some()))?;
-        Ok(plan.map_or(reference, |plan| self.apply_zone_move(plan)))
+        let Some(plan) = self.plan_zone_move(reference, destination, controller, false, None)?
+        else {
+            return Ok(reference);
+        };
+        let owner = plan.owner;
+        let obscures_top =
+            destination == Zone::Library && self.library_top_disclosures.contains_key(&owner);
+        if obscures_top {
+            self.preflight_library_disclosure_retirement(owner)?;
+        }
+        self.check_zone_timestamps(1 + usize::from(obscures_top))?;
+        let arrival = self.apply_zone_move(plan);
+        if obscures_top {
+            self.retire_obscured_library_top(owner);
+        }
+        Ok(arrival)
     }
 
     pub(crate) fn commit_resolved_zone_moves(
@@ -239,10 +265,11 @@ impl State {
                     movement.destination(),
                     movement.controller(),
                     true,
+                    movement.play_permission(),
                 )?,
             ));
         }
-        self.commit_zone_plans(plans)
+        self.commit_zone_plans(plans, false)
     }
 
     fn plan_zone_move(
@@ -251,6 +278,7 @@ impl State {
         destination: Zone,
         controller: Option<SeatId>,
         commander_replacement_resolved: bool,
+        play_permission: Option<&super::ConsumedPlayPermission>,
     ) -> Result<Option<ZoneArrival>, StateError> {
         let card = self.object(reference)?;
         let origin = card.zone;
@@ -275,9 +303,22 @@ impl State {
         if origin == Zone::Outside {
             return Err(StateError::WrongZone(origin));
         }
-        if destination == Zone::Stack && controller != owner {
+        if let Some(receipt) = play_permission {
+            if receipt.object() != reference
+                || receipt.actor() != controller
+                || origin != Zone::Exile
+                || card.face_down
+                || !matches!(destination, Zone::Stack | Zone::Battlefield)
+                || !self.valid_play_permission_departure(receipt)
+            {
+                return Err(StateError::InvalidMutation(
+                    "zone placement differs from the consumed play permission",
+                ));
+            }
+        }
+        if destination == Zone::Stack && controller != owner && play_permission.is_none() {
             return Err(StateError::Unsupported(
-                "casting an object owned by another player",
+                "casting an object owned by another player requires its exact consumed exile permission",
             ));
         }
         if card.kind == ObjectKind::Token
@@ -321,6 +362,7 @@ impl State {
             origin,
             source_seat,
             destination,
+            play_permission: play_permission.cloned(),
         }))
     }
 
@@ -334,6 +376,7 @@ impl State {
     fn commit_zone_plans(
         &mut self,
         plans: Vec<(ObjectRef, Option<ZoneArrival>)>,
+        below_current_library_top: bool,
     ) -> Result<Vec<ObjectRef>, StateError> {
         let mut seen = BTreeSet::new();
         if plans
@@ -342,11 +385,37 @@ impl State {
         {
             return Err(StateError::InvalidMutation("zone batch repeats an object"));
         }
-        self.check_zone_timestamps(plans.iter().filter(|(_, plan)| plan.is_some()).count())?;
-        Ok(plans
+        let mut obscured = BTreeSet::new();
+        if !below_current_library_top && !self.library_top_disclosures.is_empty() {
+            for plan in plans.iter().filter_map(|(_, plan)| plan.as_ref()) {
+                if plan.destination != Zone::Library {
+                    continue;
+                }
+                if let Some(reveal) = self.library_top_disclosures.get(&plan.owner)
+                    && !plans.iter().any(|(reference, movement)| {
+                        *reference == reveal.occurrence && movement.is_some()
+                    })
+                    && obscured.insert(plan.owner)
+                {
+                    self.preflight_library_disclosure_retirement(plan.owner)?;
+                }
+            }
+        }
+        let stamps = plans
+            .iter()
+            .filter(|(_, plan)| plan.is_some())
+            .count()
+            .checked_add(obscured.len())
+            .ok_or(StateError::Limit("timestamp"))?;
+        self.check_zone_timestamps(stamps)?;
+        let arrivals = plans
             .into_iter()
             .map(|(reference, plan)| plan.map_or(reference, |plan| self.apply_zone_move(plan)))
-            .collect())
+            .collect();
+        for owner in obscured {
+            self.retire_obscured_library_top(owner);
+        }
+        Ok(arrivals)
     }
 
     fn apply_zone_move(&mut self, plan: ZoneArrival) -> ObjectRef {
@@ -358,6 +427,7 @@ impl State {
             origin,
             source_seat,
             destination,
+            play_permission,
         } = plan;
         let entered_on = self.turn_sequence();
         let timestamp = self
@@ -369,6 +439,9 @@ impl State {
         self.index_remove(source_seat, origin, reference.id);
         if origin == Zone::Library {
             self.library_knowledge.remove(&reference.id);
+            self.remove_library_disclosure(owner, reference);
+        } else if origin == Zone::Exile {
+            self.forget_object_play_permissions(reference.id);
         }
         let card = self
             .cards
@@ -385,6 +458,12 @@ impl State {
         card.counters.clear();
         card.face_down = false;
         card.last_activation_turn = None;
+        card.chosen_color = None;
+        card.stack_play_permission = if destination == Zone::Stack {
+            play_permission
+        } else {
+            None
+        };
         card.phased_out = false;
         card.known_to = known_to;
         card.revealed_to = revealed_to;
@@ -494,6 +573,24 @@ impl State {
         Ok(())
     }
 
+    pub(crate) fn clear_regeneration_damage(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<(), StateError> {
+        let card = self.object(reference)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(StateError::InvalidMutation(
+                "regeneration requires a present permanent",
+            ));
+        }
+        if card.marked_damage != 0 || card.deathtouch_damage {
+            let card = self.object_mut(reference)?;
+            card.marked_damage = 0;
+            card.deathtouch_damage = false;
+        }
+        Ok(())
+    }
+
     pub(crate) fn clear_deathtouch_damage(
         &mut self,
         reference: ObjectRef,
@@ -540,7 +637,9 @@ impl State {
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase();
-        if !matches!(name.as_str(), "+1/+1" | "-1/-1") {
+        if !matches!(name.as_str(), "+1/+1" | "-1/-1")
+            && name != crate::game::events::counter_name(crate::game::artifacts::CounterKind::Page)
+        {
             return Err(StateError::Unsupported(
                 "this counter has no native placement owner",
             ));
@@ -607,14 +706,24 @@ impl State {
             let reference = card.reference();
             plans.push((
                 reference,
-                self.plan_zone_move(reference, Zone::Hand, None, false)?,
+                self.plan_zone_move(reference, Zone::Hand, None, false, None)?,
             ));
         }
-        let cards = self.commit_zone_plans(plans)?;
+        let cards = self.commit_zone_plans(plans, false)?;
         if count > available {
-            self.player_mut(seat)?.attempted_empty_draw = true;
+            self.mark_empty_draw_attempt(seat)?;
         }
         Ok(cards)
+    }
+
+    pub(crate) fn mark_empty_draw_attempt(&mut self, seat: SeatId) -> Result<(), StateError> {
+        if !self.player(seat)?.in_game || !self.objects_in(seat, Zone::Library).is_empty() {
+            return Err(StateError::InvalidMutation(
+                "an empty draw attempt requires a live seat without a library card",
+            ));
+        }
+        self.player_mut(seat)?.attempted_empty_draw = true;
+        Ok(())
     }
 
     pub(crate) fn bottom_hand(
@@ -623,7 +732,7 @@ impl State {
         objects: &[ObjectRef],
     ) -> Result<(), StateError> {
         let plans = self.plan_hand_to_library(seat, objects.iter().copied())?;
-        self.commit_zone_plans(plans)?;
+        self.commit_zone_plans(plans, true)?;
         if !objects.is_empty() {
             let library = self
                 .player_mut(seat)?
@@ -646,7 +755,7 @@ impl State {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let plans = self.plan_hand_to_library(seat, references)?;
-        self.commit_zone_plans(plans)?;
+        self.commit_zone_plans(plans, false)?;
         Ok(())
     }
 
@@ -665,7 +774,7 @@ impl State {
                         "a hand return requires cards in the acting hand",
                     ));
                 }
-                let plan = self.plan_zone_move(reference, Zone::Library, None, false)?;
+                let plan = self.plan_zone_move(reference, Zone::Library, None, false, None)?;
                 Ok((reference, plan))
             })
             .collect()
@@ -673,6 +782,10 @@ impl State {
 
     pub(crate) fn validate(&self, catalog: &Catalog) -> Result<(), StateError> {
         self.validate_library_knowledge()?;
+        self.validate_library_top_disclosures()?;
+        self.validate_play_permissions()?;
+        self.validate_stack_play_permissions()?;
+        self.validate_upkeep_boundaries()?;
         self.config.check()?;
         catalog
             .require_profile(self.config.review_profile)
@@ -693,7 +806,8 @@ impl State {
                 "review profile does not apply to this format and roster",
             ));
         }
-        self.validate_mana_lots()?;
+        self.validate_registration(catalog)?;
+        self.validate_mana_lots(catalog)?;
         self.rng.validate()?;
         self.validate_token_tombstones(catalog)?;
         if self.game_id.trim().is_empty() || !(2..=6).contains(&self.players.len()) {
@@ -704,8 +818,10 @@ impl State {
             .validate()
             .and_then(|()| self.events.validate_catalog(catalog))
             .and_then(|()| self.events.validate_timing(self.turn_sequence()))
+            .and_then(|()| crate::game::events::validate_turn_occurrences(self))
+            .and_then(|()| crate::game::events::validate_regeneration_targets(self))
             .map_err(|_| StateError::InvalidSnapshot("invalid event state"))?;
-        super::super::layers::validate_journal(self)
+        super::super::layers::validate_journal(self, catalog)
             .map_err(|_| StateError::InvalidSnapshot("invalid continuous journal"))?;
         let mut labels = BTreeSet::new();
         let mut indexed = BTreeSet::new();
@@ -769,6 +885,7 @@ impl State {
             let definition = catalog
                 .card(&card.definition)
                 .ok_or_else(|| StateError::UnknownCard(card.definition.clone()))?;
+            self.validate_entry_designation(card, definition)?;
             if definition.token != (card.kind == ObjectKind::Token) {
                 return Err(StateError::InvalidSnapshot(
                     "token definition and object kind disagree",
@@ -788,11 +905,16 @@ impl State {
                 .legacy_identity
                 .as_ref()
                 .filter(|identity| identity.incarnation() == card.incarnation);
-            let alias_clock = legacy_anchor.map_or(card.timestamp, |_| card.id.0);
+            let alias = if legacy_anchor.is_some() && self.isolated_import_aliases {
+                self.rng.imported_reference_alias(&self.game_id, card.id)
+            } else {
+                let alias_clock = legacy_anchor.map_or(card.timestamp, |_| card.id.0);
+                self.rng.reference_alias(&self.game_id, alias_clock)
+            };
             if (legacy_anchor.is_none() && card.timestamp == 0)
                 || card.timestamp > self.timestamp
                 || !aliases.insert(&card.public_ref)
-                || self.rng.reference_alias(&self.game_id, alias_clock) != card.public_ref
+                || alias != card.public_ref
             {
                 return Err(StateError::InvalidSnapshot(
                     "invalid object timestamp or reference alias",
@@ -848,11 +970,15 @@ impl State {
                         .iter()
                         .any(|kind| kind.eq_ignore_ascii_case("equipment")),
             )?;
-            if card
-                .counters
-                .iter()
-                .any(|(name, value)| !matches!(name.as_str(), "+1/+1" | "-1/-1") || *value == 0)
-            {
+            if card.counters.iter().any(|(name, value)| {
+                *value == 0
+                    || (!matches!(name.as_str(), "+1/+1" | "-1/-1")
+                        && !(catalog.schema_version() >= 5
+                            && name
+                                == crate::game::events::counter_name(
+                                    crate::game::artifacts::CounterKind::Page,
+                                )))
+            }) {
                 return Err(StateError::Unsupported(
                     "this counter has no native state owner",
                 ));

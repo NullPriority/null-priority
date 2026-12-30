@@ -22,6 +22,7 @@ pub(super) fn targets(
     offer: &Offer,
     slot: &ChoiceSlot,
     tactical: bool,
+    extended: bool,
 ) -> Option<Vec<ChoiceValue>> {
     let index = target_index(&slot.id)?;
     if tactical {
@@ -34,6 +35,13 @@ pub(super) fn targets(
                     return None;
                 };
                 let score = priority::target_score(view, seat, offer, index, *target, true)
+                    .or_else(|| {
+                        extended
+                            .then(|| {
+                                priority::extended_target_score(view, seat, offer, index, *target)
+                            })
+                            .flatten()
+                    })
                     .or_else(|| (mandatory && slot.min > 0).then_some(i32::MIN))?;
                 Some((score, *target, value))
             })

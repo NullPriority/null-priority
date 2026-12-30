@@ -1,5 +1,5 @@
 use super::departures::{DepartureRequests, capture_batch, record_captured};
-use super::entry::{commit_entry, prepare_entry};
+use super::entry_precommit::{EntryPlan, EntryResult, prepare_entry_plan};
 use super::occurrences::{capture_entry, capture_zone_before, publish_zone_subscriptions};
 use super::replacement_order::{
     self, Candidate, EventPath, IntrinsicRule, ReplacementClass, RuleOccurrence,
@@ -7,7 +7,7 @@ use super::replacement_order::{
 use super::{DepartureCause, DepartureDemand};
 use super::{EventError, EventId, EventKind, emit, tail};
 use crate::game::artifacts::attachment::AuraEnchant;
-use crate::game::artifacts::{CardId, Catalog};
+use crate::game::artifacts::{CardId, Catalog, ManaColor};
 use crate::game::attachments::{PreparedAuraAttachment, validate_prepared_aura_attachment};
 use crate::game::scheduler::apnap_order;
 use crate::game::state::{CommanderDesignationId, ObjectRef, PhysicalCardId, SeatId, State, Zone};
@@ -47,6 +47,41 @@ impl ZoneProposal {
 pub enum ZoneSelection {
     Normal,
     Command,
+    PayLife,
+    EnterTapped,
+    ChooseColor { color: ManaColor },
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneChoiceKind {
+    #[default]
+    CommanderDestination,
+    EntryPayLife {
+        amount: u32,
+    },
+    EntryColor {
+        colors: [ManaColor; 5],
+    },
+}
+
+impl ZoneChoiceKind {
+    fn is_commander(&self) -> bool {
+        *self == Self::CommanderDestination
+    }
+
+    fn accepts(self, selection: ZoneSelection) -> bool {
+        match (self, selection) {
+            (Self::CommanderDestination, ZoneSelection::Normal | ZoneSelection::Command)
+            | (Self::EntryPayLife { .. }, ZoneSelection::PayLife | ZoneSelection::EnterTapped) => {
+                true
+            }
+            (Self::EntryColor { colors }, ZoneSelection::ChooseColor { color }) => {
+                colors.contains(&color)
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -55,6 +90,8 @@ pub struct ZoneChoice {
     pub actor: SeatId,
     pub object: ObjectRef,
     pub destination: Zone,
+    #[serde(default, skip_serializing_if = "ZoneChoiceKind::is_commander")]
+    pub kind: ZoneChoiceKind,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -83,10 +120,16 @@ pub struct ZoneArrival {
 struct ZoneBasis {
     prior: Vec<ZoneDeparture>,
     apnap: Vec<SeatId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    entries: Vec<EntryPlan>,
 }
 
 impl ZoneBasis {
-    fn capture(state: &State, proposals: &[ZoneProposal]) -> Result<Self, EventError> {
+    fn capture(
+        state: &State,
+        catalog: &Catalog,
+        proposals: &[ZoneProposal],
+    ) -> Result<Self, EventError> {
         let apnap = apnap_order(state);
         let mut prior = Vec::with_capacity(proposals.len());
         let mut seen = BTreeSet::new();
@@ -137,57 +180,140 @@ impl ZoneBasis {
                 commander: card.commander,
             });
         }
-        Ok(Self { prior, apnap })
+        let mut entries = Vec::new();
+        for (proposal, before) in proposals.iter().zip(&prior) {
+            if let Some(entry) = prepare_entry_plan(state, catalog, proposal, before)? {
+                if entry.extended {
+                    entries.push(entry);
+                }
+            }
+        }
+        Ok(Self {
+            prior,
+            apnap,
+            entries,
+        })
     }
 
-    fn ordered_choices(&self, proposals: &[ZoneProposal]) -> Result<Vec<ZoneChoice>, EventError> {
-        let mut candidates = Vec::new();
-        for (index, (proposal, prior)) in proposals.iter().zip(&self.prior).enumerate() {
-            if prior.commander.is_none()
-                || !self.apnap.contains(&prior.owner)
-                || !matches!(proposal.destination, Zone::Hand | Zone::Library)
+    fn next_choice(
+        &self,
+        proposals: &[ZoneProposal],
+        accepted: &[DecisionReceipt],
+    ) -> Result<Option<ZoneChoice>, EventError> {
+        let mut reserved = BTreeMap::<SeatId, u32>::new();
+        for receipt in accepted {
+            if let (ZoneChoiceKind::EntryPayLife { amount }, ZoneSelection::PayLife) =
+                (receipt.choice.kind, receipt.selected)
             {
-                continue;
+                let paid = reserved.entry(receipt.choice.actor).or_default();
+                *paid = paid
+                    .checked_add(amount)
+                    .ok_or(EventError::Invalid("entry payment total overflow"))?;
             }
-            candidates.push(Candidate {
-                application: replacement_order::Application {
-                    event: EventPath {
-                        root: EventId(index as u64 + 1),
-                        members: Vec::new(),
+        }
+
+        let mut all = Vec::new();
+        for (index, (proposal, prior)) in proposals.iter().zip(&self.prior).enumerate() {
+            let mut add = |actor, kind, rule, optional| {
+                let choice = ZoneChoice {
+                    actor,
+                    object: proposal.object,
+                    destination: proposal.destination,
+                    kind,
+                };
+                if accepted.iter().any(|receipt| receipt.choice == choice) {
+                    return;
+                }
+                all.push((
+                    Candidate {
+                        application: replacement_order::Application {
+                            event: EventPath {
+                                root: EventId(index as u64 + 1),
+                                members: Vec::new(),
+                            },
+                            rule,
+                        },
+                        affected: actor,
+                        class: ReplacementClass::Other,
+                        optional,
+                        shared_use: None,
                     },
-                    rule: RuleOccurrence::Intrinsic {
+                    choice,
+                ));
+            };
+            if prior.commander.is_some()
+                && self.apnap.contains(&prior.owner)
+                && matches!(proposal.destination, Zone::Hand | Zone::Library)
+            {
+                add(
+                    prior.owner,
+                    ZoneChoiceKind::CommanderDestination,
+                    RuleOccurrence::Intrinsic {
                         subject: prior.object,
                         rule: IntrinsicRule::CommanderDestination,
                     },
-                },
-                affected: prior.owner,
-                class: ReplacementClass::Other,
-                optional: true,
-                shared_use: None,
-            });
+                    true,
+                );
+            }
+            if let Some(entry) = self
+                .entries
+                .iter()
+                .find(|entry| entry.subject == proposal.object)
+            {
+                for (ability, kind) in
+                    entry.choices(reserved.get(&entry.controller).copied().unwrap_or(0))
+                {
+                    add(
+                        entry.controller,
+                        kind,
+                        RuleOccurrence::Artifact {
+                            provider: entry.subject,
+                            ability: ability.clone(),
+                        },
+                        matches!(kind, ZoneChoiceKind::EntryPayLife { .. }),
+                    );
+                }
+            }
         }
+        if all.is_empty() {
+            return Ok(None);
+        }
+        let applications = all.iter().map(|(candidate, _)| candidate.clone());
+        let Some(offer) =
+            replacement_order::next_offer(applications, &self.apnap, &BTreeSet::new())?
+        else {
+            return Ok(None);
+        };
+        let application = &offer
+            .choices
+            .first()
+            .ok_or(EventError::Invalid("zone replacement has no choice"))?
+            .application;
+        all.iter()
+            .find_map(|(candidate, choice)| {
+                (&candidate.application == application).then_some(*choice)
+            })
+            .map(Some)
+            .ok_or(EventError::Invalid(
+                "zone replacement lost its exact occurrence",
+            ))
+    }
 
-        let mut applied = BTreeSet::new();
-        let mut choices = Vec::new();
-        while let Some(offer) =
-            replacement_order::next_offer(candidates.iter().cloned(), &self.apnap, &applied)?
-        {
-            let application = offer
-                .choices
-                .first()
-                .ok_or(EventError::Invalid("zone replacement has no choice"))?
-                .application
-                .clone();
-            let proposal = &proposals[application.event.root.0 as usize - 1];
-            choices.push(ZoneChoice {
-                actor: offer.actor,
-                object: proposal.object,
-                destination: proposal.destination,
-            });
-            // Redirecting or declining one commander does not affect the other members.
-            applied.insert(application);
+    fn verify_prefix(
+        &self,
+        proposals: &[ZoneProposal],
+        accepted: &[DecisionReceipt],
+    ) -> Result<(), EventError> {
+        for (index, receipt) in accepted.iter().enumerate() {
+            if self.next_choice(proposals, &accepted[..index])? != Some(receipt.choice)
+                || !receipt.choice.kind.accepts(receipt.selected)
+            {
+                return Err(EventError::Invalid(
+                    "zone replacement choice prefix diverged",
+                ));
+            }
         }
-        Ok(choices)
+        Ok(())
     }
 }
 
@@ -203,6 +329,8 @@ struct DecisionReceipt {
 pub struct ZoneContinuation {
     proposals: Vec<ZoneProposal>,
     basis: ZoneBasis,
+    #[serde(default, skip_serializing_if = "ZoneOptions::is_empty")]
+    options: ZoneOptions,
     accepted: Vec<DecisionReceipt>,
     choice: ZoneChoice,
 }
@@ -215,13 +343,101 @@ impl ZoneContinuation {
     pub fn proposals(&self) -> &[ZoneProposal] {
         &self.proposals
     }
+
+    pub fn options(&self) -> &ZoneOptions {
+        &self.options
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneOptions {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enters_tapped: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_counters: Vec<ConditionalEntryCounter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<EventId>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalEntryCounter {
+    pub object: ObjectRef,
+    pub kind: crate::game::artifacts::CounterKind,
+    pub count: u32,
+    pub required_type: crate::game::artifacts::CardType,
+}
+
+impl ZoneOptions {
+    fn is_empty(&self) -> bool {
+        self.enters_tapped.is_empty() && self.cause.is_none() && self.entry_counters.is_empty()
+    }
+
+    fn validate(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        proposals: &[ZoneProposal],
+    ) -> Result<(), EventError> {
+        let mut conditional = BTreeSet::new();
+        if !self.entry_counters.is_empty()
+            && (catalog.schema_version() < 5
+                || self.entry_counters.iter().any(|counter| {
+                    counter.count == 0
+                        || !conditional.insert(counter.object)
+                        || !proposals.iter().any(|proposal| {
+                            proposal.object == counter.object
+                                && proposal.origin != Zone::Battlefield
+                                && proposal.destination == Zone::Battlefield
+                        })
+                }))
+        {
+            return Err(EventError::Invalid(
+                "conditional counters require an exact proposed V5 entry",
+            ));
+        }
+        if self
+            .cause
+            .is_some_and(|id| super::event_at(state, id).is_none())
+        {
+            return Err(EventError::Invalid("zone options lack a committed cause"));
+        }
+        let mut seen = BTreeSet::new();
+        if self.enters_tapped.iter().any(|object| {
+            !seen.insert(*object)
+                || !proposals.iter().any(|proposal| {
+                    proposal.object == *object
+                        && proposal.origin != Zone::Battlefield
+                        && proposal.destination == Zone::Battlefield
+                })
+        }) {
+            return Err(EventError::Invalid(
+                "tapped entry requires an exact proposed arrival",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ZoneDraft {
     proposals: Vec<ZoneProposal>,
     basis: ZoneBasis,
+    options: ZoneOptions,
+    accepted: Vec<DecisionReceipt>,
     resolved: ResolvedZoneMoves,
+    kicked_entry: Option<EventId>,
+}
+
+impl ZoneDraft {
+    pub(super) fn proposals(&self) -> &[ZoneProposal] {
+        &self.proposals
+    }
+
+    pub(super) fn options(&self) -> &ZoneOptions {
+        &self.options
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -240,11 +456,12 @@ impl ResolvedZoneMoves {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ResolvedZoneMove {
     proposal: ZoneProposal,
     commander: Option<CommanderDesignationId>,
     destination: Zone,
+    play_permission: Option<crate::game::state::ConsumedPlayPermission>,
 }
 
 impl ResolvedZoneMove {
@@ -268,6 +485,10 @@ impl ResolvedZoneMove {
         self.destination
     }
 
+    pub(crate) fn play_permission(&self) -> Option<&crate::game::state::ConsumedPlayPermission> {
+        self.play_permission.as_ref()
+    }
+
     pub(crate) fn controller(&self) -> Option<SeatId> {
         if self.proposal.destination == self.destination {
             self.proposal.controller
@@ -277,33 +498,20 @@ impl ResolvedZoneMove {
     }
 }
 
-fn check_prefix(choices: &[ZoneChoice], accepted: &[DecisionReceipt]) -> Result<(), EventError> {
-    if accepted.len() > choices.len()
-        || accepted
-            .iter()
-            .zip(choices)
-            .any(|(receipt, choice)| receipt.choice != *choice)
-    {
-        return Err(EventError::Invalid(
-            "zone replacement choice prefix diverged",
-        ));
-    }
-    Ok(())
-}
-
 fn progress(
     proposals: Vec<ZoneProposal>,
     basis: ZoneBasis,
+    options: ZoneOptions,
     accepted: Vec<DecisionReceipt>,
-    choices: &[ZoneChoice],
-) -> ZoneProgress {
-    if let Some(choice) = choices.get(accepted.len()).copied() {
-        return ZoneProgress::Awaiting(ZoneContinuation {
+) -> Result<ZoneProgress, EventError> {
+    if let Some(choice) = basis.next_choice(&proposals, &accepted)? {
+        return Ok(ZoneProgress::Awaiting(ZoneContinuation {
             proposals,
             basis,
+            options,
             accepted,
             choice,
-        });
+        }));
     }
     let command: BTreeSet<_> = accepted
         .iter()
@@ -323,69 +531,87 @@ fn progress(
                 } else {
                     proposal.destination
                 },
+                play_permission: None,
             })
             .collect(),
     );
-    ZoneProgress::Complete(ZoneDraft {
+    Ok(ZoneProgress::Complete(ZoneDraft {
         proposals,
         basis,
+        options,
+        accepted,
         resolved,
-    })
+        kicked_entry: None,
+    }))
 }
 
-/// Capture the simultaneous departure facts and ask the first optional owner.
+/// Capture actual departures and prospective entry choices without mutation.
 pub fn prepare_zone_change(
     state: &State,
+    catalog: &Catalog,
     proposals: Vec<ZoneProposal>,
 ) -> Result<ZoneProgress, EventError> {
-    let basis = ZoneBasis::capture(state, &proposals)?;
-    let choices = basis.ordered_choices(&proposals)?;
-    Ok(progress(proposals, basis, Vec::new(), &choices))
+    prepare_zone_with_options(state, catalog, proposals, ZoneOptions::default())
 }
 
-fn rebind_zone_choice(
+pub fn prepare_zone_with_options(
     state: &State,
-    continuation: &ZoneContinuation,
-) -> Result<Vec<ZoneChoice>, EventError> {
-    let basis = ZoneBasis::capture(state, &continuation.proposals)?;
-    if basis != continuation.basis {
-        return Err(EventError::Invalid(
-            "zone departure facts changed during the decision",
-        ));
-    }
-    let choices = basis.ordered_choices(&continuation.proposals)?;
-    check_prefix(&choices, &continuation.accepted)?;
-    if choices.get(continuation.accepted.len()) != Some(&continuation.choice) {
-        return Err(EventError::Invalid(
-            "zone continuation does not reproduce its offer",
-        ));
-    }
-    Ok(choices)
+    catalog: &Catalog,
+    proposals: Vec<ZoneProposal>,
+    options: ZoneOptions,
+) -> Result<ZoneProgress, EventError> {
+    options.validate(state, catalog, &proposals)?;
+    let basis = ZoneBasis::capture(state, catalog, &proposals)?;
+    progress(proposals, basis, options, Vec::new())
 }
 
 pub fn validate_zone_continuation(
     state: &State,
+    catalog: &Catalog,
     continuation: &ZoneContinuation,
 ) -> Result<(), EventError> {
-    rebind_zone_choice(state, continuation).map(|_| ())
+    continuation
+        .options
+        .validate(state, catalog, &continuation.proposals)?;
+    let basis = ZoneBasis::capture(state, catalog, &continuation.proposals)?;
+    if basis != continuation.basis {
+        return Err(EventError::Invalid(
+            "zone departure or entry facts changed during decision",
+        ));
+    }
+    basis.verify_prefix(&continuation.proposals, &continuation.accepted)?;
+    if basis.next_choice(&continuation.proposals, &continuation.accepted)?
+        != Some(continuation.choice)
+    {
+        return Err(EventError::Invalid(
+            "zone continuation does not reproduce its offer",
+        ));
+    }
+    Ok(())
 }
 
 pub fn resume_zone_change(
     state: &State,
+    catalog: &Catalog,
     mut continuation: ZoneContinuation,
     selection: ZoneSelection,
 ) -> Result<ZoneProgress, EventError> {
-    let choices = rebind_zone_choice(state, &continuation)?;
+    validate_zone_continuation(state, catalog, &continuation)?;
+    if !continuation.choice.kind.accepts(selection) {
+        return Err(EventError::Invalid(
+            "zone answer is outside the actual choice",
+        ));
+    }
     continuation.accepted.push(DecisionReceipt {
         choice: continuation.choice,
         selected: selection,
     });
-    Ok(progress(
+    progress(
         continuation.proposals,
         continuation.basis,
+        continuation.options,
         continuation.accepted,
-        &choices,
-    ))
+    )
 }
 
 struct ZonePublication {
@@ -394,6 +620,7 @@ struct ZonePublication {
     destination: Zone,
     definition: CardId,
     observes_entry: bool,
+    kicked_entry: Option<EventId>,
 }
 
 impl ZonePublication {
@@ -416,6 +643,7 @@ impl ZonePublication {
             destination,
             definition: definition.into(),
             observes_entry,
+            kicked_entry: None,
         })
     }
 
@@ -425,6 +653,17 @@ impl ZonePublication {
         catalog: &Catalog,
         to: ObjectRef,
         before: Option<crate::game::layers::CharacteristicFacts>,
+    ) -> Result<EventId, EventError> {
+        self.publish_with_cause(state, catalog, to, before, None)
+    }
+
+    fn publish_with_cause(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        to: ObjectRef,
+        before: Option<crate::game::layers::CharacteristicFacts>,
+        cause: Option<EventId>,
     ) -> Result<EventId, EventError> {
         let arrived = state.object(to)?;
         if arrived.zone != self.destination
@@ -460,25 +699,39 @@ impl ZonePublication {
         } else {
             None
         };
-        let event = emit(
-            state,
-            EventKind::ZoneChanged {
-                from: if public_object_zone(self.origin) {
-                    self.from
+        let kind = EventKind::ZoneChanged {
+            from: if public_object_zone(self.origin) {
+                self.from
+            } else {
+                None
+            },
+            origin: self.origin,
+            to: public_object_zone(self.destination).then_some(to),
+            destination: self.destination,
+            entry,
+            details: Some(super::ZoneDetails {
+                before,
+                token: is_token,
+                mana_value,
+                kicked_entry: self.kicked_entry,
+                commander: if catalog.schema_version() >= 5 && self.destination == Zone::Battlefield
+                {
+                    arrived
+                        .commander
+                        .map(|designation| crate::game::combat::DeclaredCommander {
+                            designation,
+                            owner: arrived.owner,
+                        })
                 } else {
                     None
                 },
-                origin: self.origin,
-                to: public_object_zone(self.destination).then_some(to),
-                destination: self.destination,
-                entry,
-                details: Some(super::ZoneDetails {
-                    before,
-                    token: is_token,
-                    mana_value,
-                }),
-            },
-        )?;
+            }),
+        };
+        let event = if let Some(cause) = cause {
+            super::emit_caused(state, cause, kind)?
+        } else {
+            emit(state, kind)?
+        };
         Ok(event)
     }
 }
@@ -513,6 +766,75 @@ pub fn commit_zone_change(
     commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
 }
 
+pub(crate) fn commit_permitted_zone_change(
+    state: &mut State,
+    catalog: &Catalog,
+    mut draft: ZoneDraft,
+    permission: crate::game::state::ConsumedPlayPermission,
+) -> Result<Vec<ZoneArrival>, EventError> {
+    let [movement] = draft.resolved.0.as_mut_slice() else {
+        return Err(EventError::Invalid("a play grant binds one actual arrival"));
+    };
+    if movement.origin() != Zone::Exile
+        || !matches!(movement.destination(), Zone::Stack | Zone::Battlefield)
+        || movement.reference() != permission.object()
+        || movement.controller() != Some(permission.actor())
+        || super::event_at(state, permission.cause()).is_none()
+        || !state.valid_play_permission_departure(&permission)
+    {
+        return Err(EventError::Invalid(
+            "play grant does not bind this exile departure",
+        ));
+    }
+    let original = permission.object();
+    movement.play_permission = Some(permission);
+    commit_zone_change_with_demands(
+        state,
+        catalog,
+        draft,
+        BTreeMap::from([(original, DepartureDemand::default())]),
+    )
+}
+
+pub(crate) fn validate_permitted_zone_arrival(
+    state: &State,
+    permission: &crate::game::state::ConsumedPlayPermission,
+    arrival: EventId,
+    successor: ObjectRef,
+) -> Result<(), EventError> {
+    if !state.play_permission_consumed(permission) {
+        return Err(EventError::Invalid(
+            "played exile permission is not an actual spent grant",
+        ));
+    }
+    let departure = super::departure(state, permission.object()).ok_or(EventError::Invalid(
+        "spent grant lacks its exact original exile departure",
+    ))?;
+    let occurred = super::event_at(state, arrival).ok_or(EventError::Invalid(
+        "spent grant lacks its actual arrival event",
+    ))?;
+    let card = state.object(successor)?;
+    let parent = occurred.cause.and_then(|id| super::event_at(state, id));
+    let child_of_grant = occurred.cause == Some(permission.cause())
+        || parent.is_some_and(|row| row.cause == Some(permission.cause())
+            && matches!(&row.kind, EventKind::EntryLifePaid {seat,..} if *seat == permission.actor()));
+    if departure.before.origin != Zone::Exile
+        || departure.event != arrival
+        || departure.arrival != successor
+        || card.controller != permission.actor()
+        || card.zone != departure.destination
+        || !child_of_grant
+        || !matches!(&occurred.kind,
+            EventKind::ZoneChanged {origin:Zone::Exile, destination:Zone::Stack | Zone::Battlefield, to:Some(target),..}
+                if *target == successor)
+    {
+        return Err(EventError::Invalid(
+            "spent grant does not match the committed exact arrival",
+        ));
+    }
+    Ok(())
+}
+
 /// Capture the exact demanded prior operands of the same ordinary ZoneDraft
 /// immediately before its resolved batch mutates the active state.
 pub fn commit_zone_change_with_demands(
@@ -543,9 +865,46 @@ fn commit_zone_change_inner(
     attachment: Option<(&AuraEnchant, PreparedAuraAttachment)>,
     entry_requirement: super::EntryRequirement,
 ) -> Result<Vec<ZoneArrival>, EventError> {
+    commit_zone_transaction(
+        state,
+        catalog,
+        draft,
+        requests,
+        attachment,
+        entry_requirement,
+        |_| Ok(()),
+    )
+}
+
+pub(super) fn commit_zone_change_before_publication(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: ZoneDraft,
+    together: impl FnOnce(&mut State) -> Result<(), EventError>,
+) -> Result<Vec<ZoneArrival>, EventError> {
+    commit_zone_transaction(
+        state,
+        catalog,
+        draft,
+        BTreeMap::new(),
+        None,
+        super::EntryRequirement::Normal,
+        together,
+    )
+}
+
+fn commit_zone_transaction(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: ZoneDraft,
+    requests: DepartureRequests,
+    attachment: Option<(&AuraEnchant, PreparedAuraAttachment)>,
+    entry_requirement: super::EntryRequirement,
+    together: impl FnOnce(&mut State) -> Result<(), EventError>,
+) -> Result<Vec<ZoneArrival>, EventError> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("events.zone_commit");
-    if ZoneBasis::capture(state, &draft.proposals)? != draft.basis {
+    if ZoneBasis::capture(state, catalog, &draft.proposals)? != draft.basis {
         return Err(EventError::Invalid("zone draft is stale"));
     }
     if let Some((enchant, prepared)) = attachment {
@@ -583,7 +942,7 @@ fn commit_zone_change_inner(
             .map_err(EventError::Dependency)?;
     }
 
-    let mut entry_rules = Vec::with_capacity(draft.basis.prior.len());
+    let mut entries = Vec::with_capacity(draft.basis.prior.len());
     let mut publications = Vec::with_capacity(draft.basis.prior.len());
     for (movement, before) in draft.resolved.movements().iter().zip(&draft.basis.prior) {
         let destination = movement.destination();
@@ -597,15 +956,30 @@ fn commit_zone_change_inner(
                 "Aura requires exact precommit attachment",
             ));
         }
-        entry_rules.push(prepare_entry(catalog, before, destination)?);
-        publications.push(ZonePublication::plan(
+        let proposal = ZoneProposal {
+            destination,
+            ..movement.proposal
+        };
+        let plan = prepare_entry_plan(state, catalog, &proposal, before)?;
+        let result = if let Some(plan) = &plan {
+            plan.result(draft.accepted.iter().filter_map(|receipt| {
+                (receipt.choice.object == proposal.object && !receipt.choice.kind.is_commander())
+                    .then_some(receipt.selected)
+            }))?
+        } else {
+            EntryResult::default()
+        };
+        entries.push((plan.map(|entry| entry.controller), result));
+        let mut publication = ZonePublication::plan(
             catalog,
             Some(before.object),
             before.origin,
             destination,
             &before.definition,
             true,
-        )?);
+        )?;
+        publication.kicked_entry = draft.kicked_entry;
+        publications.push(publication);
     }
     if entry_requirement == super::EntryRequirement::Tapped
         && publications
@@ -619,6 +993,23 @@ fn commit_zone_change_inner(
     reserve_publications(state, &publications)?;
     let mut observations = capture_zone_before(state, catalog, &draft.basis.prior)?;
     let mut captures = capture_batch(state, catalog, &draft.basis.prior, requests)?;
+    let mut paid = Vec::with_capacity(entries.len());
+    for &(controller, result) in &entries {
+        let event = if result.life_paid > 0 {
+            let controller =
+                controller.ok_or(EventError::Invalid("entry payment has no authorized actor"))?;
+            Some(super::life::apply_entry_life_payment(
+                state,
+                catalog,
+                controller,
+                result.life_paid,
+                draft.options.cause,
+            )?)
+        } else {
+            None
+        };
+        paid.push(event);
+    }
     let arrived = state.commit_resolved_zone_moves(&draft.resolved)?;
     if arrived.len() != publications.len() {
         return Err(EventError::Invalid("zone commit is missing an arrival"));
@@ -629,27 +1020,113 @@ fn commit_zone_change_inner(
         };
         state.attach_to_object(*object, prepared.recipient)?;
     }
-    for (&object, &entry) in arrived.iter().zip(&entry_rules) {
-        commit_entry(state, object, entry)?;
-        if entry_requirement == super::EntryRequirement::Tapped {
+    let mut installed_counters = Vec::with_capacity(arrived.len());
+    for ((&object, &(_, entry)), movement) in
+        arrived.iter().zip(&entries).zip(draft.resolved.movements())
+    {
+        if entry.tapped
+            || entry_requirement == super::EntryRequirement::Tapped
+            || draft.options.enters_tapped.contains(&movement.reference())
+        {
             state.set_tapped(object, true)?;
         }
+        if let Some(color) = entry.color {
+            state.install_entry_color(object, color)?;
+        }
+        let mut placed: Vec<_> = entry.counters.into_iter().collect();
+        if let Some(counter) = draft
+            .options
+            .entry_counters
+            .iter()
+            .find(|row| row.object == movement.reference())
+        {
+            let facts = crate::game::layers::current_characteristics(state, catalog, object)
+                .map_err(EventError::Dependency)?
+                .ok_or(EventError::Invalid(
+                    "conditional entry counter lacks actual arrived characteristics",
+                ))?;
+            if facts.has_type(counter.required_type) {
+                if let Some(existing) = placed
+                    .iter_mut()
+                    .find(|existing| existing.kind == counter.kind)
+                {
+                    existing.amount = existing
+                        .amount
+                        .checked_add(counter.count)
+                        .ok_or(EventError::Invalid("entry counter result overflow"))?;
+                } else {
+                    placed.push(super::entry_precommit::EntryCounters {
+                        kind: counter.kind,
+                        amount: counter.count,
+                    });
+                }
+            }
+        }
+        let mut updates = Vec::with_capacity(placed.len());
+        for counters in &placed {
+            let card = state.object(object)?;
+            let before = card
+                .counters
+                .get(super::counter_name(counters.kind))
+                .copied()
+                .unwrap_or(0);
+            let after = before
+                .checked_add(counters.amount)
+                .ok_or(EventError::Invalid("entry counter count overflow"))?;
+            updates.push(super::CounterAmountUpdate {
+                object,
+                counter: counters.kind,
+                before,
+                after,
+            });
+        }
+        if !updates.is_empty() {
+            state.commit_counter_amounts(&updates)?;
+        }
+        installed_counters.push(placed);
     }
     crate::game::layers::prune_stale_modifiers(state);
+    together(state)?;
+    super::destruction_regeneration::prune_regeneration_shields(state);
 
     let mut results = Vec::with_capacity(arrived.len());
-    for (((object, departure), publication), entry_rule) in arrived
+    for (((((object, departure), publication), counters), payment), movement) in arrived
         .into_iter()
         .zip(draft.basis.prior)
         .zip(publications)
-        .zip(entry_rules)
+        .zip(installed_counters)
+        .zip(paid)
+        .zip(draft.resolved.movements())
     {
         let destination = publication.destination;
-        let event =
-            publication.publish(state, catalog, object, observations.facts(departure.object))?;
-        super::entry::record_entry_counters(state, object, event, entry_rule)?;
+        let cause = payment
+            .or_else(|| movement.play_permission().map(|grant| grant.cause()))
+            .or(draft.options.cause);
+        let event = publication.publish_with_cause(
+            state,
+            catalog,
+            object,
+            observations.facts(departure.object),
+            cause,
+        )?;
+        for counters in counters {
+            super::entry::record_entry_counters(
+                state,
+                object,
+                event,
+                counters.kind,
+                counters.amount,
+            )?;
+        }
         if let Some(capture) = captures.remove(&departure.object) {
-            record_captured(state, capture, event, destination, object)?;
+            record_captured(
+                state,
+                capture,
+                event,
+                destination,
+                object,
+                catalog.schema_version() >= 5,
+            )?;
         }
         results.push(ZoneArrival {
             previous: departure.object,
@@ -692,7 +1169,7 @@ pub fn move_zone_attached(
     enchant: &AuraEnchant,
     prepared: PreparedAuraAttachment,
 ) -> Result<ZoneArrival, EventError> {
-    let ZoneProgress::Complete(draft) = prepare_zone_change(state, vec![proposal])? else {
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, catalog, vec![proposal])? else {
         return Err(EventError::Unsupported(
             "Aura entry still requires an owner choice",
         ));
@@ -712,7 +1189,7 @@ pub fn move_zone_for_cost(
             "a cost departure requires an authenticated paid cause",
         ));
     }
-    let ZoneProgress::Complete(draft) = prepare_zone_change(state, vec![proposal])? else {
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, catalog, vec![proposal])? else {
         return Err(EventError::Unsupported(
             "paid zone movement still requires an owner choice",
         ));
@@ -737,7 +1214,7 @@ pub(super) fn move_zone_with_entry(
     proposal: ZoneProposal,
     entry: super::EntryRequirement,
 ) -> Result<ZoneArrival, EventError> {
-    let ZoneProgress::Complete(draft) = prepare_zone_change(state, vec![proposal])? else {
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, catalog, vec![proposal])? else {
         return Err(EventError::Unsupported(
             "library arrival still requires its zone choice",
         ));
@@ -756,7 +1233,7 @@ pub fn move_zones(
     catalog: &Catalog,
     proposals: Vec<ZoneProposal>,
 ) -> Result<Vec<ZoneArrival>, EventError> {
-    let ZoneProgress::Complete(draft) = prepare_zone_change(state, proposals)? else {
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, catalog, proposals)? else {
         return Err(EventError::Unsupported(
             "this zone movement requires a commander owner decision",
         ));
@@ -774,6 +1251,117 @@ pub fn move_zone(
         .ok_or(EventError::Invalid(
             "single zone movement did not produce an arrival",
         ))
+}
+
+/// Bind a leaving spell to its exact accepted cast method while the stack
+/// entry still authenticates the originating receipt.
+pub fn move_stack_spell_zone(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &crate::game::scheduler::StackEntry,
+    proposal: ZoneProposal,
+) -> Result<ZoneArrival, EventError> {
+    use crate::game::artifacts::cast_permissions::CastMethod;
+    use crate::game::scheduler::{StackKind, stack};
+    if entry.object.kind != StackKind::Spell
+        || entry.object.source != Some(proposal.object)
+        || proposal.origin != Zone::Stack
+        || !stack(state).iter().any(|actual| actual == entry)
+    {
+        return Err(EventError::Invalid(
+            "stack departure lacks its exact active spell",
+        ));
+    }
+    let proposal = if entry
+        .paid_cost
+        .as_ref()
+        .is_some_and(|paid| paid.declaration.cast_method == CastMethod::Flashback)
+    {
+        ZoneProposal {
+            destination: Zone::Exile,
+            controller: None,
+            ..proposal
+        }
+    } else {
+        proposal
+    };
+    let cause = if catalog.schema_version() >= 5 {
+        entry.action_announcement
+    } else {
+        None
+    };
+    let ZoneProgress::Complete(draft) = prepare_zone_with_options(
+        state,
+        catalog,
+        vec![proposal],
+        ZoneOptions {
+            cause,
+            ..ZoneOptions::default()
+        },
+    )?
+    else {
+        return Err(EventError::Unsupported(
+            "leaving stack spell still requires a zone choice",
+        ));
+    };
+    commit_stack_spell_zone(state, catalog, entry, draft)?
+        .pop()
+        .ok_or(EventError::Invalid(
+            "stack departure has no committed arrival",
+        ))
+}
+
+pub(crate) fn commit_stack_spell_zone(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &crate::game::scheduler::StackEntry,
+    mut draft: ZoneDraft,
+) -> Result<Vec<ZoneArrival>, EventError> {
+    use crate::game::scheduler::{StackKind, stack};
+    let [movement] = draft.resolved.movements() else {
+        return Err(EventError::Invalid(
+            "one resolving spell must bind one zone movement",
+        ));
+    };
+    if entry.object.kind != StackKind::Spell
+        || movement.origin() != Zone::Stack
+        || entry.object.source != Some(movement.reference())
+        || !stack(state).iter().any(|current| current == entry)
+        || (movement.destination() == Zone::Battlefield && stack(state).last() != Some(entry))
+    {
+        return Err(EventError::Invalid(
+            "zone draft differs from its active resolving spell",
+        ));
+    }
+    if catalog.schema_version() >= 5 {
+        draft.options.cause = entry.action_announcement;
+        if movement.destination() == Zone::Battlefield
+            && let Some(paid) = entry
+                .paid_cost
+                .as_ref()
+                .filter(|paid| paid.declaration.kicker_paid)
+        {
+            let cast = entry
+                .action_announcement
+                .ok_or(EventError::Invalid("kicked entry lacks its cast receipt"))?;
+            if paid.payer != entry.object.controller
+                || paid.announced_source.id != movement.reference().id
+                || paid.announced_source.incarnation.checked_add(1)
+                    != Some(movement.reference().incarnation)
+                || entry.object.program.ability.as_deref() != Some(paid.ability.as_str())
+                || !matches!(super::event_at(state, cast).map(|row| &row.kind),
+                    Some(EventKind::SpellCast { seat, source, ability, spent, kicker_paid: true, .. })
+                        if *seat == paid.payer && *source == movement.reference()
+                            && ability == &paid.ability && *spent == paid.mana_spent)
+            {
+                return Err(EventError::Invalid(
+                    "kicked entry differs from its exact paid cast",
+                ));
+            }
+            draft.kicked_entry = Some(cast);
+        }
+    }
+    commit_zone_change(state, catalog, draft)
 }
 
 fn publish_existing_arrival(
@@ -829,12 +1417,32 @@ pub fn publish_token_entries(
     catalog: &Catalog,
     arrivals: &[ObjectRef],
 ) -> Result<Vec<EventId>, EventError> {
+    publish_token_entries_with_creator(state, catalog, arrivals, None)
+}
+
+/// Called by an actual V-next token creation operation with its bound creator.
+pub fn publish_created_token_entries(
+    state: &mut State,
+    catalog: &Catalog,
+    creator: SeatId,
+    arrivals: &[ObjectRef],
+) -> Result<Vec<EventId>, EventError> {
+    publish_token_entries_with_creator(state, catalog, arrivals, Some(creator))
+}
+
+fn publish_token_entries_with_creator(
+    state: &mut State,
+    catalog: &Catalog,
+    arrivals: &[ObjectRef],
+    creator: Option<SeatId>,
+) -> Result<Vec<EventId>, EventError> {
     let mut seen = BTreeSet::new();
     let mut publications = Vec::with_capacity(arrivals.len());
     for &reference in arrivals {
         let card = state.object(reference)?;
         if card.zone != Zone::Battlefield
             || card.kind != crate::game::state::ObjectKind::Token
+            || creator.is_some_and(|creator| creator != card.owner)
             || !seen.insert(reference)
         {
             return Err(EventError::Invalid(
@@ -858,6 +1466,14 @@ pub fn publish_token_entries(
         .zip(publications)
         .map(|(reference, publication)| publication.publish(state, catalog, reference, None))
         .collect::<Result<Vec<_>, _>>()?;
+    if let Some(creator) = creator {
+        let actual = arrivals
+            .iter()
+            .copied()
+            .zip(events.iter().copied())
+            .collect::<Vec<_>>();
+        super::turn_occurrences::record_created_tokens(state, creator, &actual)?;
+    }
     publish_zone_subscriptions(state, catalog, observations, &events)?;
     Ok(events)
 }

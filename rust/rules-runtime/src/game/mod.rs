@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 pub use artifacts::Catalog;
 pub use scheduler::{PriorityEdit, PriorityEditReceipt, PriorityStatus};
-use state::{DeckSetup, Fixture, SeatId, Snapshot, State};
+use state::{DeckSetup, Fixture, RegisteredMatchSetup, SeatId, Snapshot, State};
 pub use view::Observation;
 use wire::Decision;
 pub use wire::{Command, Error, ErrorCode, PaymentQuoteRequest, Transition, Viewer};
@@ -32,7 +32,20 @@ pub struct Game {
 
 impl Game {
     pub fn create(catalog: Arc<Catalog>, setup: DeckSetup) -> Result<Self, Error> {
-        let mut state = State::new(&catalog, setup)?;
+        let state = State::new(&catalog, setup)?;
+        Self::initialize(catalog, state)
+    }
+
+    /// Starts a match from exact typed deck registrations in the chosen catalog.
+    pub fn create_registered(
+        catalog: Arc<Catalog>,
+        setup: RegisteredMatchSetup,
+    ) -> Result<Self, Error> {
+        let state = State::new_registered(&catalog, setup)?;
+        Self::initialize(catalog, state)
+    }
+
+    fn initialize(catalog: Arc<Catalog>, mut state: State) -> Result<Self, Error> {
         scheduler::initialize(&catalog, &mut state)?;
         Ok(Self { catalog, state })
     }
@@ -251,6 +264,9 @@ impl Game {
         }
         let pick = if policy.needs_continuation_advice() {
             view::populate_continuation_advice(&self.catalog, &self.state, &mut observation);
+            if policy.needs_extended_continuations() {
+                view::populate_kicked_entry_advice(&self.catalog, &self.state, &mut observation);
+            }
             policy.propose_with_quote(&observation, |request| {
                 self.quote_payment(Viewer::Seat(seat), request)
             })?

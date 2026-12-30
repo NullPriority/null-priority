@@ -14,6 +14,9 @@ _EVENT = "characteristics.evaluate"
 _ANTHEM = "continuous.anthem.fixed-query.v2"
 _ATTACHED = "continuous.attached.fixed-characteristics.v1"
 _CONDITIONAL = "continuous.characteristics.fixed-public-state.v1"
+_FIXED_QUERY_GRANT = "continuous.characteristics.fixed-query-grant.v1"
+_CHOSEN_DESIGNATION = "continuous.characteristics.chosen-designation.v1"
+_UNLIMITED_HAND_SIZE = "rule.cleanup.no-maximum-hand-size.v1"
 _PRINTED_PROTECTION = "ability.static.protection.v1"
 _BARE_CREATURE = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)).to_dict()
 _CONTROLLER = {
@@ -56,19 +59,17 @@ def _modifier(power, toughness, keywords, *, protection=()):
     return {"power": power, "toughness": toughness, "keywords": keywords}
 
 
-def _anthem(context, ability, condition, modifier):
-    if ("continuous.power_toughness.fixed_anthem" not in ability.capability_dependencies
-            or not _fields(condition, ("target_controller", "predicate", "exclude_source"))
+def _creature_receivers(context, condition, *, kind="battlefield", allow_token=False):
+    if (not _fields(condition, ("target_controller", "predicate", "exclude_source"))
             or type(condition["target_controller"]) is not str
             or condition["target_controller"] not in _CONTROLLER
-            or type(condition["exclude_source"]) is not bool
-            or not _fields(modifier, ("power", "toughness"))):
-        raise PackError("unsupported fixed-query anthem descriptor")
+            or type(condition["exclude_source"]) is not bool):
+        raise PackError("unsupported fixed-query continuous recipient")
     controller = _CONTROLLER[condition["target_controller"]]
     if context.schema_version >= 3:
         predicate, guard = lower_conditional_receiver(
             condition["predicate"], controller=controller, exclude_source=condition["exclude_source"],
-            schema_version=context.schema_version,
+            schema_version=context.schema_version, allow_token=allow_token,
         )
     else:
         predicate = lower_object_predicate(
@@ -79,11 +80,50 @@ def _anthem(context, ability, condition, modifier):
     if (predicate.get("power") is not None
             or ("creature" not in predicate.get("types_all", ())
                 and predicate.get("types_any") != ["creature"])):
-        raise PackError("anthem needs a creature predicate available before stat modifiers")
-    return _envelope(
-        {"kind": "battlefield", "predicate": predicate},
-        _modifier(modifier["power"], modifier["toughness"], []), condition=guard,
-    )
+        raise PackError("fixed modifier needs an earlier-stage creature predicate")
+    return {"kind": kind, "predicate": predicate}, guard
+
+
+def _anthem(context, ability, condition, modifier, *, kind="battlefield"):
+    if ("continuous.power_toughness.fixed_anthem" not in ability.capability_dependencies
+            or not _fields(modifier, ("power", "toughness"))):
+        raise PackError("unsupported fixed-query anthem descriptor")
+    receivers, guard = _creature_receivers(context, condition, kind=kind)
+    return _envelope(receivers, _modifier(modifier["power"], modifier["toughness"], []), condition=guard)
+
+
+def _fixed_query_grant(context, ability, handler):
+    modifier = handler["modifier"]
+    if ("continuous.ability.fixed_query_keyword_grant" not in ability.capability_dependencies
+            or not _fields(modifier, ("add_abilities", "power", "toughness"))
+            or ((modifier["power"] or modifier["toughness"])
+                and "continuous.power_toughness.fixed_anthem" not in ability.capability_dependencies)):
+        raise PackError("unsupported fixed-query characteristic grant")
+    receivers, guard = _creature_receivers(context, handler["condition"], allow_token=True)
+    keywords = lower_modifier_keywords(modifier["add_abilities"], schema_version=context.schema_version)
+    return _envelope(receivers, _modifier(modifier["power"], modifier["toughness"], keywords), condition=guard)
+
+
+def _chosen_anthem(context, ability, handler):
+    if (not _fields(handler, ("handler_id", "schema_version", "event", "designation", "body"))
+            or handler["designation"] != "color"
+            or "continuous.characteristics.chosen_designation" not in ability.capability_dependencies):
+        raise PackError("unsupported chosen designation scope")
+    body = handler["body"]
+    if (not _fields(body, ("handler_id", "schema_version", "event", "condition", "modifier"))
+            or body["handler_id"] != _ANTHEM or body["event"] != _EVENT
+            or type(body["schema_version"]) is not int or body["schema_version"] != 2):
+        raise PackError("chosen-color effect must retain the complete typed anthem body")
+    return _anthem(context, ability, body["condition"], body["modifier"], kind="battlefield_of_chosen_color")
+
+
+def _unlimited_hand_size(ability, handler):
+    if (not _fields(handler, ("handler_id", "schema_version", "event", "spec"))
+            or not _fields(handler["spec"], ("schema_version",))
+            or type(handler["spec"]["schema_version"]) is not int or handler["spec"]["schema_version"] != 1
+            or "hand.cleanup.no_maximum" not in ability.capability_dependencies):
+        raise PackError("unlimited hand size requires its exact continuous source")
+    return {"kind": "unlimited_hand_size"}
 
 
 def _envelope(recipients, modifier, *, condition=None, quantity=None, protection=()):
@@ -228,12 +268,18 @@ def lower(context, ability):
     identity = handler.get("handler_id"), handler["schema_version"]
     if identity == (_CONDITIONAL, 1) and context.schema_version >= 3:
         return _conditional(context, ability, handler)
+    if identity == (_CHOSEN_DESIGNATION, 1) and context.schema_version >= 5:
+        return _chosen_anthem(context, ability, handler)
+    if identity == (_UNLIMITED_HAND_SIZE, 1) and context.schema_version >= 5:
+        return _unlimited_hand_size(ability, handler)
     if not _fields(handler, ("handler_id", "schema_version", "event", "condition", "modifier")):
         raise PackError("unsupported continuous handler envelope")
     if identity == (_ANTHEM, 2):
         return _anthem(context, ability, handler["condition"], handler["modifier"])
     if identity == (_ATTACHED, 1):
         return _attachment(context, ability, handler)
+    if identity == (_FIXED_QUERY_GRANT, 1) and context.schema_version >= 5:
+        return _fixed_query_grant(context, ability, handler)
     raise PackError("unsupported continuous handler family or version")
 
 

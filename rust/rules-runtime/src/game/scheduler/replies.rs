@@ -69,6 +69,7 @@ pub(crate) fn validate_reply(
 pub(crate) const SCRY_TOP: &str = "scry_top";
 pub(crate) const SCRY_BOTTOM: &str = "scry_bottom";
 pub(crate) const SEARCH_CARDS: &str = "search_cards";
+pub(crate) const SELECTION_CARDS: &str = "selection_cards";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct OrderedLibraryPartition {
@@ -136,32 +137,42 @@ pub(crate) fn decode_search_cards(
     min: usize,
     max: usize,
 ) -> Result<Vec<ObjectRef>, Error> {
+    decode_card_selection(selection, SEARCH_CARDS, offered, min, max)
+}
+
+pub(crate) fn decode_selection_cards(
+    selection: &Selection,
+    offered: &[ObjectRef],
+    min: usize,
+    max: usize,
+) -> Result<Vec<ObjectRef>, Error> {
+    decode_card_selection(selection, SELECTION_CARDS, offered, min, max)
+}
+
+fn decode_card_selection(
+    selection: &Selection,
+    slot: &str,
+    offered: &[ObjectRef],
+    min: usize,
+    max: usize,
+) -> Result<Vec<ObjectRef>, Error> {
     let allowed = exact_domain(offered)?;
     if min > max || min > allowed.len() {
         return Err(Error::new(
             ErrorCode::InvalidState,
-            "Issued search domain and bounds are inconsistent",
+            "Issued card choice domain and bounds are inconsistent",
         ));
     }
     let values = match selection.choices.as_slice() {
         [] => &[][..],
-        [choice] if choice.slot == SEARCH_CARDS => choice.values.as_slice(),
-        _ => return Err(slot_error(SEARCH_CARDS, "Invalid search reply slots")),
+        [choice] if choice.slot == slot => choice.values.as_slice(),
+        _ => return Err(slot_error(slot, "Invalid card reply slots")),
     };
     if !(min..=max).contains(&values.len()) {
-        return Err(slot_error(
-            SEARCH_CARDS,
-            "Invalid number of search selections",
-        ));
+        return Err(slot_error(slot, "Invalid number of card selections"));
     }
     let mut found = Vec::with_capacity(values.len());
-    append_objects(
-        &mut found,
-        &mut BTreeSet::new(),
-        &allowed,
-        values,
-        SEARCH_CARDS,
-    )?;
+    append_objects(&mut found, &mut BTreeSet::new(), &allowed, values, slot)?;
     Ok(found)
 }
 

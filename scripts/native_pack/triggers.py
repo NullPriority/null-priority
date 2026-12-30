@@ -184,6 +184,86 @@ def _subscription(source, timing, *, aggregate=False, limit=None, intervening=No
         data["intervening"] = intervening
     return {"kind": "triggered", "event": {"subscription": data}}
 
+
+def _v5_multi_event(ability):
+    condition = ability.event_condition
+    if not isinstance(condition, dict) or set(condition) != {"event_subscriptions"}:
+        return None
+    entries = condition["event_subscriptions"]
+    if (not isinstance(entries, list) or len(entries) < 2
+            or "fixed_multi_event_subscription" not in ability.coverage
+            or ability.target_schema is not None or ability.trigger_limit is not None):
+        return None
+    subscriptions = []
+    stages = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {"event", "condition"}:
+            return None
+        event, condition = entry["event"], entry["condition"]
+        if event == "permanent.enter" and condition in (
+            _SOURCE_OBJECT, {"field": "owned_commander_entered", "op": "truthy", "value": True},
+        ):
+            stage = "enter"
+            timing = {"kind": "zone", "transition": "enter",
+                      "subject": "source" if condition == _SOURCE_OBJECT else "owned_commander",
+                      "predicate": {"zones": ["battlefield"]}, "token": None}
+        elif event == "creature.dies" and condition == _SOURCE_OBJECT:
+            stage = "depart"
+            timing = {"kind": "zone", "transition": "dies", "subject": "source",
+                      "predicate": {"zones": ["battlefield"]}, "token": None}
+        elif event == "creature.attacks" and condition in (
+            _SOURCE_OBJECT, {"field": "owned_commander_declared_attack", "op": "truthy", "value": True},
+        ):
+            stage = "attack"
+            timing = {"kind": "attack", "subject": "source" if condition == _SOURCE_OBJECT else "owned_commander"}
+        else:
+            return None
+        if stage in stages:
+            return None
+        stages.add(stage)
+        subscriptions.append(_subscription("battlefield", timing)["event"]["subscription"])
+    return {"kind": "triggered", "event": {"subscriptions": subscriptions}}
+
+
+def _v5_timing(ability):
+    if ability.active_zone != "battlefield" or ability.target_schema is not None or ability.trigger_limit is not None:
+        return None
+    if multi := _v5_multi_event(ability):
+        return multi
+    condition = ability.event_condition
+    if ability.event == "permanent.enter.self" and condition == {
+        "field":"fixed_public_state_condition","op":"truthy","value":True,
+        "condition":{"amount":1,"counter_name":None,"fact":"opponent_has_greater_metric",
+            "fact_parameter":"land_count","kind":"public_fact_at_least",
+            "predicate":None,"quantity":None,"schema_version":4},
+    } and type(condition["condition"]["amount"]) is int and type(condition["condition"]["schema_version"]) is int and condition["value"] is True:
+        return _subscription("battlefield", {"kind":"zone","transition":"enter",
+            "subject":"source","predicate":{"zones":["battlefield"]},"token":None},
+            intervening={"kind":"opponent_has_more_lands"})
+    if ability.event == "permanent.enter.self" and condition == {
+        "field": "cast_option", "op": "eq", "value": "kicked",
+    }:
+        return _subscription("battlefield", {"kind": "kicked_entry"})
+    if ability.event == "creature.attacks" and condition == {
+        "field": "source_attachment_target_ref", "op": "eq", "value": "$context.card",
+    }:
+        return _subscription("battlefield", {"kind": "attack", "subject": "equipped_creature"})
+    if ability.event == "damage.dealt":
+        clauses = _conjuncts(condition)
+        expected = (
+            {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
+            {"field": "target_kind", "op": "eq", "value": "player"},
+            {"field": "combat", "op": "truthy", "value": True},
+        )
+        if len(clauses) == len(expected) and all(clause in clauses for clause in expected):
+            return _subscription("battlefield", {"kind": "equipped_combat_damage_to_player"})
+    if ability.event == "step.begin" and condition == {"all": [
+        {"field": "step", "op": "eq", "value": "upkeep"},
+        {"field": "source_echo_control_condition", "op": "truthy"},
+    ]}:
+        return _subscription("battlefield", {"kind": "echo"})
+    return None
+
 def _zone_subscription(ability):
     events = {
         "permanent.enter": ("enter", None, None),
@@ -311,6 +391,9 @@ def lower(context, ability):
     ):
         return None
     condition = ability.event_condition
+    if context is not None and context.schema_version >= 5:
+        if timing := _v5_timing(ability):
+            return timing
     if extended:
         if header := _zone_subscription(ability) or _step_or_draw_subscription(ability):
             return header
@@ -332,7 +415,14 @@ def lower(context, ability):
     if ability.event == "land.enter" and not clauses:
         return _scoped("entered_battlefield", {"types_all": ["land"]})
     if ability.event == "spell.cast" and len(clauses) == 1:
-        predicate = _union(clauses[0], {"types": "types_any", "subtypes": "subtypes_any"})
+        clause = clauses[0]
+        predicate = _union(clause, {"types": "types_any", "subtypes": "subtypes_any"})
+        if (
+            predicate is None and context is not None and context.schema_version >= 4
+            and isinstance(clause, dict) and set(clause) == {"not"}
+            and _atom(clause["not"], "types", "contains_any")
+        ):
+            predicate = _union(clause["not"], {"types": "types_none"})
         return None if predicate is None else _scoped("spell_cast", predicate)
     if ability.event == "creature.attacks":
         if extended and not clauses:

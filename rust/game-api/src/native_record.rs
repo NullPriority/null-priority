@@ -7,6 +7,8 @@
 mod activate;
 mod cast;
 pub(crate) mod dialect;
+mod fork;
+pub use fork::{LegacyScryForkRequest, NativeScryFork, NativeScryForkReceipt, fork_verified_scry};
 mod provenance;
 mod resolve;
 pub(crate) mod stack;

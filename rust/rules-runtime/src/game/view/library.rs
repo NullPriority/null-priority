@@ -2,6 +2,8 @@
 
 use crate::game::artifacts::library::LibraryInstruction;
 use crate::game::artifacts::{CardId, CardType, ManaColor, ManaCost};
+use crate::game::effects::PrivateOperand;
+use crate::game::state::SeatId;
 use crate::game::wire::{
     ChoiceInput, ChoiceSlot, ChoiceValue, DecisionId, Error, ErrorCode, Offer, OfferId, Selection,
 };
@@ -26,6 +28,15 @@ pub struct LibraryAdvice {
     pub options: Vec<LibraryCandidateView>,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct PrivateSelectionAdvice {
+    pub offer: OfferId,
+    pub operand: PrivateOperand,
+    pub ordered: bool,
+    pub options: Vec<LibraryCandidateView>,
+    pub(super) owner: SeatId,
+}
+
 /// This top-level choice kind is supplied by the validated effect frame.
 /// The browser request never names the operation, continuation, or source.
 enum LibraryForm<'a> {
@@ -35,6 +46,11 @@ enum LibraryForm<'a> {
     },
     Search {
         cards: &'a ChoiceSlot,
+    },
+    Selection {
+        cards: &'a ChoiceSlot,
+        ordered: bool,
+        hand: bool,
     },
 }
 
@@ -55,6 +71,9 @@ impl<'a> LibraryForm<'a> {
             LibraryInstruction::SearchBasicLand { .. } => Ok(Self::Search {
                 cards: slot("search_cards")?,
             }),
+            LibraryInstruction::Selection { .. }
+            | LibraryInstruction::Shuffle
+            | LibraryInstruction::ExileTopAndPermit { .. } => Err(unscoped_candidate()),
         }
     }
 }
@@ -63,7 +82,7 @@ pub(super) fn domain(kind: LibraryInstruction, offer: &Offer) -> Result<&[Choice
     Ok(match LibraryForm::for_offer(kind, offer)? {
         LibraryForm::Scry { top, bottom } if top.options == bottom.options => &top.options,
         LibraryForm::Scry { .. } => return Err(unscoped_candidate()),
-        LibraryForm::Search { cards } => &cards.options,
+        LibraryForm::Search { cards } | LibraryForm::Selection { cards, .. } => &cards.options,
     })
 }
 
@@ -74,6 +93,30 @@ pub(super) struct LibraryChoice<'a> {
 }
 
 impl<'a> LibraryChoice<'a> {
+    pub(super) fn for_private_selection(
+        decision: DecisionId,
+        offer: &'a Offer,
+        advice: &'a PrivateSelectionAdvice,
+    ) -> Result<Option<Self>, Error> {
+        if offer.id != advice.offer {
+            return Ok(None);
+        }
+        let cards = offer
+            .choices
+            .iter()
+            .find(|slot| slot.id == "selection_cards")
+            .ok_or_else(unscoped_candidate)?;
+        Ok(Some(Self {
+            decision,
+            previews: &advice.options,
+            form: LibraryForm::Selection {
+                cards,
+                ordered: advice.ordered,
+                hand: matches!(&advice.operand, PrivateOperand::Hand(_)),
+            },
+        }))
+    }
+
     pub(super) fn for_offer(
         decision: DecisionId,
         offer: &'a Offer,
@@ -92,6 +135,7 @@ impl<'a> LibraryChoice<'a> {
         match &self.form {
             LibraryForm::Scry { .. } => "semantic.choice",
             LibraryForm::Search { .. } => "semantic.search",
+            LibraryForm::Selection { .. } => "semantic.choice",
         }
     }
 
@@ -102,7 +146,7 @@ impl<'a> LibraryChoice<'a> {
     pub(super) fn project(&self, artwork_seat: &str) -> Result<(Value, Value), Error> {
         let (slot, alternate) = match &self.form {
             LibraryForm::Scry { top, bottom } => (*top, Some(*bottom)),
-            LibraryForm::Search { cards } => (*cards, None),
+            LibraryForm::Search { cards } | LibraryForm::Selection { cards, .. } => (*cards, None),
         };
         if slot.options.len() != self.previews.len()
             || !slot
@@ -147,6 +191,17 @@ impl<'a> LibraryChoice<'a> {
                     "search_spec": {"destination": "battlefield", "reveal": false}}),
                 "Confirm selection",
             ),
+            LibraryForm::Selection {
+                cards,
+                ordered,
+                hand,
+            } => (
+                json!({"name": "selection_cards", "control": "refs", "label": if *ordered {"Order cards"} else {"Choose cards"},
+                    "required": cards.min > 0, "minimum": cards.min, "maximum": cards.max, "ordered": ordered, "options": options}),
+                json!({"operation": "private_selection", "preview_cards": previews,
+                    "presentation": {"title": if *hand {"Choose from the hand"} else {"Choose from the library"}}}),
+                "Confirm selection",
+            ),
         };
         Ok((
             json!({"v": 1, "submit_label": label, "fields": [field]}),
@@ -173,6 +228,9 @@ impl<'a> LibraryChoice<'a> {
                 ]
             }
             LibraryForm::Search { cards } => vec![self.lane(cards, raw.get("search_cards"))?],
+            LibraryForm::Selection { cards, .. } => {
+                vec![self.lane(cards, raw.get("selection_cards"))?]
+            }
         };
         Ok(Selection { choices })
     }

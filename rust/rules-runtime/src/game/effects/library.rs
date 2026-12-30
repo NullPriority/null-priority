@@ -69,7 +69,7 @@ fn inspect(
             "library instruction has no active controller",
         ));
     }
-    match instruction {
+    let inspected = match instruction {
         LibraryInstruction::Scry { count } => state.scry_candidates(owner, usize::from(count)),
         LibraryInstruction::SearchBasicLand { .. } => {
             state.library_objects(owner).map(|mut cards| {
@@ -79,14 +79,20 @@ fn inspect(
                 cards
             })
         }
-    }
-    .map_err(|error| effect_error(entry, error))
+        _ => {
+            return Err(invalid_state(
+                "current library instruction requires the shared private selector",
+            ));
+        }
+    };
+    inspected.map_err(|error| effect_error(entry, error))
 }
 
 fn publish(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
+    owner: SeatId,
     kind: LibraryActionKind,
 ) -> Result<(), Error> {
     let actor = entry.object.controller;
@@ -95,13 +101,44 @@ fn publish(
         catalog,
         CommittedLibraryAction {
             actor,
-            library_owner: actor,
+            library_owner: owner,
             kind,
             cause: cause(entry),
         },
     )
     .map_err(|error| effect_error(entry, error))?;
     Ok(())
+}
+
+/// Commit one shuffle and one actual search summary from the resolved result.
+/// V1–V4 retain their historical summary-only publication.
+pub(super) fn finish_search(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    owner: SeatId,
+    moved: usize,
+) -> Result<(), Error> {
+    if catalog.schema_version() >= 5 {
+        events::shuffle_library_for_effect(state, owner, cause(entry))
+            .map_err(|error| effect_error(entry, error))?;
+    } else {
+        state
+            .shuffle_library(owner)
+            .map_err(|error| effect_error(entry, error))?;
+    }
+    publish(
+        state,
+        catalog,
+        entry,
+        owner,
+        LibraryActionKind::Search {
+            searched: true,
+            moved: u32::try_from(moved)
+                .map_err(|_| invalid_state("search result exceeds its checked bound"))?,
+            shuffled: true,
+        },
+    )
 }
 
 pub(super) fn begin(
@@ -122,6 +159,7 @@ pub(super) fn begin(
                 state,
                 catalog,
                 entry,
+                entry.object.controller,
                 LibraryActionKind::Scry {
                     requested: u32::from(count),
                     looked: 0,
@@ -264,6 +302,9 @@ impl LibraryRequest {
                     u16::from(!candidates.is_empty()),
                 )])
             }
+            _ => Err(invalid_state(
+                "current library instruction has no legacy offer",
+            )),
         }
     }
 
@@ -291,6 +332,7 @@ impl LibraryRequest {
                     state,
                     catalog,
                     entry,
+                    self.actor,
                     LibraryActionKind::Scry {
                         requested: u32::from(count),
                         looked: self.inspected.len() as u32,
@@ -327,20 +369,11 @@ impl LibraryRequest {
                     )
                     .map_err(|error| effect_error(entry, error))?;
                 }
-                state
-                    .shuffle_library(self.actor)
-                    .map_err(|error| effect_error(entry, error))?;
-                publish(
-                    state,
-                    catalog,
-                    entry,
-                    LibraryActionKind::Search {
-                        searched: true,
-                        moved: chosen.len() as u32,
-                        shuffled: true,
-                    },
-                )
+                finish_search(state, catalog, entry, self.actor, chosen.len())
             }
+            _ => Err(invalid_state(
+                "current library instruction has no legacy reply",
+            )),
         }
     }
 }

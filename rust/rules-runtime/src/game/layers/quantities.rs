@@ -1,5 +1,7 @@
 //! Shared public reductions at the requested layer boundary.
 
+use std::collections::BTreeMap;
+
 use super::facts::available_card;
 use super::modifiers::ResultValues;
 use super::predicates::PredicateFacts;
@@ -8,8 +10,9 @@ use crate::game::artifacts::quantity::{
     ConditionSubject, EffectiveStat, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
     QueryReduction,
 };
-use crate::game::artifacts::{AbilityKind, CardDefinition, CardType, Catalog, CounterKind};
+use crate::game::artifacts::{AbilityKind, CardDefinition, CardType, Catalog};
 use crate::game::attachments::current_object_attachment;
+use crate::game::events::{controller_created_token_this_turn, counter_name};
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
@@ -150,9 +153,11 @@ fn reduce<'a>(
     let mut count = 0i64;
     let mut maximum: Option<i32> = None;
     let mut sum = 0i64;
+    let mut name_counts = BTreeMap::<String, i64>::new();
+    let mut largest_group = 0i64;
     for member in members {
         let Some(card) = member? else { continue };
-        let completed = match stage {
+        let (completed, stable_name) = match stage {
             ReadStage::StablePublic => {
                 let Some(card) = battlefield_object(frame.state(), card.reference())? else {
                     continue;
@@ -163,7 +168,7 @@ fn reduce<'a>(
                 {
                     continue;
                 }
-                None
+                (None, Some(printed.name.as_str()))
             }
             ReadStage::Complete => {
                 let Some(facts) = frame.current(card.reference())? else {
@@ -172,7 +177,7 @@ fn reduce<'a>(
                 if !matches(&facts, &quantity.predicate, context) {
                     continue;
                 }
-                Some(facts)
+                (Some(facts), None)
             }
         };
         match quantity.reduction {
@@ -180,6 +185,27 @@ fn reduce<'a>(
                 count = count.checked_add(1).ok_or_else(|| {
                     invalid_state("selected quantity exceeds the supported integer range")
                 })?;
+            }
+            QueryReduction::MaximumNameCount => {
+                let name = stable_name
+                    .or_else(|| completed.as_ref().map(|facts| facts.name.as_str()))
+                    .ok_or_else(|| invalid_state("name group requires an available object name"))?;
+                if name.is_empty() {
+                    continue;
+                }
+                let count = match name_counts.get_mut(name) {
+                    Some(count) => {
+                        *count = count
+                            .checked_add(1)
+                            .ok_or_else(|| invalid_state("name group count overflow"))?;
+                        *count
+                    }
+                    None => {
+                        name_counts.insert(name.to_owned(), 1);
+                        1
+                    }
+                };
+                largest_group = largest_group.max(count);
             }
             QueryReduction::Maximum(characteristic) | QueryReduction::Sum(characteristic) => {
                 let facts = completed
@@ -201,6 +227,7 @@ fn reduce<'a>(
     }
     Ok(match quantity.reduction {
         QueryReduction::Count => count,
+        QueryReduction::MaximumNameCount => largest_group,
         QueryReduction::Maximum(_) => i64::from(maximum.unwrap_or(0)),
         QueryReduction::Sum(_) => sum,
     })
@@ -219,9 +246,15 @@ pub fn public_condition_holds(
         ConditionSubject::Recipient => recipient,
     };
     match condition {
+        PublicCondition::ControllerCreatedTokenThisTurn => Ok(controller_created_token_this_turn(
+            state,
+            context.controller,
+        )),
         PublicCondition::ObjectMatches { subject, predicate } => {
-            if predicate.power.is_some() {
-                return Err(unsupported("stable condition cannot read completed P/T"));
+            if predicate.needs_completed_facts() {
+                return Err(unsupported(
+                    "stable condition cannot read completed characteristics",
+                ));
             }
             let reference = subject_ref(*subject)
                 .ok_or_else(|| invalid_state("public condition has no bound object"))?;
@@ -249,15 +282,17 @@ pub fn public_condition_holds(
                     .is_some_and(|value| value >= *minimum),
             )
         }
-        PublicCondition::SourceCounterAtLeast {
-            counter: CounterKind::PlusOnePlusOne,
-            minimum,
-        } => {
+        PublicCondition::SourceCounterAtLeast { counter, minimum } => {
             let source = context
                 .source
                 .ok_or_else(|| invalid_state("counter condition requires its exact source"))?;
-            Ok(battlefield_object(state, source)?
-                .is_some_and(|card| card.counters.get("+1/+1").copied().unwrap_or(0) >= *minimum))
+            Ok(battlefield_object(state, source)?.is_some_and(|card| {
+                card.counters
+                    .get(counter_name(*counter))
+                    .copied()
+                    .unwrap_or(0)
+                    >= *minimum
+            }))
         }
         PublicCondition::ControllerControlsOwnCommander => Ok(state.battlefield().any(|card| {
             card.owner == context.controller

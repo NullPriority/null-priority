@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from server import create_app
 from server.request_auth import COOKIE_NAME
+from quorune.native_rules import native
 from tests.test_native_game_app import NATIVE_APP_INPUTS, NativeApplicationFixture
 
 from server.native_game_history import (
@@ -43,6 +45,31 @@ def library_setup_seed(catalog, contents, spell, basic, deck_index):
         if {basic, spell} <= {row["n"] for row in hand}:
             return seed
     raise ValueError(f"No bounded opening seed provides both {basic} and {spell}")
+
+
+def motion_setup_seeds(catalog, contents):
+    names = {row["name"]: row["id"] for row in contents["cards"]}
+    scenarios = {
+        "bolt": (["Mountain"] * 98 + ["Lightning Bolt"], ["Island"] * 98 + ["Flying Men"],
+                 {"Lightning Bolt", "Mountain"}, {"Flying Men", "Island"}),
+        "raid": (["Mountain"] * 97 + ["Raging Goblin", "Raid Bombardment"], ["Island"] * 99,
+                 {"Raging Goblin", "Raid Bombardment", "Mountain"}, {"Island"}),
+    }
+    results = {}
+    for key, (first, second, needed_a, needed_b) in scenarios.items():
+        players = [{"label": seat, "commanders": [contents["decks"][index]["commander"]],
+                    "library": [names[name] for name in library]} for index, (seat, library) in enumerate(zip("AB", (first, second)))]
+        for seed in range(1, 2049):
+            trial = catalog.create(json.dumps({"game_id": f"native_motion_seed_{key}", "first_player": 0,
+                "seed": seed, "players": players, "config": {}}).encode())
+            hands = [{row["n"] for row in json.loads(trial.observe(index))["state"]["players"][seat]["hand"]}
+                     for index, seat in enumerate("AB")]
+            if needed_a <= hands[0] and needed_b <= hands[1]:
+                results[key] = seed
+                break
+        else:
+            raise ValueError(f"No verified opening seed gives the registered {key} fixture its required cards")
+    return results
 
 
 class NativeCheckpointHistoryTests(unittest.TestCase):
@@ -103,6 +130,139 @@ class NativeCheckpointHistoryTests(unittest.TestCase):
 
 @unittest.skipUnless(NATIVE_APP_INPUTS, "requires the native-game extension, approved pack and its pinned card database")
 class NativePrivateApplicationTests(NativeApplicationFixture, unittest.TestCase):
+    def test_original_powder_crew_starts_an_ordinary_native_human_local_ai_match(self):
+        self.assertEqual(["The Powder Crew"], [deck["name"] for deck in self.contents["decks"]])
+        self.assertEqual(99, sum(entry["quantity"] for entry in self.contents["decks"][0]["main"]))
+        with TestClient(create_app(self.settings)) as client:
+            host = self.guest(client, "Powder Crew pilot")
+            spectator = self.guest(client, "Powder Crew observer")
+            created = client.post("/api/v1/rooms", headers=host, json={"seed": 13, "player_count": 2, "visibility": "public"})
+            self.assertEqual(201, created.status_code, created.text)
+            room, invite = created.json()["room"]["room_id"], created.json()["invite_code"]
+            self.register_deck(client, room, host, 0)
+            assigned = client.put(f"/api/v1/rooms/{room}/local-ai-seats/B", headers=host, json=self.deck(0))
+            self.assertEqual(200, assigned.status_code, assigned.text)
+            started = client.post(f"/api/v1/rooms/{room}/start", headers=host,
+                                  json={"backend": "native", "first_player": "B"})
+            self.assertEqual(200, started.status_code, started.text)
+            game = started.json()["game_id"]
+            self.assertTrue(game.startswith("native_"))
+            watched = client.post("/api/v1/rooms/watch", headers=spectator, json={"invite_code": invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            held = self.wait_for_packet(client, game, host, lambda packet: packet["view_revision"] > 0 and packet["decision"] is not None)
+            self.assertEqual("pilot:A", held["principal"])
+            self.assertEqual("B", held["state"]["turn"]["active"])
+            self.assertEqual(7, len(held["state"]["players"]["A"]["hand"]))
+            self.assertNotIn("hand", held["state"]["players"]["B"])
+        with TestClient(create_app(self.settings)) as client:
+            reopened = self.observe(client, game, host)
+            self.assertEqual(held["decision"]["id"], reopened["decision"]["id"])
+            self.assertNotEqual(held["decision"]["cap"], reopened["decision"]["cap"])
+            public = self.observe(client, game, spectator)
+            self.assertIsNone(public["decision"])
+            self.assertTrue(all("hand" not in row for row in public["state"]["players"].values()))
+            accepted = self.submit(client, game, host, self.action(reopened, game, "keep", "powder-crew-original-keep"))
+            self.assertTrue(accepted["ok"], accepted)
+
+    @unittest.skipUnless(os.environ.get("NP_NATIVE_CONSTRUCTED_PACK_V5"), "requires the separately verified private Constructed City artifact")
+    def test_private_registered_city_local_adapter_preserves_held_ordinary_choice(self):
+        raw = Path(os.environ["NP_NATIVE_CONSTRUCTED_PACK_V5"]).read_bytes()
+        pack = json.loads(raw)
+        catalog = native.NativeGameCatalog(raw)
+        self.assertEqual((5, "commander_review"), (catalog.schema_version(), catalog.profile()))
+        rows = {row["name"]: row for row in pack["registered_decks"]}
+        self.assertEqual({"City and Forests", "Islands"}, set(rows))
+        setup = {"game_id": "native-private-registered-city", "seed": 361002, "first_player": 0,
+                 "config": {"format": "constructed", "starting_life": 20}, "players": [
+                     {"label": label, "registration_id": rows[name]["id"]}
+                     for label, name in (("A", "City and Forests"), ("B", "Islands"))
+                 ]}
+        other = {**setup, "players": [{"label": "A", "registration_id": "unverified-registration"}, setup["players"][1]]}
+        with self.assertRaises(RuntimeError):
+            catalog._create_registered(json.dumps(other).encode())
+        with self.assertRaises(RuntimeError):
+            catalog._create_registered(json.dumps({**setup, "config": {**setup["config"], "format": "traditional"}}).encode())
+        match = catalog._create_registered(json.dumps(setup).encode())
+
+        def observe(seat=None):
+            return json.loads(match.observe(seat))
+
+        def command(packet, kind, label=None, option=None):
+            decision = packet["decision"]
+            action = next(row for row in decision["legal_actions"]
+                          if row["action"] == kind and (label is None or row["label"] == label))
+            choices = {}
+            if option is not None:
+                field, value = next((field, choice["value"]) for field in action["form"]["fields"]
+                                    for choice in field.get("options", []) if choice["label"] == option)
+                choices[field["name"]] = [value]
+            return {"expected_revision": packet["state"]["rev"], "decision_id": int(decision["id"]),
+                    "offer_id": int(action["id"]), "choices": choices}
+
+        def submit(seat, request):
+            result = json.loads(match.submit(seat, json.dumps(request).encode()))
+            self.assertTrue(result["ok"], result)
+
+        opening = observe()
+        for label in "AB":
+            row = opening["state"]["players"][label]
+            self.assertEqual((20, 7, 53, []), (row["life"], row["hand_n"], row["lib_n"], row["cmd"]))
+        for actor in (0, 1):
+            submit(actor, command(observe(actor), "keep"))
+        verified_first_main = False
+        for _ in range(512):
+            own = observe(0)
+            turn = own["state"]["turn"]
+            if turn["phase"] == "precombat_main" and turn["active"] == "A" and own["decision"]:
+                if turn["number"] == 1 and not verified_first_main:
+                    self.assertEqual(7, own["state"]["players"]["A"]["hand_n"])
+                    verified_first_main = True
+                if any(row["n"] == "City of Brass" for row in own["state"]["players"]["A"]["hand"]):
+                    break
+            actor = 0 if own["decision"] else 1
+            pending = own if actor == 0 else observe(1)
+            offers = pending["decision"]["legal_actions"]
+            basic = next((offer for offer in offers if offer["action"] == "play_land"
+                          and offer["label"] in {"Play Forest", "Play Island"}), None)
+            if basic is not None:
+                submit(actor, command(pending, "play_land", basic["label"]))
+            elif pending["state"]["turn"]["step"] == "cleanup" and any(row["action"] == "choose" for row in offers):
+                [field] = next(row for row in offers if row["action"] == "choose")["form"]["fields"]
+                self.assertEqual(("refs", field["maximum"]), (field["control"], field["minimum"]))
+                eligible = [option["value"] for option in field["options"] if option["label"] in {"Forest", "Island"}]
+                count = field["minimum"]
+                self.assertGreaterEqual(len(eligible), count)
+                reply = command(pending, "choose")
+                reply["choices"] = {field["name"]: eligible[:count]}
+                submit(actor, reply)
+            else:
+                kind = next((kind for kind in ("pass", "attack", "block") if any(row["action"] == kind for row in offers)), None)
+                self.assertIsNotNone(kind, offers)
+                submit(actor, command(pending, kind))
+        else:
+            self.fail("The registered City setup did not reach its real play offer")
+        self.assertTrue(verified_first_main)
+        submit(0, command(observe(0), "play_land", "Play City of Brass"))
+        take_mana = command(observe(0), "activate", "Activate City of Brass", "Produce Blue mana")
+        rejected = json.loads(match.submit(1, json.dumps(take_mana).encode()))
+        self.assertFalse(rejected["ok"], rejected)
+        submit(0, take_mana)
+        held = observe(0)
+        self.assertEqual({"U": 1}, held["state"]["players"]["A"]["mana"])
+        self.assertEqual(20, held["state"]["players"]["A"]["life"])
+        [trigger] = held["state"]["stack"]
+        self.assertEqual("triggered_ability", trigger["kind"])
+        match = catalog.restore(match._snapshot())
+        self.assertEqual(held["decision"], observe(0)["decision"])
+        self.assertIsNone(observe(1)["decision"])
+        for actor in (0, 1):
+            submit(actor, command(observe(actor), "pass"))
+        public = observe()
+        self.assertEqual(19, public["state"]["players"]["A"]["life"])
+        self.assertFalse(public["state"]["stack"])
+        activity = json.loads(match.activity(None, held["state"]["event"], 100, False))
+        self.assertTrue(any(row["code"] == "damage.dealt" and row["actor"] == "A" for row in activity["events"]))
+
     def test_native_rewind_reopens_a_paired_boundary_with_two_humans_and_two_local_ai(self):
         with TestClient(create_app(self.settings)) as client:
             a, b, observer = [self.guest(client, label) for label in ("Rewind host", "Voter", "Watcher")]
@@ -184,10 +344,14 @@ class NativePrivateApplicationTests(NativeApplicationFixture, unittest.TestCase)
         watched = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": self.invite})
         self.assertEqual(200, watched.status_code, watched.text)
         game = self.start(client, room, a)
+        self.first_main(client, game, a, b)
+        return game, a, b, observer
+
+    def first_main(self, client, game, a, b):
         for index in range(18):
             packet = self.observe(client, game, a)
             if packet["state"]["turn"]["phase"] == "precombat_main":
-                return game, a, b, observer
+                return
             for auth in (a, b):
                 packet = self.observe(client, game, auth)
                 if packet["decision"] and packet["state"]["turn"]["phase"] != "precombat_main":
@@ -195,6 +359,67 @@ class NativePrivateApplicationTests(NativeApplicationFixture, unittest.TestCase)
                     self.assertTrue(self.submit(client, game, auth,
                         self.action(packet, game, kind, f"library-open-{index}-{packet['principal']}"))["ok"])
         self.fail("App did not reach the starting pilot's first main phase")
+
+    def test_breeding_pool_entry_choice_pauses_before_public_arrival(self):
+        if self.contents.get("schema_version", 1) < 5:
+            self.skipTest("requires the verified V5 land-entry pack")
+        names = {row["name"]: row["id"] for row in self.contents["cards"]}
+        commander = "Tatyova, Benthic Druid"
+        city = "Breeding Pool"
+        a_library = [names["Forest"]] * 98 + [names[city]]
+        opponent = self.contents["decks"][1]
+        players = [{"label": "A", "commanders": [names[commander]], "library": a_library},
+                   {"label": "B", "commanders": [opponent["commander"]], "library": [
+                       item["card"] for item in opponent["main"] for _ in range(item["quantity"])
+                   ]}]
+        for seed in range(1, 128):
+            trial = self.catalog.create(json.dumps({"game_id": "native_entry_seed", "seed": seed,
+                "first_player": 0, "players": players, "config": {}}).encode())
+            if city in {card["n"] for card in json.loads(trial.observe(0))["state"]["players"]["A"]["hand"]}:
+                break
+        else:
+            self.fail("No bounded real opening presents Breeding Pool")
+        for pay in (True, False):
+            with self.subTest(pay=pay), TestClient(create_app(self.settings)) as client:
+                a, b, observer = [self.guest(client, label) for label in ("Land pilot", "Other pilot", "Watcher")]
+                room = self.room(client, [a, b], seed)
+                response = client.put(f"/api/v1/rooms/{room}/deck", headers=a, json={
+                    "name": "Reviewed entry fixture", "commander": commander,
+                    "decklist": f"Commander:\n1 {commander}\n\nMainboard:\n98 Forest\n1 {city}",
+                })
+                self.assertEqual(200, response.status_code, response.text)
+                watched = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": self.invite})
+                self.assertEqual(200, watched.status_code, watched.text)
+                game = self.start(client, room, a)
+                self.first_main(client, game, a, b)
+                land = self.action(self.observe(client, game, a), game, "play_land", "breeding-announcement", prefix=f"Play {city}")
+                self.assertTrue(self.submit(client, game, a, land)["ok"])
+                held = self.observe(client, game, a)
+                self.assertFalse(held["state"]["players"]["A"]["bf"])
+                self.assertEqual(40, held["state"]["players"]["A"]["life"])
+                [offer] = held["decision"]["legal_actions"]
+                [field] = offer["form"]["fields"]
+                self.assertEqual({"Pay 2 life", "Enter tapped"}, {option["label"] for option in field["options"]})
+                label = "Pay 2 life" if pay else "Enter tapped"
+                value = next(option["value"] for option in field["options"] if option["label"] == label)
+                choices = {field["name"]: [value]}
+                old = self.action(held, game, "choose", "breeding-old-answer", choices=choices)
+                for outsider in (b, observer):
+                    scoped = self.observe(client, game, outsider)
+                    self.assertIsNone(scoped["decision"])
+                    self.assertFalse(scoped["state"]["players"]["A"]["bf"])
+                self.assertEqual("unauthorized_capability", self.submit(client, game, b, old)["code"])
+
+            with self.subTest(pay=pay, reopens=True), TestClient(create_app(self.settings)) as client:
+                reopened = self.observe(client, game, a)
+                self.assertEqual(held["decision"]["id"], reopened["decision"]["id"])
+                self.assertEqual("unauthorized_capability", self.submit(client, game, a, old)["code"])
+                current = self.action(reopened, game, "choose", "breeding-current-answer", choices=choices)
+                self.assertTrue(self.submit(client, game, a, current)["ok"])
+                public = self.observe(client, game, observer)["state"]["players"]["A"]
+                [permanent] = public["bf"]
+                self.assertEqual((city, 0 if pay else 1), (permanent["n"], permanent["tap"]))
+                self.assertEqual(38 if pay else 40, public["life"])
 
     def pass_private_spell(self, client, game, a, b):
         for index, auth in enumerate((a, b)):
@@ -253,6 +478,47 @@ class NativePrivateApplicationTests(NativeApplicationFixture, unittest.TestCase)
             drawn = [row["n"] for row in final["state"]["players"]["A"]["hand"] if row["id"] not in original_ids]
             self.assertEqual([preview["n"]], drawn)
             self.assertNotIn("hand", self.observe(client, game, observer)["state"]["players"]["A"])
+
+    def test_real_ponder_private_order_reopens_then_offers_separate_shuffle_consent(self):
+        if self.contents.get("schema_version", 1) < 5:
+            self.skipTest("requires the verified V5 private-selection pack")
+        with TestClient(create_app(self.settings)) as client:
+            game, a, b, observer = self.open_private_duel(client, "Ponder", "Island", 1)
+            for kind, label in (("play_land", "Play Island"), ("activate", "Activate Island"), ("cast", "Cast Ponder")):
+                packet = self.observe(client, game, a)
+                self.assertTrue(self.submit(client, game, a, self.action(packet, game, kind, f"ponder-{kind}", prefix=label))["ok"])
+            self.pass_private_spell(client, game, a, b)
+            held = self.observe(client, game, a)
+            decision = held["decision"]
+            self.assertEqual("private_selection", decision["ctx"]["operation"])
+            cards = decision["ctx"]["preview_cards"]
+            self.assertEqual(3, len(cards))
+            [field] = decision["legal_actions"][0]["form"]["fields"]
+            self.assertEqual(("selection_cards", True, 3, 3), (field["name"], field["ordered"], field["minimum"], field["maximum"]))
+            wanted = [row["id"] for row in reversed(cards)]
+            old = self.action(held, game, "choose", "ponder-old-scope", choices={"selection_cards": wanted})
+            self.assertEqual("unauthorized_capability", self.submit(client, game, b, old)["code"])
+            self.assertIsNone(self.observe(client, game, observer)["decision"])
+
+        with TestClient(create_app(self.settings)) as client:
+            current = self.observe(client, game, a)
+            self.assertEqual(decision["id"], current["decision"]["id"])
+            self.assertEqual(cards, current["decision"]["ctx"]["preview_cards"])
+            self.assertEqual("unauthorized_capability", self.submit(client, game, a, old)["code"])
+            before = {row["id"] for row in current["state"]["players"]["A"]["hand"]}
+            accepted = self.submit(client, game, a, self.action(current, game, "choose", "ponder-order", choices={"selection_cards": wanted}))
+            self.assertTrue(accepted["ok"], accepted)
+            asking = self.observe(client, game, a)
+            self.assertNotEqual(decision["id"], asking["decision"]["id"])
+            self.assertNotIn("preview_cards", asking["decision"]["ctx"])
+            [option_field] = asking["decision"]["legal_actions"][0]["form"]["fields"]
+            decline = next(option["value"] for option in option_field["options"] if option["label"] == "Decline")
+            self.assertTrue(self.submit(client, game, a, self.action(asking, game, "choose", "ponder-decline-shuffle",
+                choices={option_field["name"]: [decline]}))["ok"])
+            hand = self.observe(client, game, a)["state"]["players"]["A"]["hand"]
+            self.assertEqual([cards[-1]["n"]], [row["n"] for row in hand if row["id"] not in before])
+            other = self.observe(client, game, observer)
+            self.assertNotIn("hand", other["state"]["players"]["A"])
 
 
     def test_private_basic_land_search_can_commit_a_tapped_land_or_fail_to_find(self):

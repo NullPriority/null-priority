@@ -3,16 +3,27 @@
 pub mod archive;
 mod card_store;
 mod counters;
+mod entry_designation;
 pub mod legacy;
 pub mod legacy_stack;
 mod library;
+mod library_disclosure;
 mod links;
 mod mana;
 mod objects;
+mod play_permissions;
+mod private_domains;
+mod registration;
 mod transaction;
+mod upkeep_clock;
 
 pub use links::ObjectLki;
 pub use mana::{ManaSourceLot, ReversibleManaStamp};
+pub(crate) use play_permissions::ConsumedPlayPermission;
+pub use play_permissions::{PermittedPlayPrice, PlayPermissionId, PlayPermissionView};
+pub use private_domains::{PrivateDomain, PrivateZoneScope};
+pub use registration::{RegisteredCopy, RegisteredMatchSetup, RegisteredSeatSetup};
+pub use upkeep_clock::{UpkeepBoundary, UpkeepStamp};
 mod rng;
 #[cfg(test)]
 mod tests;
@@ -139,6 +150,12 @@ pub struct Card {
     pub attachment_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_activation_turn: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chosen_color: Option<super::artifacts::ManaColor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stack_play_permission: Option<ConsumedPlayPermission>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    registered_copy: Option<RegisteredCopy>,
     pub attachments: BTreeSet<ObjectRef>,
     pub has_left_battlefield: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -178,6 +195,8 @@ pub struct Player {
     mana_lots: Vec<ManaSourceLot>,
     pub turns_begun: u64,
     pub last_turn_started_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    upkeep_boundary: Option<UpkeepBoundary>,
     pub land_plays_remaining: u32,
     pub max_hand_size: usize,
     pub mulligans_taken: u32,
@@ -203,6 +222,7 @@ impl Player {
             mana_lots: Vec::new(),
             turns_begun: 0,
             last_turn_started_at: 0,
+            upkeep_boundary: None,
             land_plays_remaining: 1,
             max_hand_size,
             mulligans_taken: 0,
@@ -221,6 +241,7 @@ impl Player {
 #[serde(rename_all = "snake_case")]
 pub enum GameFormat {
     Traditional,
+    Constructed,
     #[default]
     Commander,
 }
@@ -234,7 +255,7 @@ impl GameFormat {
         use super::artifacts::CapabilityProfile;
         match self {
             Self::Traditional => CapabilityProfile::Traditional,
-            Self::Commander => CapabilityProfile::CommanderReview,
+            Self::Commander | Self::Constructed => CapabilityProfile::CommanderReview,
         }
     }
 }
@@ -288,7 +309,7 @@ impl GameConfig {
     }
 
     fn check(&self) -> Result<(), StateError> {
-        if self.format != GameFormat::Commander {
+        if self.format == GameFormat::Traditional {
             return Err(StateError::Unsupported(
                 "this game format has no native setup and turn contract",
             ));
@@ -300,7 +321,7 @@ impl GameConfig {
         {
             return Err(StateError::InvalidSetup("invalid rules configuration"));
         }
-        Ok(())
+        self.check_registered_constructed_config()
     }
 }
 
@@ -410,6 +431,15 @@ pub struct State {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     library_knowledge: BTreeMap<ObjectId, library::LibraryKnowledge>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    library_top_disclosures: BTreeMap<SeatId, library_disclosure::LibraryTopDisclosure>,
+    #[serde(
+        default,
+        skip_serializing_if = "play_permissions::PlayPermissions::is_default"
+    )]
+    play_permissions: play_permissions::PlayPermissions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    registration: Option<registration::MatchRegistration>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tombstones: BTreeMap<ObjectId, ObjectLki>,
     revision: u64,
     timestamp: u64,
@@ -417,6 +447,8 @@ pub struct State {
     next_physical: u64,
     result: Option<GameResult>,
     rng: rng::RngState,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    isolated_import_aliases: bool,
     pub(crate) scheduler: SchedulerState,
     pub(crate) events: EventState,
     pub(crate) combat: CombatState,
@@ -488,6 +520,11 @@ impl State {
             first_player,
             config,
         } = setup;
+        if config.format == GameFormat::Constructed {
+            return Err(StateError::Unsupported(
+                "Constructed setup requires a verified deck registration",
+            ));
+        }
         let labels = players
             .iter()
             .map(|player| (player.label.clone(), config.starting_life));
@@ -592,6 +629,9 @@ impl State {
             players,
             cards: card_store::CardStore::default(),
             library_knowledge: BTreeMap::new(),
+            library_top_disclosures: BTreeMap::new(),
+            play_permissions: play_permissions::PlayPermissions::default(),
+            registration: None,
             tombstones: BTreeMap::new(),
             revision: 0,
             timestamp: 0,
@@ -599,6 +639,7 @@ impl State {
             next_physical: 0,
             result: None,
             rng: rng::RngState::new(seed),
+            isolated_import_aliases: false,
             scheduler: SchedulerState::default(),
             events: EventState::default(),
             combat: CombatState::default(),
@@ -743,6 +784,16 @@ impl State {
             .filter(|card| cohort.contains(&card.owner) && card.zone != Zone::Outside)
             .map(Card::reference)
             .collect();
+        let foreign_spells: Vec<_> = self
+            .cards
+            .values()
+            .filter(|card| {
+                card.zone == Zone::Stack
+                    && cohort.contains(&card.controller)
+                    && !cohort.contains(&card.owner)
+            })
+            .map(Card::reference)
+            .collect();
         let released: Vec<_> = self
             .cards
             .values()
@@ -756,11 +807,12 @@ impl State {
         let count = departing
             .len()
             .checked_add(released.len())
+            .and_then(|count| count.checked_add(foreign_spells.len()))
             .ok_or(StateError::Limit("timestamps"))?;
         self.timestamp
             .checked_add(count as u64)
             .ok_or(StateError::Limit("timestamps"))?;
-        for reference in &departing {
+        for reference in departing.iter().chain(&foreign_spells) {
             reference
                 .incarnation
                 .checked_add(1)
@@ -773,7 +825,7 @@ impl State {
                 ));
             }
         }
-        let mut departures = Vec::with_capacity(departing.len());
+        let mut departures = Vec::with_capacity(departing.len() + foreign_spells.len());
         for reference in departing {
             let arrival = self.move_object(reference, Zone::Outside, None)?;
             departures.push((reference, arrival));
@@ -781,7 +833,12 @@ impl State {
         for (reference, owner) in released {
             self.change_control(reference, owner)?;
         }
+        for reference in foreign_spells {
+            let arrival = self.move_object(reference, Zone::Exile, None)?;
+            departures.push((reference, arrival));
+        }
         for seat in seats {
+            self.forget_player_play_permissions(*seat);
             let player = self.player_mut(*seat)?;
             player.in_game = false;
             player.mana = ManaPool::default();

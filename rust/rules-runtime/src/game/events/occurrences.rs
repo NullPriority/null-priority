@@ -9,7 +9,7 @@ use super::{
 use crate::game::artifacts::trigger::LifeDirection;
 use crate::game::artifacts::{AbilityKind, Catalog, TriggerEvent};
 use crate::game::combat::{
-    self, AttackAssignment, AttackDeclaration, AttackRecipient, CombatEvent,
+    self, AttackAssignment, AttackDeclaration, AttackRecipient, CombatEvent, DeclaredAttack,
 };
 use crate::game::layers::{CharacteristicFacts, MatchContext, current_characteristics, matches};
 use crate::game::scheduler::{SchedulerEvent, Step, active_player, turn};
@@ -79,10 +79,12 @@ pub struct TriggerReceiptId {
 enum Occurrence<'a> {
     Cast(&'a CharacteristicFacts),
     Entry(&'a CharacteristicFacts),
-    Attack(&'a CharacteristicFacts, AttackRecipient, u32),
+    Attack(&'a DeclaredAttack, u32),
     Damage {
         recipient: SeatId,
         combat: bool,
+        target: DamageTarget,
+        equipment: &'a [crate::game::attachments::AttachedCombatObserver],
     },
     Life {
         seat: SeatId,
@@ -100,11 +102,11 @@ impl Occurrence<'_> {
             Self::Entry(facts) => TriggerContext::Entry {
                 permanent: facts.reference,
             },
-            Self::Attack(facts, recipient, member) => TriggerContext::Attack {
+            Self::Attack(attack, member) => TriggerContext::Attack {
                 declaration: event,
                 member,
-                attacker: facts.reference,
-                recipient,
+                attacker: attack.facts.reference,
+                recipient: attack.recipient,
             },
             Self::Damage { .. } => TriggerContext::Damage { event },
             Self::Life { .. } => TriggerContext::Life { event },
@@ -117,15 +119,21 @@ impl Occurrence<'_> {
             source: Some(source),
         };
         match (self, event) {
-            (Self::Entry(facts), TriggerEvent::SelfEnteredBattlefield)
-            | (Self::Attack(facts, ..), TriggerEvent::SelfAttacked) => facts.reference == source,
+            (Self::Entry(facts), TriggerEvent::SelfEnteredBattlefield) => facts.reference == source,
+            (Self::Attack(attack, _), TriggerEvent::SelfAttacked) => {
+                attack.facts.reference == source
+            }
             (Self::Cast(facts), TriggerEvent::SpellCast { predicate })
-            | (Self::Entry(facts), TriggerEvent::EnteredBattlefield { predicate })
-            | (Self::Attack(facts, ..), TriggerEvent::Attacked { predicate }) => {
+            | (Self::Entry(facts), TriggerEvent::EnteredBattlefield { predicate }) => {
                 matches(facts, predicate, relative)
             }
+            (Self::Attack(attack, _), TriggerEvent::Attacked { predicate }) => {
+                matches(&attack.facts, predicate, relative)
+            }
             (
-                Self::Damage { recipient, combat },
+                Self::Damage {
+                    recipient, combat, ..
+                },
                 TriggerEvent::DamageDealt {
                     recipient: relation,
                     combat: required,
@@ -141,6 +149,55 @@ impl Occurrence<'_> {
                     direction: required,
                 },
             ) => direction == *required && recipient.matches(controller, seat),
+            _ => event.subscriptions().iter().any(|subscription| {
+                self.matches_combat_subscription(subscription, source, controller)
+            }),
+        }
+    }
+
+    fn matches_combat_subscription(
+        self,
+        subscription: &super::Subscription,
+        source: ObjectRef,
+        controller: SeatId,
+    ) -> bool {
+        use super::{AttackSubject, Timing};
+        match (self, &subscription.timing) {
+            (
+                Self::Attack(attack, _),
+                Timing::Attack {
+                    subject: AttackSubject::OwnedCommander,
+                },
+            ) => attack
+                .commander
+                .is_some_and(|designation| designation.owner == controller),
+            (
+                Self::Attack(attack, _),
+                Timing::Attack {
+                    subject: AttackSubject::Source,
+                },
+            ) => attack.facts.reference == source,
+            (
+                Self::Attack(attack, _),
+                Timing::Attack {
+                    subject: AttackSubject::EquippedCreature,
+                },
+            ) => attack.equipment.iter().any(|observer| {
+                observer.equipment == source
+                    && observer.controller == controller
+                    && observer.wearer == attack.facts.reference
+            }),
+            (
+                Self::Damage {
+                    combat: true,
+                    target: DamageTarget::Player(_),
+                    equipment,
+                    ..
+                },
+                Timing::EquippedCombatDamageToPlayer,
+            ) => equipment
+                .iter()
+                .any(|observer| observer.equipment == source && observer.controller == controller),
             _ => false,
         }
     }
@@ -369,12 +426,39 @@ pub fn publish_step(
         state,
         EventKind::Scheduler(SchedulerEvent::StepBegan { active, step }),
     )?;
+    if catalog.schema_version() >= 5 && step == Step::Upkeep {
+        super::turn_occurrences::record_upkeep(state, catalog, active, event)?;
+    }
+    let echo_eligible = if catalog.schema_version() >= 5 && step == Step::Upkeep {
+        event
+            .0
+            .checked_add(1)
+            .and_then(|id| event_kind(state, EventId(id)))
+            .and_then(|kind| {
+                let EventKind::UpkeepAnchored { echo_eligible, .. } = kind else {
+                    return None;
+                };
+                Some(echo_eligible.clone())
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     publish_timing_subscribers(
         state,
         catalog,
         event,
         &[Zone::Battlefield, Zone::Graveyard],
         |subscription, observer| {
+            if subscription.timing == super::Timing::Echo {
+                return Ok((observer.controller == active
+                    && echo_eligible.contains(&observer.source))
+                .then_some(TriggerContext::ActualStep {
+                    event,
+                    turn: number,
+                    source_owner: observer.owner,
+                }));
+            }
             Ok(
                 match_actual_step(subscription, observer, event, number, active, step)?.map(|_| {
                     TriggerContext::ActualStep {
@@ -408,6 +492,16 @@ pub fn publish_committed_draw(
     seat: SeatId,
     mode: super::DrawMode,
 ) -> Result<EventId, EventError> {
+    publish_committed_draw_with_cause(state, catalog, seat, mode, None)
+}
+
+pub(super) fn publish_committed_draw_with_cause(
+    state: &mut State,
+    catalog: &Catalog,
+    seat: SeatId,
+    mode: super::DrawMode,
+    cause: Option<EventId>,
+) -> Result<EventId, EventError> {
     if !state.player(seat)?.in_game {
         return Err(EventError::Invalid("draw recipient is not live"));
     }
@@ -419,7 +513,11 @@ pub fn publish_committed_draw(
     } else {
         None
     };
-    let event = emit(state, EventKind::CardDrawn { seat, facts })?;
+    let kind = EventKind::CardDrawn { seat, facts };
+    let event = match cause {
+        Some(cause) => emit_caused(state, cause, kind)?,
+        None => emit(state, kind)?,
+    };
     if let Some(facts) = facts {
         publish_timing_subscribers(
             state,
@@ -467,6 +565,14 @@ pub fn intervening_condition_holds(
     else {
         return Ok(true);
     };
+    if subscription.timing == super::Timing::Echo {
+        return Ok(
+            matches!(entry.trigger_context, TriggerContext::ActualStep { event, .. }
+            if entry.object.source.is_some_and(|source| super::turn_occurrences::echo_upkeep_condition_holds(
+                state, event, entry.object.controller, source,
+            ))),
+        );
+    }
     condition_holds(
         state,
         catalog,
@@ -525,6 +631,22 @@ fn bound_timing_subscription(
     source: ObjectRef,
 ) -> Result<bool, EventError> {
     let event = trigger.cause;
+    if subscription.timing == super::Timing::Echo {
+        return Ok(
+            matches!(trigger.context, TriggerContext::ActualStep { event: actual, .. }
+            if actual == event && super::turn_occurrences::echo_upkeep_qualified(state, event, trigger.controller, source)),
+        );
+    }
+    if matches!(
+        subscription.timing,
+        super::Timing::Attack { .. } | super::Timing::EquippedCombatDamageToPlayer
+    ) {
+        return Ok(
+            bound_occurrence(state, event, trigger.context).is_some_and(|occurrence| {
+                occurrence.matches_combat_subscription(subscription, source, trigger.controller)
+            }),
+        );
+    }
     if matches!(trigger.context, TriggerContext::Tap { .. }) {
         return Ok(super::tap::validate_tap_subscription(
             state,
@@ -701,36 +823,37 @@ fn zone_observers(
             let AbilityKind::Triggered { event } = &ability.kind else {
                 continue;
             };
-            let (subscription, old_entry_wire) = match event {
-                TriggerEvent::Subscription(subscription)
-                    if matches!(&subscription.timing, super::Timing::Zone { .. }) =>
-                {
-                    (subscription.clone(), false)
+            let legacy = normalize_shipped_entry(event);
+            for subscription in
+                event
+                    .subscriptions()
+                    .iter()
+                    .chain(legacy.iter())
+                    .filter(|subscription| {
+                        matches!(
+                            subscription.timing,
+                            super::Timing::Zone { .. } | super::Timing::KickedEntry
+                        ) && subscription.window() == window
+                    })
+            {
+                let source = card.reference();
+                if !condition_holds(state, catalog, subscription, card.controller, Some(source))? {
+                    continue;
                 }
-                _ => {
-                    let Some(subscription) = normalize_shipped_entry(event) else {
-                        continue;
-                    };
-                    (subscription, true)
-                }
-            };
-            if subscription.window() != window {
-                continue;
+                observers.push(ZoneObserver {
+                    source: Observer {
+                        source,
+                        owner: card.owner,
+                        controller: card.controller,
+                        zone: card.zone,
+                    },
+                    card: card.definition.clone(),
+                    ability: ability.id.clone(),
+                    subscription: subscription.clone(),
+                    old_entry_wire: legacy.is_some(),
+                    source_damage: damage_source_for_object(state, catalog, source)?,
+                });
             }
-            let source = card.reference();
-            observers.push(ZoneObserver {
-                source: Observer {
-                    source,
-                    owner: card.owner,
-                    controller: card.controller,
-                    zone: card.zone,
-                },
-                card: card.definition.clone(),
-                ability: ability.id.clone(),
-                subscription,
-                old_entry_wire,
-                source_damage: damage_source_for_object(state, catalog, source)?,
-            });
         }
     }
     Ok(observers)
@@ -780,6 +903,7 @@ fn zone_member_at(state: &State, event: EventId) -> Option<ZoneMember<'_>> {
         destination,
         entry,
         details,
+        from,
         ..
     } = event_kind(state, event)?
     else {
@@ -793,6 +917,12 @@ fn zone_member_at(state: &State, event: EventId) -> Option<ZoneMember<'_>> {
         arrival: entry.as_ref(),
         token: details.as_ref().is_some_and(|bits| bits.token),
         mana_value: details.as_ref().and_then(|bits| bits.mana_value),
+        commander_owner: details
+            .as_ref()
+            .and_then(|bits| bits.commander.map(|commander| commander.owner)),
+        kicked_entry: *origin == Zone::Stack && details.as_ref().and_then(|bits| bits.kicked_entry)
+            .is_some_and(|cast| matches!(event_kind(state, cast),
+                Some(EventKind::SpellCast { source, kicker_paid: true, .. }) if *from == Some(*source))),
     })
 }
 
@@ -960,7 +1090,7 @@ fn matches_zone_receipt(
 pub fn publish_attack_declaration(
     state: &mut State,
     catalog: &Catalog,
-    declaration: AttackDeclaration,
+    mut declaration: AttackDeclaration,
     attackers: Vec<AttackAssignment>,
 ) -> Result<EventId, EventError> {
     if declaration.members.len() > u32::MAX as usize
@@ -979,6 +1109,14 @@ pub fn publish_attack_declaration(
             "attack facts do not match the committed declaration",
         ));
     }
+    for member in &mut declaration.members {
+        if !member.equipment.is_empty() {
+            return Err(EventError::Invalid(
+                "attack producer supplied untrusted equipment facts",
+            ));
+        }
+        member.equipment = attached_equipment_observers(state, catalog, member.facts.reference)?;
+    }
     let event = emit(
         state,
         EventKind::Combat(CombatEvent::AttackersDeclared {
@@ -992,10 +1130,38 @@ pub fn publish_attack_declaration(
             state,
             catalog,
             event,
-            Occurrence::Attack(&member.facts, member.recipient, index as u32),
+            Occurrence::Attack(member, index as u32),
         )?;
     }
     Ok(event)
+}
+
+pub(super) fn attached_equipment_observers(
+    state: &State,
+    catalog: &Catalog,
+    wearer: ObjectRef,
+) -> Result<Vec<crate::game::attachments::AttachedCombatObserver>, EventError> {
+    if catalog.schema_version() < 5 {
+        return Ok(Vec::new());
+    }
+    let Ok(card) = state.object(wearer) else {
+        return Ok(Vec::new());
+    };
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut equipment = Vec::new();
+    for &source in &card.attachments {
+        if let Some(observer) = crate::game::attachments::current_equipment_observer(&read, source)
+            .map_err(EventError::Dependency)?
+        {
+            if observer.wearer != wearer {
+                return Err(EventError::Invalid(
+                    "committed combat equipment link is not reciprocal",
+                ));
+            }
+            equipment.push(observer);
+        }
+    }
+    Ok(equipment)
 }
 
 pub(super) fn discover_dealt(
@@ -1009,11 +1175,24 @@ pub(super) fn discover_dealt(
         DamageTarget::Player(seat) => seat,
         DamageTarget::Object(reference) => state.object(reference)?.controller,
     };
+    let equipment = match event_kind(state, event) {
+        Some(EventKind::Damage { equipment, .. }) => equipment.clone(),
+        _ => {
+            return Err(EventError::Invalid(
+                "damage trigger lacks actual committed damage",
+            ));
+        }
+    };
     discover(
         state,
         catalog,
         event,
-        Occurrence::Damage { recipient, combat },
+        Occurrence::Damage {
+            recipient,
+            combat,
+            target,
+            equipment: &equipment,
+        },
     )
 }
 
@@ -1133,9 +1312,12 @@ pub fn validate_trigger_receipt(
         trigger.discovery.is_none()
             && event == &TriggerEvent::SelfEnteredBattlefield
             && event_kind(state, cause).is_some()
-    } else if let (TriggerEvent::Subscription(subscription), Some(source)) = (event, trigger.source)
-    {
-        bound_timing_subscription(state, trigger, subscription, source)?
+    } else if let Some(source) = trigger.source.filter(|_| !event.subscriptions().is_empty()) {
+        let mut bound = false;
+        for subscription in event.subscriptions() {
+            bound |= bound_timing_subscription(state, trigger, subscription, source)?;
+        }
+        bound
     } else {
         trigger.source.is_some_and(|source| {
             bound_occurrence(state, cause, trigger.context)
@@ -1192,7 +1374,7 @@ fn bound_occurrence(
         ) if declaration == cause => {
             let row = attack_declaration(kind)?.members.get(member as usize)?;
             (attacker == row.facts.reference && recipient == row.recipient)
-                .then_some(Occurrence::Attack(&row.facts, recipient, member))
+                .then_some(Occurrence::Attack(row, member))
         }
         (
             TriggerContext::Damage { event },
@@ -1200,11 +1382,15 @@ fn bound_occurrence(
                 dealt,
                 combat,
                 affected: Some(recipient),
+                target,
+                equipment,
                 ..
             },
         ) if event == cause && *dealt > 0 => Some(Occurrence::Damage {
             recipient: *recipient,
             combat: *combat,
+            target: *target,
+            equipment,
         }),
         (TriggerContext::Life { event }, EventKind::LifeGained { seat, amount, .. })
             if event == cause && *amount > 0 =>
@@ -1214,8 +1400,15 @@ fn bound_occurrence(
                 direction: LifeDirection::Gain,
             })
         }
-        (TriggerContext::Life { event }, EventKind::LifeLost { seat, amount, .. })
-            if event == cause && *amount > 0 =>
+        (
+            TriggerContext::Life { event },
+            EventKind::LifeLost { seat, amount, .. } | EventKind::EntryLifePaid { seat, amount },
+        ) if event == cause && *amount > 0 => Some(Occurrence::Life {
+            seat: *seat,
+            direction: LifeDirection::Loss,
+        }),
+        (TriggerContext::Life { event }, EventKind::LifeChanged { seat, delta })
+            if event == cause && *delta < 0 =>
         {
             Some(Occurrence::Life {
                 seat: *seat,

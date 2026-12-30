@@ -7,6 +7,7 @@ use super::quantities::base_values;
 use super::{EffectiveCreature, definition};
 use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::{CardDefinition, CardType, Catalog, Keyword, ManaColor};
+use crate::game::combat::declaration_rules::DeclarationRestriction;
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
@@ -21,12 +22,16 @@ pub struct CharacteristicFacts {
     pub types: Vec<CardType>,
     pub subtypes: Vec<String>,
     pub legendary: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub snow: bool,
     pub colors: Vec<ManaColor>,
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protection: Vec<ProtectionQuality>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declaration_rules: Vec<DeclarationRestriction>,
 }
 
 impl CharacteristicFacts {
@@ -74,11 +79,13 @@ fn assemble_characteristics(
         types: printed.card_types.clone(),
         subtypes: printed.subtypes.clone(),
         legendary: printed.legendary,
+        snow: printed.snow,
         colors: printed.colors.clone(),
         power: values.power,
         toughness: values.toughness,
         keywords: values.keywords,
         protection: values.protection,
+        declaration_rules: values.declaration_rules,
     }
 }
 

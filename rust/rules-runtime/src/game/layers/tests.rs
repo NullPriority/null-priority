@@ -46,6 +46,7 @@ fn card(
         name: name.into(),
         card_types: vec![card_type],
         legendary: false,
+        snow: false,
         basic: false,
         token: false,
         subtypes: Vec::new(),
@@ -392,7 +393,7 @@ fn giant_growth_locks_only_the_resolving_incarnation_and_expires_in_cleanup() {
     assert_ne!(returned, bears);
     assert_eq!(effective_creature(&state, &catalog, bears).unwrap(), None);
     assert_eq!(stats(&state, &catalog, returned), (3, 3));
-    assert!(validate_journal(&state).is_ok());
+    assert!(validate_journal(&state, &catalog).is_ok());
     assert_eq!(
         add_until_end_of_turn(&mut state, &catalog, bears, growth(&catalog))
             .unwrap_err()
@@ -447,9 +448,10 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
         duration: Duration::UntilEndOfTurn,
         applied_turn,
         modifier: growth(&catalog),
+        declaration_rule: None,
     });
     assert_eq!(
-        validate_journal(&state).unwrap_err().code,
+        validate_journal(&state, &catalog).unwrap_err().code,
         ErrorCode::InvalidState
     );
 }
@@ -462,11 +464,49 @@ fn timed_modifier_wire_rejects_unsupported_protection_grant() {
         duration: Duration::UntilEndOfTurn,
         applied_turn: state.turn_sequence(),
         modifier: growth(&catalog),
+        declaration_rule: None,
     };
     let mut unsupported = serde_json::to_value(entry).unwrap();
     unsupported["protection"] = serde_json::json!([{"kind": "creature"}]);
     let error = serde_json::from_value::<TimedModifier>(unsupported).unwrap_err();
     assert!(error.to_string().contains("unknown field `protection`"));
+}
+
+#[test]
+fn pre_v5_catalog_rejects_timed_declaration_rules() {
+    use crate::game::combat::declaration_rules::DeclarationRestriction;
+
+    let (catalog, mut state) = setup();
+    assert!(catalog.schema_version() < 5);
+    let target = permanent(&state, BEARS);
+    assert_eq!(
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            target,
+            DeclarationRestriction::CantBlock,
+        )
+        .unwrap_err()
+        .code,
+        ErrorCode::InvalidArtifact
+    );
+    assert!(state.continuous_effects.is_empty());
+    let entry = TimedModifier {
+        target,
+        duration: Duration::UntilEndOfTurn,
+        applied_turn: state.turn_sequence(),
+        modifier: Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: Vec::new(),
+        },
+        declaration_rule: Some(DeclarationRestriction::CantBlock),
+    };
+    state.continuous_effects.push(entry);
+    assert_eq!(
+        validate_journal(&state, &catalog).unwrap_err().code,
+        ErrorCode::InvalidState
+    );
 }
 
 fn set_fixture() -> (Catalog, State) {
@@ -543,6 +583,7 @@ fn set_fixture() -> (Catalog, State) {
                     },
                     result: ActivationResult::Stack,
                     spend_restriction: None,
+                    requirements: Default::default(),
                 },
             },
             targets: vec![TargetRequirement::Object {
@@ -592,6 +633,7 @@ fn set_fixture() -> (Catalog, State) {
                 }),
                 quantity: None,
                 protection: Vec::new(),
+                declaration_rules: Vec::new(),
             },
         },
         targets: Vec::new(),
@@ -2051,4 +2093,948 @@ fn native_real_skill_protects_an_artifact_creature_from_a_prior_bolt() {
         .unwrap();
     assert_eq!((cleared.power, cleared.toughness), (0, 2));
     assert_eq!(cleared.keywords, vec![Keyword::Flying]);
+}
+
+#[test]
+#[ignore = "requires the reviewed M2.3 roster in NP_NATIVE_GAME_PACK_V5"]
+fn native_real_intangible_virtue_reads_current_tokens_of_its_controller() {
+    use crate::game::state::ObjectKind;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed M2.3 artifact path");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let id = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let virtue = id("Intangible Virtue");
+    let secure = id("Secure the Wastes");
+    let plains = id("Plains");
+    let mut start = fixture();
+    start.cards = [
+        (virtue.as_str(), A, Zone::Battlefield),
+        (BEARS, A, Zone::Battlefield),
+        (secure.as_str(), A, Zone::Hand),
+        (plains.as_str(), A, Zone::Battlefield),
+        (plains.as_str(), A, Zone::Battlefield),
+        (secure.as_str(), B, Zone::Hand),
+        (plains.as_str(), B, Zone::Battlefield),
+        (plains.as_str(), B, Zone::Battlefield),
+    ]
+    .map(|(definition, owner, zone)| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    })
+    .into_iter()
+    .collect();
+    let mut game = Game::from_checked_fixture(catalog.clone(), start).unwrap();
+    let initial = game.snapshot();
+    let initial = initial.state();
+    let bears = permanent(initial, BEARS);
+    let spell_ability = catalog
+        .card(&secure)
+        .unwrap()
+        .spell_ability()
+        .unwrap()
+        .id
+        .clone();
+    let white_ability = mana_ability(&catalog, &plains, ManaColor::White);
+    let cast = |game: &mut Game, seat| {
+        assert_eq!(game.decision_owner(), Some(seat));
+        for land in initial
+            .battlefield()
+            .filter(|card| card.controller == seat && card.definition == plains)
+        {
+            submit_offer(
+                game,
+                Action::Activate {
+                    source: land.reference(),
+                    ability: white_ability.clone(),
+                },
+                Selection::default(),
+            );
+        }
+        let source = initial
+            .cards()
+            .find(|card| card.owner == seat && card.definition == secure)
+            .unwrap()
+            .reference();
+        submit_offer(
+            game,
+            Action::Cast {
+                source,
+                ability: spell_ability.clone(),
+            },
+            Selection {
+                choices: vec![ChoiceInput {
+                    slot: "x".into(),
+                    values: vec![ChoiceValue::Number { value: 1 }],
+                }],
+            },
+        );
+    };
+    let pass = |game: &mut Game| submit_offer(game, Action::Pass, Selection::default());
+    cast(&mut game, A);
+    pass(&mut game);
+    cast(&mut game, B);
+    pass(&mut game);
+    pass(&mut game);
+    pass(&mut game);
+    pass(&mut game);
+
+    let assert_stats = |game: &Game| {
+        let snapshot = game.snapshot();
+        let state = snapshot.state();
+        for (seat, size, vigilance) in [(A, 2, true), (B, 1, false)] {
+            let token = state
+                .battlefield()
+                .find(|card| card.controller == seat && card.kind == ObjectKind::Token)
+                .unwrap()
+                .reference();
+            let facts = current_characteristics(state, &catalog, token)
+                .unwrap()
+                .unwrap();
+            assert_eq!((facts.power, facts.toughness), (Some(size), Some(size)));
+            assert_eq!(facts.has_keyword(Keyword::Vigilance), vigilance);
+        }
+        let facts = current_characteristics(state, &catalog, bears)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(2), Some(2)));
+        assert!(!facts.has_keyword(Keyword::Vigilance));
+    };
+    assert_stats(&game);
+    let wire = serde_json::to_vec(&game.snapshot()).unwrap();
+    let reloaded = Game::restore(catalog.clone(), serde_json::from_slice(&wire).unwrap()).unwrap();
+    assert_stats(&reloaded);
+}
+
+#[test]
+#[ignore = "requires the reviewed M2.3 roster in NP_NATIVE_GAME_PACK_V5"]
+fn native_real_atlas_and_idol_require_live_controller_conditions() {
+    use crate::game::events::controller_created_token_this_turn;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed M2.3 artifact path");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let id = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let atlas = id("Endless Atlas");
+    let idol = id("Idol of Oblivion");
+    let plains = id("Plains");
+    let secure = id("Secure the Wastes");
+    let mut start = fixture();
+    start.cards = [
+        (atlas.as_str(), A, Zone::Battlefield),
+        (idol.as_str(), A, Zone::Battlefield),
+        (FOREST, A, Zone::Battlefield),
+        (FOREST, A, Zone::Battlefield),
+        (FOREST, A, Zone::Hand),
+        (plains.as_str(), A, Zone::Battlefield),
+        (plains.as_str(), A, Zone::Battlefield),
+        (secure.as_str(), A, Zone::Hand),
+        (FOREST, B, Zone::Battlefield),
+        (FOREST, B, Zone::Battlefield),
+        (FOREST, B, Zone::Battlefield),
+        (plains.as_str(), B, Zone::Battlefield),
+        (plains.as_str(), B, Zone::Battlefield),
+        (secure.as_str(), B, Zone::Hand),
+        (FOREST, A, Zone::Library),
+        (FOREST, A, Zone::Library),
+        (FOREST, A, Zone::Library),
+        (FOREST, B, Zone::Library),
+    ]
+    .map(|(definition, owner, zone)| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    })
+    .into_iter()
+    .collect();
+    let mut game = Game::from_checked_fixture(catalog.clone(), start).unwrap();
+    let initial = game.snapshot();
+    let initial = initial.state();
+    let draw_ability = |id: &str| {
+        catalog
+            .card(id)
+            .unwrap()
+            .abilities
+            .iter()
+            .find(|ability| {
+                ability
+                    .instructions
+                    .iter()
+                    .any(|op| matches!(op, Operation::Draw { .. }))
+            })
+            .unwrap()
+            .id
+            .clone()
+    };
+    let draw_with_atlas = Action::Activate {
+        source: permanent(initial, &atlas),
+        ability: draw_ability(&atlas),
+    };
+    let draw_with_idol = Action::Activate {
+        source: permanent(initial, &idol),
+        ability: draw_ability(&idol),
+    };
+    let secure_ability = catalog
+        .card(&secure)
+        .unwrap()
+        .spell_ability()
+        .unwrap()
+        .id
+        .clone();
+    let has_offer = |game: &Game, action: &Action| {
+        game.observe(Viewer::Seat(A))
+            .unwrap()
+            .decision
+            .unwrap()
+            .offers
+            .iter()
+            .any(|offer| &offer.action == action)
+    };
+    let pass = |game: &mut Game| submit_offer(game, Action::Pass, Selection::default());
+    let tap = |game: &mut Game, land, definition, color| {
+        submit_offer(
+            game,
+            Action::Activate {
+                source: land,
+                ability: mana_ability(&catalog, definition, color),
+            },
+            Selection::default(),
+        );
+    };
+    let make_token = |game: &mut Game, seat| {
+        assert_eq!(game.decision_owner(), Some(seat));
+        for land in initial
+            .battlefield()
+            .filter(|card| card.definition == plains && card.controller == seat)
+        {
+            tap(game, land.reference(), &plains, ManaColor::White);
+        }
+        let source = initial
+            .cards()
+            .find(|card| card.definition == secure && card.owner == seat)
+            .unwrap()
+            .reference();
+        submit_offer(
+            game,
+            Action::Cast {
+                source,
+                ability: secure_ability.clone(),
+            },
+            Selection {
+                choices: vec![ChoiceInput {
+                    slot: "x".into(),
+                    values: vec![ChoiceValue::Number { value: 1 }],
+                }],
+            },
+        );
+        pass(game);
+        pass(game);
+    };
+
+    assert!(!has_offer(&game, &draw_with_atlas));
+    assert!(!has_offer(&game, &draw_with_idol));
+    pass(&mut game);
+    make_token(&mut game, B);
+    assert!(controller_created_token_this_turn(
+        game.snapshot().state(),
+        B
+    ));
+    assert!(!has_offer(&game, &draw_with_idol));
+    assert!(!has_offer(&game, &draw_with_atlas));
+
+    let third_forest = initial
+        .cards()
+        .find(|card| card.definition == FOREST && card.owner == A && card.zone == Zone::Hand)
+        .unwrap()
+        .reference();
+    submit_offer(
+        &mut game,
+        Action::PlayLand {
+            source: third_forest,
+        },
+        Selection::default(),
+    );
+    assert!(has_offer(&game, &draw_with_atlas));
+    assert!(!has_offer(&game, &draw_with_idol));
+    for land in initial
+        .battlefield()
+        .filter(|card| card.definition == FOREST && card.controller == A)
+    {
+        tap(&mut game, land.reference(), FOREST, ManaColor::Green);
+    }
+    submit_offer(&mut game, draw_with_atlas, Selection::default());
+    pass(&mut game);
+    pass(&mut game);
+    assert_eq!(
+        game.snapshot().state().objects_in(A, Zone::Library).len(),
+        2
+    );
+
+    make_token(&mut game, A);
+    assert!(controller_created_token_this_turn(
+        game.snapshot().state(),
+        A
+    ));
+    let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut game = Game::restore(catalog.clone(), serde_json::from_slice(&saved).unwrap()).unwrap();
+    assert!(has_offer(&game, &draw_with_idol));
+    submit_offer(&mut game, draw_with_idol.clone(), Selection::default());
+    pass(&mut game);
+    pass(&mut game);
+    assert_eq!(
+        game.snapshot().state().objects_in(A, Zone::Library).len(),
+        1
+    );
+
+    let turn = game.snapshot().state().turn_sequence();
+    advance_to_next_turn(&mut game, turn);
+    advance_to_next_turn(&mut game, turn + 1);
+    let checkpoint = game.snapshot();
+    assert!(!controller_created_token_this_turn(checkpoint.state(), A));
+    assert!(checkpoint.state().battlefield().any(|card| {
+        card.controller == A && card.kind == crate::game::state::ObjectKind::Token
+    }));
+    assert!(!has_offer(&game, &draw_with_idol));
+}
+
+#[test]
+#[ignore = "requires the reviewed M2.3 roster in NP_NATIVE_GAME_PACK_V5"]
+fn native_real_color_entry_controls_static_grants_and_mana_per_incarnation() {
+    use crate::game::scheduler::Step;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed M2.3 artifact path");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let id = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let island = id("Island");
+    let roil = id("Into the Roil");
+    let ring = id("Sol Ring");
+
+    for (name, cost, enters_tapped, snow) in [
+        ("Heraldic Banner", 3, false, false),
+        ("Coldsteel Heart", 2, true, true),
+    ] {
+        let source_id = id(name);
+        let mut start = fixture();
+        start.cards = [
+            (source_id.as_str(), A, Zone::Hand),
+            (roil.as_str(), A, Zone::Hand),
+            (ring.as_str(), A, Zone::Hand),
+            (island.as_str(), A, Zone::Battlefield),
+            (BEARS, A, Zone::Battlefield),
+            (BEARS, B, Zone::Battlefield),
+            (DRAKE, A, Zone::Battlefield),
+            (FOREST, A, Zone::Library),
+            (FOREST, B, Zone::Library),
+        ]
+        .into_iter()
+        .chain(std::iter::repeat_n((FOREST, A, Zone::Battlefield), 6))
+        .map(|(definition, owner, zone)| FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        })
+        .collect();
+        let mut game = Game::from_checked_fixture(catalog.clone(), start).unwrap();
+        let initial = game.snapshot();
+        let initial = initial.state();
+        let lookup = |definition: &str, owner| {
+            initial
+                .cards()
+                .find(|card| card.definition == definition && card.owner == owner)
+                .unwrap()
+                .reference()
+        };
+        let own_bears = lookup(BEARS, A);
+        let opposing_bears = lookup(BEARS, B);
+        let own_drake = lookup(DRAKE, A);
+        let initial_source = lookup(&source_id, A);
+        let forests: Vec<_> = initial
+            .battlefield()
+            .filter(|card| card.controller == A && card.definition == FOREST)
+            .map(|card| card.reference())
+            .collect();
+        let spell_ability = catalog
+            .card(&source_id)
+            .unwrap()
+            .spell_ability()
+            .unwrap()
+            .id
+            .clone();
+        let mana = catalog
+            .card(&source_id)
+            .unwrap()
+            .abilities
+            .iter()
+            .find(|ability| {
+                matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.result == ActivationResult::Mana(ManaOutput::ChosenColor))
+            })
+            .unwrap()
+            .id
+            .clone();
+        let pay = |game: &mut Game, land, definition: &str, color| {
+            submit_offer(
+                game,
+                Action::Activate {
+                    source: land,
+                    ability: mana_ability(&catalog, definition, color),
+                },
+                Selection::default(),
+            );
+        };
+        let resolve = |game: &mut Game| {
+            submit_offer(game, Action::Pass, Selection::default());
+            submit_offer(game, Action::Pass, Selection::default());
+        };
+        let choose = |choice: &str| Selection {
+            choices: vec![ChoiceInput {
+                slot: "entry_color".into(),
+                values: vec![ChoiceValue::Option { id: choice.into() }],
+            }],
+        };
+        for &land in &forests[..cost] {
+            pay(&mut game, land, FOREST, ManaColor::Green);
+        }
+        submit_offer(
+            &mut game,
+            Action::Cast {
+                source: initial_source,
+                ability: spell_ability.clone(),
+            },
+            Selection::default(),
+        );
+        resolve(&mut game);
+        let held = game.snapshot();
+        let before_arrival = held.state().card(initial_source.id).unwrap();
+        assert_eq!(before_arrival.zone, Zone::Stack);
+        assert_eq!(held.state().chosen_color(before_arrival.reference()), None);
+        assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+        let saved = serde_json::to_vec(&held).unwrap();
+        game = Game::restore(catalog.clone(), serde_json::from_slice(&saved).unwrap()).unwrap();
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|row| row.action == Action::Choose)
+            .unwrap();
+        assert_eq!(
+            game.submit(&Command {
+                pilot: A,
+                expected_revision: decision.revision,
+                decision_id: decision.id,
+                offer_id: offer.id,
+                selection: choose("C"),
+            })
+            .unwrap_err()
+            .code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), saved);
+        submit_offer(&mut game, Action::Choose, choose("G"));
+        let chosen = game.snapshot();
+        let present = chosen.state().card(initial_source.id).unwrap();
+        let current = present.reference();
+        assert_eq!(present.zone, Zone::Battlefield);
+        assert_eq!(present.tapped, enters_tapped);
+        let facts = current_characteristics(chosen.state(), &catalog, current)
+            .unwrap()
+            .unwrap();
+        assert_eq!(facts.snow, snow);
+        assert_eq!(chosen.state().chosen_color(current), Some(ManaColor::Green));
+        assert_eq!(chosen.state().chosen_color(initial_source), None);
+        assert_eq!(
+            stats(chosen.state(), &catalog, own_bears),
+            (if enters_tapped { 2 } else { 3 }, 2)
+        );
+        assert_eq!(stats(chosen.state(), &catalog, opposing_bears), (2, 2));
+        assert_eq!(stats(chosen.state(), &catalog, own_drake), (2, 2));
+
+        let tap_choice = Action::Activate {
+            source: current,
+            ability: mana,
+        };
+        if enters_tapped {
+            let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+            assert!(
+                !decision
+                    .offers
+                    .iter()
+                    .any(|offer| offer.action == tap_choice)
+            );
+            let turn = chosen.state().turn_sequence();
+            advance_to_next_turn(&mut game, turn);
+            advance_to_next_turn(&mut game, turn + 1);
+            for _ in 0..8 {
+                if game.observe(Viewer::Seat(A)).unwrap().turn.step == Step::PrecombatMain {
+                    break;
+                }
+                submit_offer(&mut game, Action::Pass, Selection::default());
+            }
+            let observation = game.observe(Viewer::Seat(A)).unwrap();
+            assert_eq!(
+                (observation.turn.active, observation.turn.step),
+                (A, Step::PrecombatMain)
+            );
+        }
+        submit_offer(&mut game, tap_choice, Selection::default());
+        let produced = game.snapshot();
+        let pool = produced.state().player(A).unwrap().mana;
+        let mut expected = [0; 6];
+        expected[ManaColor::Green.index()] = 1;
+        assert_eq!(pool, expected);
+        let persisted = serde_json::to_vec(&produced).unwrap();
+        game = Game::restore(catalog.clone(), serde_json::from_slice(&persisted).unwrap()).unwrap();
+        let restored = game.snapshot();
+        let [lot] = restored.state().mana_source_lots(A).unwrap() else {
+            panic!("one designated mana activation must yield one producing lot");
+        };
+        assert_eq!(
+            (lot.source, lot.bundle, lot.snow),
+            (current, expected, snow)
+        );
+        if enters_tapped {
+            let ring_source = lookup(&ring, A);
+            let ability = catalog
+                .card(&ring)
+                .unwrap()
+                .spell_ability()
+                .unwrap()
+                .id
+                .clone();
+            submit_offer(
+                &mut game,
+                Action::Cast {
+                    source: ring_source,
+                    ability,
+                },
+                Selection::default(),
+            );
+            assert!(
+                game.snapshot()
+                    .state()
+                    .mana_source_lots(A)
+                    .unwrap()
+                    .is_empty()
+            );
+            resolve(&mut game);
+            assert_eq!(
+                game.snapshot().state().card(ring_source.id).unwrap().zone,
+                Zone::Battlefield
+            );
+            continue;
+        }
+
+        pay(&mut game, lookup(&island, A), &island, ManaColor::Blue);
+        let bounce = catalog
+            .card(&roil)
+            .unwrap()
+            .spell_ability()
+            .unwrap()
+            .id
+            .clone();
+        cast_at_object(&mut game, lookup(&roil, A), bounce, current);
+        resolve(&mut game);
+        let removed = game.snapshot();
+        let in_hand = removed.state().card(initial_source.id).unwrap();
+        assert_eq!(in_hand.zone, Zone::Hand);
+        assert_eq!(removed.state().chosen_color(current), None);
+        assert_eq!(removed.state().chosen_color(in_hand.reference()), None);
+        assert_eq!(stats(removed.state(), &catalog, own_bears), (2, 2));
+        for &land in &forests[cost..] {
+            pay(&mut game, land, FOREST, ManaColor::Green);
+        }
+        submit_offer(
+            &mut game,
+            Action::Cast {
+                source: in_hand.reference(),
+                ability: spell_ability,
+            },
+            Selection::default(),
+        );
+        resolve(&mut game);
+        submit_offer(&mut game, Action::Choose, choose("U"));
+        let returned = game.snapshot();
+        let replacement = returned
+            .state()
+            .card(initial_source.id)
+            .unwrap()
+            .reference();
+        assert_ne!(replacement, current);
+        assert_eq!(
+            returned.state().chosen_color(replacement),
+            Some(ManaColor::Blue)
+        );
+        assert_eq!(stats(returned.state(), &catalog, own_bears), (2, 2));
+        assert_eq!(stats(returned.state(), &catalog, own_drake), (3, 2));
+    }
+}
+
+#[test]
+#[ignore = "requires the verified snow mana control artifact in NP_NATIVE_SNOW_PACK_V5"]
+fn native_real_snow_land_and_nonsnow_rider_keep_distinct_paid_lots() {
+    let path = std::env::var_os("NP_NATIVE_SNOW_PACK_V5").expect("verified snow mana control pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let id = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let snow_land = id("Snow-Covered Forest");
+    let growth = id("Wild Growth");
+    let coldsteel = id("Coldsteel Heart");
+    let mut start = fixture();
+    start.cards = [
+        (snow_land.as_str(), Zone::Battlefield),
+        (FOREST, Zone::Battlefield),
+        (growth.as_str(), Zone::Hand),
+        (coldsteel.as_str(), Zone::Hand),
+    ]
+    .map(|(definition, zone)| FixtureCard {
+        definition: definition.into(),
+        owner: A,
+        controller: A,
+        zone,
+        tapped: false,
+        commander: false,
+    })
+    .into_iter()
+    .collect();
+    let mut game = Game::from_checked_fixture(catalog.clone(), start).unwrap();
+    let initial = game.snapshot();
+    let initial = initial.state();
+    let hosted_land = permanent(initial, &snow_land);
+    let ordinary_land = permanent(initial, FOREST);
+    let card_ref = |definition: &str| {
+        initial
+            .cards()
+            .find(|card| card.definition == definition)
+            .unwrap()
+            .reference()
+    };
+    let spell = |definition: &str| {
+        catalog
+            .card(definition)
+            .unwrap()
+            .spell_ability()
+            .unwrap()
+            .id
+            .clone()
+    };
+    let tap = |game: &mut Game, source, definition: &str| {
+        submit_offer(
+            game,
+            Action::Activate {
+                source,
+                ability: mana_ability(&catalog, definition, ManaColor::Green),
+            },
+            Selection::default(),
+        );
+    };
+    let resolve = |game: &mut Game| {
+        submit_offer(game, Action::Pass, Selection::default());
+        submit_offer(game, Action::Pass, Selection::default());
+    };
+
+    tap(&mut game, ordinary_land, FOREST);
+    cast_at_object(&mut game, card_ref(&growth), spell(&growth), hosted_land);
+    resolve(&mut game);
+    let attached = game.snapshot();
+    let rider = permanent(attached.state(), &growth);
+    assert_eq!(
+        crate::game::attachments::current_object_attachment(attached.state(), rider)
+            .unwrap()
+            .unwrap()
+            .recipient,
+        hosted_land
+    );
+    for (object, snow) in [(hosted_land, true), (rider, false)] {
+        let facts = current_characteristics(attached.state(), &catalog, object)
+            .unwrap()
+            .unwrap();
+        assert_eq!(facts.snow, snow);
+    }
+
+    tap(&mut game, hosted_land, &snow_land);
+    let persisted = serde_json::to_vec(&game.snapshot()).unwrap();
+    game = Game::restore(catalog.clone(), serde_json::from_slice(&persisted).unwrap()).unwrap();
+    let held = game.snapshot();
+    let lots = held.state().mana_source_lots(A).unwrap();
+    assert_eq!(lots.len(), 2);
+    let mut one_green = [0; 6];
+    one_green[ManaColor::Green.index()] = 1;
+    for (source, snow) in [(hosted_land, true), (rider, false)] {
+        let lot = lots.iter().find(|lot| lot.source == source).unwrap();
+        assert_eq!((lot.bundle, lot.snow), (one_green, snow));
+    }
+    submit_offer(
+        &mut game,
+        Action::Cast {
+            source: card_ref(&coldsteel),
+            ability: spell(&coldsteel),
+        },
+        Selection::default(),
+    );
+    assert!(
+        game.snapshot()
+            .state()
+            .mana_source_lots(A)
+            .unwrap()
+            .is_empty()
+    );
+    resolve(&mut game);
+    submit_offer(
+        &mut game,
+        Action::Choose,
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: "entry_color".into(),
+                values: vec![ChoiceValue::Option { id: "U".into() }],
+            }],
+        },
+    );
+    let final_state = game.snapshot();
+    let heart = final_state.state().card(card_ref(&coldsteel).id).unwrap();
+    assert_eq!((heart.zone, heart.tapped), (Zone::Battlefield, true));
+    assert_eq!(
+        final_state.state().chosen_color(heart.reference()),
+        Some(ManaColor::Blue)
+    );
+}
+
+#[test]
+fn live_token_selector_does_not_claim_token_status_in_old_receipts() {
+    use crate::game::artifacts::{TokenDefinition, fixture_catalog_with_tokens};
+
+    let mut definitions = witness_cards();
+    let parent = definitions
+        .iter_mut()
+        .find(|card| card.id == GROWTH)
+        .unwrap();
+    let parent_ability = parent.abilities[0].id.clone();
+    let token_id = format!("token:{parent_ability}:0");
+    parent.abilities[0].targets.clear();
+    parent.abilities[0].instructions = vec![Operation::CreateToken {
+        count: 1,
+        token: token_id.clone(),
+        recipient: None,
+    }];
+    let definition = TokenDefinition {
+        id: token_id.clone(),
+        parent_card: GROWTH.into(),
+        parent_ability,
+        instruction_path: None,
+        definition_sha256: String::new(),
+        name: "Bear".into(),
+        card_types: vec![CardType::Creature],
+        subtypes: vec!["bear".into()],
+        colors: vec![ManaColor::Green],
+        power: Some(2),
+        toughness: Some(2),
+        keywords: Vec::new(),
+        abilities: Vec::new(),
+    };
+    let catalog = fixture_catalog_with_tokens(definitions, vec![definition]).unwrap();
+    let mut state = State::from_fixture(&catalog, fixture()).unwrap();
+    let token = state.create_token(token_id, A).unwrap();
+    let query = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature],
+        token: Some(true),
+        ..ObjectPredicate::default()
+    };
+    let context = MatchContext {
+        controller: A,
+        source: None,
+    };
+    assert_eq!(
+        select_battlefield(&state, &catalog, &query, context).unwrap(),
+        [token]
+    );
+    let live_facts = current_characteristics(&state, &catalog, token)
+        .unwrap()
+        .unwrap();
+    let receipt: CharacteristicFacts =
+        serde_json::from_value(serde_json::to_value(live_facts).unwrap()).unwrap();
+    for token in [true, false] {
+        let cannot_read = ObjectPredicate {
+            token: Some(token),
+            ..query.clone()
+        };
+        assert!(!matches(&receipt, &cannot_read, context));
+    }
+}
+
+#[test]
+fn name_group_counts_early_land_names_for_only_the_bound_controller() {
+    let mut cards = witness_cards();
+    let mut grove = cards.iter().find(|row| row.id == FOREST).unwrap().clone();
+    grove.id = "d5cf9de8-aab0-490f-8791-7acdc5af3b46".into();
+    grove.name = "Testing Grove".into();
+    grove.abilities[0].id = format!("{}:fixture:mana", grove.id);
+    let another_name = grove.id.clone();
+    cards.push(grove);
+    let catalog = fixture_catalog(cards).unwrap();
+    let mut setup = fixture();
+    setup.cards.retain(|card| card.definition != FOREST);
+    setup.cards.extend(
+        [
+            (FOREST, A),
+            (FOREST, A),
+            (FOREST, A),
+            (FOREST, B),
+            (another_name.as_str(), A),
+        ]
+        .into_iter()
+        .map(|(definition, owner)| FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        }),
+    );
+    let mut state = State::from_fixture(&catalog, setup).unwrap();
+    let source = permanent(&state, ANTHEM);
+    let quantity = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        },
+        reduction: QueryReduction::MaximumNameCount,
+    };
+    let condition = PublicCondition::QuantityAtLeast {
+        subject: ConditionSubject::Source,
+        quantity: quantity.clone(),
+        minimum: 3,
+    };
+    let context = MatchContext {
+        controller: A,
+        source: Some(source),
+    };
+    assert_eq!(
+        read_quantity(&state, &catalog, &quantity, context, ReadStage::Complete).unwrap(),
+        Some(3)
+    );
+    assert!(public_condition_holds(&state, &catalog, &condition, context, None).unwrap());
+    let a_forest = permanent(&state, FOREST);
+    state.change_control(a_forest, B).unwrap();
+    assert!(!public_condition_holds(&state, &catalog, &condition, context, None).unwrap());
+    assert!(
+        !public_condition_holds(
+            &state,
+            &catalog,
+            &condition,
+            MatchContext {
+                controller: B,
+                ..context
+            },
+            None
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn complete_keyword_selector_observes_live_grants_and_cleanup() {
+    let (catalog, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature],
+        keywords_all: vec![Keyword::Defender],
+        ..ObjectPredicate::default()
+    };
+    let context = MatchContext {
+        controller: A,
+        source: None,
+    };
+    assert!(
+        select_battlefield(&state, &catalog, &predicate, context)
+            .unwrap()
+            .is_empty()
+    );
+    add_until_end_of_turn(
+        &mut state,
+        &catalog,
+        bears,
+        Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: vec![Keyword::Defender],
+        },
+    )
+    .unwrap();
+    let facts = current_characteristics(&state, &catalog, bears)
+        .unwrap()
+        .unwrap();
+    assert!(matches(&facts, &predicate, context));
+    assert_eq!(
+        select_battlefield(&state, &catalog, &predicate, context).unwrap(),
+        [bears]
+    );
+    let quantity = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: predicate.clone(),
+        reduction: QueryReduction::Count,
+    };
+    assert_eq!(
+        read_quantity(
+            &state,
+            &catalog,
+            &quantity,
+            context,
+            ReadStage::StablePublic
+        )
+        .unwrap_err()
+        .code,
+        ErrorCode::UnsupportedCapability
+    );
+    assert_eq!(
+        read_quantity(&state, &catalog, &quantity, context, ReadStage::Complete).unwrap(),
+        Some(1)
+    );
+    expire_end_of_turn(&mut state);
+    assert!(
+        select_battlefield(&state, &catalog, &predicate, context)
+            .unwrap()
+            .is_empty()
+    );
 }

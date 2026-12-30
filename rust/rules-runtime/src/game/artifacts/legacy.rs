@@ -217,6 +217,7 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
         card_types: card.card_types,
         legendary: card.legendary,
         basic: card.basic,
+        snow: false,
         token: false,
         subtypes: card.subtypes,
         power: card.power,
@@ -261,5 +262,6 @@ pub(super) fn load_v1(bytes: &[u8]) -> Result<Pack, ArtifactError> {
         decks: legacy.decks,
         token_definitions: Vec::new(),
         source_slots: None,
+        registered_decks: Vec::new(),
     })
 }

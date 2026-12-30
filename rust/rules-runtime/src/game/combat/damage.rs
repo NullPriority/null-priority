@@ -1,6 +1,6 @@
 use super::{CombatError, SlotInputs, declaration_slot_id, invalid_selection, invalid_state};
 use crate::game::artifacts::{Catalog, Keyword};
-use crate::game::events::{DamageProposal, DamageSource, DamageTarget};
+use crate::game::events::{self, DamageProposal, DamageSource, DamageTarget, EventId, EventKind};
 use crate::game::layers::{EffectiveCreature, current_characteristics, effective_creature};
 use crate::game::state::{ObjectRef, SeatId, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue};
@@ -39,6 +39,14 @@ pub(super) struct DamageStepState {
     cursor: usize,
     assignments: Vec<DamageAssignment>,
     finished: bool,
+}
+
+pub(super) fn has_unfinished_assignments(state: &State) -> bool {
+    state
+        .combat
+        .damage
+        .as_ref()
+        .is_some_and(|step| !step.finished)
 }
 
 fn current_combatants(
@@ -542,6 +550,52 @@ pub fn damage_proposals(
             })
         })
         .collect()
+}
+
+/// Record the positive combat events from the single committed damage transaction.
+/// The stored stage describes these atoms even after the turn advances or restores.
+pub fn finish_damage_step_with_receipt(
+    state: &mut State,
+    damage: Vec<EventId>,
+) -> Result<(), CombatError> {
+    if state.combat.beginning.is_none() || damage.is_empty() {
+        return finish_damage_step(state);
+    }
+    if fully_assigned(state)?.finished
+        || damage.windows(2).any(|pair| pair[0] >= pair[1])
+        || damage.iter().any(|id| {
+            !matches!(
+                events::event_at(state, *id).map(|event| &event.kind),
+                Some(EventKind::Damage { combat: true, dealt, .. }) if *dealt > 0
+            )
+        })
+    {
+        return Err(invalid_state(
+            "Combat damage receipt does not match its actual damage rows",
+        ));
+    }
+    let declaration = state.combat.declaration.ok_or_else(|| {
+        invalid_state("Positive combat damage needs its exact current attack declaration")
+    })?;
+    if damage[0] <= declaration {
+        return Err(invalid_state(
+            "Combat damage predates its current declaration",
+        ));
+    }
+    let (step, first_strike) = public_damage_step(state);
+    if step == 0 {
+        return Err(invalid_state(
+            "Combat damage receipt needs an active damage step",
+        ));
+    }
+    let event = EventKind::Combat(super::CombatEvent::DamageCommitted {
+        turn: state.turn_sequence(),
+        step,
+        first_strike,
+        damage,
+    });
+    events::emit_caused(state, declaration, event)?;
+    finish_damage_step(state)
 }
 
 pub fn finish_damage_step(state: &mut State) -> Result<(), CombatError> {

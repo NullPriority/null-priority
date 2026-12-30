@@ -40,14 +40,14 @@ def _query(raw):
     return query
 
 
-def _predicate(query, *, controller=None, exclude_source=None, schema_version=3):
+def _predicate(query, *, controller=None, exclude_source=None, schema_version=3, allow_token=False):
     if query.subtypes_all:
         if len(query.subtypes_all) != 1 or query.subtypes_any:
             raise PackError("public quantity supports a singleton required subtype or a subtype union")
         query = replace(query, subtypes_any=query.subtypes_all, subtypes_all=())
     return lower_object_predicate(
         query.to_dict(), zones=["battlefield"], controller=controller, exclude_source=exclude_source,
-        schema_version=schema_version,
+        schema_version=schema_version, allow_token=allow_token,
     )
 
 
@@ -305,7 +305,7 @@ def _equipped(subject):
     return {"kind": "quantity_at_least", "subject": subject, "quantity": quantity, "minimum": 1}
 
 
-def lower_conditional_receiver(raw, *, controller=None, exclude_source=None, schema_version=3):
+def lower_conditional_receiver(raw, *, controller=None, exclude_source=None, schema_version=3, allow_token=False):
     query = _query(raw)
     condition = None
     if query.state_predicate is not None:
@@ -313,7 +313,10 @@ def lower_conditional_receiver(raw, *, controller=None, exclude_source=None, sch
             raise PackError("unrepresented stable attachment condition on recipient")
         query = replace(query, state_predicate=None)
         condition = _equipped("recipient")
-    predicate = _predicate(query, controller=controller, exclude_source=exclude_source, schema_version=schema_version)
+    predicate = _predicate(
+        query, controller=controller, exclude_source=exclude_source,
+        schema_version=schema_version, allow_token=allow_token,
+    )
     if predicate["power"] is not None:
         raise PackError("live recipient needs earlier-stage facts")
     return predicate, condition
@@ -322,8 +325,13 @@ def lower_conditional_receiver(raw, *, controller=None, exclude_source=None, sch
 def lower_public_condition(raw, *, schema_version=3):
     if (schema_version >= 4 and _fields(raw, {"amount", "counter_name", "kind", "schema_version"})
             and raw["kind"] == "source_counter_at_least" and _one(raw["schema_version"])
-            and raw["counter_name"] == "+1/+1" and type(raw["amount"]) is int and 0 < raw["amount"] < 2**32):
-        return {"kind": "source_counter_at_least", "counter": "plus_one_plus_one", "minimum": raw["amount"]}
+            and type(raw["amount"]) is int and 0 < raw["amount"] < 2**32):
+        counter = raw["counter_name"]
+        if counter == "+1/+1":
+            return {"kind": "source_counter_at_least", "counter": "plus_one_plus_one", "minimum": raw["amount"]}
+        if schema_version >= 5 and counter == "page":
+            return {"kind": "source_counter_at_least", "counter": "page", "minimum": raw["amount"]}
+        raise PackError("unrepresented public source counter")
     commander = {"amount": 1, "counter_name": None, "fact": "controller_controls_own_commander",
                  "fact_parameter": None, "kind": "public_fact_at_least", "predicate": None,
                  "quantity": None, "schema_version": 4}
@@ -347,3 +355,21 @@ def lower_public_condition(raw, *, schema_version=3):
             raise PackError("stable condition cannot read completed power")
         return {"kind": "object_matches", "subject": "source", "predicate": predicate}
     raise PackError("unsupported public condition")
+
+
+def lower_activation_condition(raw, *, schema_version=3):
+    """Lower the two represented stock public activation conditions."""
+    if (schema_version < 5 or not _fields(raw, ("card_type", "kind", "minimum"))
+            or raw["card_type"] is not None or raw["minimum"] is not None):
+        raise PackError("unsupported stock public activation condition envelope")
+    if raw["kind"] == "token_created_this_turn":
+        return {"kind": "controller_created_token_this_turn"}
+    if raw["kind"] == "controls_three_same_named_lands":
+        lands = ObjectQuerySpec(zones=("battlefield",), types_all=("land",))
+        quantity = {
+            "domain": "battlefield",
+            "predicate": _predicate(lands, controller="context_controller", schema_version=schema_version),
+            "reduction": "maximum_name_count",
+        }
+        return {"kind": "quantity_at_least", "subject": "source", "quantity": quantity, "minimum": 3}
+    raise PackError("unsupported stock public activation condition kind")

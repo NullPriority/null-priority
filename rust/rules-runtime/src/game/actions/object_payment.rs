@@ -1,10 +1,10 @@
 //! Additional object payment slots, selection and canonical commit.
 
-use crate::game::artifacts::AbilityDefinition;
 use crate::game::artifacts::cost::{
     CostDeclaration, CostSlotId, CostSpec, ObjectCost, ObjectCostChoice, PaidObjectCost,
 };
 use crate::game::artifacts::quantity::EffectiveStat;
+use crate::game::artifacts::{AbilityDefinition, CardType};
 use crate::game::events::{
     DepartureCause, DepartureDemand, PaidDepartureKind, QuantityDemand, ZoneProposal,
     move_zone_for_cost,
@@ -157,6 +157,7 @@ pub(super) fn commit(
     source: ObjectRef,
     ability: &AbilityDefinition,
     declaration: &CostDeclaration,
+    mut source_demand: DepartureDemand,
 ) -> Result<Vec<PaidObjectCost>, Error> {
     declaration.validate_for(ability.costs.as_ref())?;
     let Some(spec) = ability.costs.as_ref() else {
@@ -176,15 +177,21 @@ pub(super) fn commit(
         )? {
             return Err(reject("Additional cost object changed before payment"));
         }
-        let (operation, demand) = match cost {
-            ObjectCost::Sacrifice { .. } => (
-                PaidDepartureKind::Sacrifice,
-                DepartureDemand {
-                    quantities: vec![QuantityDemand::SourceStat(EffectiveStat::Power)],
-                    ..DepartureDemand::default()
-                },
-            ),
-            ObjectCost::Discard => (PaidDepartureKind::Discard, DepartureDemand::default()),
+        let mut demand = if selected.object == source {
+            std::mem::take(&mut source_demand)
+        } else {
+            DepartureDemand::default()
+        };
+        let operation = match cost {
+            ObjectCost::Sacrifice { predicate } => {
+                if predicate.types_any.contains(&CardType::Creature) {
+                    demand
+                        .quantities
+                        .push(QuantityDemand::SourceStat(EffectiveStat::Power));
+                }
+                PaidDepartureKind::Sacrifice
+            }
+            ObjectCost::Discard => PaidDepartureKind::Discard,
         };
         let context = |error: crate::game::events::EventError| {
             Error::from(error).with_context(ErrorContext {

@@ -143,6 +143,9 @@ impl LegacyPriorityCandidate {
                 .iter()
                 .map(|player| (player.label.clone(), player.life)),
         )?;
+        // Imported object ordinals and stock gameplay timestamps have
+        // independent clocks. Later native movement only advances the latter.
+        state.isolated_import_aliases = true;
         state.revision = revision;
         state.scheduler.initialized = true;
         state.scheduler.turn = TurnState {
@@ -184,6 +187,9 @@ impl LegacyPriorityCandidate {
                 },
                 ObjectKind::Card,
             )?;
+            let alias = state
+                .rng
+                .imported_reference_alias(&state.game_id, reference.id);
             let card = state.object_mut(reference)?;
             if let (Some(historical), Some(native)) = (&input.commander_designation, card.commander)
             {
@@ -203,6 +209,7 @@ impl LegacyPriorityCandidate {
             });
             card.incarnation = input.incarnation;
             card.timestamp = input.timestamp;
+            card.public_ref = alias;
             card.control_since = input.control_since;
             card.control_timestamp = input.control_timestamp;
             card.entered_on = input.entered_on;
@@ -260,6 +267,7 @@ impl LegacyPriorityCandidate {
                     super::ManaSourceLot {
                         source: source.reference(),
                         bundle: lot.bundle,
+                        snow: false,
                         restriction: None,
                         reversible: lot.reversible,
                     },

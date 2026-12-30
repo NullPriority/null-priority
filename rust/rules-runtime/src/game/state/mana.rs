@@ -25,6 +25,8 @@ pub struct ReversibleManaStamp {
 pub struct ManaSourceLot {
     pub source: ObjectRef,
     pub bundle: ManaPool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub snow: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restriction: Option<ManaSpendRestriction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,15 +137,11 @@ impl State {
                 ));
             }
         }
-        let mut balance = player.mana;
         for lot in additions {
             let provider = self.object(lot.source)?;
-            if provider.zone != Zone::Battlefield
-                || provider.phased_out
-                || lot.bundle == ManaPool::default()
-            {
+            if provider.zone != Zone::Battlefield || provider.phased_out {
                 return Err(StateError::InvalidMutation(
-                    "mana production lacks a live exact provider or a nonzero amount",
+                    "mana production lacks a live exact provider",
                 ));
             }
             if let Some(stamp) = &lot.reversible {
@@ -161,17 +159,56 @@ impl State {
                     ));
                 }
             }
-            for (amount, produced) in balance.iter_mut().zip(lot.bundle) {
-                *amount = amount
-                    .checked_add(produced)
-                    .ok_or(StateError::Limit("mana pool"))?;
-            }
         }
+        let balance = mana_after_production(player.mana, additions)?;
         if let Some(source) = paid_tap {
             self.object_mut(source)
                 .expect("preflighted mana source")
                 .tapped = true;
         }
+        self.deposit_mana_lots(seat, balance, additions);
+        Ok(())
+    }
+
+    /// Deposits from the exact pre-cost provider when its paid sacrifice has
+    /// already changed its incarnation. Events owns the one producing action.
+    pub(crate) fn commit_departed_mana_production(
+        &mut self,
+        seat: SeatId,
+        additions: &[ManaSourceLot],
+        source: ObjectRef,
+        departure_event: crate::game::events::EventId,
+    ) -> Result<(), StateError> {
+        use crate::game::events::{DepartureCause, PaidDepartureKind, departure};
+        let player = self.player(seat)?;
+        let [lot] = additions else {
+            return Err(StateError::InvalidMutation(
+                "departed mana production requires its exact source lot",
+            ));
+        };
+        let paid = departure(self, source).ok_or(StateError::InvalidMutation(
+            "departed mana source has no paid departure",
+        ))?;
+        if !player.in_game
+            || lot.source != source
+            || lot.reversible.is_some()
+            || paid.event != departure_event
+            || paid.before.origin != Zone::Battlefield
+            || paid.before.controller != seat
+            || paid.destination == Zone::Battlefield
+            || !matches!(paid.cause, DepartureCause::PaidCost {payer, operation:PaidDepartureKind::Sacrifice, ..} if payer == seat)
+            || self.object(paid.arrival)?.zone != paid.destination
+        {
+            return Err(StateError::InvalidMutation(
+                "departed mana production does not match its paid sacrifice",
+            ));
+        }
+        let balance = mana_after_production(player.mana, additions)?;
+        self.deposit_mana_lots(seat, balance, additions);
+        Ok(())
+    }
+
+    fn deposit_mana_lots(&mut self, seat: SeatId, balance: ManaPool, additions: &[ManaSourceLot]) {
         let player = self.player_mut(seat).expect("preflighted mana recipient");
         player.mana = balance;
         if !additions.iter().any(|lot| lot.reversible.is_some()) {
@@ -180,7 +217,6 @@ impl State {
             }
         }
         player.mana_lots.extend_from_slice(additions);
-        Ok(())
     }
 
     pub(crate) fn mark_permanent_activation(
@@ -255,13 +291,18 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn validate_mana_lots(&self) -> Result<(), StateError> {
+    pub(super) fn validate_mana_lots(&self, catalog: &super::Catalog) -> Result<(), StateError> {
         for player in &self.players {
             check_total(player.mana, &player.mana_lots)?;
             for lot in &player.mana_lots {
                 if !self.recognized_incarnation(lot.source) || lot.bundle == ManaPool::default() {
                     return Err(StateError::InvalidSnapshot(
                         "invalid mana production source",
+                    ));
+                }
+                if lot.snow && catalog.schema_version() < 5 {
+                    return Err(StateError::Unsupported(
+                        "Snow mana provenance requires its V5 provider contract",
                     ));
                 }
                 if lot.reversible.as_ref().is_some_and(|receipt| {
@@ -277,6 +318,25 @@ impl State {
         }
         Ok(())
     }
+}
+
+fn mana_after_production(
+    mut balance: ManaPool,
+    additions: &[ManaSourceLot],
+) -> Result<ManaPool, StateError> {
+    for lot in additions {
+        if lot.bundle == ManaPool::default() {
+            return Err(StateError::InvalidMutation(
+                "mana production lacks a nonzero lot",
+            ));
+        }
+        for (amount, produced) in balance.iter_mut().zip(lot.bundle) {
+            *amount = amount
+                .checked_add(produced)
+                .ok_or(StateError::Limit("mana pool"))?;
+        }
+    }
+    Ok(balance)
 }
 
 /// Remove source attribution from the exact eligible tier in production order.

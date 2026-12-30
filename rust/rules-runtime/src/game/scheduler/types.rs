@@ -103,6 +103,8 @@ pub struct StackEntry {
     pub paid_cost: Option<crate::game::actions::PaidCostReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_announcement: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) previous_effect_result: Option<crate::game::effects::EffectResultReceipt>,
     pub object: StackObject,
     pub instruction: usize,
     pub targets_checked: bool,
@@ -121,6 +123,19 @@ pub struct PublicStackAnnouncement {
     pub source: ObjectRef,
     pub program: ProgramRef,
     pub basis: StackDisclosureBasis,
+}
+
+/// Structural links for a single actual removal from the stack.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StackConclusion {
+    pub stack: StackId,
+    pub controller: SeatId,
+    pub kind: StackKind,
+    pub announcement: Option<EventId>,
+    pub source: Option<ObjectRef>,
+    pub arrival: Option<EventId>,
+    pub effect_cause: Option<EventId>,
 }
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -155,6 +170,58 @@ pub enum SchedulerEvent {
         active: SeatId,
         number: u64,
     },
+    ExtraTurnScheduled {
+        entry: super::turn_agenda::TurnEntry,
+    },
+    TurnAgendaInitialized {
+        active: SeatId,
+        number: u64,
+        ordinary: EventId,
+    },
+    TurnEntryBegan {
+        entry: super::turn_agenda::TurnEntry,
+        number: u64,
+    },
+    TurnSkipped {
+        entry: super::turn_agenda::TurnEntry,
+        grant: u64,
+    },
+    ExtraTurnDeparted {
+        entry: super::turn_agenda::TurnEntry,
+    },
+    TurnSkipScheduled {
+        player: SeatId,
+        grant: u64,
+        count: u32,
+        source: super::turn_agenda::TurnGrantSource,
+    },
+    TurnOrderReversed {
+        count: u64,
+        source: super::turn_agenda::TurnGrantSource,
+    },
+    LandEntryAccepted {
+        actor: SeatId,
+        source: ObjectRef,
+        permission: Option<crate::game::state::PlayPermissionId>,
+        decision: DecisionId,
+        revision: u64,
+        land_plays: u32,
+    },
+    EffectChoiceAccepted {
+        actor: SeatId,
+        decision: DecisionId,
+        revision: u64,
+        stack: StackId,
+        path: crate::game::artifacts::InstructionPath,
+    },
+    EffectObjectsAccepted {
+        actor: SeatId,
+        decision: DecisionId,
+        revision: u64,
+        stack: StackId,
+        path: crate::game::artifacts::InstructionPath,
+        objects: Vec<ObjectRef>,
+    },
     StepBegan {
         active: SeatId,
         step: Step,
@@ -181,6 +248,9 @@ pub enum SchedulerEvent {
     StackCountered {
         stack: StackId,
         by: StackId,
+    },
+    StackConcluded {
+        conclusion: StackConclusion,
     },
     TriggerUnavailable {
         trigger: TriggerId,
@@ -212,6 +282,8 @@ pub struct SchedulerState {
     pub(crate) timeline_generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) priority_controls: Option<PriorityControls>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) turn_agenda: Option<super::turn_agenda::TurnAgenda>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -257,6 +329,7 @@ pub(crate) enum PendingKind {
     },
     CombatReplacement(Box<DamageContinuation>),
     Effect(Box<EffectContinuation>),
+    Entry(Box<super::entry::EntryFrame>),
     StateBased {
         continuation: Box<SbaContinuation>,
         resume: AfterChecks,

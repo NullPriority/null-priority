@@ -2,6 +2,7 @@
 
 mod checkpoint;
 mod choices;
+mod continuations;
 mod interaction;
 mod library;
 mod paid_intent;
@@ -40,6 +41,8 @@ pub enum PolicyVersion {
     V3,
     #[serde(rename = "bounded-context-v4")]
     V4,
+    #[serde(rename = "bounded-continuations-v5")]
+    V5,
 }
 
 impl PolicyVersion {
@@ -50,13 +53,18 @@ impl PolicyVersion {
             Self::V2 => "bounded-tactics-v2",
             Self::V3 => "bounded-tactics-v3",
             Self::V4 => "bounded-context-v4",
+            Self::V5 => "bounded-continuations-v5",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        [Self::V1, Self::V1_1, Self::V2, Self::V3, Self::V4]
+        [Self::V1, Self::V1_1, Self::V2, Self::V3, Self::V4, Self::V5]
             .into_iter()
             .find(|version| version.id() == id)
+    }
+
+    pub fn tracks_decision_counts(self) -> bool {
+        matches!(self, Self::V4 | Self::V5)
     }
 }
 
@@ -65,6 +73,7 @@ pub enum PolicyStop {
     WrongViewer,
     WorkLimit,
     UnsupportedDecision,
+    UnsupportedGrant(Vec<String>),
 }
 
 impl fmt::Display for PolicyStop {
@@ -73,6 +82,13 @@ impl fmt::Display for PolicyStop {
             Self::WrongViewer => "policy requires the routed pilot's own observation",
             Self::WorkLimit => "policy work limit exceeded by this decision",
             Self::UnsupportedDecision => "policy could not fill an offered decision",
+            Self::UnsupportedGrant(slots) => {
+                return write!(
+                    formatter,
+                    "policy could not fill issued slots {}",
+                    slots.join(", ")
+                );
+            }
         })
     }
 }
@@ -158,7 +174,8 @@ impl Policy {
             mulligans: 0,
             activation_turn: 0,
             activations: Vec::new(),
-            decision_counts: (version == PolicyVersion::V4)
+            decision_counts: version
+                .tracks_decision_counts()
                 .then(|| Box::new(DecisionCounts::default())),
         }
     }
@@ -170,16 +187,23 @@ impl Policy {
     pub fn needs_action_advice(&self) -> bool {
         matches!(
             self.version,
-            PolicyVersion::V2 | PolicyVersion::V3 | PolicyVersion::V4
+            PolicyVersion::V2 | PolicyVersion::V3 | PolicyVersion::V4 | PolicyVersion::V5
         )
     }
 
     pub fn needs_tactical_advice(&self) -> bool {
-        matches!(self.version, PolicyVersion::V3 | PolicyVersion::V4)
+        matches!(
+            self.version,
+            PolicyVersion::V3 | PolicyVersion::V4 | PolicyVersion::V5
+        )
     }
 
     pub fn needs_continuation_advice(&self) -> bool {
-        self.version == PolicyVersion::V4
+        self.version.tracks_decision_counts()
+    }
+
+    pub fn needs_extended_continuations(&self) -> bool {
+        self.version == PolicyVersion::V5
     }
 
     pub fn decision_counts(&self) -> Option<DecisionCounts> {
@@ -192,6 +216,15 @@ impl Policy {
 
     pub(crate) fn propose(&self, view: &Observation) -> Result<Option<PolicyPick>, PolicyStop> {
         self.pick(view, |_, offer| {
+            if self.needs_extended_continuations() {
+                if continuations::resolution_payment(offer) || paid_intent::nonprinted_route(offer)
+                {
+                    return Ok(None);
+                }
+                if let Some(selection) = continuations::selection(view, self.seat, offer) {
+                    return Ok(selection);
+                }
+            }
             if self.needs_continuation_advice() {
                 if let Some(library_choice) = library::selection(view, self.seat, offer) {
                     return Ok(library_choice);
@@ -211,15 +244,33 @@ impl Policy {
     ) -> Result<Option<PolicyPick>, PilotError> {
         let mut budget = paid_intent::QuoteBudget::default();
         let mut pick = self.pick(view, |decision, offer| {
+            if self.needs_extended_continuations() {
+                if continuations::resolution_payment(offer) {
+                    return paid_intent::select_resolution_payment(
+                        view,
+                        self.seat,
+                        decision,
+                        offer,
+                        &mut budget,
+                        &mut quote,
+                    );
+                }
+                if let Some(selection) = continuations::selection(view, self.seat, offer) {
+                    return Ok(selection);
+                }
+            }
             if let Some(library_choice) = library::selection(view, self.seat, offer) {
                 return Ok(library_choice);
             }
-            if paid_intent::requires_quote(offer) {
+            if paid_intent::requires_quote(offer)
+                || self.needs_extended_continuations() && paid_intent::nonprinted_route(offer)
+            {
                 return paid_intent::select(
                     view,
                     self.seat,
                     decision,
                     offer,
+                    self.needs_extended_continuations(),
                     &mut budget,
                     &mut quote,
                 );
@@ -291,6 +342,18 @@ impl Policy {
                 }));
             }
         }
+        if self.needs_extended_continuations() {
+            let slots: Vec<String> = decision
+                .offers
+                .iter()
+                .flat_map(|offer| &offer.choices)
+                .map(|slot| slot.id.clone())
+                .take(8)
+                .collect();
+            if !slots.is_empty() {
+                return Err(PolicyStop::UnsupportedGrant(slots).into());
+            }
+        }
         Err(PolicyStop::UnsupportedDecision.into())
     }
 
@@ -344,6 +407,9 @@ impl Policy {
                 (self.mulligans == 0 && !me.hand.is_empty() && lands == 0).then_some(110)
             }
             Action::PlayLand { .. } => Some(90),
+            Action::Cast { .. } if self.needs_extended_continuations() => {
+                priority::extended_cast_score(view, self.seat, offer)
+            }
             Action::Cast { .. } if self.needs_continuation_advice() => {
                 priority::contextual_cast_score(view, self.seat, offer)
             }
@@ -373,13 +439,18 @@ impl Policy {
                 {
                     return None;
                 }
-                priority::activation_score(
-                    view,
-                    self.seat,
-                    offer,
-                    used.iter().any(|row| row.produces_mana),
-                    self.needs_tactical_advice(),
-                )
+                self.needs_extended_continuations()
+                    .then(|| priority::extended_grant_value(view, self.seat, offer))
+                    .flatten()
+                    .or_else(|| {
+                        priority::activation_score(
+                            view,
+                            self.seat,
+                            offer,
+                            used.iter().any(|row| row.produces_mana),
+                            self.needs_tactical_advice(),
+                        )
+                    })
             }
             // Price formation already accounts for ordinary mana sources. The
             // baseline does not float mana, choose arbitrary activations, or concede.
@@ -394,7 +465,7 @@ impl Policy {
         let mut selected = Selection::default();
         let mut blocked = BTreeSet::new();
         for slot in &offer.choices {
-            let values = match offer.action {
+            let mut values = match offer.action {
                 Action::DeclareAttackers => self.attack(view, slot),
                 Action::DeclareBlockers => self.block(view, slot, &mut blocked),
                 Action::AssignCombatDamage => damage_amount(slot).map(|amount| vec![amount])?,
@@ -406,7 +477,14 @@ impl Policy {
                     vec![replacement_choice(slot)?]
                 }
                 _ if self.needs_action_advice() && choices::is_target_slot(&offer.action, slot) => {
-                    choices::targets(view, self.seat, offer, slot, self.needs_tactical_advice())?
+                    choices::targets(
+                        view,
+                        self.seat,
+                        offer,
+                        slot,
+                        self.needs_tactical_advice(),
+                        self.needs_extended_continuations(),
+                    )?
                 }
                 _ if self.needs_action_advice() && choices::is_mana_output(slot) => {
                     choices::mana_output(view, self.seat, slot)
@@ -450,6 +528,15 @@ impl Policy {
                 _ if slot.min == 0 => Vec::new(),
                 _ => forced_value(slot).into_iter().collect(),
             };
+            if self.needs_extended_continuations()
+                && matches!(
+                    offer.action,
+                    Action::DeclareAttackers | Action::DeclareBlockers
+                )
+                && values.len() < usize::from(slot.min)
+            {
+                continuations::complete_combat_minimum(slot, &mut values);
+            }
             if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&values.len()) {
                 return None;
             }
@@ -807,6 +894,7 @@ mod tests {
             card_types: vec![CardType::Land],
             legendary: false,
             basic: true,
+            snow: false,
             token: false,
             subtypes: vec![name.into()],
             power: None,
@@ -822,6 +910,7 @@ mod tests {
                     activation: ActivationSpec {
                         access: super::super::artifacts::ActivationAccess::BattlefieldController,
                         spend_restriction: None,
+                        requirements: Default::default(),
                         timing: ActivationTiming::Priority,
                         cost: ActivationCost {
                             mana: ManaCost {

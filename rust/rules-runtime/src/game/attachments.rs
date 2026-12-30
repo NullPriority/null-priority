@@ -299,6 +299,49 @@ pub fn current_object_attachment(
     }))
 }
 
+/// Factual binding between a current Equipment source and its actual wearer.
+///
+/// Observers copy this at discovery. A later link, controller change or
+/// departure is unrelated to the already committed combat occurrence.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttachedCombatObserver {
+    pub equipment: ObjectRef,
+    pub controller: SeatId,
+    pub wearer: ObjectRef,
+    pub timestamp: u64,
+}
+
+pub(crate) fn current_equipment_observer(
+    read: &CharacteristicRead<'_>,
+    equipment: ObjectRef,
+) -> Result<Option<AttachedCombatObserver>, Error> {
+    let Some(link) = current_object_attachment(read.state(), equipment)? else {
+        return Ok(None);
+    };
+    let Some(source) = read
+        .current(equipment)?
+        .filter(|source| source.has_type(CardType::Artifact) && has_subtype(source, "equipment"))
+    else {
+        return Ok(None);
+    };
+    if !read
+        .current(link.recipient)?
+        .is_some_and(|wearer| wearer.has_type(CardType::Creature))
+    {
+        return Ok(None);
+    }
+    let timestamp = link.timestamp.ok_or_else(|| {
+        invalid_state("Combat observation needs its exact attachment ordering stamp")
+    })?;
+    Ok(Some(AttachedCombatObserver {
+        equipment,
+        controller: source.controller,
+        wearer: link.recipient,
+        timestamp,
+    }))
+}
+
 /// Check an existing edge without retargeting. Reuse the SBA capture's
 /// immutable characteristics reader and its already-read source facts.
 pub(crate) fn ongoing_attachment_is_legal_in(

@@ -78,6 +78,10 @@ pub(super) fn decision_for(
             let choices = continuation.choice_slots(state, catalog, entry)?;
             vec![offer(EFFECT_CHOICE_OFFER.0, Action::Choose, choices)]
         }
+        PendingKind::Entry(frame) => {
+            frame.validate(catalog, state, seat)?;
+            vec![frame.offer()?]
+        }
         PendingKind::CommanderZone { request, .. } => vec![commander_offer(request.object)],
         PendingKind::StateBased { continuation, .. } => match sba::choice(continuation) {
             SbaChoice::Commander(request) => vec![commander_offer(request.object)],
@@ -150,6 +154,21 @@ pub(crate) fn priority_context(state: &State, actor: SeatId) -> PriorityContext 
     }
 }
 
+pub(super) fn cleanup_discard_count(
+    catalog: &Catalog,
+    state: &State,
+    seat: SeatId,
+) -> Result<usize, Error> {
+    use crate::game::layers::{HandLimit, hand_limit};
+    Ok(match hand_limit(state, catalog, seat)? {
+        HandLimit::Limited(maximum) => state
+            .objects_in(seat, Zone::Hand)
+            .len()
+            .saturating_sub(maximum),
+        HandLimit::Unlimited => 0,
+    })
+}
+
 pub(super) fn mulligan_penalty(state: &State, seat: SeatId) -> Result<usize, Error> {
     let free = state
         .config()
@@ -212,14 +231,20 @@ pub(super) fn selected_commander_move(selection: &Selection) -> Result<bool, Err
     }
 }
 
+pub(super) const OPTIONAL_EFFECT_SLOT: &str = "optional_effect";
+
 pub(crate) fn optional_effect_slot() -> ChoiceSlot {
-    choice_slot("optional_effect", 1, [option("apply"), option("decline")])
+    choice_slot(
+        OPTIONAL_EFFECT_SLOT,
+        1,
+        [option("apply"), option("decline")],
+    )
 }
 
 pub(crate) fn decode_optional_effect(
     selection: &Selection,
 ) -> Result<crate::game::effects::OptionalAnswer, Error> {
-    match single_value(selection, "optional_effect")? {
+    match single_value(selection, OPTIONAL_EFFECT_SLOT)? {
         ChoiceValue::Option { id } if id == "apply" => {
             Ok(crate::game::effects::OptionalAnswer::Apply)
         }

@@ -1086,7 +1086,7 @@ class ServerRuntime:
 
     async def observe_external_game(
         self, game_id: str, token: str, guest_id: str, member: Mapping[str, Any], cursor_key: str,
-        *, full: bool,
+        *, full: bool, live: bool = False,
     ) -> dict[str, Any]:
         if member["spectator"] and self.delayed_delivery(game_id, guest_id, member):
             raise GameActorUnavailable("The spectator projection is waiting for its release window")
@@ -1095,9 +1095,10 @@ class ServerRuntime:
             raise GameActorUnavailable("The match projection owner is unavailable")
         if owner is self.native_games and (self.rewinds.public_state(game_id) or {}).get("status") == "applying":
             await self.apply_game_rewind(game_id)
-        capture = await owner.observe(
-            game_id, token, guest_id, member["seat"], cursor_key, full=full,
-        )
+        if owner is self.native_games:
+            capture = await self.native_games.observe(game_id, token, guest_id, member["seat"], cursor_key, full=full, live=live)
+        else:
+            capture = await owner.observe(game_id, token, guest_id, member["seat"], cursor_key, full=full)
         if member["spectator"] and self.delayed_delivery(game_id, guest_id, member):
             raise GameActorUnavailable("The spectator projection is waiting for its release window")
         return capture

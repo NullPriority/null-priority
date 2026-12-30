@@ -195,8 +195,12 @@ That diagnostic cannot establish the identity of a failed stock build.
 Read `review.json` and the corresponding phase outputs in the private
 evidence directory. The workflow requires a source-pinned compiler.
 
-Use the current schema for new work and an explicit supported
-`--pack-version` for compatibility tests.
+The batch helper defaults to schema 5. Request `--pack-version 3` or
+`--pack-version 4` to check earlier contracts. When one printed face has
+an unimplemented clause, keep every independent trusted ability visible
+in the diagnostic inventory. Match the original face identity and span
+before interpreting its price or type. Reject the complete card until
+all required siblings and prices have a verified implementation.
 Keep every required definition in the first run. Record the exact failed
 ability, missing sibling and responsible owner when a step rejects the
 input. A separate diagnostic subset can help isolate the cause. Preserve

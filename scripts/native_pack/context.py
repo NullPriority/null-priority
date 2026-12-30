@@ -89,6 +89,7 @@ class LoweringContext:
     source_link: dict | None = None
     token_definitions: dict = field(default_factory=dict)
     aura_enchant: dict | None = None
+    implicit_spell_cost: dict | None = None
     _source_faces: dict[str, VerifiedSourceFace] | None = field(default=None, init=False, repr=False)
     _source_face_error: str | None = field(default=None, init=False, repr=False)
 
@@ -116,7 +117,8 @@ class LoweringContext:
         if face is None:
             raise PackError("ability has no unambiguous verified original printed face")
         return replace(self, current_ability=ability, current_face=face, current_instruction_index=None, instruction_children=(),
-                       current_mode=None, source_link=None, token_definitions={}, aura_enchant=None)
+                       current_mode=None, source_link=None, token_definitions={}, aura_enchant=None,
+                       implicit_spell_cost=None)
 
     def for_instruction(self, index):
         return replace(self, current_instruction_index=index, instruction_children=())
@@ -165,3 +167,7 @@ class LoweringContext:
             if self.aura_enchant is not None:
                 raise PackError("multiple Enchant declarations require an explicit supported composition")
             self.aura_enchant = ability_context.aura_enchant
+        if ability_context.implicit_spell_cost is not None:
+            if self.implicit_spell_cost is not None:
+                raise PackError("multiple authored prices for the ordinary permanent placement")
+            self.implicit_spell_cost = ability_context.implicit_spell_cost

@@ -3,12 +3,14 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+use super::activation_requirements::PaidCounterCost;
+use super::cast_permissions::CastMethod;
 use super::{
     AbilityId, ActivationCost, CardType, ControllerRelation, ManaBundle, ManaCost, ManaOutput,
     ObjectPredicate,
 };
 use crate::game::events::{DamageSource, EventId};
-use crate::game::state::{ObjectRef, SeatId, Zone};
+use crate::game::state::{ConsumedPlayPermission, ObjectRef, PlayPermissionId, SeatId, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
 /// Stable zero-based position in the normalized price, independent of targets.
@@ -49,7 +51,7 @@ fn is_false(value: &bool) -> bool {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ObjectCost {
-    /// Sacrifice a live battlefield creature controlled by the payer.
+    /// Sacrifice a live battlefield object in a closed role controlled by the payer.
     Sacrifice { predicate: ObjectPredicate },
     /// Discard another card from the payer's hand.
     Discard,
@@ -57,6 +59,14 @@ pub enum ObjectCost {
 
 impl CostSpec {
     pub fn validate(&self) -> Result<(), Error> {
+        self.validate_shape(false)
+    }
+
+    pub fn validate_for_activation(&self) -> Result<(), Error> {
+        self.validate_shape(true)
+    }
+
+    fn validate_shape(&self, activation: bool) -> Result<(), Error> {
         if self.objects.len() > 1
             || self.objects.is_empty() && self.x_units == 0 && self.kicker.is_none()
             || self.x_units > 0 && self.kicker.is_some()
@@ -77,10 +87,15 @@ impl CostSpec {
                 types_any: vec![CardType::Creature],
                 ..ObjectPredicate::default()
             };
-            if predicate != &expected {
+            let goblin = ObjectPredicate {
+                types_any: Vec::new(),
+                subtypes_any: vec!["goblin".into()],
+                ..expected.clone()
+            };
+            if predicate != &expected && (!activation || predicate != &goblin) {
                 return Err(Error::new(
                     ErrorCode::UnsupportedCapability,
-                    "Sacrifice price requires one creature controlled by the payer",
+                    "Sacrifice price requires an admitted payer-controlled battlefield role",
                 ));
             }
         }
@@ -116,6 +131,10 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
 #[serde(deny_unknown_fields)]
 pub struct CostDeclaration {
     pub objects: Vec<ObjectCostChoice>,
+    #[serde(default, skip_serializing_if = "CastMethod::is_printed")]
+    pub cast_method: CastMethod,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_permission: Option<PlayPermissionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub announced_x: Option<u32>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -137,7 +156,10 @@ impl CostDeclaration {
     pub fn validate_for(&self, cost: Option<&CostSpec>) -> Result<(), Error> {
         let required = cost.map_or(0, |spec| spec.objects.len());
         let mut physical_sources = BTreeSet::new();
-        if self.announced_x.is_some() != cost.is_some_and(|spec| spec.x_units > 0)
+        if (self.cast_method == CastMethod::WithoutManaCost && self.play_permission.is_none())
+            || (self.cast_method == CastMethod::Flashback && self.play_permission.is_some())
+            || (self.cast_method != CastMethod::Printed && self.announced_x.is_some_and(|x| x != 0))
+            || self.announced_x.is_some() != cost.is_some_and(|spec| spec.x_units > 0)
             || self.kicker_paid && !cost.is_some_and(|spec| spec.kicker.is_some())
             || self.objects.len() != required
             || self.objects.iter().enumerate().any(|(index, choice)| {
@@ -163,6 +185,13 @@ pub struct PaidObjectCost {
     pub departure_event: EventId,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PaidGrantedPlay {
+    pub permission: ConsumedPlayPermission,
+    pub arrival: EventId,
+}
+
 /// Sealed after authoritative payment. The announced source is the original
 /// incarnation before moving to stack or paying a source cost.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -178,6 +207,10 @@ pub struct PaidCostReceipt {
     pub source_damage: Option<DamageSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_payment: Option<PaidObjectCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter: Option<PaidCounterCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) granted_play: Option<PaidGrantedPlay>,
 }
 
 impl PaidCostReceipt {
@@ -189,6 +222,16 @@ impl PaidCostReceipt {
             .map_err(|error| Error::new(ErrorCode::InvalidState, error.to_string()))?;
         let mut departures = BTreeSet::new();
         if self.ability.is_empty()
+            || self
+                .granted_play
+                .as_ref()
+                .map(|grant| grant.permission.id())
+                != self.declaration.play_permission
+            || self.granted_play.as_ref().is_some_and(|grant| {
+                grant.permission.actor() != self.payer
+                    || grant.permission.object() != self.announced_source
+                    || grant.arrival.0 == 0
+            })
             || self.source_damage.is_some_and(|source| {
                 source.object != Some(self.announced_source) || source.controller != self.payer
             })
@@ -197,6 +240,12 @@ impl PaidCostReceipt {
                     || paid.object != self.announced_source
                     || paid.departure_event.0 == 0
                     || !departures.insert(paid.departure_event)
+            })
+            || self.counter.is_some_and(|paid| {
+                paid.object != self.announced_source
+                    || paid.amount == 0
+                    || paid.removal.0 == 0
+                    || !departures.insert(paid.removal)
             })
             || self.objects.len() != self.declaration.objects.len()
             || self
@@ -222,5 +271,13 @@ impl PaidCostReceipt {
         self.objects
             .get(usize::from(slot.0))
             .filter(|paid| paid.slot == slot)
+    }
+
+    pub fn departure_for_source(&self) -> Option<&PaidObjectCost> {
+        self.source_payment.as_ref().or_else(|| {
+            self.objects
+                .iter()
+                .find(|paid| paid.object == self.announced_source)
+        })
     }
 }

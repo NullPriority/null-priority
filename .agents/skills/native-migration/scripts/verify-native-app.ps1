@@ -13,8 +13,13 @@ param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path,
     [string]$Python,
     [string]$SourceMap,
-    [ValidatePattern('^tests\.test_native_game_(app|history)(\.[A-Za-z_][A-Za-z_0-9]*)+$')][string[]]$HttpCase,
-    [switch]$PrivateOpt
+    [ValidatePattern('^tests\.test_native_(game_(app|history)|catalog_(archive|reopen)|rewind_tape|three_player)(\.[A-Za-z_][A-Za-z_0-9]*)+$')][string[]]$HttpCase,
+    [switch]$PrivateOpt,
+    [switch]$Motion,
+    [switch]$MotionOnly,
+    [switch]$Constructed,
+    [string]$NextPack,
+    [string]$NextPackSha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +29,10 @@ $Python = (Resolve-Path -LiteralPath $Python).Path
 $Adapter = (Resolve-Path -LiteralPath $Adapter).Path
 $Pack = (Resolve-Path -LiteralPath $Pack).Path
 $CardDatabase = (Resolve-Path -LiteralPath $CardDatabase).Path
+if ([bool]$NextPack -ne [bool]$NextPackSha256) { throw 'Supply NextPack and its exact SHA-256 together.' }
+if ($NextPack) { $NextPack = (Resolve-Path -LiteralPath $NextPack).Path }
+$runMotion = $Motion -or $MotionOnly
+if ($runMotion -and $Suite -ne 'Browser' -or $Constructed -and $Suite -ne 'Http' -or $MotionOnly -and $PrivateOpt) { throw 'Select the corresponding native verification suite.' }
 
 function Get-ByteSeal([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -34,6 +43,7 @@ function Assert-Inputs {
     if ($LASTEXITCODE -ne 0 -or $head -ne $SourceCommit) { throw 'The repository HEAD differs from SourceCommit.' }
     if ((Get-ByteSeal $Adapter) -ne $AdapterSha256) { throw 'Unexpected native adapter bytes.' }
     if ((Get-ByteSeal $Pack) -ne $PackSha256) { throw 'Unexpected native pack bytes.' }
+    if ($NextPack -and (Get-ByteSeal $NextPack) -ne $NextPackSha256) { throw 'Unexpected successor native pack bytes.' }
     if ((Get-ByteSeal $CardDatabase) -ne $CardDatabaseSha256) { throw 'Unexpected card database bytes.' }
     if ($SourceMap) {
         $expected = Get-Content -LiteralPath $SourceMap -Raw | ConvertFrom-Json -AsHashtable
@@ -66,6 +76,9 @@ $browserState = Join-Path $Repo ('local/native-app-proof-' + [guid]::NewGuid().T
 $envValues = @{
     NP_VERIFIED_NATIVE_APP_ADAPTER = $Adapter
     NP_NATIVE_PRIVATE_OPT_SEED = $null
+    NP_NATIVE_MOTION_SEEDS = $null
+    NP_NATIVE_CONSTRUCTED_PACK_V5 = $(if ($Constructed) { $Pack })
+    NP_NATIVE_NEXT_CERT_PACK = $NextPack
     NP_NATIVE_CERT_PACK = $Pack
     MTG_NATIVE_GAME_PACK = $Pack
     MTG_CARD_DB = $CardDatabase
@@ -95,6 +108,7 @@ $clock = [Diagnostics.Stopwatch]::StartNew()
 $code = 1
 $leftover = @()
 $optSeed = $null
+$motionSeeds = $null
 try {
     foreach ($name in $envValues.Keys) {
         $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -140,8 +154,27 @@ print(library_setup_seed(NativeGameCatalog(data), pack, "Opt", "Island", 1))
                 if ($LASTEXITCODE -ne 0 -or "$optSeed" -notmatch '^[1-9][0-9]*$') { throw 'No verified opening seed was available.' }
                 [Environment]::SetEnvironmentVariable('NP_NATIVE_PRIVATE_OPT_SEED', "$optSeed", 'Process')
             }
+            $browserFiles = @()
+            if (!$MotionOnly) { $browserFiles += 'tests/native-game.spec.ts' }
+            if ($runMotion) {
+                $motionSeeds = & $Python -B -P -c @'
+from pathlib import Path
+import json, os
+from _quorune_rules_native import NativeGameCatalog
+from tests.test_native_game_history import motion_setup_seeds
+
+data = Path(os.environ["MTG_NATIVE_GAME_PACK"]).read_bytes()
+pack = json.loads(data)
+if pack["schema_version"] < 5:
+    raise SystemExit("The motion controls require the verified V5 causal-receipt pack")
+print(json.dumps(motion_setup_seeds(NativeGameCatalog(data), pack)))
+'@
+                if ($LASTEXITCODE -ne 0 -or !$motionSeeds) { throw 'No verified opening seeds were available for motion.' }
+                [Environment]::SetEnvironmentVariable('NP_NATIVE_MOTION_SEEDS', "$motionSeeds", 'Process')
+                $browserFiles += 'tests/native-motion.spec.ts'
+            }
             Set-Location (Join-Path $Repo 'web')
-            npm run e2e -- tests/native-game.spec.ts --project=chromium --workers=1 --output (Join-Path $outputDir 'playwright-artifacts') 2>&1 | Tee-Object -FilePath $log -Append
+            npm run e2e -- @browserFiles --project=chromium --workers=1 --output (Join-Path $outputDir 'playwright-artifacts') 2>&1 | Tee-Object -FilePath $log -Append
         }
         $code = $LASTEXITCODE
         Assert-Inputs
@@ -167,6 +200,8 @@ print(library_setup_seed(NativeGameCatalog(data), pack, "Opt", "Island", 1))
     }
     [ordered]@{
         suite = $Suite; http_cases = $HttpCase; private_opt_seed = $optSeed
+        motion_seeds = $motionSeeds; motion_only = $MotionOnly.IsPresent
+        next_pack_sha256 = $NextPackSha256; registered_constructed = $Constructed.IsPresent
         source_commit = $SourceCommit; source_map_sha256 = $(if ($SourceMap) { Get-ByteSeal $SourceMap })
         adapter_sha256 = $AdapterSha256; pack_sha256 = $PackSha256; database_sha256 = $CardDatabaseSha256
         elapsed_seconds = $clock.Elapsed.TotalSeconds; test_exit = $code; remaining_ports = $leftover

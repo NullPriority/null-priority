@@ -110,6 +110,43 @@ pub struct DepartureReceipt {
     pub facts: DepartureFacts,
 }
 
+/// Actual endpoints omitted from a public ZoneChanged. Stored solely in
+/// the private event state and indexed by the sanitized public event.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PrivateZoneLink {
+    owner: SeatId,
+    prior: ObjectRef,
+    arrival: ObjectRef,
+    origin: Zone,
+    destination: Zone,
+}
+
+impl PrivateZoneLink {
+    fn hidden(zone: Zone) -> bool {
+        matches!(zone, Zone::Library | Zone::Hand | Zone::Exile)
+    }
+
+    pub(super) fn validate_event(&self, event: &Event) -> bool {
+        Self::hidden(self.origin)
+            && Self::hidden(self.destination)
+            && self.origin != self.destination
+            && self.prior.id == self.arrival.id
+            && self.prior.incarnation.checked_add(1) == Some(self.arrival.incarnation)
+            && matches!(&event.kind, EventKind::ZoneChanged {
+                from: None, to: None, origin, destination, ..
+            } if *origin == self.origin && *destination == self.destination)
+    }
+
+    fn matches_receipt(&self, receipt: &DepartureReceipt) -> bool {
+        self.owner == receipt.before.owner
+            && self.prior == receipt.before.object
+            && self.arrival == receipt.arrival
+            && self.origin == receipt.before.origin
+            && self.destination == receipt.destination
+    }
+}
+
 impl DepartureReceipt {
     pub fn damage_source(&self) -> Option<DamageSource> {
         self.facts.damage.or_else(|| {
@@ -141,7 +178,11 @@ impl DepartureReceipt {
             .find(|sealed| sealed.demand == *demand)
     }
 
-    fn validate_link(&self, event: &Event) -> Result<(), EventError> {
+    fn validate_link(
+        &self,
+        event: &Event,
+        private: Option<&PrivateZoneLink>,
+    ) -> Result<(), EventError> {
         let origin = self.before.origin;
         let reference = self.before.object;
         let arrival = self.arrival;
@@ -172,9 +213,15 @@ impl DepartureReceipt {
             ) => {
                 origin == *actual_origin
                     && self.destination == *destination
-                    && (from.is_some() || to.is_some())
-                    && from.is_none_or(|old| old == reference)
-                    && to.is_none_or(|new| new == arrival)
+                    && if from.is_none() && to.is_none() {
+                        private.is_some_and(|link| {
+                            link.validate_event(event) && link.matches_receipt(self)
+                        })
+                    } else {
+                        private.is_none()
+                            && from.is_none_or(|old| old == reference)
+                            && to.is_none_or(|new| new == arrival)
+                    }
             }
             _ => false,
         };
@@ -364,6 +411,16 @@ impl CapturedDeparture {
         destination: Zone,
         arrival: ObjectRef,
     ) -> Result<DepartureReceipt, EventError> {
+        self.bind_with_private(event, destination, arrival, None)
+    }
+
+    fn bind_with_private(
+        self,
+        event: &Event,
+        destination: Zone,
+        arrival: ObjectRef,
+        private: Option<&PrivateZoneLink>,
+    ) -> Result<DepartureReceipt, EventError> {
         let receipt = DepartureReceipt {
             before: self.before,
             cause: self.cause,
@@ -372,7 +429,7 @@ impl CapturedDeparture {
             destination,
             arrival,
         };
-        receipt.validate_link(event)?;
+        receipt.validate_link(event, private)?;
         Ok(receipt)
     }
 }
@@ -429,7 +486,16 @@ impl DepartureHistory {
     }
 
     pub fn record(&mut self, receipt: DepartureReceipt, event: &Event) -> Result<(), EventError> {
-        receipt.validate_link(event)?;
+        self.record_with_private(receipt, event, None)
+    }
+
+    fn record_with_private(
+        &mut self,
+        receipt: DepartureReceipt,
+        event: &Event,
+        private: Option<&PrivateZoneLink>,
+    ) -> Result<(), EventError> {
+        receipt.validate_link(event, private)?;
         let index = match self
             .0
             .binary_search_by_key(&receipt.before.object, DepartureRow::subject)
@@ -553,7 +619,11 @@ impl DepartureHistory {
         self.0.retain(|row| referenced(row.subject()));
     }
 
-    pub fn validate(&self, events: &[Event]) -> Result<(), EventError> {
+    pub(super) fn validate(
+        &self,
+        events: &[Event],
+        private: &BTreeMap<EventId, PrivateZoneLink>,
+    ) -> Result<(), EventError> {
         let mut prior = None;
         for row in &self.0 {
             let subject = row.subject();
@@ -567,7 +637,7 @@ impl DepartureHistory {
                     let event = event_at_rows(events, receipt.event).ok_or(EventError::Invalid(
                         "departure event is outside the retained history",
                     ))?;
-                    receipt.validate_link(event)?;
+                    receipt.validate_link(event, private.get(&receipt.event))?;
                     receipt.facts.attack
                 }
                 DepartureRow::Legacy(legacy) => {
@@ -646,6 +716,7 @@ pub(super) fn capture_batch(
                 .as_deref()
                 .and_then(|id| catalog.ability(id))
             {
+                capture_mentor_power(&mut requests, &refs, entry.object.source, ability);
                 add_program_demands(
                     &mut requests,
                     &refs,
@@ -663,6 +734,7 @@ pub(super) fn capture_batch(
         {
             note_attack(&mut requests, &refs, waiting.context);
             if let Some(ability) = catalog.ability(&waiting.ability) {
+                capture_mentor_power(&mut requests, &refs, waiting.source, ability);
                 add_program_demands(
                     &mut requests,
                     &refs,
@@ -708,6 +780,28 @@ fn note_attack(
                 .1
                 .attack_declaration = Some(declaration);
         }
+    }
+}
+
+fn capture_mentor_power(
+    requests: &mut DepartureRequests,
+    refs: &std::collections::BTreeSet<ObjectRef>,
+    source: Option<ObjectRef>,
+    ability: &crate::game::artifacts::AbilityDefinition,
+) {
+    let Some(source) = source.filter(|source| refs.contains(source)) else {
+        return;
+    };
+    if ability
+        .targets
+        .contains(&crate::game::artifacts::TargetRequirement::MentorAttackingCreature)
+    {
+        requests
+            .entry(source)
+            .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
+            .1
+            .quantities
+            .push(QuantityDemand::SourceStat(EffectiveStat::Power));
     }
 }
 
@@ -771,11 +865,49 @@ pub(super) fn record_captured(
     event: EventId,
     destination: Zone,
     arrival: ObjectRef,
+    permit_private: bool,
 ) -> Result<(), EventError> {
     let row = event_at_rows(&state.events.journal, event)
         .ok_or(EventError::Invalid("actual departure event is absent"))?;
-    let receipt = capture.bind(row, destination, arrival)?;
-    state.events.departures.record(receipt, row)
+    let private = if permit_private
+        && matches!(
+            row.kind,
+            EventKind::ZoneChanged {
+                from: None,
+                to: None,
+                ..
+            }
+        ) {
+        let card = state.object(arrival)?;
+        let link = PrivateZoneLink {
+            owner: card.owner,
+            prior: capture.before.object,
+            arrival,
+            origin: capture.before.origin,
+            destination,
+        };
+        if card.zone != destination
+            || card.owner != capture.before.owner
+            || !link.validate_event(row)
+            || state.events.private_zone_links.contains_key(&event)
+        {
+            return Err(EventError::Invalid(
+                "hidden departure does not match its exact canonical arrival",
+            ));
+        }
+        Some(link)
+    } else {
+        None
+    };
+    let receipt = capture.bind_with_private(row, destination, arrival, private.as_ref())?;
+    state
+        .events
+        .departures
+        .record_with_private(receipt, row, private.as_ref())?;
+    if let Some(link) = private {
+        state.events.private_zone_links.insert(event, link);
+    }
+    Ok(())
 }
 
 pub(crate) struct EliminationDeparturePlan {
@@ -852,7 +984,7 @@ pub(crate) fn publish_elimination_departures(
         }
         let token = outside.kind == crate::game::state::ObjectKind::Token;
         if let Some(capture) = plan.captures.remove(&before.object) {
-            record_captured(state, capture, *owner_event, Zone::Outside, *arrival)?;
+            record_captured(state, capture, *owner_event, Zone::Outside, *arrival, false)?;
         }
         if ongoing {
             leaves.push(super::emit_caused(
@@ -868,17 +1000,93 @@ pub(crate) fn publish_elimination_departures(
                         before: plan.before.facts(before.object),
                         token,
                         mana_value: None,
+                        commander: None,
+                        kicked_entry: None,
                     }),
                 },
             )?);
         }
     }
+    super::destruction_regeneration::prune_regeneration_shields(state);
     publish_prior_zone_subscriptions(state, plan.before, &leaves)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::game::state::{ObjectId, PhysicalCardId};
+
+    #[test]
+    fn hidden_draw_retains_private_exact_binding_without_publishing_either_end() {
+        let owner = SeatId(0);
+        let prior = ObjectRef {
+            id: ObjectId(8),
+            incarnation: 2,
+        };
+        let arrival = ObjectRef {
+            incarnation: 3,
+            ..prior
+        };
+        let event = Event {
+            id: EventId(9),
+            cause: None,
+            kind: EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Library,
+                to: None,
+                destination: Zone::Hand,
+                entry: None,
+                details: None,
+            },
+        };
+        let receipt = DepartureReceipt {
+            before: ZoneDeparture {
+                object: prior,
+                origin: Zone::Library,
+                definition: "private-card".into(),
+                owner,
+                controller: owner,
+                physical: None,
+                commander: None,
+            },
+            cause: DepartureCause::Move,
+            facts: DepartureFacts::default(),
+            event: event.id,
+            destination: Zone::Hand,
+            arrival,
+        };
+        let link = PrivateZoneLink {
+            owner,
+            prior,
+            arrival,
+            origin: Zone::Library,
+            destination: Zone::Hand,
+        };
+        assert!(receipt.validate_link(&event, None).is_err());
+        assert!(receipt.validate_link(&event, Some(&link)).is_ok());
+        for wrong in [
+            PrivateZoneLink {
+                owner: SeatId(1),
+                ..link
+            },
+            PrivateZoneLink {
+                arrival: ObjectRef {
+                    id: ObjectId(9),
+                    ..arrival
+                },
+                ..link
+            },
+        ] {
+            assert!(receipt.validate_link(&event, Some(&wrong)).is_err());
+        }
+        assert_eq!(
+            serde_json::to_value(&event.kind).unwrap()["data"]["from"],
+            serde_json::Value::Null
+        );
+        assert_eq!(
+            serde_json::to_value(&event.kind).unwrap()["data"]["to"],
+            serde_json::Value::Null
+        );
+    }
 
     #[test]
     fn paid_and_later_departures_of_same_physical_card_remain_distinct() {
@@ -948,7 +1156,7 @@ mod tests {
         history.record(paid.clone(), &first_event).unwrap();
         history.record(later, &later_event).unwrap();
         history
-            .validate(&[first_event.clone(), later_event])
+            .validate(&[first_event.clone(), later_event], &BTreeMap::new())
             .unwrap();
         assert!(history.record(paid, &first_event).is_err());
 

@@ -377,6 +377,28 @@ impl DamageBasis {
             .collect::<Result<Vec<_>, EventError>>()?;
         let modifiers = state.events.damage.clone();
         modifiers.validate()?;
+        // Keep the caller's original sequence on the continuation. Only
+        // actually assigned damage has a source/recipient replacement basis.
+        let nonzero;
+        let proposals = if proposals.iter().any(|proposal| proposal.amount == 0) {
+            nonzero = proposals
+                .iter()
+                .copied()
+                .filter(|proposal| proposal.amount > 0)
+                .collect::<Vec<_>>();
+            nonzero.as_slice()
+        } else {
+            proposals
+        };
+        if proposals.is_empty() {
+            return Ok(Self {
+                apnap,
+                life,
+                objects: Vec::new(),
+                modifiers,
+                catalog_modifiers: Vec::new(),
+            });
+        }
         let mut references = BTreeSet::new();
         for target in proposals.iter().map(|proposal| proposal.target).chain(
             modifiers
@@ -893,7 +915,9 @@ fn reflected_proposals(rows: &[DamageRow]) -> Vec<((EventId, ModifierId), Damage
     let mut reflected = Vec::new();
     for row in rows {
         for application in &row.applied {
-            if let Some(PreventionAftermath::Reflect { source, target }) = application.aftermath {
+            if application.prevented > 0
+                && let Some(PreventionAftermath::Reflect { source, target }) = application.aftermath
+            {
                 reflected.push((
                     (row.id, application.modifier),
                     DamageProposal {
@@ -919,11 +943,16 @@ fn run(
         .iter()
         .copied()
         .zip(1..)
+        .filter(|(proposal, _)| proposal.amount > 0)
         .map(|(proposal, id)| DamageRow::new(EventId(id), None, proposal))
         .collect::<Vec<_>>();
     let mut chosen = selections.iter().copied();
     let mut start = 0;
     let mut reflections = VecDeque::new();
+    // A reflected child must not reuse an original ordinal after an initial
+    // zero slot has been removed from the actual event projection.
+    let mut last_id = u64::try_from(proposals.len())
+        .map_err(|_| EventError::Invalid("too many damage proposals"))?;
     loop {
         while let Some(choice) = choice(&basis, &results[start..], &modifiers)? {
             let selection = if choice.alternatives.len() == 1 {
@@ -957,10 +986,10 @@ fn run(
         };
         basis.validate_proposal(&proposal)?;
         start = results.len();
-        let id = EventId(
-            u64::try_from(start + 1).map_err(|_| EventError::Invalid("too many damage events"))?,
-        );
-        results.push(DamageRow::new(id, Some(parent), proposal));
+        last_id = last_id
+            .checked_add(1)
+            .ok_or(EventError::Invalid("too many damage events"))?;
+        results.push(DamageRow::new(EventId(last_id), Some(parent), proposal));
     }
     if chosen.next().is_some() {
         return Err(EventError::Invalid(
@@ -1177,6 +1206,29 @@ pub fn commit_damage_with_catalog_cause(
     draft: DamageDraft,
     cause: Option<EventId>,
 ) -> Result<(), EventError> {
+    commit_damage_transaction(state, catalog, draft, cause, false).map(drop)
+}
+
+pub fn commit_combat_damage(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: DamageDraft,
+) -> Result<Vec<EventId>, EventError> {
+    if draft.proposals.iter().any(|proposal| !proposal.combat) {
+        return Err(EventError::Invalid(
+            "combat damage contains a noncombat assignment",
+        ));
+    }
+    commit_damage_transaction(state, catalog, draft, None, true)
+}
+
+fn commit_damage_transaction(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: DamageDraft,
+    cause: Option<EventId>,
+    capture_combat: bool,
+) -> Result<Vec<EventId>, EventError> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("events.damage_commit");
     if DamageBasis::capture(state, catalog, &draft.proposals)? != draft.basis {
@@ -1184,6 +1236,9 @@ pub fn commit_damage_with_catalog_cause(
     }
     if cause.is_some_and(|event| event.0 == 0 || event > tail(state)) {
         return Err(EventError::Invalid("damage occurrence cause is absent"));
+    }
+    if draft.results.is_empty() {
+        return Ok(Vec::new());
     }
     let plan = CommitPlan::build(state, &draft)?;
     let gains = lifelink_gains(&draft.results)?;
@@ -1210,7 +1265,20 @@ pub fn commit_damage_with_catalog_cause(
     state.events.damage.last_committed = committed;
     let mut causes = BTreeMap::new();
     let mut damage_events = BTreeMap::new();
+    let mut combat_hits = Vec::new();
     for row in draft.results {
+        let equipment = if row.amount > 0
+            && row.proposal.combat
+            && matches!(row.current, DamageTarget::Player(_))
+        {
+            if let Some(wearer) = row.proposal.source.object {
+                occurrences::attached_equipment_observers(state, catalog, wearer)?
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
         let kind = EventKind::Damage {
             source: row.proposal.source,
             target: row.current,
@@ -1218,6 +1286,7 @@ pub fn commit_damage_with_catalog_cause(
             dealt: row.amount,
             combat: row.proposal.combat,
             affected: Some(draft.basis.chooser(row.current)?),
+            equipment,
         };
         let root = if let Some(parent) = row.parent {
             let cause = causes.get(&parent).copied().ok_or(EventError::Invalid(
@@ -1231,6 +1300,9 @@ pub fn commit_damage_with_catalog_cause(
         };
         damage_events.insert(row.id, root);
         if row.amount > 0 {
+            if capture_combat && row.proposal.combat {
+                combat_hits.push(root);
+            }
             occurrences::discover_dealt(state, catalog, root, row.current, row.proposal.combat)?;
             if let DamageTarget::Player(seat) = row.current {
                 life::publish_loss(state, catalog, seat, row.amount, row.proposal.source, root)?;
@@ -1290,5 +1362,5 @@ pub fn commit_damage_with_catalog_cause(
             Some(cause),
         )?;
     }
-    Ok(())
+    Ok(combat_hits)
 }

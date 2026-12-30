@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::activation_requirements::ActivationRequirements;
+use super::cost::CostSpec;
 use super::{ManaColor, ManaCost};
 
 pub type ManaBundle = [u32; 6];
@@ -16,6 +18,8 @@ pub struct ActivationSpec {
     pub result: ActivationResult,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_restriction: Option<ManaSpendRestriction>,
+    #[serde(default, skip_serializing_if = "ActivationRequirements::is_empty")]
+    pub requirements: ActivationRequirements,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
@@ -24,6 +28,7 @@ pub enum ActivationAccess {
     #[default]
     BattlefieldController,
     CyclingHand,
+    OwnGraveyard,
 }
 
 impl ActivationAccess {
@@ -75,6 +80,7 @@ pub enum ActivationResult {
 pub enum ManaOutput {
     FixedBundle(ManaBundle),
     OneFrom(ManaColorDomain),
+    ChosenColor,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -116,22 +122,37 @@ impl ActivationSpec {
             },
             result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
             spend_restriction: None,
+            requirements: ActivationRequirements::default(),
         }
     }
 
-    pub fn validate(&self) -> Result<(), &'static str> {
-        if self.access == ActivationAccess::CyclingHand {
+    pub fn validate(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
+        self.requirements
+            .validate()
+            .map_err(|_| "invalid activation requirements")?;
+        if self.access != ActivationAccess::BattlefieldController {
             return if self.timing == ActivationTiming::Priority
                 && self.result == ActivationResult::Stack
                 && !self.cost.tap_source
                 && !self.cost.sacrifice_source
                 && self.cost.costs_mana()
                 && self.spend_restriction.is_none()
+                && self.requirements.is_empty()
+                && supplemental.is_none()
             {
                 Ok(())
             } else {
-                Err("Cycling requires a fixed mana price and own hand discard for a stack ability")
+                Err("Other-zone activation requires its exact fixed stack-ability mana price")
             };
+        }
+        if supplemental.is_some_and(|cost| {
+            cost.objects.is_empty() || cost.x_units != 0 || cost.kicker.is_some()
+        }) || !matches!(self.result, ActivationResult::Stack)
+            && (supplemental.is_some() || !self.requirements.is_empty())
+        {
+            return Err(
+                "Supplemental activation prices require an ordinary authored stack ability",
+            );
         }
         if self.spend_restriction.is_some()
             && (self.timing != ActivationTiming::Priority
@@ -147,12 +168,18 @@ impl ActivationSpec {
             );
         }
         match &self.result {
-            ActivationResult::Stack if self.cost.costs_mana() || self.cost.reserves_source() => {
+            ActivationResult::Stack
+                if self.cost.costs_mana()
+                    || self.cost.reserves_source()
+                    || supplemental.is_some()
+                    || self.requirements.source_counter.is_some() =>
+            {
                 Ok(())
             }
             // The whole-card validator binds this to exact ordinary Equip.
             ActivationResult::Stack if self.timing == ActivationTiming::Sorcery => Ok(()),
             ActivationResult::Stack => Err("unsupported activation with no payable cost"),
+            ActivationResult::Mana(output) if self.is_tap_sacrifice_mana() => output.validate(),
             ActivationResult::Mana(output)
                 if self.timing == ActivationTiming::Priority
                     && self.cost.tap_source
@@ -169,6 +196,18 @@ impl ActivationSpec {
             ActivationResult::Mana(_) => Err("unsupported mana activation cost"),
         }
     }
+
+    pub fn is_tap_sacrifice_mana(&self) -> bool {
+        self.access == ActivationAccess::BattlefieldController
+            && self.timing == ActivationTiming::Priority
+            && self.cost.tap_source
+            && self.cost.sacrifice_source
+            && !self.cost.costs_mana()
+            && self.spend_restriction.is_none()
+            && matches!(&self.result,
+                ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+                if colors.as_slice() == &ManaColor::ALL[..5])
+    }
 }
 
 impl ManaOutput {
@@ -181,6 +220,7 @@ impl ManaOutput {
                 Ok(())
             }
             Self::OneFrom(ManaColorDomain::CommanderIdentity) => Ok(()),
+            Self::ChosenColor => Ok(()),
             _ => Err("invalid fixed mana output or color domain"),
         }
     }
@@ -194,7 +234,7 @@ impl ManaOutput {
                     .sum::<u64>()
                     == 1
             }
-            Self::OneFrom(_) => true,
+            Self::OneFrom(_) | Self::ChosenColor => true,
         }
     }
 }

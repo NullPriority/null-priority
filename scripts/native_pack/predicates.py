@@ -4,7 +4,7 @@ from dataclasses import fields
 
 from quorune.object_predicate import ObjectQuerySpec
 
-from .context import CARD_TYPES, COLORS, PackError
+from .context import CARD_TYPES, COLORS, KEYWORDS, PackError
 
 
 _CONTEXT_RELATIONS = {None: "any", "$controller": "context_controller", "$source.controller": "context_controller"}
@@ -47,7 +47,8 @@ def _bound_power(query, supplied):
     return bound
 
 
-def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exclude_source=None, schema_version=3):
+def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exclude_source=None,
+                           schema_version=3, allow_token=False, allow_keywords=False):
     """Translate typed source qualifiers while preserving all other field defaults."""
     if not isinstance(spec, dict):
         raise PackError("object predicate must contain a typed V2 mapping")
@@ -59,6 +60,10 @@ def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exc
         raise PackError("object predicate does not match its declared codec")
     defaults = ObjectQuerySpec()
     supported = _SUPPORTED_QUERY_FIELDS | {"excluded_types"} if schema_version >= 4 else _SUPPORTED_QUERY_FIELDS
+    if schema_version >= 5 and allow_token:
+        supported = supported | {"token"}
+    if schema_version >= 5 and allow_keywords:
+        supported = supported | {"keywords_all"}
     unsupported = sorted(field.name for field in fields(query) if field.name not in supported
                          and getattr(query, field.name) != getattr(defaults, field.name))
     if unsupported:
@@ -87,4 +92,11 @@ def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exc
     }
     if query.excluded_types:
         result["types_none"] = list(query.excluded_types)
+    if query.token is not None:
+        result["token"] = query.token
+    if query.keywords_all:
+        names = [keyword.casefold() for keyword in query.keywords_all]
+        if len(set(names)) != len(names) or any(keyword not in KEYWORDS for keyword in names):
+            raise PackError("unsupported or repeated native keyword qualifier")
+        result["keywords_all"] = [KEYWORDS[keyword] for keyword in names]
     return result

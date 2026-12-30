@@ -11,7 +11,7 @@ use super::{
     ActionOutcome, PaidCostReceipt, PriorityContext, TargetContext, announced_targets,
     choice_values, definition, live_player, reject,
 };
-use crate::game::artifacts::cost::{CostDeclaration, CostSlotId, PaidObjectCost};
+use crate::game::artifacts::cost::{CostSlotId, PaidObjectCost};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, ActivationSpec,
     ActivationTiming, CardType, Catalog, Keyword, ManaBundle, ManaOutput,
@@ -53,9 +53,15 @@ pub(super) fn available(
     spec: &ActivationSpec,
     context: Option<PriorityContext>,
 ) -> Result<bool, Error> {
-    if spec.access == ActivationAccess::CyclingHand {
-        return Ok(card.zone == Zone::Hand
+    if spec.access != ActivationAccess::BattlefieldController {
+        let zone = match spec.access {
+            ActivationAccess::CyclingHand => Zone::Hand,
+            ActivationAccess::OwnGraveyard => Zone::Graveyard,
+            ActivationAccess::BattlefieldController => unreachable!(),
+        };
+        return Ok(card.zone == zone
             && card.owner == player.id
+            && card.physical.is_some()
             && card.known_to.contains(&player.id)
             && !card.face_down);
     }
@@ -77,7 +83,7 @@ pub(super) fn available(
             return Ok(false);
         }
     }
-    Ok(true)
+    super::activation_requirements::holds(state, catalog, player.id, card, &spec.requirements)
 }
 
 fn read_mana_mode(
@@ -149,7 +155,7 @@ pub(super) fn offer_choices(
     }
     match &spec.result {
         ActivationResult::Mana(output) => {
-            let mut modes = mana_modes(state, catalog, player.id, output)?;
+            let mut modes = mana_modes(state, catalog, player.id, card.reference(), output)?;
             modes.retain(|(_, bundle)| pool_accepts(player, *bundle));
             if modes.is_empty() {
                 return Ok(None);
@@ -189,6 +195,14 @@ pub(super) fn offer_choices(
             let Some(mut choices) = target_options else {
                 return Ok(None);
             };
+            if let Some(costs) = ability.costs.as_ref() {
+                let Some(slots) =
+                    super::object_payment::offer_slots(frame, player.id, card.reference(), costs)?
+                else {
+                    return Ok(None);
+                };
+                choices.extend(slots);
+            }
             choices.extend(payment.slots()?);
             Ok(Some(choices))
         }
@@ -222,7 +236,7 @@ pub(super) fn activate(
     }
     match &spec.result {
         ActivationResult::Mana(output) => {
-            let mut modes = mana_modes(state, catalog, actor, output)?;
+            let mut modes = mana_modes(state, catalog, actor, source, output)?;
             modes.retain(|(_, bundle)| pool_accepts(player, *bundle));
             let (mode, bundle) = read_mana_mode(player, &modes, selection)?;
             let paid_input = if spec.cost.costs_mana() {
@@ -254,6 +268,7 @@ pub(super) fn activate(
                     stack: None,
                     events: Vec::new(),
                     paid_cost: None,
+                    pending_land: None,
                 },
             })
         }
@@ -279,6 +294,15 @@ pub(super) fn activate(
                 .map_or(ability.instructions.as_slice(), |branch| {
                     branch.instructions.as_slice()
                 });
+            let mut declaration = super::object_payment::declare(
+                &CharacteristicRead::new(state, catalog),
+                actor,
+                source,
+                ability.costs.as_ref(),
+                selection,
+                super::declaration::Terms::default(),
+            )?;
+            declaration.mode = mode;
             let funding = super::funding::discover(state, catalog, player)?;
             let plan = window(state, player, catalog, card, spec, &funding)?.plan(selection)?;
             state.clear_mana_reversibility(actor).map_err(Error::from)?;
@@ -286,6 +310,13 @@ pub(super) fn activate(
                 state.set_tapped(source, true).map_err(Error::from)?;
             }
             let spent = commit_payment(state, catalog, actor, plan)?;
+            let counter = super::activation_requirements::pay_source_counter(
+                state,
+                actor,
+                source,
+                &ability.id,
+                spec.requirements.source_counter,
+            )?;
             let source_damage = if instructions
                 .iter()
                 .any(|operation| operation.uses_damage_source())
@@ -304,7 +335,9 @@ pub(super) fn activate(
                 None
             };
             let cycling = spec.access == ActivationAccess::CyclingHand;
-            if catalog.schema_version() >= 3 && !cycling {
+            if catalog.schema_version() >= 3
+                && spec.access == ActivationAccess::BattlefieldController
+            {
                 state
                     .mark_permanent_activation(source)
                     .map_err(Error::from)?;
@@ -344,19 +377,31 @@ pub(super) fn activate(
                     move_zone(state, catalog, proposal).map_err(Error::from)?;
                 }
             }
+            let objects = super::object_payment::commit(
+                state,
+                catalog,
+                actor,
+                source,
+                ability,
+                &declaration,
+                DepartureDemand {
+                    damage: source_damage.is_some(),
+                    effective: catalog.schema_version() >= 4 && !targets.is_empty(),
+                    ..DepartureDemand::default()
+                },
+            )?;
             let paid_cost = (catalog.schema_version() >= 3 || source_damage.is_some()).then(|| {
                 PaidCostReceipt {
                     payer: actor,
                     announced_source: source,
                     ability: ability.id.clone(),
-                    declaration: CostDeclaration {
-                        mode,
-                        ..CostDeclaration::default()
-                    },
+                    declaration,
                     mana_spent: spent,
-                    objects: Vec::new(),
+                    objects,
                     source_damage,
                     source_payment,
+                    counter,
+                    granted_play: None,
                 }
             });
             let mut events = Vec::new();
@@ -390,6 +435,7 @@ pub(super) fn activate(
                 }),
                 events,
                 paid_cost,
+                pending_land: None,
             })
         }
     }
@@ -539,6 +585,7 @@ pub(super) fn undo(
             "Only the latest reversible mana source can be undone",
         ));
     }
+    let snow = lot.snow;
     let stamp = stamp.clone();
     let bundle = state
         .undo_reversible_mana(actor, source, &stamp)
@@ -548,6 +595,7 @@ pub(super) fn undo(
         source,
         ability: stamp.ability,
         bundle,
+        snow,
     }))
 }
 
@@ -639,6 +687,7 @@ fn produce(
                         bundle: selected.bundle,
                         reversible,
                         restriction: selected.restriction,
+                        snow: false,
                     },
                 )
                 .map_err(Error::from)?;
@@ -669,6 +718,7 @@ fn produce(
         bundle: selected.bundle,
         input_spent,
         restriction: None,
+        snow: false,
     }))
 }
 

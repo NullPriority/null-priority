@@ -13,7 +13,7 @@ pub struct BlockerRestriction {
 
 impl BlockerRestriction {
     pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
-        if schema_version != 4
+        if !matches!(schema_version, 4 | 5)
             || !matches!(self.predicate.power, Some(PowerBound::AtMost(_)))
             || self.predicate
                 != (ObjectPredicate {
@@ -25,7 +25,7 @@ impl BlockerRestriction {
         {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "Blocker restriction requires a V4 source-bound creature power upper bound",
+                "Blocker restriction requires a versioned source-bound creature power upper bound",
             ));
         }
         Ok(())
@@ -47,6 +47,7 @@ mod tests {
             },
         };
         assert!(restriction.validate(4).is_ok());
+        assert!(restriction.validate(5).is_ok());
         assert!(restriction.validate(3).is_err());
         restriction.predicate.power = Some(PowerBound::AtMost(3));
         assert!(restriction.validate(4).is_ok());

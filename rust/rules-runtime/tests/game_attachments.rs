@@ -909,3 +909,191 @@ fn darksteel_equipment_survives_destruction_and_plate_protects_only_its_current_
         assert!(!indestructible(&game, first));
     }
 }
+
+#[test]
+#[ignore = "requires the reviewed M2.3 Quick-Draw Dagger source"]
+fn quick_draw_dagger_flashes_during_combat_and_grants_first_strike_after_source_departure() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5")
+        .expect("set the audited V5 Powder Crew witness pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    for remove_source in [false, true] {
+        let mut cards = vec![
+            card(&catalog, "Quick-Draw Dagger", A, Zone::Hand),
+            card(&catalog, "Grizzly Bears", A, Zone::Battlefield),
+            card(&catalog, "Grizzly Bears", B, Zone::Battlefield),
+            card(&catalog, "Vampire Nighthawk", A, Zone::Battlefield),
+        ];
+        cards.extend((0..3).map(|_| card(&catalog, "Plains", A, Zone::Battlefield)));
+        if remove_source {
+            cards.push(card(&catalog, "Return to Nature", B, Zone::Hand));
+            cards.extend((0..2).map(|_| card(&catalog, "Forest", B, Zone::Battlefield)));
+        }
+        let mut game = Game::from_checked_fixture(Arc::clone(&catalog), fixture(cards)).unwrap();
+        for _ in 0..8 {
+            if scheduler::turn(game.snapshot().state()).step == scheduler::Step::BeginningCombat
+                && game.decision_owner() == Some(A)
+            {
+                break;
+            }
+            pass(&mut game);
+        }
+        assert_eq!(
+            scheduler::turn(game.snapshot().state()).step,
+            scheduler::Step::BeginningCombat,
+        );
+        assert_eq!(game.decision_owner(), Some(A));
+        for source in objects(game.snapshot().state(), &catalog, "Plains", A) {
+            tap_mana(&mut game, source);
+        }
+        let dagger = object(&game, &catalog, "Quick-Draw Dagger", A);
+        let host = object(&game, &catalog, "Grizzly Bears", A);
+        let opponent = object(&game, &catalog, "Grizzly Bears", B);
+        cast(&mut game, dagger, None);
+        resolve_top(&mut game);
+        let current_dagger = object(&game, &catalog, "Quick-Draw Dagger", A);
+        let nominate = |game: &Game, creature| {
+            command(
+                game,
+                |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+                select_target(creature),
+            )
+        };
+        let wrong = nominate(&game, opponent);
+        let before = bytes(&game);
+        assert_eq!(
+            game.submit(&wrong).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(bytes(&game), before);
+        let selected = nominate(&game, host);
+        game.submit(&selected).unwrap();
+
+        if remove_source {
+            pass(&mut game);
+            assert_eq!(game.decision_owner(), Some(B));
+            for source in objects(game.snapshot().state(), &catalog, "Forest", B) {
+                tap_mana(&mut game, source);
+            }
+            let spell = object(&game, &catalog, "Return to Nature", B);
+            let destroy = command(
+                &game,
+                |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+                vec![
+                    ChoiceInput {
+                        slot: "mode".into(),
+                        values: vec![ChoiceValue::Option {
+                            id: "mode_0".into(),
+                        }],
+                    },
+                    ChoiceInput {
+                        slot: "mode_0_target_0".into(),
+                        values: vec![ChoiceValue::Target {
+                            target: Target::Object {
+                                object: current_dagger,
+                            },
+                        }],
+                    },
+                ],
+            );
+            game.submit(&destroy).unwrap();
+            resolve_top(&mut game);
+        }
+        resolve_top(&mut game);
+        let snapshot = game.snapshot();
+        let state = snapshot.state();
+        let effective = current_characteristics(state, &catalog, host)
+            .unwrap()
+            .unwrap();
+        assert!(effective.has_keyword(Keyword::FirstStrike));
+        if remove_source {
+            assert_eq!(state.card(dagger.id).unwrap().zone, Zone::Graveyard);
+            assert!(
+                current_object_attachment(state, current_dagger)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(effective.power, Some(2));
+        } else {
+            assert_browser_attachment(&game, current_dagger, "bf", Some(host));
+            assert_eq!(effective.power, Some(3));
+
+            use _quorune_rules_native::game::combat::{CombatEvent, declaration_slot_id};
+            let ordinary = object(&game, &catalog, "Vampire Nighthawk", A);
+            let before_damage = game.snapshot();
+            let expected_turn = scheduler::turn(before_damage.state()).number;
+            let mut ended = false;
+            for _ in 0..24 {
+                if scheduler::turn(game.snapshot().state()).step == scheduler::Step::EndCombat {
+                    ended = true;
+                    break;
+                }
+                let pending = current(&game);
+                let attack = pending
+                    .offers
+                    .iter()
+                    .any(|row| row.action == Action::DeclareAttackers);
+                let block = pending
+                    .offers
+                    .iter()
+                    .any(|row| row.action == Action::DeclareBlockers);
+                let action = if attack {
+                    Action::DeclareAttackers
+                } else if block {
+                    Action::DeclareBlockers
+                } else {
+                    Action::Pass
+                };
+                let selected = if attack {
+                    [host, ordinary]
+                        .into_iter()
+                        .map(|source| ChoiceInput {
+                            slot: declaration_slot_id(source),
+                            values: vec![ChoiceValue::Target {
+                                target: Target::Player { seat: B },
+                            }],
+                        })
+                        .collect()
+                } else {
+                    vec![]
+                };
+                let reply = command(&game, |candidate| *candidate == action, selected);
+                game.submit(&reply).unwrap();
+            }
+            assert!(ended);
+            let damage_snapshot = game.snapshot();
+            let state = damage_snapshot.state();
+            let expected = [(1, true, host, 3), (2, false, ordinary, 2)];
+            let received: Vec<_> = _quorune_rules_native::game::events::journal(state)
+                .iter()
+                .filter_map(|row| match &row.kind {
+                    EventKind::Combat(CombatEvent::DamageCommitted {
+                        turn,
+                        step,
+                        first_strike,
+                        damage,
+                    }) => Some((*turn, *step, *first_strike, damage)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(received.len(), expected.len());
+            for ((turn, step, first_strike, hits), (index, first, source, dealt)) in
+                received.into_iter().zip(expected)
+            {
+                assert_eq!((turn, step, first_strike), (expected_turn, index, first));
+                let [hit] = hits.as_slice() else {
+                    panic!("one actual source in each strike phase");
+                };
+                assert!(matches!(
+                    _quorune_rules_native::game::events::event_at(state, *hit).map(|event| &event.kind),
+                    Some(EventKind::Damage {
+                        source: origin,
+                        target: _quorune_rules_native::game::events::DamageTarget::Player(B),
+                        combat: true, dealt: amount, ..
+                    }) if origin.object == Some(source) && *amount == dealt
+                ));
+            }
+            let replay = Game::restore(catalog.clone(), damage_snapshot).unwrap();
+            assert_eq!(replay.snapshot(), game.snapshot());
+        }
+    }
+}

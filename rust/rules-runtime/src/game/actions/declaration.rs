@@ -3,6 +3,7 @@
 use super::payment::Price;
 use super::{cast_costs::CastQuote, choice_values, funding};
 use crate::game::artifacts::Catalog;
+use crate::game::artifacts::cast_permissions::CastMethod;
 use crate::game::artifacts::cost::CostSpec;
 use crate::game::state::{Player, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
@@ -11,6 +12,18 @@ pub(super) const X_SLOT: &str = "x";
 pub(super) const KICKER_SLOT: &str = "kicker";
 const BASE: &str = "base";
 const PAID: &str = "pay";
+
+/// Reports whether this exact issued cast has an affordable paid Kicker branch.
+pub fn offers_paid_kicker(offer: &crate::game::wire::Offer) -> bool {
+    matches!(offer.action, crate::game::wire::Action::Cast { .. })
+        && offer.choices.iter().any(|slot| {
+            slot.id == KICKER_SLOT
+                && slot
+                    .options
+                    .iter()
+                    .any(|choice| matches!(choice, ChoiceValue::Option { id } if id == PAID))
+        })
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct Terms {
@@ -71,6 +84,16 @@ impl Terms {
         }
         price.reduce_generic(quote.reduction)
     }
+
+    pub(super) fn checked_price(self, quote: &CastQuote<'_>) -> Result<Price, Error> {
+        if quote.path.method != CastMethod::Printed && self.announced_x.is_some_and(|x| x != 0) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "This fixed alternate price requires X to be zero",
+            ));
+        }
+        Ok(self.price(quote))
+    }
 }
 
 pub(super) struct OfferedPrice {
@@ -104,11 +127,15 @@ pub(super) fn offer(
         let upper = funding::upper_pool(player.mana.map(i64::from), &all)?;
         // The closed fixed price has no X-dependent reducers or targets.
         // Compute an optimistic numeric bound, then prove its feasible prefix.
-        let mut high = upper
-            .into_iter()
-            .sum::<i64>()
-            .saturating_add(quote.reduction)
-            .min(i64::from(u32::MAX)) as u32;
+        let mut high = if quote.path.method == CastMethod::Printed {
+            upper
+                .into_iter()
+                .sum::<i64>()
+                .saturating_add(quote.reduction)
+                .min(i64::from(u32::MAX)) as u32
+        } else {
+            0
+        };
         let mut low = 0;
         while low < high {
             let x = high - (high - low) / 2;

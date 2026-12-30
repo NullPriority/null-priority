@@ -2,7 +2,9 @@
 
 use super::choice_values;
 use crate::game::artifacts::{AbilityDefinition, CardType, Catalog, Keyword, TargetRequirement};
+use crate::game::combat::mentor_eligible_target;
 use crate::game::combat::protection::{ProtectionSource, protected_from};
+use crate::game::events::{Trigger, TriggerContext};
 use crate::game::layers::{CharacteristicRead, MatchContext, matches, printed_mana_value};
 use crate::game::scheduler::{StackKind, stack};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
@@ -25,6 +27,47 @@ impl TargetContext {
     }
 }
 
+#[derive(Clone, Copy)]
+struct TargetQuery {
+    context: TargetContext,
+    trigger: Option<TriggerContext>,
+}
+
+impl TargetQuery {
+    fn current(context: TargetContext) -> Self {
+        Self {
+            context,
+            trigger: None,
+        }
+    }
+
+    fn for_trigger(trigger: &Trigger) -> Self {
+        Self {
+            context: TargetContext {
+                actor: trigger.controller,
+                source: trigger.source,
+                source_stack: None,
+            },
+            trigger: Some(trigger.context),
+        }
+    }
+
+    fn triggered(self, state: &State) -> Option<TriggerContext> {
+        self.trigger.or_else(|| {
+            let id = self.context.source_stack?;
+            stack(state)
+                .iter()
+                .find(|entry| {
+                    entry.id == id
+                        && entry.object.kind == StackKind::TriggeredAbility
+                        && entry.object.controller == self.context.actor
+                        && entry.object.source == self.context.source
+                })
+                .map(|entry| entry.trigger_context)
+        })
+    }
+}
+
 pub fn target_is_legal(
     state: &State,
     catalog: &Catalog,
@@ -34,19 +77,20 @@ pub fn target_is_legal(
 ) -> Result<bool, Error> {
     target_is_legal_in(
         &CharacteristicRead::new(state, catalog),
-        context,
+        TargetQuery::current(context),
         requirement,
         target,
     )
 }
 
-pub(super) fn target_is_legal_in(
+fn target_is_legal_in(
     frame: &CharacteristicRead<'_>,
-    context: TargetContext,
+    query: TargetQuery,
     requirement: &TargetRequirement,
     target: &Target,
 ) -> Result<bool, Error> {
     let state = frame.state();
+    let context = query.context;
     match target {
         Target::Player { seat } => Ok(matches!(
             requirement,
@@ -107,6 +151,24 @@ pub(super) fn target_is_legal_in(
                     return Ok(false);
                 }
             }
+            if matches!(requirement, TargetRequirement::MentorAttackingCreature) {
+                let (
+                    Some(source),
+                    Some(TriggerContext::Attack {
+                        declaration,
+                        attacker,
+                        ..
+                    }),
+                ) = (context.source, query.triggered(state))
+                else {
+                    return Ok(false);
+                };
+                return if source == attacker && card.zone == Zone::Battlefield {
+                    mentor_eligible_target(frame.catalog(), state, declaration, source, *object)
+                } else {
+                    Ok(false)
+                };
+            }
             Ok(match requirement {
                 TargetRequirement::AnyTarget => {
                     card.zone == Zone::Battlefield
@@ -135,18 +197,41 @@ pub(super) fn target_is_legal_in(
             })
         }
         Target::Stack { stack: id } => {
-            let TargetRequirement::StackSpell { exclude_self } = requirement else {
+            let TargetRequirement::StackSpell {
+                exclude_self,
+                predicate,
+            } = requirement
+            else {
                 return Ok(false);
             };
             if context.source_stack == Some(*id) {
                 return Ok(false);
             }
-            Ok(stack(state).iter().any(|entry| {
-                entry.id == *id
-                    && entry.object.kind == StackKind::Spell
-                    && (!*exclude_self
-                        || context.source.is_none()
-                        || entry.object.source != context.source)
+            let Some(entry) = stack(state).iter().find(|entry| entry.id == *id) else {
+                return Ok(false);
+            };
+            if entry.object.kind != StackKind::Spell
+                || (*exclude_self
+                    && context.source.is_some()
+                    && entry.object.source == context.source)
+            {
+                return Ok(false);
+            }
+            let Some(predicate) = predicate else {
+                return Ok(true);
+            };
+            let Some(source) = entry.object.source else {
+                return Ok(false);
+            };
+            Ok(frame.current(source)?.is_some_and(|facts| {
+                matches(
+                    &facts,
+                    predicate,
+                    MatchContext {
+                        controller: context.actor,
+                        source: context.source,
+                    },
+                )
             }))
         }
     }
@@ -175,7 +260,9 @@ fn candidates<'a>(
     };
     match requirement {
         TargetRequirement::Player => Box::new(players()),
-        TargetRequirement::Creature => Box::new(battlefield()),
+        TargetRequirement::Creature | TargetRequirement::MentorAttackingCreature => {
+            Box::new(battlefield())
+        }
         TargetRequirement::AnyTarget => Box::new(players().chain(battlefield())),
         TargetRequirement::Object { predicate } => Box::new(
             state
@@ -204,11 +291,11 @@ fn candidates<'a>(
 
 fn legal_candidates<'a>(
     frame: &'a CharacteristicRead<'_>,
-    context: TargetContext,
+    query: TargetQuery,
     requirement: &'a TargetRequirement,
 ) -> impl Iterator<Item = Result<Target, Error>> + 'a {
-    candidates(frame.state(), requirement, context.actor).filter_map(move |target| {
-        match target_is_legal_in(frame, context, requirement, &target) {
+    candidates(frame.state(), requirement, query.context.actor).filter_map(move |target| {
+        match target_is_legal_in(frame, query, requirement, &target) {
             Ok(true) => Some(Ok(target)),
             Ok(false) => None,
             Err(error) => Some(Err(error)),
@@ -224,17 +311,8 @@ pub(crate) fn count_legal_targets(
     requirement: &TargetRequirement,
 ) -> Result<usize, Error> {
     let frame = CharacteristicRead::new(state, catalog);
-    legal_candidates(&frame, context, requirement)
+    legal_candidates(&frame, TargetQuery::current(context), requirement)
         .try_fold(0, |count, target| target.map(|_| count + 1))
-}
-
-pub(crate) fn target_slots(
-    state: &State,
-    catalog: &Catalog,
-    context: TargetContext,
-    ability: &AbilityDefinition,
-) -> Result<Option<Vec<ChoiceSlot>>, Error> {
-    target_slots_in(&CharacteristicRead::new(state, catalog), context, ability)
 }
 
 pub(super) fn target_slots_in(
@@ -250,11 +328,32 @@ pub(super) fn requirement_slots_in(
     context: TargetContext,
     requirements: &[TargetRequirement],
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    scoped_slots(frame, TargetQuery::current(context), requirements)
+}
+
+pub(crate) fn trigger_target_slots(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    ability: &AbilityDefinition,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    scoped_slots(
+        &CharacteristicRead::new(state, catalog),
+        TargetQuery::for_trigger(trigger),
+        &ability.targets,
+    )
+}
+
+fn scoped_slots(
+    frame: &CharacteristicRead<'_>,
+    query: TargetQuery,
+    requirements: &[TargetRequirement],
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("actions.targets");
     let mut slots = Vec::with_capacity(requirements.len());
     for (index, requirement) in requirements.iter().enumerate() {
-        let options = legal_candidates(frame, context, requirement)
+        let options = legal_candidates(frame, query, requirement)
             .map(|candidate| candidate.map(|target| ChoiceValue::Target { target }))
             .collect::<Result<Vec<_>, _>>()?;
         if options.is_empty() {
@@ -287,6 +386,38 @@ pub(super) fn announced_requirements(
     requirements: &[TargetRequirement],
     selection: &Selection,
 ) -> Result<Vec<Target>, Error> {
+    announced_in(
+        state,
+        catalog,
+        TargetQuery::current(context),
+        requirements,
+        selection,
+    )
+}
+
+pub(crate) fn announced_trigger_targets(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    ability: &AbilityDefinition,
+    selection: &Selection,
+) -> Result<Vec<Target>, Error> {
+    announced_in(
+        state,
+        catalog,
+        TargetQuery::for_trigger(trigger),
+        &ability.targets,
+        selection,
+    )
+}
+
+fn announced_in(
+    state: &State,
+    catalog: &Catalog,
+    query: TargetQuery,
+    requirements: &[TargetRequirement],
+    selection: &Selection,
+) -> Result<Vec<Target>, Error> {
     let frame = CharacteristicRead::new(state, catalog);
     let mut targets = Vec::with_capacity(requirements.len());
     for (index, requirement) in requirements.iter().enumerate() {
@@ -297,7 +428,7 @@ pub(super) fn announced_requirements(
                 "Each announced target slot requires one target",
             ));
         };
-        if !target_is_legal_in(&frame, context, requirement, target)? {
+        if !target_is_legal_in(&frame, query, requirement, target)? {
             return Err(Error::new(
                 ErrorCode::IllegalAction,
                 "An announced target is no longer legal",

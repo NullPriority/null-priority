@@ -98,7 +98,7 @@ export function MatchRulesPicker({ value, change, nativeMatches, nativePriority,
     </label>}
     <small id={description}>
       {nativeMatches
-        ? "Two or four players, manual priority by default, and decks covered by the verified native pack. Each native profile uses one Local AI strategy."
+        ? "Two to four players, manual priority by default, and decks covered by the verified native pack. Each native profile uses one Local AI strategy."
         : "The verified native profile is unavailable."}
       {value === "native-priority" && !nativePriority && " The native priority profile is unavailable."}
     </small>
@@ -130,7 +130,7 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
   const startingSeat = occupiedSeats.some((seat) => seat.seat === firstPlayer) ? firstPlayer : "random";
   const startingLife = startingLifeInput === "" ? undefined : Number(startingLifeInput);
   const invalidStartingLife = startingLife !== undefined && (!Number.isSafeInteger(startingLife) || startingLife < 1);
-  const canSelectNative = nativeMatches && (occupiedSeats.length === 2 || occupiedSeats.length === 4);
+  const canSelectNative = nativeMatches && enoughPlayers;
   const unavailableRules = rules !== "reference" && (!canSelectNative || rules === "native-priority" && !nativePriority);
   const tableMap = meridian && room.status === "open" &&
     <TableMapPicker roomId={room.room_id} value={room.table_map ?? ""} busy={busy} choose={selectTableMap} />;

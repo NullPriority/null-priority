@@ -3,7 +3,6 @@
 use super::{effect_error, invalid_state};
 use crate::game::actions::TargetContext;
 use crate::game::artifacts::Catalog;
-use crate::game::artifacts::cost::CostSlotId;
 use crate::game::combat::AttackRecipient;
 use crate::game::events::{self, DamageSource, DamageTarget, PaidDepartureKind, TriggerContext};
 use crate::game::scheduler::{StackEntry, StackKind, stack};
@@ -85,8 +84,8 @@ pub(super) fn source_facts(
                     "activation damage seal belongs to another source or payment",
                 ));
             }
-            if let Some(payment) = &paid.source_payment {
-                if payment.object != source || payment.slot != CostSlotId::SOURCE {
+            if let Some(payment) = paid.departure_for_source() {
+                if payment.object != source {
                     return Err(invalid_state(
                         "activation source sacrifice names a different object",
                     ));
@@ -97,7 +96,7 @@ pub(super) fn source_facts(
                     payment.departure_event,
                     paid.payer,
                     &paid.ability,
-                    CostSlotId::SOURCE,
+                    payment.slot,
                     PaidDepartureKind::Sacrifice,
                 )
                 .map_err(|error| effect_error(entry, error))?;
@@ -121,6 +120,15 @@ pub(super) fn prior_zone_target<'a>(
     entry: &StackEntry,
     slot: usize,
 ) -> Result<&'a events::DepartureReceipt, Error> {
+    prior_zone_target_in(state, entry, slot, Zone::Battlefield)
+}
+
+pub(super) fn prior_zone_target_in<'a>(
+    state: &'a State,
+    entry: &StackEntry,
+    slot: usize,
+    origin: Zone,
+) -> Result<&'a events::DepartureReceipt, Error> {
     let Some(Target::Object { object }) = entry.object.targets.get(slot) else {
         return Err(invalid_state(
             "prior zone result has no matching announced object",
@@ -129,7 +137,7 @@ pub(super) fn prior_zone_target<'a>(
     events::departure(state, *object)
         .filter(|receipt| {
             receipt.before.object == *object
-                && receipt.before.origin == Zone::Battlefield
+                && receipt.before.origin == origin
                 && receipt.cause == events::DepartureCause::Move
         })
         .ok_or_else(|| invalid_state("prior zone result has no matching committed departure"))
@@ -187,7 +195,14 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
         entry.object.source,
         entry.trigger_source_damage,
     ) {
-        (TriggerContext::Entry { permanent }, Some(source), Some(sealed)) => {
+        (
+            TriggerContext::Entry { permanent }
+            | TriggerContext::SubscribedZone {
+                subject: permanent, ..
+            },
+            Some(source),
+            Some(sealed),
+        ) => {
             *permanent == source
                 && sealed.object == Some(source)
                 && sealed.controller == entry.object.controller

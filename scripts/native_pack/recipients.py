@@ -141,7 +141,16 @@ def _regeneration(effect):
 
 
 def _lower_destroy(context, effect, targets):
-    _resolving_source(context, self_entry=True)
+    ability = context.current_ability
+    selected_source_sacrifice = (
+        context.schema_version >= 5 and ability is not None
+        and (ability.event, ability.active_zone) == ("activate", "battlefield")
+        and (ability.cost_schema or {}).get("sacrifice_source") is True
+        and "activation.source_zone_change.fixed" in ability.capability_dependencies
+        and effect.get("op") == "destroy" and _permanent_target(targets)
+    )
+    if not selected_source_sacrifice:
+        _resolving_source(context, self_entry=True)
     regeneration = _regeneration(effect)
     keys = set(effect) - {"regeneration_prohibited"}
     if effect["op"] == "destroy_all":

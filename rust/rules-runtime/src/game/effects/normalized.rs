@@ -1,8 +1,8 @@
 //! Drive the Catalog-normalized subset through the ordinary event owners.
 
 use super::{
-    EffectProgress, batch::canonical, cause, completed, effect_error, finish_damage,
-    finish_zone_change, invalid_state,
+    EffectProgress, batch::canonical, cause, completed, effect_error, finish_damage, invalid_state,
+    publish_draws_to,
 };
 use crate::game::artifacts::Catalog;
 use crate::game::artifacts::instruction_path::InstructionPath;
@@ -38,7 +38,7 @@ pub(super) fn execute(
     entry: &StackEntry,
     path: &InstructionPath,
 ) -> Result<Option<EffectProgress>, Error> {
-    use canonical::PreparedCanonicalEffect::{Damage, Destruction, Life};
+    use canonical::PreparedCanonicalEffect::{Damage, Destruction, Draw, Life};
 
     Ok(match prepare(state, catalog, entry, path)? {
         Some(Damage(proposals)) => {
@@ -54,15 +54,19 @@ pub(super) fn execute(
             if proposals.is_empty() {
                 Some(completed(false))
             } else {
-                let progress = events::prepare_zone_change(state, proposals)
+                let draft = events::prepare_destructions(state, catalog, proposals, Vec::new())
                     .map_err(|error| effect_error(entry, error))?;
-                Some(finish_zone_change(
-                    state,
-                    catalog,
-                    entry,
-                    Some(path),
-                    progress,
-                )?)
+                events::commit_destructions(state, catalog, draft)
+                    .map_err(|error| effect_error(entry, error))?;
+                Some(completed(true))
+            }
+        }
+        Some(Draw { seat, amount }) => {
+            if catalog.schema_version() >= 5 {
+                Some(super::draws::start(state, catalog, entry, seat, amount)?)
+            } else {
+                publish_draws_to(state, catalog, entry, seat, amount)?;
+                Some(completed(true))
             }
         }
         Some(Life(plan)) => {

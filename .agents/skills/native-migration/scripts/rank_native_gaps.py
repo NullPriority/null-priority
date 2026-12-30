@@ -175,7 +175,11 @@ def _compare_nodes(current, previous, changes):
             })
 
 
-def analyze(capture_dir, db, projections, limit):
+def analyze(capture_dir, db, projections, limit, *, baseline=None):
+    demand = None
+    if baseline is not None:
+        from capability_demand import CapabilityDemand
+        demand = CapabilityDemand(baseline)
     inputs = [capture_dir / "index.json"] + [path / "index.json" for path in projections]
     inputs.extend(path / "summary.json" for path in projections)
     indices = [capture.file_sha256(path) for path in inputs]
@@ -186,6 +190,8 @@ def analyze(capture_dir, db, projections, limit):
     changes = {"regressed": [], "newly_lowered": []}
     counts = defaultdict(Counter)
     for cards, blocks in checked_groups(capture_dir, db, projections):
+        if demand is not None:
+            demand.record(cards, blocks[0])
         if len(blocks) == 2:
             _compare_nodes(blocks[0], blocks[1], changes)
         universe = {card["oracle_id"] for card in cards}
@@ -211,6 +217,8 @@ def analyze(capture_dir, db, projections, limit):
         "projection_keys": [i["projection_key"] for i, _ in headers],
         "lowered_oracle_ids": sorted(lowered[0]), "scopes": {},
     }
+    if demand is not None:
+        result["capability_demand"] = demand.summary()
     if len(lowered) == 2:
         result["newly_lowered"] = sorted(lowered[0] - lowered[1])
         result["regressed"] = sorted(lowered[1] - lowered[0])
@@ -238,11 +246,12 @@ def main():
         parser.add_argument("--" + flag, required=True, type=Path)
     parser.add_argument("--previous", type=Path, help="Earlier projection directory for the same capture")
     parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--baseline", type=Path, help="Also count shared dependencies using frozen baseline.json")
     args = parser.parse_args()
     if args.limit < 1 or args.output.exists():
         parser.error("Use a positive limit and a fresh output file")
     projections = [args.projection] + ([args.previous] if args.previous else [])
-    report = analyze(args.capture, args.db, projections, args.limit)
+    report = analyze(args.capture, args.db, projections, args.limit, baseline=args.baseline)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     capture.write_index(args.output, report)
     for scope, row in report["scopes"].items():

@@ -11,6 +11,7 @@ pub enum TargetRequirement {
     AnyTarget,
     Creature,
     Player,
+    MentorAttackingCreature,
     Object {
         predicate: ObjectPredicate,
     },
@@ -21,6 +22,8 @@ pub enum TargetRequirement {
     },
     StackSpell {
         exclude_self: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
     },
 }
 

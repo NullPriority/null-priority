@@ -1772,3 +1772,734 @@ fn real_modal_return_to_nature_keeps_branch_targets_and_receipt_exact() {
         Zone::Battlefield
     );
 }
+
+#[test]
+#[ignore = "requires the reviewed M2.3 shared native playthrough pack"]
+fn real_fixed_flashback_exiles_only_the_actual_countered_graveyard_cast() {
+    use _quorune_rules_native::game::artifacts::cast_permissions::CastMethod;
+    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed M2.3 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let fixture_card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    for (origin, chosen_method, expected_generic, terminal) in [
+        (Zone::Graveyard, CastMethod::Flashback, 4, Zone::Exile),
+        (Zone::Hand, CastMethod::Printed, 0, Zone::Graveyard),
+    ] {
+        let mut cards = vec![
+            fixture_card("Firebolt", A, origin),
+            fixture_card("Counterspell", B, Zone::Hand),
+        ];
+        cards.extend((0..5).map(|_| fixture_card("Mountain", A, Zone::Battlefield)));
+        cards.extend((0..2).map(|_| fixture_card("Island", B, Zone::Battlefield)));
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: format!("m2-3-firebolt-from-{origin:?}"),
+                seed: 34,
+                first_player: A,
+                config: GameConfig::default(),
+                players: [A, B]
+                    .into_iter()
+                    .map(|seat| FixturePlayer {
+                        label: format!("Pilot {}", seat.0),
+                        life: 40,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap();
+
+        let original = source(&game, &definition("Firebolt"));
+        let counterspell = source(&game, &definition("Counterspell"));
+        let cast =
+            |action: &Action| matches!(action, Action::Cast { source, .. } if *source == original);
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| cast(&offer.action))
+            .unwrap();
+        let target = choose(
+            "target_0",
+            ChoiceValue::Target {
+                target: Target::Player { seat: B },
+            },
+        );
+        let quote = game
+            .quote_payment(
+                Viewer::Seat(A),
+                &PaymentQuoteRequest {
+                    expected_revision: decision.revision,
+                    decision_id: decision.id,
+                    offer_id: offer.id,
+                    prefix: Selection {
+                        choices: vec![target.clone()],
+                    },
+                },
+            )
+            .unwrap();
+        assert!(quote.can_finish);
+        let price = quote.price.unwrap();
+        assert_eq!(price.generic, expected_generic);
+        assert_eq!(price.colored, [0, 0, 0, 1, 0, 0]);
+        let mut journal = Vec::new();
+        let announce = command(&game, A, cast, vec![target]);
+        let emitted = apply(&mut game, &mut journal, announce);
+        assert!(
+            emitted
+                .iter()
+                .any(|event| matches!(event, EventKind::SpellCast {
+                    seat: A, origin: from, .. } if *from == origin
+                ))
+        );
+        let held = game.snapshot();
+        let entry = &stack(held.state())[0];
+        assert_eq!(
+            entry.paid_cost.as_ref().unwrap().declaration.cast_method,
+            chosen_method
+        );
+        let firebolt = entry.id;
+        let mut recovered = Game::restore(catalog.clone(), held).unwrap();
+
+        pass(&mut game, &mut journal, A);
+        let counter = command(
+            &game,
+            B,
+            |action| matches!(action, Action::Cast { source, .. } if *source == counterspell),
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Stack { stack: firebolt },
+                },
+            )],
+        );
+        apply(&mut game, &mut journal, counter);
+        pass(&mut game, &mut journal, B);
+        pass(&mut game, &mut journal, A);
+        assert_eq!(
+            game.snapshot().state().card(original.id).unwrap().zone,
+            terminal
+        );
+        assert_eq!(game.snapshot().state().player(B).unwrap().life, 40);
+        for command in &journal[1..] {
+            recovered.submit(command).unwrap();
+        }
+        assert_eq!(
+            serde_json::to_vec(&game.snapshot()).unwrap(),
+            serde_json::to_vec(&recovered.snapshot()).unwrap()
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the reviewed M2.3 shared native playthrough pack"]
+fn real_printed_flash_issues_off_turn_under_a_live_spell() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed M2.3 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-3-printed-flash".into(),
+            seed: 34,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                card("Lightning Bolt", A, Zone::Hand),
+                card("Mountain", A, Zone::Battlefield),
+                card("Spectral Sailor", B, Zone::Hand),
+                card("Grizzly Bears", B, Zone::Hand),
+                card("Forest", B, Zone::Battlefield),
+                card("Island", B, Zone::Battlefield),
+            ],
+        },
+    )
+    .unwrap();
+
+    let bolt_source = source(&game, &definition("Lightning Bolt"));
+    let sailor = source(&game, &definition("Spectral Sailor"));
+    let grizzly = source(&game, &definition("Grizzly Bears"));
+    let bolt = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Cast { source, .. } if *source == bolt_source),
+        vec![choose(
+            "target_0",
+            ChoiceValue::Target {
+                target: Target::Player { seat: B },
+            },
+        )],
+    );
+    let mut journal = Vec::new();
+    apply(&mut game, &mut journal, bolt);
+    pass(&mut game, &mut journal, A);
+    let decision = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+    assert!(
+        !decision
+            .offers
+            .iter()
+            .any(|offer| matches!(offer.action, Action::Cast { source, .. } if source == grizzly))
+    );
+    let cast = command(
+        &game,
+        B,
+        |action| matches!(action, Action::Cast { source, .. } if *source == sailor),
+        vec![],
+    );
+    apply(&mut game, &mut journal, cast);
+    assert_eq!(stack(game.snapshot().state()).len(), 2);
+    pass(&mut game, &mut journal, B);
+    pass(&mut game, &mut journal, A);
+    assert_eq!(
+        game.snapshot().state().card(sailor.id).unwrap().zone,
+        Zone::Battlefield
+    );
+    assert_eq!(stack(game.snapshot().state()).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the reviewed shared V5 native playthrough pack"]
+fn real_siege_gang_can_sacrifice_its_exact_own_source_for_activated_damage() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed V5 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let fixture_card = |name, owner| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone: Zone::Battlefield,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-3-real-siege-gang-self-payment".into(),
+            seed: 123,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                fixture_card("Siege-Gang Commander", A),
+                fixture_card("Goblin Shortcutter", B),
+                fixture_card("Mountain", A),
+                fixture_card("Mountain", A),
+            ],
+        },
+    )
+    .unwrap();
+
+    let siege_gang = source(&game, &definition("Siege-Gang Commander"));
+    let opposing_goblin = source(&game, &definition("Goblin Shortcutter"));
+    let activation = |action: &Action| matches!(action, Action::Activate { source, .. } if *source == siege_gang);
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = decision
+        .offers
+        .iter()
+        .find(|offer| activation(&offer.action))
+        .unwrap();
+    let object_slot = offer
+        .choices
+        .iter()
+        .find(|slot| slot.id == "cost_0")
+        .unwrap();
+    assert_eq!(
+        object_slot.options,
+        [ChoiceValue::CostObject { object: siege_gang }]
+    );
+    let build = |paid_object| {
+        vec![
+            choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                },
+            ),
+            choose(
+                "cost_0",
+                ChoiceValue::CostObject {
+                    object: paid_object,
+                },
+            ),
+        ]
+    };
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    let foreign_cost = command(&game, A, activation, build(opposing_goblin));
+    assert_eq!(
+        game.submit(&foreign_cost).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    let mut journal = Vec::new();
+    let legal = command(&game, A, activation, build(siege_gang));
+    apply(&mut game, &mut journal, legal);
+    let held = game.snapshot();
+    assert_eq!(
+        held.state().card(siege_gang.id).unwrap().zone,
+        Zone::Graveyard
+    );
+    let paid = stack(held.state())[0].paid_cost.as_ref().unwrap();
+    assert!(paid.source_payment.is_none());
+    assert_eq!(paid.departure_for_source().unwrap().object, siege_gang);
+    assert_eq!(
+        paid.source_damage.as_ref().unwrap().object,
+        Some(siege_gang)
+    );
+
+    let mut resumed = Game::restore(catalog, held).unwrap();
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    assert_eq!(game.snapshot().state().player(B).unwrap().life, 38);
+    for command in &journal[1..] {
+        resumed.submit(command).unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&game.snapshot()).unwrap(),
+        serde_json::to_vec(&resumed.snapshot()).unwrap()
+    );
+}
+
+#[test]
+#[ignore = "requires the actual Powder Crew V5 pack in the shared gate"]
+fn real_bushwhacker_uses_only_its_exact_paid_permanent_cast_for_kicked_entry() {
+    use _quorune_rules_native::game::artifacts::Keyword;
+    use _quorune_rules_native::game::layers::effective_creature;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed shared V5 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let fixture_card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    for (origin, kicked) in [
+        (Zone::Hand, true),
+        (Zone::Hand, false),
+        (Zone::Graveyard, false),
+    ] {
+        let mut cards = vec![
+            fixture_card("Goblin Bushwhacker", A, origin),
+            fixture_card("Grizzly Bears", A, Zone::Battlefield),
+            fixture_card("Llanowar Elves", B, Zone::Battlefield),
+            fixture_card("Mountain", A, Zone::Battlefield),
+            fixture_card("Mountain", A, Zone::Battlefield),
+        ];
+        if origin == Zone::Graveyard {
+            cards.push(fixture_card("Unearth", A, Zone::Hand));
+            cards.push(fixture_card("Swamp", A, Zone::Battlefield));
+        }
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: format!("m2-3-native-bushwhacker-{origin:?}-{kicked}"),
+                seed: 123,
+                first_player: A,
+                config: GameConfig::default(),
+                players: [A, B]
+                    .into_iter()
+                    .map(|seat| FixturePlayer {
+                        label: format!("Pilot {}", seat.0),
+                        life: 40,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap();
+        let original = source(&game, &definition("Goblin Bushwhacker"));
+        let friend = source(&game, &definition("Grizzly Bears"));
+        let opponent = source(&game, &definition("Llanowar Elves"));
+        let spell = if origin == Zone::Graveyard {
+            source(&game, &definition("Unearth"))
+        } else {
+            original
+        };
+        let selection = if origin == Zone::Graveyard {
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Object { object: original },
+                },
+            )]
+        } else if kicked {
+            vec![choose("kicker", ChoiceValue::Option { id: "pay".into() })]
+        } else {
+            vec![]
+        };
+        let cast = command(
+            &game,
+            A,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+            selection,
+        );
+        let mut journal = Vec::new();
+        let event_list = apply(&mut game, &mut journal, cast);
+        assert!(
+            event_list
+                .iter()
+                .any(|event| matches!(event, EventKind::SpellCast {
+            kicker_paid, .. } if *kicker_paid == kicked))
+        );
+        let announced = game.snapshot();
+        let mut restored = Game::restore(catalog.clone(), announced).unwrap();
+        pass(&mut game, &mut journal, A);
+        pass(&mut game, &mut journal, B);
+        let entry = game.snapshot();
+        let bushwhacker = entry.state().card(original.id).unwrap();
+        assert_eq!(bushwhacker.zone, Zone::Battlefield);
+        assert_eq!(stack(entry.state()).len(), usize::from(kicked));
+        let bushwhacker = bushwhacker.reference();
+        if kicked {
+            pass(&mut game, &mut journal, A);
+            pass(&mut game, &mut journal, B);
+        }
+        let finish = game.snapshot();
+        let check = |object, expected_power, haste| {
+            let creature = effective_creature(finish.state(), &catalog, object)
+                .unwrap()
+                .unwrap();
+            assert_eq!(creature.power, expected_power);
+            assert_eq!(creature.has_keyword(Keyword::Haste), haste);
+        };
+        check(friend, if kicked { 3 } else { 2 }, kicked);
+        check(bushwhacker, if kicked { 2 } else { 1 }, kicked);
+        check(opponent, 1, false);
+        for command in &journal[1..] {
+            restored.submit(command).unwrap();
+        }
+        assert_eq!(
+            serde_json::to_vec(&finish).unwrap(),
+            serde_json::to_vec(&restored.snapshot()).unwrap(),
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the reviewed shared V5 native playthrough pack"]
+fn real_wrenn_exile_permission_can_play_a_land_and_restore_a_paid_stack_spell() {
+    use _quorune_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed V5 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, zone| FixtureCard {
+        definition: definition(name),
+        owner: A,
+        controller: A,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-3-real-wrenn-permits-two-actual-arrivals".into(),
+            seed: 89,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                card("Wrenn's Resolve", Zone::Hand),
+                card("Mountain", Zone::Battlefield),
+                card("Mountain", Zone::Battlefield),
+                card("Mountain", Zone::Battlefield),
+                card("Forest", Zone::Library),
+                card("Grizzly Bears", Zone::Library),
+            ],
+        },
+    )
+    .unwrap();
+
+    let impulse = source(&game, &definition("Wrenn's Resolve"));
+    let forest = source(&game, &definition("Forest"));
+    let bears = source(&game, &definition("Grizzly Bears"));
+    let start = command(
+        &game,
+        A,
+        |action| matches!(action,Action::Cast{source,..} if *source==impulse),
+        vec![],
+    );
+    let mut journal = Vec::new();
+    apply(&mut game, &mut journal, start);
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+
+    let public = game.snapshot();
+    let exiled_forest = public.state().card(forest.id).unwrap();
+    let exiled_bears = public.state().card(bears.id).unwrap();
+    assert_eq!(
+        (exiled_forest.zone, exiled_bears.zone),
+        (Zone::Exile, Zone::Exile)
+    );
+    let exiled_forest = exiled_forest.reference();
+    let exiled_bears = exiled_bears.reference();
+    let land_start = command(
+        &game,
+        A,
+        |action| matches!(action,Action::PlayLand{source} if *source==exiled_forest),
+        vec![],
+    );
+    apply(&mut game, &mut journal, land_start);
+    let after_land = game.snapshot();
+    assert_eq!(
+        after_land.state().card(forest.id).unwrap().zone,
+        Zone::Battlefield
+    );
+    assert_eq!(
+        after_land.state().player(A).unwrap().land_plays_remaining,
+        0
+    );
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = decision
+        .offers
+        .iter()
+        .find(|offer| offered_cast_route(offer) == Some(OfferedCastRoute::GrantedPrinted))
+        .unwrap();
+    assert!(matches!(&offer.action, Action::Cast{source,..} if *source==exiled_bears));
+    let action = offer.action.clone();
+    let cast = command(&game, A, |current| *current == action, vec![]);
+    let event_list = apply(&mut game, &mut journal, cast);
+    assert!(event_list.iter().any(|event| matches!(
+        event,
+        EventKind::SpellCast {
+            origin: Zone::Exile,
+            ..
+        }
+    )));
+    let held = game.snapshot();
+    let entry = &stack(held.state())[0];
+    assert!(
+        entry
+            .paid_cost
+            .as_ref()
+            .unwrap()
+            .declaration
+            .play_permission
+            .is_some()
+    );
+    let mut restored = Game::restore(catalog, held).unwrap();
+    let continued = journal.len();
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    for command in &journal[continued..] {
+        restored.submit(command).unwrap();
+    }
+    let finish = game.snapshot();
+    assert_eq!(
+        finish.state().card(bears.id).unwrap().zone,
+        Zone::Battlefield
+    );
+    assert_eq!(
+        serde_json::to_vec(&finish).unwrap(),
+        serde_json::to_vec(&restored.snapshot()).unwrap()
+    );
+}
+
+#[test]
+#[ignore = "requires the reviewed shared V5 native playthrough pack"]
+fn real_mizzium_mortars_overload_has_actual_alternate_price_and_no_target_slots() {
+    use _quorune_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
+    use _quorune_rules_native::game::artifacts::cast_permissions::CastMethod;
+    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed V5 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut cards = vec![
+        card("Mizzium Mortars", A, Zone::Hand),
+        card("Rumbling Baloth", A, Zone::Battlefield),
+        card("Grizzly Bears", B, Zone::Battlefield),
+        card("Llanowar Elves", B, Zone::Battlefield),
+    ];
+    cards.extend((0..6).map(|_| card("Mountain", A, Zone::Battlefield)));
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-3-real-mortars-overloads-both-opposing-creatures".into(),
+            seed: 89,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards,
+        },
+    )
+    .unwrap();
+    let own = source(&game, &definition("Rumbling Baloth"));
+    let first = source(&game, &definition("Grizzly Bears"));
+    let second = source(&game, &definition("Llanowar Elves"));
+    let physical = source(&game, &definition("Mizzium Mortars"));
+
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let normal = decision
+        .offers
+        .iter()
+        .find(|offer| offered_cast_route(offer) == Some(OfferedCastRoute::Printed))
+        .unwrap();
+    let alternate = decision
+        .offers
+        .iter()
+        .find(|offer| offered_cast_route(offer) == Some(OfferedCastRoute::Overload))
+        .unwrap();
+    assert!(normal.choices.iter().any(|slot| slot.id == "target_0"));
+    assert!(
+        !alternate
+            .choices
+            .iter()
+            .any(|slot| slot.id.starts_with("target_"))
+    );
+    let quote = game
+        .quote_payment(
+            Viewer::Seat(A),
+            &PaymentQuoteRequest {
+                expected_revision: decision.revision,
+                decision_id: decision.id,
+                offer_id: alternate.id,
+                prefix: Selection::default(),
+            },
+        )
+        .unwrap();
+    let price = quote.price.unwrap();
+    assert_eq!((price.generic, price.colored), (3, [0, 0, 0, 3, 0, 0]));
+    let action = alternate.action.clone();
+    let with_wrong_target = command(
+        &game,
+        A,
+        |current| *current == action,
+        vec![choose(
+            "target_0",
+            ChoiceValue::Target {
+                target: Target::Object { object: first },
+            },
+        )],
+    );
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        game.submit(&with_wrong_target).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    let legal = command(&game, A, |current| *current == action, vec![]);
+    let mut journal = Vec::new();
+    apply(&mut game, &mut journal, legal);
+    let held = game.snapshot();
+    let paid = stack(held.state())[0].paid_cost.as_ref().unwrap();
+    assert_eq!(paid.announced_source, physical);
+    assert_eq!(paid.declaration.cast_method, CastMethod::Overload);
+    let mut restored = Game::restore(catalog, held).unwrap();
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    let finish = game.snapshot();
+    for defeated in [first, second] {
+        assert_eq!(
+            finish.state().card(defeated.id).unwrap().zone,
+            Zone::Graveyard
+        );
+    }
+    assert_eq!(finish.state().card(own.id).unwrap().zone, Zone::Battlefield);
+    for command in &journal[1..] {
+        restored.submit(command).unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&finish).unwrap(),
+        serde_json::to_vec(&restored.snapshot()).unwrap()
+    );
+}

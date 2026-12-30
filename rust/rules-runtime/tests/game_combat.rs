@@ -276,6 +276,24 @@ fn fight_gathers_both_participants_before_damage_and_combines_a_self_fight() {
 }
 
 #[test]
+fn saved_combat_rejects_an_unattested_current_defender() {
+    let catalog = catalog();
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40, 40],
+        vec![battlefield(BODY, A, A, false)],
+    );
+    let attacker = object(&game, A, BODY);
+    attack(&mut game, &[(attacker, B)]);
+    let snapshot = game.snapshot();
+    assert!(Game::restore(Arc::clone(&catalog), snapshot.clone()).is_ok());
+    let mut encoded = serde_json::to_value(snapshot).unwrap();
+    encoded["state"]["combat"]["attacks"][0]["assignment"]["defender"] = json!(C);
+    let invalid: Snapshot = serde_json::from_value(encoded).unwrap();
+    assert!(Game::restore(catalog, invalid).is_err());
+}
+
+#[test]
 fn ordinary_combat_damage_is_simultaneous_and_grants_priority_after_both_deaths() {
     let catalog = catalog();
     let mut game = fixture(
@@ -1366,4 +1384,1148 @@ fn steel_leaf_uses_current_blocker_power_and_preserves_other_legal_choices() {
         )));
         assert_eq!(game.snapshot().state().player(B).unwrap().life, 40);
     }
+}
+
+fn target_choice(slot: &str, object: ObjectRef) -> ChoiceInput {
+    ChoiceInput {
+        slot: slot.into(),
+        values: vec![ChoiceValue::Target {
+            target: Target::Object { object },
+        }],
+    }
+}
+
+fn resolve_combat_test_stack(game: &mut Game) {
+    for _ in 0..12 {
+        if _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
+            return;
+        }
+        let pass = command(game, &Action::Pass);
+        game.submit(&pass).unwrap();
+    }
+    panic!("the normal priority round did not resolve the test stack");
+}
+
+fn combat_cohort_catalog() -> Arc<Catalog> {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5")
+        .expect("set the audited combat and regeneration cohort pack");
+    Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap())
+}
+
+#[test]
+#[ignore = "requires the reviewed M2.3 Legion Warboss source"]
+fn warboss_beginning_creates_a_required_attacker_and_mentor_targets_lesser_active_power() {
+    use _quorune_rules_native::game::artifacts::Keyword;
+    use _quorune_rules_native::game::layers::current_characteristics;
+    use _quorune_rules_native::game::state::ObjectKind;
+
+    let catalog = combat_cohort_catalog();
+    let warboss = named_definition(&catalog, "Legion Warboss");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(&warboss, A, A, false),
+            battlefield(&bear, A, A, false),
+        ],
+    );
+    let mentor = object(&game, A, &warboss);
+    let equal = object(&game, A, &bear);
+    advance_to_offer(&mut game, &Action::DeclareAttackers);
+    let checkpoint = game.snapshot();
+    let token = checkpoint
+        .state()
+        .battlefield()
+        .find(|card| card.kind == ObjectKind::Token && card.controller == A)
+        .expect("real beginning-of-combat trigger created one token")
+        .reference();
+    assert!(!checkpoint.state().object(token).unwrap().tapped);
+    assert!(
+        current_characteristics(checkpoint.state(), &catalog, token)
+            .unwrap()
+            .unwrap()
+            .has_keyword(Keyword::Haste)
+    );
+
+    let declaration = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let attack_offer = declaration
+        .offers
+        .iter()
+        .find(|row| row.action == Action::DeclareAttackers)
+        .unwrap();
+    assert_eq!(
+        attack_offer
+            .choices
+            .iter()
+            .find(|slot| slot.id == declaration_slot_id(token))
+            .unwrap()
+            .min,
+        1
+    );
+    let mut omitted = command(&game, &Action::DeclareAttackers);
+    select_target(&mut omitted, mentor, Target::Player { seat: B });
+    assert!(game.submit(&omitted).is_err());
+    assert_eq!(game.snapshot(), checkpoint);
+
+    let mut missing_grant: Value = serde_json::to_value(checkpoint.clone()).unwrap();
+    missing_grant["state"]["combat"]["required_attackers"] = json!([]);
+    let missing_grant: Snapshot = serde_json::from_value(missing_grant).unwrap();
+    assert!(Game::restore(catalog.clone(), missing_grant).is_err());
+    let mut game = Game::restore(catalog.clone(), checkpoint).unwrap();
+    attack(&mut game, &[(mentor, B), (token, B), (equal, B)]);
+    let state = game.snapshot();
+    for reference in [mentor, token, equal] {
+        assert!(state.state().object(reference).unwrap().tapped);
+    }
+    assert_eq!(game.decision_owner(), Some(A));
+    let trigger_target = |game: &Game, recipient| {
+        command_matching(
+            game,
+            |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+            vec![target_choice("target_0", recipient)],
+        )
+    };
+    let invalid = trigger_target(&game, equal);
+    let before_target = game.snapshot();
+    assert!(game.submit(&invalid).is_err());
+    assert_eq!(game.snapshot(), before_target);
+    let valid = trigger_target(&game, token);
+    let mut wrong_pilot = valid.clone();
+    wrong_pilot.pilot = B;
+    assert!(game.submit(&wrong_pilot).is_err());
+    assert_eq!(game.snapshot(), before_target);
+    game.submit(&valid).unwrap();
+    let held = game.snapshot();
+    let mut reopened = Game::restore(catalog, held).unwrap();
+    resolve_combat_test_stack(&mut game);
+    resolve_combat_test_stack(&mut reopened);
+    assert_eq!(game.snapshot(), reopened.snapshot());
+    assert_eq!(
+        game.snapshot()
+            .state()
+            .object(token)
+            .unwrap()
+            .counters
+            .get("+1/+1"),
+        Some(&1)
+    );
+    advance_to_damage(&mut game);
+    let snapshot = game.snapshot();
+    let mut expected = vec![mentor, token, equal];
+    expected.sort_unstable();
+    let receipts: Vec<_> = journal(snapshot.state())
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::Combat(CombatEvent::AttackersUnblocked {
+                declaration,
+                attackers,
+            }) if event.cause == Some(*declaration) => Some(attackers.as_slice()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(receipts, [expected.as_slice()]);
+    let positive: Vec<_> = journal(snapshot.state()).iter()
+        .filter(|event| matches!(event.kind, EventKind::Damage { combat: true, dealt, .. } if dealt > 0))
+        .map(|event| event.id)
+        .collect();
+    assert_eq!(positive.len(), 3);
+    let motion: Vec<_> = journal(snapshot.state())
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::Combat(CombatEvent::DamageCommitted {
+                turn,
+                step,
+                first_strike,
+                damage,
+            }) => Some((*turn, *step, *first_strike, damage.as_slice())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(motion, [(1, 1, false, positive.as_slice())]);
+}
+
+#[test]
+#[ignore = "requires the reviewed M2.3 Goblin Chirurgeon and destroy sources"]
+fn paid_goblin_regeneration_only_replaces_permitted_destruction() {
+    use _quorune_rules_native::game::events::DestructionCause;
+    use _quorune_rules_native::game::scheduler::stack;
+
+    let catalog = combat_cohort_catalog();
+    let chirurgeon = named_definition(&catalog, "Goblin Chirurgeon");
+    let fodder = named_definition(&catalog, "Goblin Balloon Brigade");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    for (result, spell_name, land_name, lands) in [
+        ("allowed", Some("Day of Judgment"), "Plains", 4),
+        ("denied", Some("Wrath of God"), "Plains", 4),
+        ("toughness", None, "Plains", 0),
+        ("combat", None, "Plains", 0),
+    ] {
+        let land = named_definition(&catalog, land_name);
+        let spell = spell_name.map(|name| named_definition(&catalog, name));
+        let mut cards = vec![
+            battlefield(&chirurgeon, A, A, false),
+            battlefield(&fodder, A, A, false),
+            battlefield(&bear, A, A, false),
+            battlefield(&bear, B, B, false),
+        ];
+        cards.extend((0..lands).map(|_| battlefield(&land, A, A, false)));
+        if let Some(definition) = &spell {
+            cards.push(FixtureCard {
+                definition: definition.clone(),
+                owner: A,
+                controller: A,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: false,
+            });
+        }
+        let mut game = fixture(Arc::clone(&catalog), &[40, 40], cards);
+        let ability = object(&game, A, &chirurgeon);
+        let paid = object(&game, A, &fodder);
+        let saved = object(&game, A, &bear);
+        let opponent = object(&game, B, &bear);
+        let activation = |game: &Game, cost| {
+            command_matching(
+                game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == ability),
+                vec![
+                    ChoiceInput {
+                        slot: "cost_0".into(),
+                        values: vec![ChoiceValue::CostObject { object: cost }],
+                    },
+                    target_choice("target_0", saved),
+                ],
+            )
+        };
+        let invalid = activation(&game, opponent);
+        let before = game.snapshot();
+        assert!(game.submit(&invalid).is_err());
+        assert_eq!(game.snapshot(), before);
+        let command = activation(&game, paid);
+        game.submit(&command).unwrap();
+        let held = game.snapshot();
+        assert_eq!(held.state().card(paid.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(
+            stack(held.state())
+                .last()
+                .unwrap()
+                .paid_cost
+                .as_ref()
+                .unwrap()
+                .objects[0]
+                .object,
+            paid
+        );
+        let mut game = Game::restore(catalog.clone(), held).unwrap();
+        resolve_combat_test_stack(&mut game);
+
+        if result == "toughness" {
+            // Verify the real paid shield through the shared SBA independently
+            // of the current artifact roster's printed toughness effects.
+            use _quorune_rules_native::game::layers::{Modifier, add_until_end_of_turn};
+            use _quorune_rules_native::game::sba::{self, SbaProgress};
+            let mut state = game.snapshot().state().clone();
+            add_until_end_of_turn(
+                &mut state,
+                &catalog,
+                saved,
+                Modifier {
+                    power: 0,
+                    toughness: -2,
+                    keywords: vec![],
+                },
+            )
+            .unwrap();
+            let apnap = _quorune_rules_native::game::scheduler::apnap_order(&state);
+            let SbaProgress::Ready(draft) = sba::prepare(&catalog, &state, &apnap).unwrap() else {
+                panic!("zero toughness must have a direct state-based result");
+            };
+            assert!(sba::commit(&catalog, &mut state, draft).unwrap().performed);
+            assert_eq!(state.card(saved.id).unwrap().zone, Zone::Graveyard);
+            assert!(!journal(&state).iter().any(|event| matches!(
+                event.kind, EventKind::RegenerationApplied { subject, .. } if subject == saved
+            )));
+            continue;
+        }
+        if let Some(definition) = &spell {
+            let actual_lands: Vec<_> = game
+                .snapshot()
+                .state()
+                .battlefield()
+                .filter(|card| card.definition == land && card.controller == A)
+                .map(|card| card.reference())
+                .collect();
+            for land in actual_lands {
+                let mana = command_matching(
+                    &game,
+                    |action| matches!(action, Action::Activate { source, .. } if *source == land),
+                    vec![],
+                );
+                game.submit(&mana).unwrap();
+            }
+            let source = object(&game, A, definition);
+            let cast = command_matching(
+                &game,
+                |action| matches!(action, Action::Cast { source: current, .. } if *current == source),
+                vec![],
+            );
+            game.submit(&cast).unwrap();
+            resolve_combat_test_stack(&mut game);
+        } else {
+            attack(&mut game, &[(saved, B)]);
+            block(&mut game, &[(opponent, saved)]);
+            advance_to_damage(&mut game);
+        }
+        let snapshot = game.snapshot();
+        let state = snapshot.state();
+        let results: Vec<_> = journal(state)
+            .iter()
+            .filter_map(|event| match event.kind {
+                EventKind::RegenerationApplied {
+                    subject,
+                    cause,
+                    removed_from_combat,
+                    ..
+                } if subject == saved => Some((cause, removed_from_combat)),
+                _ => None,
+            })
+            .collect();
+        if matches!(result, "allowed" | "combat") {
+            let same = state.object(saved).unwrap();
+            assert_eq!(same.zone, Zone::Battlefield);
+            assert!(same.tapped);
+            assert_eq!(same.marked_damage, 0);
+            assert!(!same.deathtouch_damage);
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].1, result == "combat");
+            if result == "combat" {
+                assert_eq!(results[0].0, DestructionCause::LethalDamage);
+                assert!(!state.combat().attacks().any(|row| row.attacker == saved));
+            }
+        } else {
+            assert!(results.is_empty());
+            assert_eq!(state.card(saved.id).unwrap().zone, Zone::Graveyard);
+            assert!(state.object(saved).is_err());
+        }
+        assert_eq!(state.card(opponent.id).unwrap().zone, Zone::Graveyard);
+    }
+}
+
+#[test]
+#[ignore = "requires the reviewed M2.3 Goblin Chirurgeon source"]
+fn regeneration_of_an_opponents_creature_expires_at_the_actual_activating_turn_cleanup() {
+    let catalog = combat_cohort_catalog();
+    let chirurgeon = named_definition(&catalog, "Goblin Chirurgeon");
+    let fodder = named_definition(&catalog, "Goblin Balloon Brigade");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let plains = named_definition(&catalog, "Plains");
+    let day = named_definition(&catalog, "Day of Judgment");
+    let fixture_card = |definition: &str, owner, zone| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut cards = vec![
+        battlefield(&chirurgeon, A, A, false),
+        battlefield(&fodder, A, A, false),
+        battlefield(&bear, B, B, false),
+        fixture_card(&plains, A, Zone::Library),
+        fixture_card(&plains, B, Zone::Library),
+        fixture_card(&day, A, Zone::Hand),
+    ];
+    cards.extend((0..4).map(|_| battlefield(&plains, A, A, false)));
+    let mut game = fixture(catalog, &[40, 40], cards);
+    let source = object(&game, A, &chirurgeon);
+    let payment = object(&game, A, &fodder);
+    let target = object(&game, B, &bear);
+
+    let advance = |game: &mut Game, wanted_turn, wanted_actor| {
+        for _ in 0..48 {
+            let snapshot = game.snapshot();
+            let current = turn(snapshot.state());
+            if current.active == wanted_turn
+                && current.step == Step::PrecombatMain
+                && game.decision_owner() == Some(wanted_actor)
+            {
+                return;
+            }
+            let observer = game.decision_owner().unwrap();
+            let offers = game
+                .observe(Viewer::Seat(observer))
+                .unwrap()
+                .decision
+                .unwrap()
+                .offers;
+            let action = if offers
+                .iter()
+                .any(|offer| offer.action == Action::DeclareAttackers)
+            {
+                Action::DeclareAttackers
+            } else {
+                Action::Pass
+            };
+            let decision = command(game, &action);
+            game.submit(&decision).unwrap();
+        }
+        panic!("did not reach the live main-phase priority scope");
+    };
+    advance(&mut game, B, A);
+    let shield_turn = turn(game.snapshot().state()).number;
+    let activate = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source: current, .. } if *current == source),
+        vec![
+            ChoiceInput {
+                slot: "cost_0".into(),
+                values: vec![ChoiceValue::CostObject { object: payment }],
+            },
+            target_choice("target_0", target),
+        ],
+    );
+    game.submit(&activate).unwrap();
+    resolve_combat_test_stack(&mut game);
+    assert!(
+        journal(game.snapshot().state())
+            .iter()
+            .any(|event| matches!(
+                event.kind, EventKind::RegenerationShieldCreated { subject, expires_in_turn, .. }
+                    if subject == target && expires_in_turn == shield_turn
+            ))
+    );
+
+    advance(&mut game, A, A);
+    assert!(turn(game.snapshot().state()).number > shield_turn);
+    let resources: Vec<_> = game
+        .snapshot()
+        .state()
+        .battlefield()
+        .filter(|card| card.definition == plains && card.controller == A)
+        .map(|card| card.reference())
+        .collect();
+    for land in resources {
+        let mana = command_matching(
+            &game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            vec![],
+        );
+        game.submit(&mana).unwrap();
+    }
+    let day = object(&game, A, &day);
+    let cast = command_matching(
+        &game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == day),
+        vec![],
+    );
+    game.submit(&cast).unwrap();
+    resolve_combat_test_stack(&mut game);
+    let snapshot = game.snapshot();
+    assert_eq!(
+        snapshot.state().card(target.id).unwrap().zone,
+        Zone::Graveyard
+    );
+    assert!(!journal(snapshot.state()).iter().any(|event| matches!(
+        event.kind, EventKind::RegenerationApplied { subject, .. } if subject == target
+    )));
+}
+
+#[test]
+#[ignore = "requires the reviewed V5 Goblin Shortcutter source"]
+fn shortcutter_denies_only_the_chosen_blocker_through_the_normal_combat_grant() {
+    let catalog = combat_cohort_catalog();
+    let shortcutter = named_definition(&catalog, "Goblin Shortcutter");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let nighthawk = named_definition(&catalog, "Vampire Nighthawk");
+    let mountain = named_definition(&catalog, "Mountain");
+    let mut game = fixture(
+        catalog,
+        &[40, 40],
+        vec![
+            battlefield(&bear, A, A, false),
+            battlefield(&bear, B, B, false),
+            battlefield(&nighthawk, B, B, false),
+            battlefield(&mountain, A, A, false),
+            battlefield(&mountain, A, A, false),
+            FixtureCard {
+                definition: shortcutter.clone(),
+                owner: A,
+                controller: A,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: false,
+            },
+        ],
+    );
+    let attacker = object(&game, A, &bear);
+    let restricted = object(&game, B, &bear);
+    let permitted = object(&game, B, &nighthawk);
+    let mountains: Vec<_> = game
+        .snapshot()
+        .state()
+        .battlefield()
+        .filter(|card| card.definition == mountain && card.controller == A)
+        .map(|card| card.reference())
+        .collect();
+    for land in mountains {
+        let activate = command_matching(
+            &game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            vec![],
+        );
+        game.submit(&activate).unwrap();
+    }
+    let source = object(&game, A, &shortcutter);
+    let cast = command_matching(
+        &game,
+        |action| matches!(action, Action::Cast { source: candidate, .. } if *candidate == source),
+        vec![],
+    );
+    game.submit(&cast).unwrap();
+    resolve_combat_test_stack(&mut game);
+    let nominate = command_matching(
+        &game,
+        |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        vec![target_choice("target_0", restricted)],
+    );
+    game.submit(&nominate).unwrap();
+    resolve_combat_test_stack(&mut game);
+
+    attack(&mut game, &[(attacker, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let before = game.snapshot();
+    let blocking = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+    let offer = blocking
+        .offers
+        .iter()
+        .find(|offer| offer.action == Action::DeclareBlockers)
+        .unwrap();
+    assert!(
+        offer
+            .choices
+            .iter()
+            .any(|slot| slot.id == declaration_slot_id(permitted))
+    );
+    assert!(
+        !offer
+            .choices
+            .iter()
+            .any(|slot| slot.id == declaration_slot_id(restricted))
+    );
+    let mut reject = command(&game, &Action::DeclareBlockers);
+    select_target(&mut reject, restricted, Target::Object { object: attacker });
+    assert!(game.submit(&reject).is_err());
+    assert_eq!(game.snapshot(), before);
+
+    block(&mut game, &[(permitted, attacker)]);
+    advance_to_damage(&mut game);
+    assert!(
+        journal(game.snapshot().state())
+            .iter()
+            .any(|event| matches!(
+                event.kind, EventKind::Damage {
+                    source, target: DamageTarget::Object(target), dealt: 2, combat: true, ..
+                } if source.object == Some(permitted) && target == attacker
+            ))
+    );
+}
+
+#[test]
+#[ignore = "requires the reviewed V5 Sword of the Animist source"]
+fn sword_of_the_animist_keeps_its_attack_trigger_after_the_wearer_leaves() {
+    use _quorune_rules_native::game::attachments::current_object_attachment;
+
+    let catalog = combat_cohort_catalog();
+    let sword = named_definition(&catalog, "Sword of the Animist");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let island = named_definition(&catalog, "Island");
+    let plains = named_definition(&catalog, "Plains");
+    let mountain = named_definition(&catalog, "Mountain");
+    let forest = named_definition(&catalog, "Forest");
+    let unsummon = named_definition(&catalog, "Unsummon");
+    let fixture_card = |definition: &str, owner, zone| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = fixture(
+        catalog.clone(),
+        &[40, 40],
+        vec![
+            battlefield(&sword, A, A, false),
+            battlefield(&bear, A, A, false),
+            battlefield(&plains, A, A, false),
+            battlefield(&plains, A, A, false),
+            battlefield(&island, B, B, false),
+            fixture_card(&unsummon, B, Zone::Hand),
+            fixture_card(&mountain, A, Zone::Library),
+            fixture_card(&forest, A, Zone::Library),
+            fixture_card(&island, A, Zone::Library),
+        ],
+    );
+    let equipment = object(&game, A, &sword);
+    let wearer = object(&game, A, &bear);
+    let lands: Vec<_> = game
+        .snapshot()
+        .state()
+        .battlefield()
+        .filter(|card| card.definition == plains && card.controller == A)
+        .map(|card| card.reference())
+        .collect();
+    for land in lands {
+        let mana = command_matching(
+            &game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            vec![],
+        );
+        game.submit(&mana).unwrap();
+    }
+    let equip = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == equipment),
+        vec![target_choice("target_0", wearer)],
+    );
+    game.submit(&equip).unwrap();
+    resolve_combat_test_stack(&mut game);
+    let link = current_object_attachment(game.snapshot().state(), equipment)
+        .unwrap()
+        .unwrap();
+    assert_eq!(link.recipient, wearer);
+    attack(&mut game, &[(wearer, B)]);
+    assert!(
+        journal(game.snapshot().state())
+            .iter()
+            .any(|event| matches!(
+                &event.kind,
+                EventKind::Combat(CombatEvent::AttackersDeclared { declaration: Some(row), .. })
+                    if row.members.iter().any(|member| member.facts.reference == wearer &&
+                        member.equipment.iter().any(|binding| binding.equipment == equipment
+                            && binding.controller == A && binding.wearer == wearer
+                            && Some(binding.timestamp) == link.timestamp))
+            ))
+    );
+    let pass = command(&game, &Action::Pass);
+    game.submit(&pass).unwrap();
+    assert_eq!(game.decision_owner(), Some(B));
+    let land = object(&game, B, &island);
+    let mana = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == land),
+        vec![],
+    );
+    game.submit(&mana).unwrap();
+    let bounce = object(&game, B, &unsummon);
+    let cast = command_matching(
+        &game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == bounce),
+        vec![target_choice("target_0", wearer)],
+    );
+    game.submit(&cast).unwrap();
+    for _ in 0..8 {
+        let seat = game.decision_owner().unwrap();
+        let decision = game.observe(Viewer::Seat(seat)).unwrap().decision.unwrap();
+        if decision.offers.iter().any(|offer| {
+            offer
+                .choices
+                .iter()
+                .any(|slot| slot.id == "optional_effect")
+        }) {
+            break;
+        }
+        let next = command(&game, &Action::Pass);
+        game.submit(&next).unwrap();
+    }
+    let before_choice = game.snapshot();
+    assert!(before_choice.state().object(wearer).is_err());
+    assert!(
+        current_object_attachment(before_choice.state(), equipment)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(game.decision_owner(), Some(A));
+    let apply = command_matching(
+        &game,
+        |action| *action == Action::Choose,
+        vec![ChoiceInput {
+            slot: "optional_effect".into(),
+            values: vec![ChoiceValue::Option { id: "apply".into() }],
+        }],
+    );
+    game.submit(&apply).unwrap();
+    let own_view = game.observe(Viewer::Seat(A)).unwrap();
+    let choice = own_view
+        .library_advice()
+        .unwrap()
+        .options
+        .iter()
+        .find(|view| view.title == "Mountain")
+        .unwrap()
+        .issued
+        .clone();
+    let other = game.observe(Viewer::Seat(B)).unwrap();
+    assert!(other.library_advice().is_none() && other.decision.is_none());
+    let pick = command_matching(
+        &game,
+        |action| *action == Action::Choose,
+        vec![ChoiceInput {
+            slot: "search_cards".into(),
+            values: vec![choice],
+        }],
+    );
+    let mut replay = Game::restore(catalog, game.snapshot()).unwrap();
+    replay.submit(&pick).unwrap();
+    game.submit(&pick).unwrap();
+    assert_eq!(replay.snapshot(), game.snapshot());
+    let searched = object(&game, A, &mountain);
+    let snapshot = game.snapshot();
+    let member = snapshot.state().object(searched).unwrap();
+    assert_eq!(member.zone, Zone::Battlefield);
+    assert!(member.tapped);
+    assert_eq!(
+        journal(snapshot.state())
+            .iter()
+            .filter(
+                |event| matches!(event.kind, EventKind::LibraryShuffled { owner } if owner == A)
+            )
+            .count(),
+        1,
+    );
+}
+
+#[test]
+#[ignore = "requires the reviewed V5 Mask of Memory source"]
+fn mask_of_memory_resumes_one_private_discard_after_actual_combat_damage() {
+    let catalog = combat_cohort_catalog();
+    let mask = named_definition(&catalog, "Mask of Memory");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let forest = named_definition(&catalog, "Forest");
+    let island = named_definition(&catalog, "Island");
+    let mountain = named_definition(&catalog, "Mountain");
+    let growth = named_definition(&catalog, "Giant Growth");
+    let fixture_card = |definition: &str, zone| FixtureCard {
+        definition: definition.into(),
+        owner: A,
+        controller: A,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = fixture(
+        catalog.clone(),
+        &[40, 40],
+        vec![
+            battlefield(&mask, A, A, false),
+            battlefield(&bear, A, A, false),
+            battlefield(&forest, A, A, false),
+            fixture_card(&growth, Zone::Hand),
+            fixture_card(&island, Zone::Library),
+            fixture_card(&mountain, Zone::Library),
+        ],
+    );
+    let equipment = object(&game, A, &mask);
+    let wearer = object(&game, A, &bear);
+    let land = object(&game, A, &forest);
+    let discard = object(&game, A, &growth);
+    let mana = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == land),
+        vec![],
+    );
+    game.submit(&mana).unwrap();
+    let equip = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == equipment),
+        vec![target_choice("target_0", wearer)],
+    );
+    game.submit(&equip).unwrap();
+    resolve_combat_test_stack(&mut game);
+    attack(&mut game, &[(wearer, B)]);
+    advance_to_damage(&mut game);
+    assert_eq!(game.snapshot().state().player(B).unwrap().life, 38);
+    for _ in 0..6 {
+        let owner = game.decision_owner().unwrap();
+        let decision = game.observe(Viewer::Seat(owner)).unwrap().decision.unwrap();
+        if decision.offers.iter().any(|offer| {
+            offer
+                .choices
+                .iter()
+                .any(|slot| slot.id == "optional_effect")
+        }) {
+            break;
+        }
+        let pass = command(&game, &Action::Pass);
+        game.submit(&pass).unwrap();
+    }
+    let checkpoint = game.snapshot();
+    let choose = |game: &Game, value: &str| {
+        command_matching(
+            game,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "optional_effect".into(),
+                values: vec![ChoiceValue::Option { id: value.into() }],
+            }],
+        )
+    };
+    let mut decline = Game::restore(catalog.clone(), checkpoint).unwrap();
+    let pass_effect = choose(&decline, "decline");
+    decline.submit(&pass_effect).unwrap();
+    assert_eq!(
+        decline.snapshot().state().objects_in(A, Zone::Hand).len(),
+        1
+    );
+
+    let apply = choose(&game, "apply");
+    game.submit(&apply).unwrap();
+    assert_eq!(game.snapshot().state().objects_in(A, Zone::Hand).len(), 3);
+    let other = game.observe(Viewer::Seat(B)).unwrap();
+    assert!(other.decision.is_none());
+    assert!(
+        other
+            .player(A)
+            .unwrap()
+            .hand
+            .iter()
+            .all(|card| card.definition.is_none())
+    );
+    let finish = command_matching(
+        &game,
+        |action| *action == Action::Choose,
+        vec![target_choice("selection_cards", discard)],
+    );
+    let mut restored = Game::restore(catalog, game.snapshot()).unwrap();
+    restored.submit(&finish).unwrap();
+    game.submit(&finish).unwrap();
+    let completed = game.snapshot();
+    assert_eq!(restored.snapshot(), completed);
+    assert_eq!(
+        completed.state().card(discard.id).unwrap().zone,
+        Zone::Graveyard
+    );
+    assert_eq!(completed.state().objects_in(A, Zone::Hand).len(), 2);
+    assert_eq!(
+        journal(completed.state())
+            .iter()
+            .filter(|event| matches!(
+                event.kind, EventKind::CardDrawn { seat, .. } if seat == A
+            ))
+            .count(),
+        2,
+    );
+}
+
+#[test]
+#[ignore = "requires the reviewed V5 Chirurgeon and Lightning Bolt sources"]
+fn regenerating_the_last_blocker_preserves_blocked_status_through_damage() {
+    let catalog = combat_cohort_catalog();
+    let chirurgeon = named_definition(&catalog, "Goblin Chirurgeon");
+    let goblin = named_definition(&catalog, "Goblin Balloon Brigade");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let bolt = named_definition(&catalog, "Lightning Bolt");
+    let mountain = named_definition(&catalog, "Mountain");
+    let mut game = fixture(
+        catalog,
+        &[40, 40],
+        vec![
+            battlefield(&chirurgeon, B, B, false),
+            battlefield(&goblin, B, B, false),
+            battlefield(&bear, A, A, false),
+            battlefield(&bear, B, B, false),
+            battlefield(&mountain, A, A, false),
+            FixtureCard {
+                definition: bolt.clone(),
+                owner: A,
+                controller: A,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: false,
+            },
+        ],
+    );
+    let attacker = object(&game, A, &bear);
+    let blocker = object(&game, B, &bear);
+    let source = object(&game, B, &chirurgeon);
+    let payment = object(&game, B, &goblin);
+    let next = command(&game, &Action::Pass);
+    game.submit(&next).unwrap();
+    assert_eq!(game.decision_owner(), Some(B));
+    let activate = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source: current, .. } if *current == source),
+        vec![
+            ChoiceInput {
+                slot: "cost_0".into(),
+                values: vec![ChoiceValue::CostObject { object: payment }],
+            },
+            target_choice("target_0", blocker),
+        ],
+    );
+    game.submit(&activate).unwrap();
+    resolve_combat_test_stack(&mut game);
+    attack(&mut game, &[(attacker, B)]);
+    block(&mut game, &[(blocker, attacker)]);
+
+    let land = object(&game, A, &mountain);
+    let mana = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == land),
+        vec![],
+    );
+    game.submit(&mana).unwrap();
+    let bolt = object(&game, A, &bolt);
+    let cast = command_matching(
+        &game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == bolt),
+        vec![target_choice("target_0", blocker)],
+    );
+    game.submit(&cast).unwrap();
+    resolve_combat_test_stack(&mut game);
+    advance_to_damage(&mut game);
+
+    let snapshot = game.snapshot();
+    let state = snapshot.state();
+    assert_eq!(state.player(B).unwrap().life, 40);
+    let saved = state.object(blocker).unwrap();
+    assert!(saved.tapped);
+    assert_eq!(saved.marked_damage, 0);
+    assert!(state.combat().attacks().any(|row| row.attacker == attacker));
+    assert!(state.combat().blocks().all(|row| row.blocker != blocker));
+    assert!(journal(state).iter().any(|event| matches!(
+        event.kind,
+        EventKind::RegenerationApplied { subject, removed_from_combat: true, .. } if subject == blocker
+    )));
+    assert!(!journal(state).iter().any(|event| matches!(
+        &event.kind,
+        EventKind::Combat(CombatEvent::AttackersUnblocked { attackers, .. }) if attackers.contains(&attacker)
+    )));
+}
+
+#[test]
+#[ignore = "requires the reviewed V5 Goldvein Pick and Treasure source"]
+fn goldvein_pick_creates_one_spendable_treasure_only_after_combat_damage_to_a_player() {
+    use _quorune_rules_native::game::artifacts::ManaColor;
+    use _quorune_rules_native::game::state::ObjectKind;
+    use _quorune_rules_native::game::wire::ManaModeId;
+
+    let catalog = combat_cohort_catalog();
+    let pick = named_definition(&catalog, "Goldvein Pick");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let forest = named_definition(&catalog, "Forest");
+    for blocked in [false, true] {
+        let mut cards = vec![
+            battlefield(&pick, A, A, false),
+            battlefield(&bear, A, A, false),
+            battlefield(&forest, A, A, false),
+        ];
+        if blocked {
+            cards.push(battlefield(&bear, B, B, false));
+        }
+        let mut game = fixture(catalog.clone(), &[40, 40], cards);
+        let equipment = object(&game, A, &pick);
+        let wearer = object(&game, A, &bear);
+        let land = object(&game, A, &forest);
+        let mana = command_matching(
+            &game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            vec![],
+        );
+        game.submit(&mana).unwrap();
+        let equip = command_matching(
+            &game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == equipment),
+            vec![target_choice("target_0", wearer)],
+        );
+        game.submit(&equip).unwrap();
+        resolve_combat_test_stack(&mut game);
+        attack(&mut game, &[(wearer, B)]);
+        if blocked {
+            let blocker = object(&game, B, &bear);
+            block(&mut game, &[(blocker, wearer)]);
+        }
+        advance_to_damage(&mut game);
+        resolve_combat_test_stack(&mut game);
+        let snapshot = game.snapshot();
+        let treasures: Vec<_> = snapshot
+            .state()
+            .battlefield()
+            .filter(|card| card.kind == ObjectKind::Token && card.controller == A)
+            .map(|card| card.reference())
+            .collect();
+        if blocked {
+            assert_eq!(snapshot.state().player(B).unwrap().life, 40);
+            assert!(treasures.is_empty());
+            continue;
+        }
+        assert_eq!(snapshot.state().player(B).unwrap().life, 37);
+        let [treasure] = *treasures.as_slice() else {
+            panic!("one actual positive player hit produces exactly one Treasure");
+        };
+        let card = snapshot.state().object(treasure).unwrap();
+        assert!(card.physical.is_none());
+        assert_eq!(
+            catalog.token(&card.definition).unwrap().subtypes,
+            ["treasure"]
+        );
+        let spend = command_matching(
+            &game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == treasure),
+            vec![ChoiceInput {
+                slot: "mana_output".into(),
+                values: vec![ChoiceValue::ManaOutput {
+                    mode: ManaModeId::Color(ManaColor::Green),
+                }],
+            }],
+        );
+        let mut replay = Game::restore(catalog.clone(), snapshot).unwrap();
+        replay.submit(&spend).unwrap();
+        game.submit(&spend).unwrap();
+        let settled = game.snapshot();
+        assert_eq!(replay.snapshot(), settled);
+        assert!(settled.state().object(treasure).is_err());
+        assert_eq!(
+            game.observe(Viewer::Seat(A))
+                .unwrap()
+                .player(A)
+                .unwrap()
+                .mana[ManaColor::Green.index()],
+            1,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the reviewed V5 Warboss cards and source-change effects"]
+fn mentor_rechecks_using_immediate_departure_power_after_the_source_leaves() {
+    use _quorune_rules_native::game::artifacts::quantity::EffectiveStat;
+    use _quorune_rules_native::game::events::{QuantityDemand, departure};
+    use _quorune_rules_native::game::scheduler::stack;
+    use _quorune_rules_native::game::state::ObjectKind;
+
+    let catalog = combat_cohort_catalog();
+    let mentor_card = named_definition(&catalog, "Legion Warboss");
+    let pump = named_definition(&catalog, "Giant Growth");
+    let raise_target = named_definition(&catalog, "Snakeskin Veil");
+    let bounce = named_definition(&catalog, "Unsummon");
+    let forest = named_definition(&catalog, "Forest");
+    let island = named_definition(&catalog, "Island");
+    let in_hand = |definition: &str, owner| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone: Zone::Hand,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = fixture(
+        catalog.clone(),
+        &[40, 40],
+        vec![
+            battlefield(&mentor_card, A, A, false),
+            battlefield(&forest, A, A, false),
+            battlefield(&forest, A, A, false),
+            battlefield(&island, B, B, false),
+            in_hand(&pump, A),
+            in_hand(&raise_target, A),
+            in_hand(&bounce, B),
+        ],
+    );
+    let mentor = object(&game, A, &mentor_card);
+    advance_to_offer(&mut game, &Action::DeclareAttackers);
+    let token = game
+        .snapshot()
+        .state()
+        .battlefield()
+        .find(|card| card.kind == ObjectKind::Token && card.controller == A)
+        .unwrap()
+        .reference();
+    attack(&mut game, &[(mentor, B), (token, B)]);
+    let trigger = command_matching(
+        &game,
+        |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        vec![target_choice("target_0", token)],
+    );
+    game.submit(&trigger).unwrap();
+    let resolve_top = |game: &mut Game| {
+        let current = stack(game.snapshot().state()).last().unwrap().id;
+        for _ in 0..8 {
+            let pass = command(game, &Action::Pass);
+            game.submit(&pass).unwrap();
+            if !stack(game.snapshot().state())
+                .iter()
+                .any(|row| row.id == current)
+            {
+                return;
+            }
+        }
+        panic!("response did not resolve");
+    };
+    let cast_targeted = |game: &mut Game, spell, target| {
+        let cast = command_matching(
+            game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+            vec![target_choice("target_0", target)],
+        );
+        game.submit(&cast).unwrap();
+        resolve_top(game);
+    };
+    let tap_land = |game: &mut Game, land| {
+        let tap = command_matching(
+            game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            vec![],
+        );
+        game.submit(&tap).unwrap();
+    };
+    let forests: Vec<_> = game
+        .snapshot()
+        .state()
+        .battlefield()
+        .filter(|card| card.definition == forest && card.controller == A)
+        .map(|card| card.reference())
+        .collect();
+    for land in forests {
+        tap_land(&mut game, land);
+    }
+    let growth = object(&game, A, &pump);
+    cast_targeted(&mut game, growth, mentor);
+    let veil = object(&game, A, &raise_target);
+    cast_targeted(&mut game, veil, token);
+    let pass = command(&game, &Action::Pass);
+    game.submit(&pass).unwrap();
+    assert_eq!(game.decision_owner(), Some(B));
+    let land = object(&game, B, &island);
+    tap_land(&mut game, land);
+    let spell = object(&game, B, &bounce);
+    cast_targeted(&mut game, spell, mentor);
+
+    let held = game.snapshot();
+    assert_eq!(held.state().card(mentor.id).unwrap().zone, Zone::Hand);
+    assert_eq!(
+        departure(held.state(), mentor)
+            .and_then(|receipt| receipt.quantity(&QuantityDemand::SourceStat(EffectiveStat::Power)))
+            .and_then(|fact| fact.value),
+        Some(5)
+    );
+    assert_eq!(
+        held.state().object(token).unwrap().counters.get("+1/+1"),
+        Some(&1)
+    );
+    let mut restored = Game::restore(catalog, held).unwrap();
+    resolve_combat_test_stack(&mut game);
+    resolve_combat_test_stack(&mut restored);
+    assert_eq!(game.snapshot(), restored.snapshot());
+    assert_eq!(
+        game.snapshot()
+            .state()
+            .object(token)
+            .unwrap()
+            .counters
+            .get("+1/+1"),
+        Some(&2)
+    );
 }

@@ -12,23 +12,36 @@ ONE_CREATURE = permanent_target_schema(types_any=("creature",))
 ONE_STACK_SPELL = {"zones": ["stack"], "categories": ["spell"], "source_exclusion": True, "count": 1}
 EQUIP_CREATURE = {"categories": ["permanent"], "controller": "you", "count": 1,
                   "creature": True, "zones": ["battlefield"]}
+ONE_DEFENDER = {"categories": ["permanent"], "count": 1, "keywords_all": ["defender"],
+                "types_all": ["creature"], "zones": ["battlefield"]}
 
 
 def lower(context, schema):
     if schema is None:
         return []
-    if isinstance(schema, dict) and "groups" in schema and context.schema_version == 4:
+    if isinstance(schema, dict) and "groups" in schema and context.schema_version >= 4:
         return fixed_bite_roles(context, schema)
     if not isinstance(schema, dict) or type(schema.get("count")) is not int or schema["count"] != 1:
         raise PackError("Targeted action requires one exact declared occurrence")
     if schema == ANY_TARGET:
         return ["any_target"]
-    if schema == ONE_PLAYER:
+    if schema == ONE_PLAYER or (
+        context.schema_version >= 5 and schema == {**ONE_PLAYER, "player_relation": "any"}
+    ):
         return ["player"]
     if schema == ONE_CREATURE:
         return ["creature"]
+    if context.schema_version >= 5 and schema == ONE_DEFENDER:
+        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), keywords_all=("defender",))
+        predicate = lower_object_predicate(query.to_dict(), schema_version=context.schema_version,
+                                           allow_keywords=True)
+        return [{"object": {"predicate": predicate}}]
     if schema == ONE_STACK_SPELL:
         return [{"stack_spell": {"exclude_self": True}}]
+    if context.schema_version >= 5 and schema == {**ONE_STACK_SPELL, "types_none": ["creature"]}:
+        query = ObjectQuerySpec(zones=("stack",), excluded_types=("creature",))
+        predicate = lower_object_predicate(query.to_dict(), schema_version=context.schema_version)
+        return [{"stack_spell": {"exclude_self": True, "predicate": predicate}}]
     if schema == EQUIP_CREATURE:
         predicate = lower_object_predicate(ObjectQuerySpec(types_all=("creature",)).to_dict(),
                                            zones=["battlefield"], controller="context_controller")
@@ -48,12 +61,13 @@ def lower(context, schema):
     types = schema.get("types_any", [])
     excluded = schema.get("types_none", [])
     maximum = schema.get("mana_value_max")
-    available_types = CARD_TYPES | {"planeswalker"} if context.schema_version == 4 else CARD_TYPES
-    if "types_none" in schema and (context.schema_version != 4 or excluded != ["land"] or zones != ["battlefield"]):
+    available_types = CARD_TYPES | {"planeswalker"} if context.schema_version >= 4 else CARD_TYPES
+    if "types_none" in schema and (context.schema_version < 4 or excluded != ["land"] or zones != ["battlefield"]):
         raise PackError("Only exact nonland battlefield exclusion is admitted")
+    bounded_type = types == ["creature"] or (context.schema_version >= 5 and types == ["artifact", "creature"])
     if "mana_value_max" in schema and (
-        context.schema_version != 4 or owner != "you" or zones != ["graveyard"]
-        or types != ["creature"] or type(maximum) is not int or not 0 <= maximum < 2**32
+        context.schema_version < 4 or owner != "you" or zones != ["graveyard"]
+        or not bounded_type or type(maximum) is not int or not 0 <= maximum < 2**32
     ):
         raise PackError("Printed mana-value ceiling requires a checked own-graveyard creature")
     if ((zones, categories) not in ((["battlefield"], ["permanent"]), (["graveyard"], ["card"]), (["exile"], ["card"]))
@@ -67,7 +81,7 @@ def lower(context, schema):
     predicate = lower_object_predicate(ObjectQuerySpec(types_any=tuple(types), excluded_types=tuple(excluded)).to_dict(),
                                        zones=zones, controller=controller, schema_version=context.schema_version)
     if owner == "you":
-        if context.schema_version not in {3, 4} or zones != ["graveyard"] or controller != "any":
+        if context.schema_version < 3 or zones != ["graveyard"] or controller != "any":
             raise PackError("Relative-owner targets require one own-graveyard slot")
         target = {"predicate": predicate}
         if maximum is not None:
@@ -78,7 +92,7 @@ def lower(context, schema):
 
 def fixed_mode_branches(context, schema):
     """Offline decomposition only. Result nodes still go through Effects' compiler."""
-    if (context.schema_version != 4 or not isinstance(schema, dict)
+    if (context.schema_version < 4 or not isinstance(schema, dict)
             or set(schema) != {"mode_count", "modes"} or type(schema["mode_count"]) is not int
             or schema["mode_count"] != 1 or not isinstance(schema["modes"], dict)
             or len(schema["modes"]) < 2 or len(schema["modes"]) > 16):
@@ -94,6 +108,8 @@ def fixed_mode_branches(context, schema):
                 or any(type(name) is not str or not name for name in mode["mechanics"])):
             raise PackError("Mode result is outside the exact ordered authoring shape")
         target = {field: value for field, value in mode.items() if field not in {"effects", "mechanics"}}
+        if context.schema_version >= 5 and target == {"groups": []}:
+            target = {}
         branches.append({
             "mode_id": ordinal - 1,
             "targets": lower(context, target or None),
@@ -108,7 +124,7 @@ def fixed_bite_roles(context, schema):
               "controller_relation": "you", "types_any": ["creature"]}
     recipient = {"id": "recipient", "count": 1, "categories": ["permanent"], "zones": ["battlefield"],
                  "controller_relation": "opponent", "types_any": ["creature", "planeswalker"]}
-    if context.schema_version != 4 or schema != {"groups": [source, recipient]}:
+    if context.schema_version < 4 or schema != {"groups": [source, recipient]}:
         raise PackError("The grouped native damage requires its two exact declared roles")
     return [
         target

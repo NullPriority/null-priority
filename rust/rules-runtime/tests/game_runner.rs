@@ -1281,3 +1281,396 @@ fn issued_pilot_quotes_match_cold_direct_commit_and_preserve_failed_grants() {
         assert_eq!(snapshot(&pilot_game), after);
     }
 }
+
+#[test]
+fn cli_constructed_requires_registered_seats_without_commander_setup_arguments() {
+    let run = |tail: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_np_native"))
+            .args(["play", "--artifact", "never-opened.json"])
+            .args(tail)
+            .output()
+            .unwrap()
+    };
+    for (tail, expected) in [
+        (
+            &[
+                "--format",
+                "constructed",
+                "--deck",
+                "Commander A",
+                "--deck",
+                "Commander B",
+            ][..],
+            "constructed requires exactly 2 --registration",
+        ),
+        (
+            &[
+                "--format",
+                "duel",
+                "--registration",
+                "left",
+                "--registration",
+                "right",
+            ][..],
+            "--registration requires --format constructed",
+        ),
+        (
+            &[
+                "--format",
+                "constructed",
+                "--registration",
+                "left",
+                "--registration",
+                "right",
+                "--life",
+                "40",
+            ][..],
+            "constructed starts at 20 life",
+        ),
+        (
+            &[
+                "--resume",
+                "never-opened-save.json",
+                "--registration",
+                "left",
+            ][..],
+            "resume and fresh setup arguments cannot be combined",
+        ),
+    ] {
+        let result = run(tail);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(expected));
+    }
+}
+
+fn continuations_v5(seat: SeatId) -> Policy {
+    Policy::with_version(seat, 17, PolicyVersion::V5)
+}
+
+fn selection_is_pending(view: &Observation, slot: &str) -> bool {
+    view.decision.as_ref().is_some_and(|decision| {
+        decision
+            .offers
+            .iter()
+            .any(|offer| offer.choices.iter().any(|choice| choice.id == slot))
+    })
+}
+
+#[test]
+#[ignore = "requires the frozen V5 native catalog in NP_NATIVE_GAME_PACK_V5"]
+fn v5_ponder_ranks_the_actor_only_look_and_keeps_the_refined_order() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V5",
+        &[
+            ("Island", A, Zone::Battlefield),
+            ("Ponder", A, Zone::Hand),
+            ("Forest", A, Zone::Library),
+            ("Grizzly Bears", A, Zone::Library),
+            ("Unsummon", A, Zone::Library),
+        ],
+    );
+    let mut pilot = continuations_v5(A);
+    let expected = cast_named(&pending(&game), A, "Ponder");
+    assert_eq!(
+        game.submit_pilot_with_command(A, &mut pilot)
+            .unwrap()
+            .unwrap()
+            .0,
+        expected
+    );
+    let observed = advance_to(&mut game, |view| {
+        selection_is_pending(view, "selection_cards")
+    });
+    let scoped = &observed.player(A).unwrap().known_library_top;
+    assert_eq!(scoped.len(), 3);
+    let forest = scoped
+        .iter()
+        .find(|card| card.name.as_deref() == Some("Forest"))
+        .unwrap()
+        .reference;
+    let opponent = game.observe(Viewer::Seat(B)).unwrap();
+    assert!(
+        opponent.decision.is_none() && opponent.player(A).unwrap().known_library_top.is_empty()
+    );
+    let reorder = game
+        .submit_pilot_with_command(A, &mut pilot)
+        .unwrap()
+        .unwrap()
+        .0;
+    assert_eq!(reorder.selection.choices[0].values.len(), 3);
+    assert_eq!(
+        reorder.selection.choices[0].values[0],
+        ChoiceValue::Target {
+            target: Target::Object { object: forest },
+        }
+    );
+    let _ = advance_to(&mut game, |view| {
+        selection_is_pending(view, "optional_effect")
+    });
+    let shuffle = game
+        .submit_pilot_with_command(A, &mut pilot)
+        .unwrap()
+        .unwrap()
+        .0;
+    assert_eq!(
+        shuffle.selection.choices[0].values,
+        [ChoiceValue::Option {
+            id: "decline".into()
+        }]
+    );
+    assert_eq!(
+        game.observe(Viewer::Seat(A))
+            .unwrap()
+            .player(A)
+            .unwrap()
+            .hand[0]
+            .name
+            .as_deref(),
+        Some("Forest")
+    );
+}
+
+#[test]
+#[ignore = "requires the frozen V5 native catalog in NP_NATIVE_GAME_PACK_V5"]
+fn v5_uses_ordered_search_roles_and_actual_hand_discard_cardinality() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V5",
+        &[
+            ("Forest", A, Zone::Battlefield),
+            ("Forest", A, Zone::Battlefield),
+            ("Forest", A, Zone::Battlefield),
+            ("Cultivate", A, Zone::Hand),
+            ("Forest", A, Zone::Library),
+            ("Island", A, Zone::Library),
+            ("Mountain", A, Zone::Library),
+        ],
+    );
+    let mut pilot = continuations_v5(A);
+    let cast = cast_named(&pending(&game), A, "Cultivate");
+    assert_eq!(
+        game.submit_pilot_with_command(A, &mut pilot)
+            .unwrap()
+            .unwrap()
+            .0,
+        cast
+    );
+    let _ = advance_to(&mut game, |view| {
+        selection_is_pending(view, "selection_cards")
+    });
+    assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+    let answer = game
+        .submit_pilot_with_command(A, &mut pilot)
+        .unwrap()
+        .unwrap()
+        .0;
+    assert_eq!(answer.selection.choices[0].values.len(), 2);
+    assert_ne!(
+        answer.selection.choices[0].values[0],
+        answer.selection.choices[0].values[1]
+    );
+    let own = game.observe(Viewer::Seat(A)).unwrap();
+    let owner = own.player(A).unwrap();
+    assert_eq!(owner.battlefield.len(), 4);
+    assert!(
+        owner
+            .battlefield
+            .iter()
+            .any(|card| card.tapped && card.name.as_deref().is_some_and(|name| name != "Forest"))
+    );
+    assert_eq!(owner.hand_count, 1);
+
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V5",
+        &[
+            ("Mountain", A, Zone::Battlefield),
+            ("Faithless Looting", A, Zone::Hand),
+            ("Forest", A, Zone::Hand),
+            ("Island", A, Zone::Hand),
+            ("Grizzly Bears", A, Zone::Hand),
+            ("Forest", A, Zone::Library),
+            ("Hill Giant", A, Zone::Library),
+        ],
+    );
+    let mut pilot = continuations_v5(A);
+    let initial = pending(&game);
+    let (land, _) = game
+        .submit_pilot_with_command(A, &mut pilot)
+        .unwrap()
+        .unwrap();
+    let actual_offer = initial
+        .decision
+        .as_ref()
+        .unwrap()
+        .offers
+        .iter()
+        .find(|offer| offer.id == land.offer_id)
+        .unwrap();
+    let Action::PlayLand { source } = actual_offer.action else {
+        panic!("the pilot should spend its available land play before casting");
+    };
+    assert!(initial.player(A).unwrap().hand.iter().any(|card| {
+        card.reference == source
+            && card
+                .card_types
+                .contains(&_quorune_rules_native::game::artifacts::CardType::Land)
+    }));
+    let after_land = pending(&game);
+    assert_eq!(after_land.viewer, Viewer::Seat(A));
+    assert_eq!(after_land.player(A).unwrap().battlefield.len(), 2);
+    assert_eq!(after_land.player(A).unwrap().hand_count, 3);
+    let cast = cast_named(&after_land, A, "Faithless Looting");
+    assert_eq!(
+        game.submit_pilot_with_command(A, &mut pilot)
+            .unwrap()
+            .unwrap()
+            .0,
+        cast
+    );
+    let discard = advance_to(&mut game, |view| {
+        selection_is_pending(view, "selection_cards")
+    });
+    assert_eq!(discard.viewer, Viewer::Seat(A));
+    let slot = discard
+        .decision
+        .as_ref()
+        .unwrap()
+        .offers
+        .iter()
+        .flat_map(|offer| &offer.choices)
+        .find(|slot| slot.id == "selection_cards")
+        .unwrap();
+    assert_eq!((slot.min, slot.max), (2, 2));
+    let eligible_lands: Vec<_> = slot
+        .options
+        .iter()
+        .filter(|value| {
+            let ChoiceValue::Target {
+                target: Target::Object { object },
+            } = value
+            else {
+                return false;
+            };
+            discard.player(A).unwrap().hand.iter().any(|card| {
+                card.reference == *object
+                    && card
+                        .card_types
+                        .contains(&_quorune_rules_native::game::artifacts::CardType::Land)
+            })
+        })
+        .collect();
+    assert_eq!(eligible_lands.len(), 2);
+    let answer = game
+        .submit_pilot_with_command(A, &mut pilot)
+        .unwrap()
+        .unwrap()
+        .0;
+    let chosen = &answer.selection.choices[0].values;
+    assert_eq!(chosen.len(), 2);
+    assert_ne!(chosen[0], chosen[1]);
+    assert!(chosen.iter().all(|value| eligible_lands.contains(&value)));
+}
+
+#[test]
+#[ignore = "requires the exact registered V5 Constructed control"]
+fn cli_registered_constructed_keeps_the_pinned_sixty_card_private_setup() {
+    use _quorune_rules_native::game::{
+        artifacts::RegistrationScope,
+        state::{GameFormat, Snapshot},
+    };
+    let pack = std::env::var_os("NP_NATIVE_CONSTRUCTED_PACK_V5")
+        .expect("set the approved real Constructed registrations");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(&pack).unwrap()).unwrap());
+    let registrations: Vec<_> = catalog
+        .registered_decks()
+        .iter()
+        .filter(|deck| deck.scope == RegistrationScope::ConstructedPrivate)
+        .collect();
+    let [first, second] = registrations.as_slice() else {
+        panic!("the actual approved control must carry exactly two registrations");
+    };
+    let output = std::env::temp_dir().join(format!(
+        "np-registered-{}-{}.json",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    ));
+    let result = Command::new(env!("CARGO_BIN_EXE_np_native"))
+        .args(["checkpoint", "--artifact"])
+        .arg(&pack)
+        .args([
+            "--format",
+            "constructed",
+            "--registration",
+            &first.id,
+            "--registration",
+            &second.id,
+            "--review-profile",
+            "commander_review",
+            "--output",
+        ])
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    let saved = std::fs::read(&output).unwrap();
+    std::fs::remove_file(&output).unwrap();
+    let snapshot: Snapshot = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(snapshot.state().config().format, GameFormat::Constructed);
+    assert_eq!(snapshot.state().config().starting_life, 20);
+    let game = Game::restore(catalog, snapshot).unwrap();
+    let view = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(view.players.len(), 2);
+    for player in view.players {
+        assert_eq!(player.life, 20);
+        assert_eq!(player.library_count + player.hand_count, 60);
+        assert!(player.command.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the verified whole V5 Powder companion fixture"]
+fn v5_only_pays_kicked_entry_for_a_visible_early_attack_benefit() {
+    for useful_attack in [false, true] {
+        let mut cards = vec![
+            ("Mountain", A, Zone::Battlefield),
+            ("Mountain", A, Zone::Battlefield),
+            ("Goblin Bushwhacker", A, Zone::Hand),
+            ("Mountain", B, Zone::Battlefield),
+        ];
+        if useful_attack {
+            cards.push(("Raging Goblin", A, Zone::Battlefield));
+        }
+        let mut game = fixture_game("NP_NATIVE_GAME_PACK_V5", &cards);
+        let expected = cast_named(&pending(&game), A, "Goblin Bushwhacker");
+        let (cast, _) = game
+            .submit_pilot_with_command(A, &mut continuations_v5(A))
+            .unwrap()
+            .unwrap();
+        assert_eq!(cast.offer_id, expected.offer_id);
+        let paid = cast.selection.choices.iter().any(|input| {
+            input.slot == "kicker" && input.values == [ChoiceValue::Option { id: "pay".into() }]
+        });
+        assert_eq!(paid, useful_attack);
+        let resolved = advance_to(&mut game, |view| view.stack.is_empty());
+        let battlefield = &resolved.player(A).unwrap().battlefield;
+        assert!(
+            battlefield
+                .iter()
+                .any(|card| card.name.as_deref() == Some("Goblin Bushwhacker"))
+        );
+        if useful_attack {
+            let attacker = battlefield
+                .iter()
+                .find(|card| card.name.as_deref() == Some("Raging Goblin"))
+                .unwrap();
+            assert_eq!(attacker.power, Some(2));
+        }
+    }
+}

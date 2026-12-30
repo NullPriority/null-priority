@@ -9,9 +9,7 @@ use crate::game::artifacts::recipient::CompanionGain;
 use crate::game::artifacts::{CardType, Catalog};
 use crate::game::combat::creature_damage::prepare_creature_damage;
 use crate::game::effects::{amounts, bindings, invalid_state};
-use crate::game::events::{
-    self, DamageProposal, DamageTarget, EventId, LifeGainPlan, ZoneProposal,
-};
+use crate::game::events::{self, DamageProposal, DamageTarget, EventId, LifeGainPlan};
 use crate::game::layers;
 use crate::game::scheduler::StackEntry;
 use crate::game::state::State;
@@ -23,7 +21,11 @@ use crate::game::wire::Error;
 pub(crate) enum PreparedCanonicalEffect {
     Damage(Vec<DamageProposal>),
     Life(events::LifeBatch),
-    Destruction(Vec<ZoneProposal>),
+    Draw {
+        seat: crate::game::state::SeatId,
+        amount: u32,
+    },
+    Destruction(Vec<events::DestructionProposal>),
 }
 
 fn magnitude(binding: &Binding<'_>, value: &Magnitude) -> Result<u32, Error> {
@@ -112,6 +114,14 @@ pub(crate) fn prepare(
                 state, catalog, striker, other, *mode,
             )?))
         }
+        CanonicalEffect::Draw { amount, recipient } => {
+            binding
+                .controller(recipient)?
+                .map(|seat| PreparedCanonicalEffect::Draw {
+                    seat,
+                    amount: *amount,
+                })
+        }
         CanonicalEffect::Life(LifeOperand::Gain { amount, recipient }) => {
             let gain = binding
                 .controller(recipient)?
@@ -175,7 +185,14 @@ pub(crate) fn prepare(
             }))
         }
         CanonicalEffect::Destruction(operand) => Some(PreparedCanonicalEffect::Destruction(
-            destruction_proposals(state, catalog, entry, operand)?,
+            destruction_proposals(state, catalog, entry, operand)?
+                .into_iter()
+                .map(|movement| events::DestructionProposal {
+                    subject: movement.object,
+                    cause: events::DestructionCause::Effect { event: cause },
+                    regeneration: operand.regeneration,
+                })
+                .collect(),
         )),
         CanonicalEffect::Other => None,
     })

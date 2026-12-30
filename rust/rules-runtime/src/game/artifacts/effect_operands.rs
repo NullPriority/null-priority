@@ -51,6 +51,10 @@ pub enum LifeOperand {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CanonicalEffect {
     Damage(DamageOperand),
+    Draw {
+        amount: u32,
+        recipient: RecipientRef,
+    },
     CreaturePowerDamage {
         source: u8,
         recipient: u8,
@@ -107,6 +111,11 @@ pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
             recipient,
             mode,
         },
+        Operation::Draw { amount } => CanonicalEffect::Draw {
+            amount,
+            recipient: RecipientRef::Controller,
+        },
+        Operation::DrawFor { amount, recipient } => CanonicalEffect::Draw { amount, recipient },
         Operation::GainLifeAmount { amount, recipient } => {
             CanonicalEffect::Life(LifeOperand::Gain {
                 amount: Magnitude::Expression(amount),

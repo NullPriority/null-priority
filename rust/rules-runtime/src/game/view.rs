@@ -5,6 +5,8 @@ mod decision;
 pub mod events;
 mod forms;
 mod library;
+#[cfg(feature = "python")]
+pub(crate) mod motion;
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -15,12 +17,14 @@ use super::artifacts::object_predicate::ObjectPredicate;
 use super::artifacts::protection::ProtectionQuality;
 use super::artifacts::{CardId, CardType, Catalog, Keyword, ManaColor, Operation};
 use super::combat::{AttackAssignment, BlockAssignment};
+use super::events::ZoneChoiceKind;
 use super::layers::{CharacteristicRead, MatchContext, matches};
 use super::scheduler::{self, StackKind, TurnState};
 use super::state::{AttachmentTarget, Card, GameResult, ObjectRef, SeatId, StackId, State, Zone};
 use super::wire::{
     Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, OfferId, Target, Viewer,
 };
+pub(crate) use library::PrivateSelectionAdvice;
 pub use library::{LibraryAdvice, LibraryCandidateView};
 
 #[derive(Clone, Debug)]
@@ -50,9 +54,19 @@ pub struct Observation {
     stack_target_advice: Vec<StackTargetAdvice>,
     conditional_advice: BTreeMap<(OfferId, usize, Target), bool>,
     library_advice: Option<LibraryAdvice>,
+    private_selection_advice: Option<PrivateSelectionAdvice>,
+    entry_advice: Option<EntryAdvice>,
     group_modifiers: BTreeMap<OfferId, Vec<GroupModifierAdvice>>,
     group_threats: Vec<GroupThreatAdvice>,
     mode_effects: BTreeMap<(OfferId, ModeId), Arc<[Operation]>>,
+    kicked_entry_modifiers: BTreeMap<OfferId, Vec<GroupModifierAdvice>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct EntryAdvice {
+    pub offer: OfferId,
+    pub kind: ZoneChoiceKind,
+    pub visible_source: Option<ObjectRef>,
 }
 
 #[derive(Clone, Debug)]
@@ -144,6 +158,8 @@ pub struct StackView {
     pub definition: Option<CardId>,
     pub name: Option<String>,
     pub source: Option<ObjectRef>,
+    #[cfg(feature = "python")]
+    pub(crate) announcement: Option<super::events::EventId>,
     pub targets: Vec<Target>,
 }
 
@@ -184,8 +200,22 @@ impl Observation {
         self.library_advice.as_ref()
     }
 
+    pub fn entry_advice(&self) -> Option<&EntryAdvice> {
+        self.entry_advice.as_ref()
+    }
+
+    pub(crate) fn private_selection_advice(&self) -> Option<&PrivateSelectionAdvice> {
+        self.private_selection_advice.as_ref()
+    }
+
     pub fn group_modifiers(&self, offer: OfferId) -> &[GroupModifierAdvice] {
         self.group_modifiers.get(&offer).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn kicked_entry_modifiers(&self, offer: OfferId) -> &[GroupModifierAdvice] {
+        self.kicked_entry_modifiers
+            .get(&offer)
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn group_threats(&self) -> &[GroupThreatAdvice] {
@@ -350,10 +380,59 @@ pub fn observe(
         stack_target_advice: Vec::new(),
         conditional_advice: BTreeMap::new(),
         library_advice: None,
+        private_selection_advice: None,
+        entry_advice: None,
         group_modifiers: BTreeMap::new(),
         group_threats: Vec::new(),
         mode_effects: BTreeMap::new(),
+        kicked_entry_modifiers: BTreeMap::new(),
     };
+    if let Some(decision) = observation.decision.as_ref()
+        && let Some((id, prompt)) =
+            scheduler::private_selection_prompt(catalog, state, decision.actor)?
+    {
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| offer.id == id)
+            .ok_or_else(library::unscoped_candidate)?;
+        let slot = offer
+            .choices
+            .iter()
+            .find(|slot| slot.id == "selection_cards")
+            .ok_or_else(library::unscoped_candidate)?;
+        let zone = match &prompt.operand {
+            super::effects::PrivateOperand::Hand(_) => Zone::Hand,
+            super::effects::PrivateOperand::Library(_) => Zone::Library,
+        };
+        let options = selection_previews(
+            catalog,
+            state,
+            prompt.owner,
+            zone,
+            &prompt.observed,
+            &slot.options,
+        )?;
+        observation.private_selection_advice = Some(PrivateSelectionAdvice {
+            offer: id,
+            operand: prompt.operand,
+            ordered: prompt.ordered,
+            options,
+            owner: prompt.owner,
+        });
+    }
+    if let Some(decision) = observation.decision.as_ref()
+        && let Some((offer, prompt)) = scheduler::entry_prompt(catalog, state, decision.actor)?
+        && decision.offers.iter().any(|issued| issued.id == offer)
+    {
+        observation.entry_advice = Some(EntryAdvice {
+            offer,
+            kind: prompt.kind,
+            visible_source: observation
+                .visible_card(prompt.object)
+                .and_then(|card| card.definition.as_ref().map(|_| card.reference)),
+        });
+    }
     if let Some(decision) = observation.decision.as_ref()
         && let Some((id, prompt)) = library_prompt
     {
@@ -419,7 +498,8 @@ pub fn observe(
             let definition = public_source
                 .then(|| catalog.card(&object.program.card))
                 .flatten();
-            let title = definition.or_else(|| scheduler::public_stack_card(catalog, state, entry));
+            let public_title = scheduler::public_stack_card(catalog, state, entry);
+            let title = definition.or(public_title);
             StackView {
                 id: entry.id,
                 kind: object.kind,
@@ -429,6 +509,8 @@ pub fn observe(
                 source: object
                     .source
                     .filter(|source| observation.visible_card(*source).is_some()),
+                #[cfg(feature = "python")]
+                announcement: public_title.and(entry.public_announcement),
                 targets: object
                     .targets
                     .iter()
@@ -509,6 +591,51 @@ pub(crate) fn populate_policy_advice(
         }
     }
     Ok(())
+}
+
+fn selection_previews(
+    catalog: &Catalog,
+    state: &State,
+    owner: SeatId,
+    zone: Zone,
+    observed: &[ObjectRef],
+    options: &[ChoiceValue],
+) -> Result<Vec<LibraryCandidateView>, Error> {
+    let observed: std::collections::BTreeSet<_> = observed.iter().copied().collect();
+    options
+        .iter()
+        .map(|issued| {
+            let ChoiceValue::Target {
+                target: Target::Object { object },
+            } = issued
+            else {
+                return Err(library::unscoped_candidate());
+            };
+            if !observed.contains(object) {
+                return Err(library::unscoped_candidate());
+            }
+            let card = match zone {
+                Zone::Library => state.library_candidate(owner, *object).ok(),
+                Zone::Hand => state
+                    .object(*object)
+                    .ok()
+                    .filter(|card| card.owner == owner && card.zone == zone),
+                _ => None,
+            }
+            .ok_or_else(library::unscoped_candidate)?;
+            let definition = catalog
+                .card(&card.definition)
+                .ok_or_else(library::unscoped_candidate)?;
+            Ok(LibraryCandidateView {
+                issued: issued.clone(),
+                title: definition.name.clone(),
+                definition: definition.id.clone(),
+                card_types: definition.card_types.clone(),
+                mana_cost: definition.mana_cost,
+                color_identity: definition.color_identity.clone(),
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn populate_tactical_advice(
@@ -621,6 +748,99 @@ pub(crate) fn populate_tactical_advice(
     }
     observation.conditional_advice = conditions;
     Ok(())
+}
+
+/// An advisory for the exact currently offered paid branch. Normal execution
+/// still requires the later committed, linked KickedEntry occurrence.
+pub(crate) fn populate_kicked_entry_advice(
+    catalog: &Catalog,
+    state: &State,
+    observation: &mut Observation,
+) {
+    use super::artifacts::AbilityKind;
+    use super::events::{Cardinality, SourceRoster, Timing};
+    if catalog.schema_version() < 5 {
+        return;
+    }
+    let Some(decision) = observation.decision.as_ref() else {
+        return;
+    };
+    let actor = decision.actor;
+    if observation.viewer != Viewer::Seat(actor) {
+        return;
+    }
+    let mut advice = BTreeMap::new();
+    for offer in &decision.offers {
+        let Action::Cast { source, ability } = &offer.action else {
+            continue;
+        };
+        if !actions::offers_paid_kicker(offer) {
+            continue;
+        }
+        let Some(definition) = observation
+            .visible_card(*source)
+            .and_then(|card| card.definition.as_ref())
+            .and_then(|id| catalog.card(id))
+        else {
+            continue;
+        };
+        if !definition
+            .spell_ability()
+            .is_some_and(|printed| printed.id == *ability)
+        {
+            continue;
+        }
+        let Some(triggered) = definition.abilities.iter().find(|triggered| {
+            let AbilityKind::Triggered { event } = &triggered.kind else {
+                return false;
+            };
+            matches!(event.subscriptions(), [subscription]
+                if subscription.source == SourceRoster::Battlefield
+                    && subscription.timing == Timing::KickedEntry
+                    && subscription.cardinality == Cardinality::EachMember
+                    && subscription.limit.is_none() && subscription.intervening.is_none())
+        }) else {
+            continue;
+        };
+        let [
+            Operation::ModifySelection {
+                predicate,
+                modifier,
+            },
+        ] = triggered.instructions.as_slice()
+        else {
+            continue;
+        };
+        let Ok(recipients) = super::layers::select_battlefield(
+            state,
+            catalog,
+            predicate,
+            MatchContext {
+                controller: actor,
+                source: Some(*source),
+            },
+        ) else {
+            continue;
+        };
+        let members: Vec<_> = recipients
+            .into_iter()
+            .filter(|&reference| {
+                observation
+                    .visible_card(reference)
+                    .is_some_and(|card| card.current_characteristics && card.controller == actor)
+            })
+            .map(|reference| GroupModifierAdvice {
+                reference,
+                power: modifier.power,
+                toughness: modifier.toughness,
+                keywords: modifier.keywords.clone(),
+            })
+            .collect();
+        if !members.is_empty() {
+            advice.insert(offer.id, members);
+        }
+    }
+    observation.kicked_entry_modifiers = advice;
 }
 
 pub(crate) fn populate_continuation_advice(
@@ -862,6 +1082,7 @@ mod tests {
             card_types: vec![CardType::Land],
             legendary: false,
             basic: true,
+            snow: false,
             token: false,
             subtypes: vec!["Mountain".into()],
             power: None,

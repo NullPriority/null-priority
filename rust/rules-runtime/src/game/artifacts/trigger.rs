@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TriggerEvent {
     Subscription(crate::game::events::Subscription),
+    Subscriptions(Vec<crate::game::events::Subscription>),
     SelfEnteredBattlefield,
     EnteredBattlefield {
         predicate: ObjectPredicate,
@@ -57,6 +58,34 @@ pub enum LifeDirection {
 }
 
 impl TriggerEvent {
+    pub fn subscriptions(&self) -> &[crate::game::events::Subscription] {
+        match self {
+            Self::Subscription(subscription) => std::slice::from_ref(subscription),
+            Self::Subscriptions(subscriptions) => subscriptions,
+            _ => &[],
+        }
+    }
+
+    pub fn requires_v5(&self) -> bool {
+        matches!(self, Self::Subscriptions(_))
+            || self
+                .subscriptions()
+                .iter()
+                .any(crate::game::events::Subscription::requires_v5)
+    }
+
+    pub fn requires_equipment(&self) -> bool {
+        use crate::game::events::{AttackSubject, Timing};
+        self.subscriptions().iter().any(|subscription| {
+            matches!(
+                subscription.timing,
+                Timing::Attack {
+                    subject: AttackSubject::EquippedCreature
+                } | Timing::EquippedCombatDamageToPlayer
+            )
+        })
+    }
+
     pub fn requires_v4(&self) -> bool {
         match self {
             Self::Subscription(subscription) => subscription.requires_v4(),
@@ -71,6 +100,29 @@ impl TriggerEvent {
         use crate::game::state::Zone;
         match self {
             Self::Subscription(subscription) => subscription.validate().is_ok(),
+            Self::Subscriptions(subscriptions) => {
+                use crate::game::events::{Cardinality, Timing, ZoneTiming};
+                let mut seen = std::collections::BTreeSet::new();
+                subscriptions.len() >= 2
+                    && subscriptions.iter().all(|subscription| {
+                        let stage = match subscription.timing {
+                            Timing::Zone {
+                                transition: ZoneTiming::Enter,
+                                ..
+                            } => 0,
+                            Timing::Zone {
+                                transition: ZoneTiming::Leave | ZoneTiming::Dies,
+                                ..
+                            } => 1,
+                            Timing::Attack { .. } => 2,
+                            _ => return false,
+                        };
+                        subscription.cardinality == Cardinality::EachMember
+                            && subscription.limit.is_none()
+                            && subscription.validate().is_ok()
+                            && seen.insert(stage)
+                    })
+            }
             Self::SpellCast { predicate } => {
                 predicate.zones == [Zone::Stack] && predicate.validate().is_ok()
             }

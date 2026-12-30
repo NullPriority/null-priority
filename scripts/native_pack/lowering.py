@@ -13,17 +13,35 @@ from .context import CARD_TYPES, COLORS, KEYWORDS, LoweringContext, PackError
 from .targets import ANY_TARGET, ONE_CREATURE, ONE_PLAYER
 
 
-def _represent_scry(operations):
+def _instruction_nodes(operations):
     for operation in operations:
-        if operation["op"] == "library" and operation["instruction"]["kind"] == "scry":
-            return True
-        if operation["op"] == "sequence" and _represent_scry(operation["body"]):
-            return True
-        if operation["op"] == "conditional" and (
-            _represent_scry(operation["then_body"]) or _represent_scry(operation["else_body"])
+        yield operation
+        if operation["op"] == "sequence":
+            yield from _instruction_nodes(operation["body"])
+        if operation["op"] == "conditional":
+            yield from _instruction_nodes(operation["then_body"])
+            yield from _instruction_nodes(operation["else_body"])
+
+
+def _authored_action_tags(record, wire, token_definitions, version):
+    if wire is None or record.faces:
+        return set()
+    declared = {keyword.casefold() for keyword in record.keywords}
+    bodies = [wire["instructions"], *(mode["instructions"] for mode in wire.get("modes", ()))]
+    operations = [operation for body in bodies for operation in _instruction_nodes(body)]
+    names = set()
+    if "scry" in declared and any(
+        operation["op"] == "library" and operation["instruction"]["kind"] == "scry" for operation in operations
+    ):
+        names.add("scry")
+    if version >= 5:
+        names.update(declared.intersection(operation["op"] for operation in operations).intersection({"regenerate", "echo"}))
+        if "treasure" in declared and any(
+            token["card_types"] == ["artifact"] and token["subtypes"] == ["treasure"]
+            for token in token_definitions.values()
         ):
-            return True
-    return False
+            names.add("treasure")
+    return names
 
 
 def _nonmana_search_land(ability):
@@ -39,6 +57,17 @@ def _nonmana_search_land(ability):
             and ability["instructions"] == [{
                 "op": "library", "instruction": {"kind": "search_basic_land", "destination": "battlefield_tapped"},
             }])
+
+
+def _fixed_intrinsic_land_inventory(abilities, subtypes, oracle_id):
+    from .activated_actions import fixed_one
+
+    expected = {f"{oracle_id}:static:front:intrinsic-mana-{subtype}":
+                _ability_wire(f"{oracle_id}:static:front:intrinsic-mana-{subtype}", fixed_one(BASIC_LAND_MANA[subtype]))
+                for subtype in subtypes.intersection(BASIC_LAND_MANA)}
+    emitted = [ability for ability in abilities
+               if ability["kind"].get("activation", {}).get("result", {}).get("kind") == "mana"]
+    return len(expected) == len(emitted) and {ability["id"]: ability for ability in emitted} == expected
 
 
 def _fixed_int(value):
@@ -167,6 +196,19 @@ def _lower_v2_ability(context, ability, types, subtypes):
         raise PackError("ability lacks current trusted runtime admission")
     v3 = context.schema_version >= 3
     v4 = context.schema_version >= 4
+    v5 = context.schema_version >= 5
+    if v5:
+        from . import cast_permissions, combat_declaration_grants, combat_keyword
+
+        if permission := cast_permissions.lower(context, ability):
+            printed = {"printed_flash": "flash", "flashback": "flashback"}.get(permission["permission"]["kind"])
+            return _ability_wire(ability.key, permission), None, {printed} if printed else set()
+        if mentor := combat_keyword.lower_mentor(context, ability):
+            return _ability_wire(
+                ability.key, mentor["kind"], targets=mentor["targets"], instructions=mentor["instructions"],
+            ), None, {mentor["printed_keyword"]}
+        if modifier := combat_declaration_grants.lower_attached(context, ability):
+            return _ability_wire(ability.key, modifier), None, set()
     if v3:
         from . import attachments, costs, quantities
 
@@ -195,6 +237,11 @@ def _lower_v2_ability(context, ability, types, subtypes):
         if (kicker := costs.ordinary_kicker(context, ability)) is not None:
             resolving = [candidate.key for candidate in context.program.abilities
                          if candidate.event == "resolve" and context.is_current_face(candidate)]
+            if (not resolving and v5 and context.record.layout == "normal" and not context.record.faces
+                    and len(context.program.faces) == 1 and context.current_face.face_id == "front"
+                    and types and types <= {"creature", "artifact", "enchantment"}):
+                resolving = [f"{context.record.oracle_id}:spell:front"]
+                context.implicit_spell_cost = {"kicker": kicker}
             if len(resolving) != 1:
                 raise PackError("native Kicker needs its unique resolving spell source")
             context.source_link = {"kind": "cast_cost", "ability": resolving[0], "price": kicker}
@@ -213,7 +260,7 @@ def _lower_v2_ability(context, ability, types, subtypes):
         color = next(symbol for symbol, name in COLORS.items() if name == fixed["kind"]["output"])
         return _ability_wire(ability.key, activated_actions.fixed_one(color)), None, set()
 
-    cost, modes = None, None
+    cost, modes, explicit_keywords = None, None, set()
     if ability.event == "resolve" and "land" not in types:
         spell_form = bool(types.intersection(("instant", "sorcery")))
         if v4 or v3 and ability.cost_schema is not None:
@@ -222,16 +269,25 @@ def _lower_v2_ability(context, ability, types, subtypes):
             if not spell_form or ability.effects:
                 raise PackError("modal source requires its own complete authored spell branches")
             modes = targets.fixed_mode_branches(context, ability.target_schema)
-        _simple_shell(ability, target_free=not spell_form and not (v3 and "aura" in subtypes), costs=cost is not None)
+        paired_overload = v5 and isinstance(ability.cost_schema, dict) and set(ability.cost_schema) == {"overload"}
+        _simple_shell(ability, target_free=not spell_form and not (v3 and "aura" in subtypes),
+                      costs=cost is not None or paired_overload)
         destination = "graveyard" if spell_form else "battlefield"
         if (structural_catalog or ability.active_zone != "stack" or ability.destination != destination
                 or spell_form != bool(ability.effects or modes)):
             raise PackError("unsupported spell body, timing or destination")
-        kind = {"kind": "spell"}
+        alternate = cast_permissions.overload_mana(context, ability) if v5 else None
+        if alternate is None:
+            kind = {"kind": "spell"}
+        else:
+            kind = {"kind": "overloaded_spell", "mana": alternate}
+            explicit_keywords = {"overload"}
     elif ability.event == "activate":
         if types.intersection(("instant", "sorcery")) and not (v4 and ability.active_zone == "hand"):
             raise PackError("spell-side activated ability has no admitted source scope")
         kind = activated_actions.lower(context, ability)
+        if v5 and kind is not None:
+            cost = activated_actions.object_costs(context, ability)
     elif ability.event == "cast.cost.modify":
         kind = activated_actions.lower_cast_cost(context, ability)
     elif ability.event == "characteristics.evaluate":
@@ -261,7 +317,7 @@ def _lower_v2_ability(context, ability, types, subtypes):
         target_requirements, instructions = payload
         return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions), None, set()
 
-    if kind["kind"] in {"continuous", "qualified_continuous", "damage_rule", "cast_cost"} and (
+    if kind["kind"] in {"continuous", "qualified_continuous", "damage_rule", "cast_cost", "unlimited_hand_size"} and (
             ability.effects or ability.target_schema is not None):
         raise PackError("static descriptor cannot erase executable instructions or targets")
     if v3 and kind["kind"] == "triggered":
@@ -284,7 +340,7 @@ def _lower_v2_ability(context, ability, types, subtypes):
         target_requirements = targets.lower(context, ability.target_schema)
     instructions = [_lower_effect(effect, target_requirements, context.for_instruction(index))
                     for index, effect in enumerate(ability.effects)]
-    return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions, costs=cost), None, set()
+    return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions, costs=cost), None, explicit_keywords
 
 
 def _stats(record, creature, defined):
@@ -361,11 +417,9 @@ def inspect_abilities(record, program, *, context=None):
             if context.schema_version >= 4:
                 if wire is not None and wire["kind"].get("activation", {}).get("access") == "cycling_hand":
                     printed.add("cycling")
-                if wire is not None and not record.faces and any(keyword.casefold() == "scry" for keyword in record.keywords) and (
-                    _represent_scry(wire["instructions"]) or any(_represent_scry(mode["instructions"])
-                                                                for mode in wire.get("modes", ()))
-                ):
-                    printed.add("scry")
+                printed.update(_authored_action_tags(
+                    record, wire, ability_context.token_definitions, context.schema_version,
+                ))
                 represented = {"keywords": sorted(KEYWORDS[word] for word in printed if word in KEYWORDS),
                                "equip": "equip" in printed}
                 if wire is not None:
@@ -405,8 +459,9 @@ def lower_card(record, program, *, inspected=None, context=None):
         raise PackError("unsupported printed card form, type, supertype or face")
     types, subtypes, super_types = type_parts(record.type_line)
     type_words = set(re.split(r"[—–-]", record.type_line, maxsplit=1)[0].casefold().split())
+    supported_supertypes = {"basic", "legendary", "snow"} if context.schema_version >= 5 else {"basic", "legendary"}
     if (not types or not types <= CARD_TYPES
-            or not super_types <= {"basic", "legendary"} or type_words != types.union(super_types)
+            or not super_types <= supported_supertypes or type_words != types.union(super_types)
             or record.loyalty is not None or record.defense is not None):
         raise PackError("unsupported printed card form, type, supertype or face")
     land = "land" in types
@@ -416,7 +471,7 @@ def lower_card(record, program, *, inspected=None, context=None):
     if ((land and record.mana_cost) or (not land and not record.mana_cost)):
         raise PackError("unsupported empty or nonempty printed mana cost for card form")
     fixed, complex_symbols = read_printed_price(record.mana_cost)
-    if (complex_symbols and not (context.schema_version == 4 and complex_symbols == ["X"])
+    if (complex_symbols and not (context.schema_version >= 4 and complex_symbols == ["X"])
             or any(not 0 <= amount <= 65535 for amount in fixed.values())):
         raise PackError(f"unsupported printed mana price {record.mana_cost!r}")
     if (not set(record.color_identity) <= set(COLORS).difference(("C",))
@@ -433,6 +488,8 @@ def lower_card(record, program, *, inspected=None, context=None):
     pseudo_keywords = {"equip", "enchant"}
     if context.schema_version >= 4:
         pseudo_keywords |= {"cycling", "kicker", "protection", "scry"}
+    if context.schema_version >= 5:
+        pseudo_keywords |= {"flash", "flashback", "overload", "mentor", "treasure", "regenerate", "echo"}
     native_keywords = keywords - pseudo_keywords
     artifact_indestructible = context.schema_version >= 4 and "artifact" in types and native_keywords == {"indestructible"}
     if (keywords != printed_keywords - nonfunctional
@@ -455,7 +512,11 @@ def lower_card(record, program, *, inspected=None, context=None):
                      and ability["kind"]["activation"]["result"]["kind"] == "mana" for ability in abilities)
     nonmana_land = (context.schema_version >= 4 and land and "basic" not in super_types and len(abilities) == 1
                     and _nonmana_search_land(abilities[0]))
-    if (spell_count > 1 or mana_count > 1 or (land and (spell_count or mana_count != 1) and not nonmana_land)
+    multi_intrinsic_land = context.schema_version >= 5 and land and len(subtypes.intersection(BASIC_LAND_MANA)) > 1
+    if multi_intrinsic_land and not _fixed_intrinsic_land_inventory(abilities, subtypes, record.oracle_id):
+        raise PackError("multiple basic land subtypes need their exact distinct intrinsic mana source slots")
+    if (spell_count > 1 or mana_count > 1 and not multi_intrinsic_land
+            or land and (spell_count or mana_count != 1) and not (nonmana_land or multi_intrinsic_land)
             or (spell_form and spell_count != 1)):
         raise PackError("unsupported or incomplete casting or fixed mana program inventory")
     defined = [ability["kind"]["definition"]["characteristic"] for ability in abilities if ability["kind"]["kind"] == "stat_definition"]
@@ -466,8 +527,11 @@ def lower_card(record, program, *, inspected=None, context=None):
     if ("aura" in subtypes) != (aura is not None):
         raise PackError("Aura card requires a complete versioned Enchant declaration")
     aura_target = [{"object": {"predicate": aura["predicate"]}}] if aura is not None else None
+    if context.implicit_spell_cost is not None and (land or spell_form or spell_count):
+        raise PackError("authored permanent price does not bind the ordinary synthesized spell")
     if not land and not spell_count:
-        abilities.insert(0, _ability_wire(f"{record.oracle_id}:spell:front", {"kind": "spell"}, targets=aura_target))
+        abilities.insert(0, _ability_wire(f"{record.oracle_id}:spell:front", {"kind": "spell"},
+                                         targets=aura_target, costs=context.implicit_spell_cost))
     elif aura_target is not None:
         spell = next(ability for ability in abilities if ability["kind"]["kind"] == "spell")
         if not spell["targets"]:
@@ -485,6 +549,8 @@ def lower_card(record, program, *, inspected=None, context=None):
         "source": {"oracle_source_hash": program.oracle_source_hash, "rulings_source_hash": program.rulings_source_hash,
                    "card_program_fingerprint": program.fingerprint, "commander_legal": record.legalities.get("commander") == "legal"},
     }
+    if "snow" in super_types:
+        wire["snow"] = True
     if context.schema_version == 1:
         wire["static_modifiers"] = static_modifiers
     else:

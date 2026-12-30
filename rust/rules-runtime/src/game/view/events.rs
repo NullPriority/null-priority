@@ -141,7 +141,35 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
     let (code, actor, summary, importance) = match &event.kind {
         EventKind::Scheduler(kind) => match kind {
             SchedulerEvent::PriorityControlEdited { .. }
-            | SchedulerEvent::PriorityOpportunity { .. } => return None,
+            | SchedulerEvent::PriorityOpportunity { .. }
+            | SchedulerEvent::LandEntryAccepted { .. }
+            | SchedulerEvent::EffectChoiceAccepted { .. }
+            | SchedulerEvent::EffectObjectsAccepted { .. }
+            | SchedulerEvent::StackConcluded { .. }
+            | SchedulerEvent::TurnAgendaInitialized { .. }
+            | SchedulerEvent::ExtraTurnDeparted { .. }
+            | SchedulerEvent::TurnEntryBegan { .. } => return None,
+            SchedulerEvent::ExtraTurnScheduled { entry } => (
+                "turn.extra",
+                actor(entry.player),
+                format!("{} gained an extra turn.", player(entry.player)),
+                1,
+            ),
+            SchedulerEvent::TurnSkipped { entry, .. } => (
+                "turn.skip",
+                actor(entry.player),
+                format!("{} skipped a turn.", player(entry.player)),
+                1,
+            ),
+            SchedulerEvent::TurnSkipScheduled { player: seat, .. } => (
+                "turn.skip_scheduled",
+                actor(*seat),
+                format!("{} will skip a turn.", player(*seat)),
+                1,
+            ),
+            SchedulerEvent::TurnOrderReversed { .. } => {
+                ("turn.reverse", None, "The turn order reversed.".into(), 1)
+            }
             SchedulerEvent::TurnBegan { active, number } => (
                 "turn.begin",
                 actor(*active),
@@ -253,7 +281,16 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 format!("{} declared {} blockers.", player(*seat), blockers.len()),
                 1,
             ),
-            CombatEvent::Ended { .. } => return None,
+            CombatEvent::Ended { .. } | CombatEvent::CreatedAttackersGranted { .. } => return None,
+            CombatEvent::AttackersUnblocked { attackers, .. } => (
+                "combat.unblocked",
+                None,
+                format!("{} attackers were unblocked.", attackers.len()),
+                1,
+            ),
+            CombatEvent::DamageCommitted { .. } => {
+                ("combat.damage", None, "Combat damage was dealt.".into(), 1)
+            }
         },
         EventKind::LandPlayed { seat, .. } => (
             "land.play",
@@ -320,6 +357,10 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} undid a mana activation.", player(*seat)),
             0,
         ),
+        EventKind::ResolutionManaPaid { payer, spent, .. } => (
+            "mana.resolve_payment", actor(*payer), format!("{} paid {} mana for a resolving ability.",
+                player(*payer), spent.iter().copied().map(u64::from).sum::<u64>()), 1,
+        ),
         EventKind::SpellCast { seat, .. } => (
             "stack.cast",
             actor(*seat),
@@ -332,6 +373,58 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} drew a card.", player(*seat)),
             1,
         ),
+        EventKind::EntryLifePaid { seat, amount } => (
+            "life.pay",
+            actor(*seat),
+            format!("{} paid {amount} life.", player(*seat)),
+            1,
+        ),
+        EventKind::TokensCreated {
+            creator, objects, ..
+        } => (
+            "token.create",
+            actor(*creator),
+            format!("{} created {} tokens.", player(*creator), objects.len()),
+            1,
+        ),
+        EventKind::LibraryShuffled { owner } => (
+            "library.shuffle",
+            actor(*owner),
+            format!("{} shuffled their library.", player(*owner)),
+            0,
+        ),
+        EventKind::SelectedLibraryRevealed { owner, contents } => (
+            "library.reveal",
+            actor(*owner),
+            format!("{} revealed {} cards.", player(*owner), contents.len()),
+            1,
+        ),
+        EventKind::EffectDiscarded { owner, members, .. } => (
+            "card.discard",
+            actor(*owner),
+            format!("{} discarded {} cards.", player(*owner), members.len()),
+            1,
+        ),
+        EventKind::FaceUpExiled {
+            actor: seat,
+            contents,
+            ..
+        } => (
+            "zone.exile",
+            actor(*seat),
+            format!("{} exiled {} cards face up.", player(*seat), contents.len()),
+            1,
+        ),
+        EventKind::RegenerationApplied { subject, .. }
+            if public_alias(state, *subject).is_some() =>
+        {
+            (
+                "permanent.regenerate",
+                None,
+                "A permanent regenerated.".into(),
+                1,
+            )
+        }
         EventKind::LifeChanged { seat, delta } => {
             let particular = if *delta < 0 { "lost" } else { "gained" };
             (
@@ -431,6 +524,10 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         | EventKind::ZoneCohort { .. }
         | EventKind::ControlChanged { .. }
         | EventKind::LibraryAction { .. }
+        | EventKind::UpkeepAnchored { .. }
+        | EventKind::LibraryTopRevealed { .. }
+        | EventKind::RegenerationShieldCreated { .. }
+        | EventKind::RegenerationApplied { .. }
         | EventKind::StateBased(_)
         | EventKind::TriggerDiscovered { .. }
         | EventKind::CounterPlaced { .. }

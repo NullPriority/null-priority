@@ -44,10 +44,22 @@ impl RngState {
     }
 
     pub(super) fn reference_alias(&self, game_id: &str, timestamp: u64) -> String {
+        self.alias_in_namespace(b"null-priority/object-alias/v1", game_id, timestamp)
+    }
+
+    pub(super) fn imported_reference_alias(&self, game_id: &str, ordinal: ObjectId) -> String {
+        self.alias_in_namespace(
+            b"null-priority/imported-object-alias/v1",
+            game_id,
+            ordinal.0,
+        )
+    }
+
+    fn alias_in_namespace(&self, namespace: &[u8], game_id: &str, ordinal: u64) -> String {
         let mut hash = Context::new(&SHA256);
-        hash.update(b"null-priority/object-alias/v1");
+        hash.update(namespace);
         hash.update(&self.seed.to_le_bytes());
-        hash.update(&timestamp.to_le_bytes());
+        hash.update(&ordinal.to_le_bytes());
         hash.update(game_id.as_bytes());
         let digest = hash.finish();
         let mut alias = String::from("o_");
@@ -139,6 +151,10 @@ impl State {
     ) -> Result<(), StateError> {
         let mut cards: Vec<ObjectId> = self.objects_in(seat, Zone::Library).to_vec();
         self.player(seat)?;
+        let public_top = self
+            .library_top_disclosures
+            .get(&seat)
+            .map(|proof| proof.occurrence);
         let mut revealed_count = 0;
         for id in &cards {
             let card = self.card(*id).ok_or(StateError::UnknownObject(*id))?;
@@ -147,7 +163,7 @@ impl State {
                     "shuffle requires current library membership",
                 ));
             }
-            if !card.revealed_to.is_empty() {
+            if !card.revealed_to.is_empty() || public_top == Some(card.reference()) {
                 card.incarnation
                     .checked_add(1)
                     .ok_or(StateError::Limit("object incarnation"))?;
@@ -170,7 +186,7 @@ impl State {
         self.library_knowledge.retain(|_, look| look.viewer != seat);
         for id in &cards {
             let card = self.cards.get(id).expect("shuffle card validated");
-            if !card.revealed_to.is_empty() {
+            if !card.revealed_to.is_empty() || public_top == Some(card.reference()) {
                 self.renew_revealed_library_occurrence(*id);
             } else if !card.known_to.is_empty() {
                 self.cards

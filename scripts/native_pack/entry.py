@@ -1,5 +1,7 @@
 """Lower a closed self-entry replacement using its checked descriptor."""
 
+from . import entry_extensions
+
 _SELF_TAPPED = {
     "condition": {"controlled_basic_types_any": [], "minimum_opponents": None},
     "event": "zone.change",
@@ -46,4 +48,4 @@ def lower(context, ability):
         }
     ):
         return {"kind": "entry", "rule": {"kind": "plus_one_counters", "amount": amount}}
-    return None
+    return entry_extensions.lower(handler) if context.schema_version >= 5 else None

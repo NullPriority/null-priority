@@ -226,6 +226,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
         power: Some(2),
         toughness: Some(2),
         keywords: Vec::new(),
+        snow: false,
         color_identity: vec![ManaColor::White],
         colors: vec![ManaColor::White],
         aura_enchant: None,
@@ -254,6 +255,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
         power: None,
         toughness: None,
         keywords: Vec::new(),
+        snow: false,
         color_identity: vec![ManaColor::White],
         colors: Vec::new(),
         aura_enchant: None,
@@ -764,6 +766,7 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
     let old_lot = super::ManaSourceLot {
         source: predecessor,
         bundle: white,
+        snow: false,
         restriction: None,
         reversible: None,
     };
@@ -785,6 +788,7 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
             super::ManaSourceLot {
                 source,
                 bundle: red,
+                snow: false,
                 restriction: None,
                 reversible: Some(stamp.clone()),
             },
@@ -981,6 +985,7 @@ fn restricted_mana_pays_only_the_named_tier_and_failed_spends_leave_rows_unchang
     let lot = super::ManaSourceLot {
         source,
         bundle: red,
+        snow: false,
         restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
         reversible: None,
     };
@@ -1034,4 +1039,70 @@ fn stale_counter_batch_keeps_the_original_amount_on_every_subject() {
     state.commit_counter_amounts(&updates).unwrap();
     assert!(state.object(first).unwrap().counters.is_empty());
     assert_eq!(state.object(second).unwrap().counters["+1/+1"], 2);
+}
+
+#[test]
+fn upkeep_accepts_a_later_occurrence_in_the_same_turn_and_restores_its_predecessor() {
+    use crate::game::scheduler::Step;
+
+    let (catalog, _) = admission_catalogs();
+    let seat = SeatId(0);
+    let mut state = match_state(805, 2);
+    state.begin_player_turn(seat).unwrap();
+    state.scheduler.turn.number = 1;
+    state.scheduler.turn.step = Step::Upkeep;
+    state.scheduler.step_occurrence = 2;
+    let first = state.begin_player_upkeep(seat, 1, 2).unwrap();
+    assert_eq!(first.previous, None);
+    let before = state.clone();
+    assert!(state.begin_player_upkeep(seat, 1, 2).is_err());
+    assert_eq!(state, before);
+
+    state.scheduler.step_occurrence = 4;
+    let later = state.begin_player_upkeep(seat, 1, 4).unwrap();
+    assert_eq!(later.previous, Some(first.current));
+    assert_eq!(later.current.control_clock, first.current.control_clock);
+    let saved = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+    let restored: super::Snapshot = serde_json::from_slice(&saved).unwrap();
+    let restored = restored.restore(&catalog).unwrap();
+    assert_eq!(restored.previous_player_upkeep(seat), Some(first.current));
+    assert_eq!(restored.player(seat).unwrap().upkeep_boundary, Some(later));
+}
+
+#[test]
+fn snow_attribution_survives_a_mixed_ordinary_balance_until_its_exact_lot_is_spent() {
+    let mut state = match_state(910, 2);
+    let actor = SeatId(0);
+    let ordinary = add(&mut state, actor, actor, Zone::Battlefield, false);
+    let snow = add(&mut state, actor, actor, Zone::Battlefield, false);
+    let red = [0, 0, 0, 1, 0, 0];
+    let white = [1, 0, 0, 0, 0, 0];
+    let from_snow = super::ManaSourceLot {
+        source: snow,
+        bundle: red,
+        snow: true,
+        restriction: None,
+        reversible: None,
+    };
+    state
+        .commit_mana_production(actor, Some(snow), std::slice::from_ref(&from_snow))
+        .unwrap();
+    state
+        .commit_mana_production(
+            actor,
+            Some(ordinary),
+            &[super::ManaSourceLot {
+                source: ordinary,
+                bundle: white,
+                snow: false,
+                restriction: None,
+                reversible: None,
+            }],
+        )
+        .unwrap();
+    state.spend_mana(actor, white, [0; 6]).unwrap();
+    assert_eq!(state.player(actor).unwrap().mana, red);
+    assert_eq!(state.mana_source_lots(actor).unwrap(), &[from_snow]);
+    state.spend_mana(actor, red, [0; 6]).unwrap();
+    assert!(state.mana_source_lots(actor).unwrap().is_empty());
 }

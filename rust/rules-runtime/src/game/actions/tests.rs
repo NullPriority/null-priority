@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::*;
 use crate::game::Game;
 use crate::game::artifacts::{
-    AbilityDefinition, ActivationCost, ActivationSpec, ActivationTiming, CardProvenance,
+    AbilityDefinition, ActivationCost, ActivationSpec, ActivationTiming, CardProvenance, CardType,
     CastCostModifier, ManaColor, ManaColorDomain, ManaCost, ManaOutput, ObjectPredicate, Operation,
     PowerBound, fixture_catalog,
 };
@@ -34,6 +34,7 @@ fn card(id: &str, name: &str, kind: CardType, color: ManaColor) -> CardDefinitio
         legendary: false,
         basic: land,
         token: false,
+        snow: false,
         subtypes: land.then(|| vec![name.into()]).unwrap_or_default(),
         power: creature.then_some(2),
         toughness: creature.then_some(2),
@@ -501,6 +502,7 @@ fn activated(
             activation: ActivationSpec {
                 access: crate::game::artifacts::ActivationAccess::BattlefieldController,
                 spend_restriction: None,
+                requirements: Default::default(),
                 timing: ActivationTiming::Priority,
                 cost,
                 result,
@@ -602,7 +604,10 @@ fn action_cards() -> Vec<CardDefinition> {
         generic: 0,
         colored: [0, 2, 0, 0, 0, 0],
     });
-    counterspell.abilities[0].targets = vec![TargetRequirement::StackSpell { exclude_self: true }];
+    counterspell.abilities[0].targets = vec![TargetRequirement::StackSpell {
+        exclude_self: true,
+        predicate: None,
+    }];
     counterspell.abilities[0].instructions = vec![Operation::CounterStackTarget { target: 0 }];
     let mut commander = card(
         COMMANDER,
@@ -1069,6 +1074,7 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
             activation: ActivationSpec {
                 access: crate::game::artifacts::ActivationAccess::BattlefieldController,
                 spend_restriction: None,
+                requirements: Default::default(),
                 timing: ActivationTiming::Sorcery,
                 cost: ActivationCost {
                     mana: fixed_cost(1),

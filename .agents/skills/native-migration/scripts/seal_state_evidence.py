@@ -72,10 +72,17 @@ def declarations(legacy: dict, previous: dict, inventory: dict, m0_counts: dict,
         for row in inventory["models"][model]["fields"]
     }
     check(len(baseline) == 370, "expected 370 exact M0 declaration identities")
-    for report in (legacy, previous):
+    check(inventory["commit"] == m0_counts["commit"] == m0_contract["commit"], "M0 source identity differs")
+    identity = {"baseline_commit": inventory["commit"], "declarations": 370, "supplements": 8, "open_carriers": 7}
+    for report, sealed_kind in ((legacy, "native-v3-state-coverage"), (previous, "native-live-state-coverage")):
         ids = {(row["model"], row["field"]): row["origin"] for row in report["fields"]}
         check(len(report["fields"]) == len(ids) == 370 and ids == baseline, "field identities differ from M0 inventory")
-        check(report["baseline_commit"] == inventory["commit"] == m0_counts["commit"] == m0_contract["commit"], "M0 source identity differs")
+        if "identity" in report:
+            check(report.get("kind") == sealed_kind and report.get("schema_version") == 1,
+                  "unknown sealed state identity format")
+            check(report["identity"] == identity, "sealed M0 source identity or denominators differ")
+        if "baseline_commit" in report or "identity" not in report:
+            check(report.get("baseline_commit") == identity["baseline_commit"], "M0 source identity differs")
     groups = (("supplements", "supplemental_state_roots", "root", 8),
               ("open_carriers", "open_carrier_contracts", "field", 7))
     for group, contract_group, key, count in groups:
@@ -84,7 +91,7 @@ def declarations(legacy: dict, previous: dict, inventory: dict, m0_counts: dict,
             actual = {row[key] for row in report[group]}
             check(len(report[group]) == len(actual) == len(m0) == count and actual == m0,
                   f"unexpected {group} membership")
-    return {"baseline_commit": inventory["commit"], "declarations": 370, "supplements": 8, "open_carriers": 7}
+    return identity
 
 
 def normalize_line_hashes(data: bytes) -> set[str]:

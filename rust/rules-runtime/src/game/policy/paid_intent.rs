@@ -40,6 +40,88 @@ impl QuoteBudget {
     }
 }
 
+pub(super) fn nonprinted_route(offer: &Offer) -> bool {
+    use super::super::actions::{OfferedCastRoute, offered_cast_route};
+
+    offered_cast_route(offer).is_some_and(|route| route != OfferedCastRoute::Printed)
+}
+
+pub(super) fn select_resolution_payment(
+    view: &Observation,
+    seat: SeatId,
+    decision: &Decision,
+    offer: &Offer,
+    budget: &mut QuoteBudget,
+    quote: &mut impl FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>,
+) -> Result<Option<Selection>, PilotError> {
+    let mut request = PaymentQuoteRequest {
+        expected_revision: decision.revision,
+        decision_id: decision.id,
+        offer_id: offer.id,
+        prefix: Selection::default(),
+    };
+    budget.consume()?;
+    let opening = quote(&request).map_err(PilotError::Observation)?;
+    let [slot] = opening.next.as_slice() else {
+        return Ok(None);
+    };
+    if opening.can_finish || slot.id != "resolution_payment" || slot.min != 1 || slot.max != 1 {
+        return Ok(None);
+    }
+
+    let retained_value = view
+        .stack
+        .last()
+        .filter(|stack| stack.controller == seat)
+        .and_then(|stack| stack.source)
+        .and_then(|object| super::battlefield_card(view, object))
+        .filter(|card| card.controller == seat)
+        .map_or(0, |card| {
+            let urgent_blocker = !card.tapped
+                && card.power.is_some_and(|power| power > 0)
+                && view.player(seat).is_some_and(|player| player.life <= 8);
+            priority::card_value(card) + if urgent_blocker { 5 } else { 0 }
+        });
+
+    if retained_value > 0
+        && let Some(pay) = super::option(slot, "pay")
+        && let Some(candidate) = super::continuations::singleton(slot, pay)
+    {
+        request.prefix = candidate;
+        budget.consume()?;
+        match quote(&request) {
+            Ok(bound) => {
+                if bound.can_finish
+                    && bound.price.is_some_and(|price| {
+                        let total = price
+                            .colored
+                            .into_iter()
+                            .map(u64::from)
+                            .sum::<u64>()
+                            .saturating_add(price.generic);
+                        u64::try_from(retained_value)
+                            .is_ok_and(|value| value >= total.saturating_mul(3))
+                    })
+                {
+                    return Ok(Some(request.prefix));
+                }
+            }
+            Err(error) if error.code == ErrorCode::InvalidSelection => {}
+            Err(error) => return Err(PilotError::Observation(error)),
+        }
+    }
+
+    let Some(decline) = super::option(slot, "decline")
+        .and_then(|choice| super::continuations::singleton(slot, choice))
+    else {
+        return Ok(None);
+    };
+    request.prefix = decline;
+    budget.consume()?;
+    let final_quote = quote(&request).map_err(PilotError::Observation)?;
+    Ok(final_quote.can_finish.then_some(request.prefix))
+}
+
 pub(super) fn requires_quote(offer: &Offer) -> bool {
     matches!(offer.action, Action::Cast { .. } | Action::Activate { .. })
         && requires_declaration_quote(offer)
@@ -317,6 +399,7 @@ pub(super) fn select(
     seat: SeatId,
     decision: &Decision,
     offer: &Offer,
+    extended: bool,
     budget: &mut QuoteBudget,
     quote: &mut impl FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>,
 ) -> Result<Option<Selection>, PilotError> {
@@ -324,33 +407,51 @@ pub(super) fn select(
         view,
         seat,
         offer,
+        extended,
         budget,
         quote,
     };
-    walk.visit(PaymentQuoteRequest {
-        expected_revision: decision.revision,
-        decision_id: decision.id,
-        offer_id: offer.id,
-        prefix: Selection::default(),
-    })
+    walk.visit(
+        PaymentQuoteRequest {
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            prefix: Selection::default(),
+        },
+        None,
+    )
 }
 
 struct QuoteWalk<'a, Query> {
     view: &'a Observation,
     seat: SeatId,
     offer: &'a Offer,
+    extended: bool,
     budget: &'a mut QuoteBudget,
     quote: &'a mut Query,
 }
 
 impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWalk<'_, Query> {
-    fn visit(&mut self, request: PaymentQuoteRequest) -> Result<Option<Selection>, PilotError> {
+    fn visit(
+        &mut self,
+        request: PaymentQuoteRequest,
+        price_ceiling: Option<u64>,
+    ) -> Result<Option<Selection>, PilotError> {
         self.budget.consume()?;
         let quoted = match (self.quote)(&request) {
             Ok(quoted) => quoted,
             Err(error) if error.code == ErrorCode::InvalidSelection => return Ok(None),
             Err(error) => return Err(PilotError::Observation(error)),
         };
+        if let Some(limit) = price_ceiling
+            && (quoted
+                .price
+                .as_ref()
+                .is_some_and(|price| quoted_units(price) > limit)
+                || quoted.can_finish && quoted.price.is_none())
+        {
+            return Ok(None);
+        }
         if request.prefix.choices.len() >= MAX_PREFIX_FIELDS {
             return if quoted.can_finish {
                 Ok(self.acceptable(&request.prefix).then_some(request.prefix))
@@ -366,14 +467,28 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                 .any(|choice| choice.slot == slot.id)
         };
         let mut unfinished = quoted.next.iter().filter(eligible);
-        let preferred_kicker = unfinished
-            .clone()
-            .find(|slot| slot.id == "kicker" && self.kicker_is_useful());
-        if let Some(slot) = preferred_kicker
+        let optional_kicker = unfinished.clone().find(|slot| slot.id == "kicker");
+        if let Some(slot) = optional_kicker
             && let Some(value) = paid_kicker(slot, true)
-            && let Some(complete) = self.extend(&request, slot, vec![value])?
         {
-            return Ok(Some(complete));
+            if self.extended
+                && let Some(margin) =
+                    super::continuations::kicked_entry_margin(self.view, self.seat, self.offer)
+                && let Some(base) = quoted.price.as_ref()
+                && let Some(complete) = self.extend(
+                    &request,
+                    slot,
+                    vec![value.clone()],
+                    Some(quoted_units(base).saturating_add(margin)),
+                )?
+            {
+                return Ok(Some(complete));
+            }
+            if self.kicker_is_useful()
+                && let Some(complete) = self.extend(&request, slot, vec![value], price_ceiling)?
+            {
+                return Ok(Some(complete));
+            }
         }
         if quoted.can_finish {
             return Ok(self.acceptable(&request.prefix).then_some(request.prefix));
@@ -382,7 +497,7 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
             return Ok(None);
         };
         for values in self.preferred(slot, &request.prefix) {
-            if let Some(complete) = self.extend(&request, slot, values)? {
+            if let Some(complete) = self.extend(&request, slot, values, price_ceiling)? {
                 return Ok(Some(complete));
             }
         }
@@ -394,6 +509,7 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
         request: &PaymentQuoteRequest,
         slot: &ChoiceSlot,
         values: Vec<ChoiceValue>,
+        price_ceiling: Option<u64>,
     ) -> Result<Option<Selection>, PilotError> {
         if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&values.len())
             || values.iter().any(|value| !slot.accepts(value))
@@ -405,7 +521,7 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
             slot: slot.id.clone(),
             values,
         });
-        self.visit(next)
+        self.visit(next, price_ceiling)
     }
 
     fn preferred(&self, slot: &ChoiceSlot, prefix: &Selection) -> Vec<Vec<ChoiceValue>> {
@@ -469,6 +585,21 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                         let score = tactical_target_value(
                             self.view, self.seat, self.offer, &program, index, *target,
                         )
+                        .or_else(|| {
+                            self.extended
+                                .then(|| {
+                                    program
+                                        .iter()
+                                        .filter(|effect| effect.target_slot() == Some(index))
+                                        .filter_map(|effect| {
+                                            priority::score_extended_effect(
+                                                self.view, self.seat, self.offer, effect, *target,
+                                            )
+                                        })
+                                        .max()
+                                })
+                                .flatten()
+                        })
                         .or_else(|| {
                             pair_offer_score(
                                 self.view,
@@ -594,6 +725,15 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                 })
         })
     }
+}
+
+fn quoted_units(price: &super::super::actions::QuotedManaPrice) -> u64 {
+    price
+        .colored
+        .into_iter()
+        .map(u64::from)
+        .sum::<u64>()
+        .saturating_add(price.generic)
 }
 
 fn selected_mode(selection: &Selection) -> Option<ModeId> {

@@ -3,9 +3,13 @@ use super::{
     CommanderZoneDecision, Error, SbaChoice, SbaCommit, SbaEvent, SbaSelection, emit,
     invalid_state, unsupported,
 };
+use crate::game::artifacts::recipient::RegenerationPolicy;
 use crate::game::artifacts::{CardType, Catalog, Keyword};
 use crate::game::attachments::ongoing_attachment_is_legal_in;
-use crate::game::events::{self, ZoneDraft, ZoneProgress, ZoneProposal};
+use crate::game::events::{
+    self, DestructionCause, DestructionDraft, DestructionProposal, ZoneDraft, ZoneProgress,
+    ZoneProposal,
+};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
 use crate::game::state::{AttachmentTarget, Card, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::state_based::{
@@ -47,10 +51,15 @@ impl PassBasis {
 pub struct SbaPlan {
     revision: u64,
     basis: PassBasis,
-    movers: BTreeSet<ObjectRef>,
-    zone: Option<ZoneDraft>,
+    transition: Option<PassTransition>,
     commander_declines: Vec<ObjectRef>,
     outcomes: Vec<SbaEvent>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum PassTransition {
+    Zone(ZoneDraft),
+    Destroy(DestructionDraft),
 }
 
 pub(super) fn capture(
@@ -232,6 +241,7 @@ fn attachment_outcome(
 }
 
 pub(super) fn plan(
+    catalog: &Catalog,
     state: &State,
     basis: PassBasis,
     accepted: Vec<SbaSelection>,
@@ -245,7 +255,6 @@ pub(super) fn plan(
     let mut destinations: BTreeMap<_, _> = basis
         .graveyard
         .iter()
-        .chain(&basis.destruction)
         .map(|object| (*object, Zone::Graveyard))
         .collect();
     let mut commander_declines = Vec::new();
@@ -289,28 +298,49 @@ pub(super) fn plan(
             }
         }
     }
-    let movers = destinations.keys().copied().collect();
+    let destruction = basis
+        .destruction
+        .iter()
+        .copied()
+        .filter(|subject| !destinations.contains_key(subject))
+        .map(|subject| DestructionProposal {
+            subject,
+            cause: if basis.deathtouch.contains(&subject) {
+                DestructionCause::Deathtouch
+            } else {
+                DestructionCause::LethalDamage
+            },
+            regeneration: RegenerationPolicy::Allowed,
+        })
+        .collect::<Vec<_>>();
     let proposals = destinations
         .into_iter()
         .map(|(object, zone)| {
             ZoneProposal::for_object(state, object, zone, None).map_err(Error::from)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let zone = if proposals.is_empty() {
+    let transition = if !destruction.is_empty() {
+        Some(PassTransition::Destroy(events::prepare_destructions(
+            state,
+            catalog,
+            destruction,
+            proposals,
+        )?))
+    } else if proposals.is_empty() {
         None
     } else {
-        let ZoneProgress::Complete(draft) = events::prepare_zone_change(state, proposals)? else {
+        let ZoneProgress::Complete(draft) = events::prepare_zone_change(state, catalog, proposals)?
+        else {
             return Err(unsupported(
                 "This state-based zone batch requires a replacement response",
             ));
         };
-        Some(draft)
+        Some(PassTransition::Zone(draft))
     };
     Ok(SbaPlan {
         revision: state.revision(),
         basis,
-        movers,
-        zone,
+        transition,
         commander_declines,
         outcomes,
     })
@@ -347,19 +377,35 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
     let mut state_changed = !plan.commander_declines.is_empty();
     // This pass only moves cards to the graveyard or command zone. Commit
     // canonical departures against the unmodified, pre-pass characteristics.
-    if let Some(draft) = plan.zone {
-        performed |= !events::commit_zone_change(state, catalog, draft)?.is_empty();
-    }
+    let (arrivals, regenerated) = match plan.transition {
+        Some(PassTransition::Zone(draft)) => (
+            events::commit_zone_change(state, catalog, draft)?,
+            BTreeSet::new(),
+        ),
+        Some(PassTransition::Destroy(draft)) => {
+            let outcome = events::commit_destructions(state, catalog, draft)?;
+            (outcome.arrivals, outcome.regenerated.into_iter().collect())
+        }
+        None => (Vec::new(), BTreeSet::new()),
+    };
+    performed |= !arrivals.is_empty() || !regenerated.is_empty();
+    let movers = arrivals
+        .iter()
+        .map(|row| row.previous)
+        .collect::<BTreeSet<_>>();
     let mut non_zone_events = Vec::new();
     for object in plan.commander_declines {
         state.clear_commander_zone_pending(object)?;
     }
-    for object in plan.basis.deathtouch.difference(&plan.movers) {
+    for object in plan.basis.deathtouch.difference(&movers) {
+        if regenerated.contains(object) {
+            continue;
+        }
         state.clear_deathtouch_damage(*object)?;
         state_changed = true;
     }
     for (object, target) in plan.basis.detach {
-        if !plan.movers.contains(&object) {
+        if !movers.contains(&object) {
             if state.detach(object)? != Some(target) {
                 return Err(invalid_state(
                     "State-based detach endpoint changed before commit",
@@ -369,7 +415,7 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
         }
     }
     for (object, each) in plan.basis.opposed_counters {
-        if !plan.movers.contains(&object) {
+        if !movers.contains(&object) {
             if state.cancel_opposed_counters(object)? != each {
                 return Err(invalid_state(
                     "Opposing counters changed before state-based removal",

@@ -1,14 +1,15 @@
 //! Timing, prospective spell facts and frozen total cost.
 
+use super::cast_paths::{CastPath, offered_cast_route, source_paths};
 use super::payment::Price;
 use super::resources::SpendScope;
 use super::{PriorityContext, definition};
-use crate::game::artifacts::{AbilityDefinition, CardDefinition, CardType, Catalog};
+use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog};
 use crate::game::layers::{
     CastingSubject, MatchContext, ReadStage, casting_characteristics, matches, read_quantity_wide,
 };
-use crate::game::state::{Card, CommanderDesignationId, Player, State, Zone};
-use crate::game::wire::{Error, ErrorCode};
+use crate::game::state::{Card, Player, State};
+use crate::game::wire::{Error, ErrorCode, Offer};
 
 pub(super) struct CastQuote<'a> {
     pub ability: &'a AbilityDefinition,
@@ -16,57 +17,90 @@ pub(super) struct CastQuote<'a> {
     pub before_reduction: Price,
     pub reduction: i64,
     pub spend_scope: SpendScope,
-    pub commander: Option<CommanderDesignationId>,
+    pub path: CastPath<'a>,
 }
 
-pub(super) fn cast_quote<'a>(
+pub(super) fn cast_quotes<'a>(
     state: &State,
     catalog: &'a Catalog,
     player: &Player,
     context: PriorityContext,
     card: &Card,
     printed: &'a CardDefinition,
-) -> Result<Option<CastQuote<'a>>, Error> {
-    if card.owner != player.id
-        || card.physical.is_none()
-        || card.face_down
-        || printed.has_type(CardType::Land)
-        || (!printed.has_type(CardType::Instant) && !context.sorcery_timing())
-    {
-        return Ok(None);
+) -> Result<Vec<CastQuote<'a>>, Error> {
+    let paths = source_paths(state, player, context, card, printed)?;
+    if paths.is_empty() {
+        return Ok(Vec::new());
     }
-    let commander = match card.zone {
-        Zone::Hand => None,
-        Zone::Command if card.commander.is_some() => card.commander,
-        _ => return Ok(None),
-    };
-    let prior = commander
-        .and_then(|id| player.commander_casts.get(&id))
-        .copied()
-        .unwrap_or_default();
-    if prior == u32::MAX {
-        return Err(Error::new(
-            ErrorCode::InvalidState,
-            "Commander cast count overflow",
-        ));
-    }
-    let ability = printed
+    let normal = printed
         .spell_ability()
         .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell program"))?;
-    let cost = printed
-        .mana_cost
-        .as_ref()
-        .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell price"))?;
     let (reduction, spend_scope) = generic_reduction(state, catalog, card, player)?;
-    let before_reduction = Price::new(cost, prior);
-    Ok(Some(CastQuote {
-        ability,
-        price: before_reduction.reduce_generic(reduction),
-        before_reduction,
-        reduction,
-        spend_scope,
-        commander,
-    }))
+    paths
+        .into_iter()
+        .map(|path| {
+            let prior = path
+                .commander()
+                .and_then(|id| player.commander_casts.get(&id))
+                .copied()
+                .unwrap_or_default();
+            if prior == u32::MAX {
+                return Err(Error::new(
+                    ErrorCode::InvalidState,
+                    "Commander cast count overflow",
+                ));
+            }
+            let ability = match path.alternate_ability {
+                None => normal,
+                Some(id) => printed
+                    .abilities
+                    .iter()
+                    .find(|program| {
+                        program.id == id
+                            && matches!(program.kind, AbilityKind::OverloadedSpell { .. })
+                    })
+                    .ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::InvalidArtifact,
+                            "Missing bound overloaded spell program",
+                        )
+                    })?,
+            };
+            let before_reduction = Price::new(&path.base, prior);
+            Ok(CastQuote {
+                ability,
+                price: before_reduction.reduce_generic(reduction),
+                before_reduction,
+                reduction,
+                spend_scope,
+                path,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn offered_quote<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    player: &Player,
+    context: PriorityContext,
+    card: &Card,
+    ability: &str,
+    offer: &Offer,
+) -> Result<Option<CastQuote<'a>>, Error> {
+    let Some(route) = offered_cast_route(offer) else {
+        return Ok(None);
+    };
+    Ok(cast_quotes(
+        state,
+        catalog,
+        player,
+        context,
+        card,
+        definition(catalog, card)?,
+    )?
+    .into_iter()
+    .find(|quote| quote.ability.id == ability && quote.path.offered_route() == route))
 }
 
 fn generic_reduction(

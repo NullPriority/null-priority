@@ -3,7 +3,7 @@
 use _quorune_rules_native::game::artifacts::Catalog;
 use _quorune_rules_native::game::events::{
     self, DamageContinuation, DamageModifierEffect, DamageProgress, DamageProposal, DamageScope,
-    DamageSource, DamageTarget, DelayClock, EventKind, ModifierId, NewDamageModifier,
+    DamageSource, DamageTarget, DelayClock, EventId, EventKind, ModifierId, NewDamageModifier,
     PreventionAftermath, PreventionAmount, ReplacementSelection, SourceColors, TriggerId,
     TriggerProgress, TriggerSpec, ZoneContinuation, ZoneProgress, ZoneProposal, ZoneSelection,
 };
@@ -224,6 +224,34 @@ fn affected_controller_orders_half_prevention_and_doubling() {
 }
 
 #[test]
+fn initially_zero_damage_preserves_the_exact_state_and_rejects_signed_wire_amounts() {
+    let catalog = catalog();
+    let mut state = fixture(&catalog);
+    let target = DamageTarget::Player(A);
+    modifier(
+        &mut state,
+        DamageScope::Target(target),
+        DamageModifierEffect::Prevent {
+            amount: PreventionAmount::NextInstance { limit: None },
+            aftermath: None,
+        },
+        "Prevent the next actual instance",
+    );
+    let before = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+    let zero = damage(B, target, 0);
+    let progress = events::prepare_damage_with_catalog(&state, &catalog, vec![zero]).unwrap();
+    commit(&mut state, &catalog, progress);
+    assert_eq!(
+        before,
+        serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap()
+    );
+    assert!(events::journal(&state).is_empty());
+    let mut negative = serde_json::to_value(zero).unwrap();
+    negative["amount"] = json!(-1);
+    assert!(serde_json::from_value::<DamageProposal>(negative).is_err());
+}
+
+#[test]
 fn next_instance_shield_requires_selecting_the_simultaneous_event() {
     let catalog = catalog();
     let mut state = fixture(&catalog);
@@ -237,7 +265,11 @@ fn next_instance_shield_requires_selecting_the_simultaneous_event() {
         },
         "Prevent the next instance",
     );
-    let proposals = vec![damage(B, target, 1), damage(C, target, 4)];
+    let proposals = vec![
+        damage(B, target, 1),
+        damage(B, target, 0),
+        damage(C, target, 4),
+    ];
     let continuation =
         awaiting(events::prepare_damage_with_catalog(&state, &catalog, proposals.clone()).unwrap());
     let choices = &continuation.choice().alternatives;
@@ -247,12 +279,27 @@ fn next_instance_shield_requires_selecting_the_simultaneous_event() {
             .iter()
             .all(|choice| choice.selection.modifier == shield)
     );
-    assert_ne!(choices[0].selection.event, choices[1].selection.event);
+    assert_eq!(choices[0].selection.event, EventId(1));
+    assert_eq!(choices[1].selection.event, EventId(3));
     let selected = choices[1].selection;
     let result =
         events::resume_damage_with_catalog(&state, &catalog, continuation, selected).unwrap();
     commit(&mut state, &catalog, result);
     assert_eq!(state.player(A).unwrap().life, 39);
+    assert!(
+        !events::journal(&state)
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Damage { attempted: 0, .. }))
+    );
+    assert!(events::journal(&state).iter().any(|event| matches!(
+        event.kind,
+        EventKind::Damage {
+            attempted: 4,
+            dealt: 0,
+            ..
+        }
+    )));
+    assert!(events::journal(&state).iter().any(|event| matches!(event.kind, EventKind::DamagePrevented { modifier, amount:4, .. } if modifier==shield)));
     let result =
         events::prepare_damage_with_catalog(&state, &catalog, vec![damage(B, target, 2)]).unwrap();
     commit(&mut state, &catalog, result);
@@ -459,7 +506,8 @@ fn commander_library_batch_waits_for_all_owners_then_commits_only_actual_arrival
     let checkpoint = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
 
     assert!(events::move_zones(&mut state, &catalog, proposals.clone()).is_err());
-    let ZoneProgress::Awaiting(first) = events::prepare_zone_change(&state, proposals).unwrap()
+    let ZoneProgress::Awaiting(first) =
+        events::prepare_zone_change(&state, &catalog, proposals).unwrap()
     else {
         panic!("commander replacement belongs to the owner");
     };
@@ -470,18 +518,20 @@ fn commander_library_batch_waits_for_all_owners_then_commits_only_actual_arrival
     let mut tampered = serde_json::to_value(&first).unwrap();
     tampered["choice"]["actor"] = serde_json::to_value(A).unwrap();
     let tampered: ZoneContinuation = serde_json::from_value(tampered).unwrap();
-    assert!(events::resume_zone_change(&state, tampered, ZoneSelection::Command).is_err());
+    assert!(
+        events::resume_zone_change(&state, &catalog, tampered, ZoneSelection::Command).is_err()
+    );
     let mut tampered = serde_json::to_value(&first).unwrap();
     tampered["proposals"][0]["origin"] = json!("hand");
     let tampered: ZoneContinuation = serde_json::from_value(tampered).unwrap();
-    assert!(events::validate_zone_continuation(&state, &tampered).is_err());
+    assert!(events::validate_zone_continuation(&state, &catalog, &tampered).is_err());
     assert_eq!(
         serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap(),
         checkpoint
     );
 
     let ZoneProgress::Awaiting(second) =
-        events::resume_zone_change(&state, first, ZoneSelection::Normal).unwrap()
+        events::resume_zone_change(&state, &catalog, first, ZoneSelection::Normal).unwrap()
     else {
         panic!("the other commander owner still has a decision");
     };
@@ -495,10 +545,10 @@ fn commander_library_batch_waits_for_all_owners_then_commits_only_actual_arrival
         .unwrap();
     let encoded = serde_json::to_vec(&second).unwrap();
     let second: ZoneContinuation = serde_json::from_slice(&encoded).unwrap();
-    events::validate_zone_continuation(&restored, &second).unwrap();
+    events::validate_zone_continuation(&restored, &catalog, &second).unwrap();
 
     let ZoneProgress::Complete(draft) =
-        events::resume_zone_change(&state, second, ZoneSelection::Command).unwrap()
+        events::resume_zone_change(&state, &catalog, second, ZoneSelection::Command).unwrap()
     else {
         panic!("both options are now bound");
     };

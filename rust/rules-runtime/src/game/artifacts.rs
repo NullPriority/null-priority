@@ -2,7 +2,9 @@
 
 pub mod action_targets;
 pub mod activation;
+pub mod activation_requirements;
 pub mod attachment;
+pub mod cast_permissions;
 pub mod continuous;
 pub mod cost;
 pub mod damage_rules;
@@ -16,9 +18,11 @@ pub(crate) mod library;
 pub mod mana_rider;
 pub mod object_predicate;
 mod program;
+pub(crate) mod private_selection;
 pub mod protection;
 pub mod quantity;
 pub mod recipient;
+mod registration;
 mod source_slots;
 pub mod token;
 pub mod trigger;
@@ -34,6 +38,8 @@ pub use activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
     ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction,
 };
+pub use activation_requirements::ActivationRequirements;
+pub use cast_permissions::{CastMethod, CastPermission};
 pub use attachment::AuraEnchant;
 pub use continuous::{ContinuousModifier, QualifiedContinuousModifier, RecipientBinding};
 pub use cost::{CostSpec, ModeId};
@@ -41,14 +47,16 @@ pub use damage_rules::DamageRule;
 pub use entry::EntryRule;
 pub use instruction::{CounterKind, Operation, RecipientRef};
 pub use instruction_path::InstructionPath;
+pub use library::LibraryInstruction;
 pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
 pub use program::{AbilityDefinition, AbilityKind, ModeDefinition};
 pub use quantity::{DefinedStat, EffectiveStat, QueryQuantity};
+pub use registration::{CardPrinting, PrintingMarks, RegisteredDeck, RegisteredDeckEntry, RegistrationRole, RegistrationScope};
 pub use token::TokenDefinition;
 pub use trigger::TriggerEvent;
 
-pub const PACK_SCHEMA_VERSION: u16 = 4;
+pub const PACK_SCHEMA_VERSION: u16 = 5;
 pub type CardId = String;
 pub type AbilityId = String;
 
@@ -155,6 +163,8 @@ pub struct CardDefinition {
     pub card_types: Vec<CardType>,
     pub legendary: bool,
     pub basic: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub snow: bool,
     pub token: bool,
     pub subtypes: Vec<String>,
     pub power: Option<i32>,
@@ -330,6 +340,8 @@ struct Pack {
     token_definitions: Vec<TokenDefinition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_slots: Option<source_slots::SourceSlotReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    registered_decks: Vec<RegisteredDeck>,
 }
 
 #[derive(Debug)]
@@ -343,6 +355,8 @@ pub struct Catalog {
     ability_index: BTreeMap<AbilityId, (usize, usize)>,
     effect_index: EffectIndex,
     decks: Vec<DeckDefinition>,
+    registered_decks: Vec<RegisteredDeck>,
+    tracks_upkeep_boundaries: bool,
 }
 
 type EffectIndex = BTreeMap<
@@ -402,7 +416,7 @@ impl Catalog {
             cards_checked: catalog.cards.len() - derivatives_checked,
             derivatives_checked,
             abilities_checked: catalog.ability_index.len(),
-            decks_checked: catalog.decks.len(),
+            decks_checked: catalog.decks.len() + catalog.registered_decks.len(),
             issues,
         })
     }
@@ -417,7 +431,7 @@ impl Catalog {
         })?;
         let (mut pack, source_wire) = match header.schema_version {
             1 => (legacy::load_v1(bytes)?, None),
-            2 | 3 | PACK_SCHEMA_VERSION => {
+            2 | 3 | 4 | PACK_SCHEMA_VERSION => {
                 let pack: Pack = serde_json::from_slice(bytes).map_err(|error| {
                     ArtifactError::new(format!("Invalid native card pack: {error}"))
                 })?;
@@ -425,6 +439,14 @@ impl Catalog {
                     ArtifactError::new(format!("Invalid native card pack wire: {error}"))
                 })?;
                 verify_fingerprint(&wire, &pack.fingerprint)?;
+                if header.schema_version < 5
+                    && (wire.get("registered_decks").is_some()
+                        || wire["cards"].as_array().is_some_and(|cards| {
+                            cards.iter().any(|card| card.get("snow").is_some())
+                        }))
+                {
+                    return Err(ArtifactError::new("Registered deck or Snow metadata requires schema-v5"));
+                }
                 (pack, (header.schema_version >= 4).then_some(wire))
             }
             version => {
@@ -479,6 +501,11 @@ impl Catalog {
                 }
             }
         }
+        let tracks_upkeep_boundaries = pack.schema_version >= 5 && pack.cards.iter().any(|card| {
+            card.abilities.iter().any(|ability| ability.instructions.iter().any(|instruction| {
+                matches!(instruction, Operation::Echo { .. })
+            }))
+        });
         Ok(Self {
             schema_version: pack.schema_version,
             profile,
@@ -489,6 +516,8 @@ impl Catalog {
             ability_index,
             effect_index: EffectIndex::new(),
             decks: pack.decks,
+            registered_decks: pack.registered_decks,
+            tracks_upkeep_boundaries,
         })
     }
 
@@ -550,6 +579,18 @@ impl Catalog {
 
     pub fn decks(&self) -> &[DeckDefinition] {
         &self.decks
+    }
+
+    pub fn registered_deck(&self, id: &str) -> Option<&RegisteredDeck> {
+        self.registered_decks.iter().find(|deck| deck.id == id)
+    }
+
+    pub fn registered_decks(&self) -> &[RegisteredDeck] {
+        &self.registered_decks
+    }
+
+    pub fn tracks_upkeep_boundaries(&self) -> bool {
+        self.tracks_upkeep_boundaries
     }
 
     pub fn validate_deck(&self, commanders: &[CardId], library: &[CardId]) -> Result<(), Error> {
@@ -650,6 +691,7 @@ pub(super) fn fixture_catalog_with_tokens(
         decks: Vec::new(),
         token_definitions,
         source_slots: None,
+        registered_decks: Vec::new(),
     };
     pack.provenance.profile_receipt = Some(ProfileReceipt {
         profile: CapabilityProfile::CommanderReview,

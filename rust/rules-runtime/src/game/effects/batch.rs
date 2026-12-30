@@ -96,6 +96,11 @@ impl<'a> Binding<'a> {
                 };
                 self.player(controller)
             }
+            RecipientRef::TargetOwner { slot } => {
+                let receipt =
+                    bindings::prior_zone_target(self.state, self.entry, usize::from(*slot))?;
+                self.player(receipt.before.owner)
+            }
             RecipientRef::DeclaredAttack => {
                 let bound =
                     bindings::declared_attack_recipient(self.state, self.entry)?.map(|recipient| {

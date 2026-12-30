@@ -1,6 +1,6 @@
 //! One closed predicate over typed object facts, with no gameplay reads in the wire model.
 
-use super::{CardType, ManaColor, unique};
+use super::{CardType, Keyword, ManaColor, unique};
 use crate::game::state::Zone;
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -30,8 +30,12 @@ pub struct ObjectPredicate {
     pub types_any: Vec<CardType>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub types_none: Vec<CardType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<bool>,
     pub subtypes_any: Vec<String>,
     pub colors_all: Vec<ManaColor>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keywords_all: Vec<Keyword>,
     pub legendary: Option<bool>,
     pub power: Option<PowerBound>,
     pub exclude_source: bool,
@@ -55,6 +59,7 @@ impl ObjectPredicate {
                 .any(|kind| self.types_all.contains(kind))
             || !unique(&self.subtypes_any)
             || !unique(&self.colors_all)
+            || !unique(&self.keywords_all)
             || self.colors_all.contains(&ManaColor::Colorless)
             || self
                 .subtypes_any
@@ -71,5 +76,13 @@ impl ObjectPredicate {
 
     pub fn requires_v4(&self) -> bool {
         !self.types_none.is_empty()
+    }
+
+    pub fn requires_v5(&self) -> bool {
+        self.token.is_some() || !self.keywords_all.is_empty()
+    }
+
+    pub fn needs_completed_facts(&self) -> bool {
+        self.power.is_some() || !self.keywords_all.is_empty()
     }
 }

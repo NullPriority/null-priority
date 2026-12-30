@@ -2,12 +2,13 @@
 
 use super::instruction_path::EffectCondition;
 use super::library::LibraryInstruction;
+use super::private_selection::HandSelection;
 use super::quantity::{AmountExpr, BoundAmountRef};
 pub use super::recipient::RecipientRef;
 use super::recipient::{
     CompanionGain, DamageBatch, DestructionBatch, LifeBatch, OptionalControlled,
 };
-use super::{CardId, ObjectPredicate};
+use super::{CardId, CardType, ObjectPredicate};
 use crate::game::combat::creature_damage::CreatureDamageMode;
 use crate::game::layers::Modifier;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,15 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum CounterKind {
     PlusOnePlusOne,
+    Page,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntryCounterOperand {
+    pub kind: CounterKind,
+    pub count: u32,
+    pub required_type: CardType,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -27,6 +37,10 @@ pub enum Operation {
     },
     Draw {
         amount: u32,
+    },
+    DrawFor {
+        amount: u32,
+        recipient: RecipientRef,
     },
     GainLife {
         amount: u32,
@@ -46,9 +60,22 @@ pub enum Operation {
     },
     Reanimate {
         target: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entry_counter: Option<EntryCounterOperand>,
     },
+    ReanimateSourceTapped,
     TapTarget {
         target: u8,
+    },
+    Regenerate {
+        target: u8,
+    },
+    GrantDeclarationRestriction {
+        target: u8,
+        restriction: crate::game::combat::declaration_rules::DeclarationRestriction,
+    },
+    Echo {
+        price: super::ManaCost,
     },
     CreaturePowerDamage {
         source: u8,
@@ -69,6 +96,9 @@ pub enum Operation {
         count: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recipient: Option<RecipientRef>,
+    },
+    CreateTokenAttackThisCombat {
+        token: CardId,
     },
     CreateTokenAmount {
         token: CardId,
@@ -107,6 +137,21 @@ pub enum Operation {
     Library {
         instruction: LibraryInstruction,
     },
+    SelectFromHand {
+        instruction: HandSelection,
+    },
+    ShuffleTargetIntoOwnerLibrary {
+        target: u8,
+    },
+    RevealLibraryTopFor {
+        recipient: RecipientRef,
+    },
+    ExtraTurn {
+        recipient: RecipientRef,
+    },
+    SkipNextTurn {
+        recipient: RecipientRef,
+    },
     CounterStackTarget {
         target: u8,
     },
@@ -135,6 +180,11 @@ impl Operation {
             Self::Sequence { .. }
             | Self::Conditional { .. }
             | Self::Library { .. }
+            | Self::SelectFromHand { .. }
+            | Self::ShuffleTargetIntoOwnerLibrary { .. }
+            | Self::RevealLibraryTopFor { .. }
+            | Self::ExtraTurn { .. }
+            | Self::SkipNextTurn { .. }
             | Self::GainLifeAmount { .. }
             | Self::Reanimate { .. }
             | Self::TapTarget { .. }
@@ -170,6 +220,33 @@ impl Operation {
             })
     }
 
+    pub(crate) fn requires_v5(&self) -> bool {
+        match self {
+            Self::DrawFor { .. }
+            | Self::SelectFromHand { .. }
+            | Self::ShuffleTargetIntoOwnerLibrary { .. }
+            | Self::RevealLibraryTopFor { .. }
+            | Self::ExtraTurn { .. }
+            | Self::Echo { .. }
+            | Self::Regenerate { .. }
+            | Self::ReanimateSourceTapped
+            | Self::GrantDeclarationRestriction { .. }
+            | Self::CreateTokenAttackThisCombat { .. } => true,
+            Self::Library { instruction } => matches!(
+                instruction,
+                LibraryInstruction::Selection { .. }
+                    | LibraryInstruction::Shuffle
+                    | LibraryInstruction::ExileTopAndPermit { .. }
+            ),
+            Self::OptionalControlled { optional } => !optional.has_legacy_closed_body(),
+            Self::Reanimate { entry_counter, .. } => entry_counter.is_some(),
+            Self::AddCounters { kind, .. } | Self::AddSourceCounters { kind, .. } => {
+                *kind == CounterKind::Page
+            }
+            _ => false,
+        }
+    }
+
     pub fn target_slot(&self) -> Option<usize> {
         match self {
             Self::Damage { target, .. }
@@ -177,8 +254,11 @@ impl Operation {
             | Self::ReturnToHand { target }
             | Self::Destroy { target }
             | Self::Exile { target }
-            | Self::Reanimate { target }
+            | Self::ShuffleTargetIntoOwnerLibrary { target }
+            | Self::Reanimate { target, .. }
             | Self::TapTarget { target }
+            | Self::Regenerate { target }
+            | Self::GrantDeclarationRestriction { target, .. }
             | Self::AddCounters { target, .. }
             | Self::CounterStackTarget { target }
             | Self::AttachSource { target }
@@ -187,7 +267,11 @@ impl Operation {
                 recipient.as_ref().and_then(RecipientRef::announced_slot)
             }
             Self::DestructionBatch { batch } => batch.recipients.announced_slot(),
-            Self::GainLifeAmount { recipient, .. } => recipient.announced_slot(),
+            Self::GainLifeAmount { recipient, .. }
+            | Self::DrawFor { recipient, .. }
+            | Self::RevealLibraryTopFor { recipient }
+            | Self::ExtraTurn { recipient }
+            | Self::SkipNextTurn { recipient } => recipient.announced_slot(),
             Self::OptionalControlled { optional } => {
                 optional.body.first().and_then(Self::target_slot)
             }
@@ -197,7 +281,9 @@ impl Operation {
 
     pub fn token_definition(&self) -> Option<&CardId> {
         match self {
-            Self::CreateToken { token, .. } | Self::CreateTokenAmount { token, .. } => Some(token),
+            Self::CreateToken { token, .. }
+            | Self::CreateTokenAmount { token, .. }
+            | Self::CreateTokenAttackThisCombat { token } => Some(token),
             _ => None,
         }
     }

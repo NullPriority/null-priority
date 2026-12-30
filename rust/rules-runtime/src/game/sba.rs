@@ -73,7 +73,7 @@ pub fn prepare(catalog: &Catalog, state: &State, apnap: &[SeatId]) -> Result<Sba
     if basis.is_stable() {
         return Ok(SbaProgress::Stable);
     }
-    progress(state, basis, Vec::new())
+    progress(catalog, state, basis, Vec::new())
 }
 
 pub fn choice(continuation: &SbaContinuation) -> &SbaChoice {
@@ -126,7 +126,7 @@ pub fn resume(
         emit(state, announcement)?;
     }
     continuation.accepted.push(selection);
-    progress(state, continuation.basis, continuation.accepted)
+    progress(catalog, state, continuation.basis, continuation.accepted)
 }
 
 fn public_announcement(
@@ -167,6 +167,7 @@ fn public_announcement(
 }
 
 fn progress(
+    catalog: &Catalog,
     state: &State,
     basis: pass::PassBasis,
     accepted: Vec<SbaSelection>,
@@ -179,7 +180,9 @@ fn progress(
             pending,
         })));
     }
-    Ok(SbaProgress::Ready(pass::plan(state, basis, accepted)?))
+    Ok(SbaProgress::Ready(pass::plan(
+        catalog, state, basis, accepted,
+    )?))
 }
 
 pub fn commit(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommit, Error> {
@@ -207,6 +210,7 @@ pub fn complete_commander_zone(
     // Old checkpoints exposed one commander prompt at a time.
     basis.choices.truncate(1);
     let plan = pass::plan(
+        catalog,
         state,
         basis,
         vec![SbaSelection::CommanderZone { move_to_command }],

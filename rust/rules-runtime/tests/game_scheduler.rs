@@ -1852,3 +1852,399 @@ fn ordinary_mana_can_be_skipped_but_an_attached_mana_observer_keeps_the_window()
     ) if seat == b))
     );
 }
+// Merge into the existing game_scheduler integration target when the exact
+// shared M2.3 artifact is admitted. These use already-exported Game helpers.
+
+#[test]
+#[ignore = "requires the approved scheduler continuation artifact"]
+fn time_warp_replays_latest_extra_before_older_and_keeps_the_normal_anchor() {
+    let [a, b, c] = [SeatId(0), SeatId(1), SeatId(2)];
+    let mut cards = vec![("Time Warp", a, Zone::Hand); 2];
+    cards.extend(std::iter::repeat_n(("Island", a, Zone::Battlefield), 10));
+    for seat in [a, b, c] {
+        cards.extend(std::iter::repeat_n(("Island", seat, Zone::Library), 4));
+    }
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V5",
+        "time-warp-agenda",
+        &cards,
+        3,
+        a,
+        GameConfig::default(),
+    );
+    for seat in [b, c] {
+        cast_named(&mut game, a, "Time Warp", Some(Target::Player { seat }));
+        pass_round(&mut game, [a, b, c]);
+        assert_eq!(Some(a), game.decision_owner());
+    }
+    let checkpoint = serde_json::to_vec(&game.snapshot()).unwrap();
+    let original: Value = serde_json::from_slice(&checkpoint).unwrap();
+    let mut omitted = original.clone();
+    let newest = omitted["state"]["scheduler"]["turn_agenda"]["extra"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .unwrap();
+    let reject = |saved| {
+        let error = Game::restore(catalog.clone(), serde_json::from_value(saved).unwrap())
+            .err()
+            .expect("tampered agenda must be rejected");
+        assert_eq!(ErrorCode::InvalidState, error.code);
+    };
+    reject(omitted);
+    let mut stale_normal = original;
+    stale_normal["state"]["scheduler"]["turn_agenda"]["last_normal"] = json!(b.0);
+    reject(stale_normal);
+    let mut leaving = Game::restore(
+        catalog.clone(),
+        serde_json::from_slice(&checkpoint).unwrap(),
+    )
+    .unwrap();
+    pass_round(&mut leaving, [a, b]);
+    assert_eq!(Some(c), leaving.decision_owner());
+    let concede = command(
+        &leaving,
+        |action| *action == Action::Concede,
+        vec![ChoiceInput {
+            slot: "concede".into(),
+            values: vec![ChoiceValue::Option {
+                id: "confirm".into(),
+            }],
+        }],
+    );
+    leaving.submit(&concede).unwrap();
+    let mut leaving = Game::restore(catalog.clone(), leaving.snapshot()).unwrap();
+    let mut retired_c = false;
+    let mut begun_b = false;
+    for _ in 0..20 {
+        let passed = run(&mut leaving, |action| *action == Action::Pass);
+        for event in passed.events {
+            match event.kind {
+                EventKind::Scheduler(SchedulerEvent::ExtraTurnDeparted { entry }) => {
+                    assert_eq!(entry.player, c);
+                    retired_c = true;
+                }
+                EventKind::Scheduler(SchedulerEvent::TurnBegan { active, number }) => {
+                    assert_eq!((b, 2), (active, number));
+                    begun_b = true;
+                }
+                _ => {}
+            }
+        }
+        if begun_b {
+            break;
+        }
+    }
+    assert!(retired_c && begun_b);
+    Game::restore(catalog.clone(), leaving.snapshot()).unwrap();
+    let mut restored = Game::restore(
+        catalog.clone(),
+        serde_json::from_slice(&checkpoint).unwrap(),
+    )
+    .unwrap();
+    let mut beginnings = Vec::new();
+    for _ in 0..105 {
+        let reply = command(&game, |action| *action == Action::Pass, Vec::new());
+        let observed = game.submit(&reply).unwrap();
+        let replayed = restored.submit(&reply).unwrap();
+        assert_eq!(observed.revision, replayed.revision);
+        assert_eq!(observed.events, replayed.events);
+        for event in observed.events {
+            if let EventKind::Scheduler(SchedulerEvent::TurnBegan { active, number, .. }) =
+                event.kind
+            {
+                beginnings.push((active, number));
+                if beginnings.len() == 2 {
+                    let mut repeated = serde_json::to_value(game.snapshot()).unwrap();
+                    repeated["state"]["scheduler"]["turn_agenda"]["extra"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(newest.clone());
+                    reject(repeated);
+                }
+            }
+        }
+        if beginnings.len() == 4 {
+            break;
+        }
+    }
+    assert_eq!([(c, 2), (b, 3), (b, 4), (c, 5)], beginnings.as_slice());
+    let final_snapshot = game.snapshot();
+    let state = final_snapshot.state();
+    assert_eq!(1, state.player(a).unwrap().turns_begun);
+    assert_eq!(2, state.player(b).unwrap().turns_begun);
+    assert_eq!(2, state.player(c).unwrap().turns_begun);
+    assert_eq!(
+        serde_json::to_vec(&final_snapshot).unwrap(),
+        serde_json::to_vec(&restored.snapshot()).unwrap()
+    );
+}
+
+#[test]
+#[ignore = "requires the approved scheduler continuation artifact"]
+fn shock_land_waits_for_the_owner_before_life_land_quota_and_entry_change() {
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V5",
+        "breeding-pool-entry-owner",
+        &[("Breeding Pool", a, Zone::Hand)],
+        2,
+        a,
+        GameConfig::default(),
+    );
+    let source = game
+        .observe(Viewer::Seat(a))
+        .unwrap()
+        .player(a)
+        .unwrap()
+        .hand[0]
+        .reference;
+    run(
+        &mut game,
+        |action| matches!(action, Action::PlayLand { source: offered } if *offered == source),
+    );
+    assert_eq!(Some(a), game.decision_owner());
+    let pending = game.snapshot();
+    assert_eq!(1, pending.state().player(a).unwrap().land_plays_remaining);
+    assert_eq!(40, pending.state().player(a).unwrap().life);
+    assert_eq!(Zone::Hand, pending.state().object(source).unwrap().zone);
+    assert!(
+        game.observe(Viewer::Seat(b))
+            .unwrap()
+            .visible_card(source)
+            .is_none()
+    );
+    assert!(game.observe(Viewer::Seat(b)).unwrap().decision.is_none());
+    let before = serde_json::to_vec(&pending).unwrap();
+    for (option, life, tapped) in [("pay_life", 38, false), ("enter_tapped", 40, true)] {
+        let mut restored =
+            Game::restore(catalog.clone(), serde_json::from_slice(&before).unwrap()).unwrap();
+        let reply = command(
+            &restored,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "entry_life".into(),
+                values: vec![ChoiceValue::Option { id: option.into() }],
+            }],
+        );
+        let mut wrong = reply.clone();
+        wrong.pilot = b;
+        assert_eq!(
+            ErrorCode::ForeignPilot,
+            restored.submit(&wrong).unwrap_err().code
+        );
+        assert_eq!(before, serde_json::to_vec(&restored.snapshot()).unwrap());
+        restored.submit(&reply).unwrap();
+        assert_eq!(Some(a), restored.decision_owner());
+        let end = restored.snapshot();
+        assert_eq!(life, end.state().player(a).unwrap().life);
+        assert_eq!(0, end.state().player(a).unwrap().land_plays_remaining);
+        let arrived = end.state().card(source.id).unwrap();
+        assert_eq!(Zone::Battlefield, arrived.zone);
+        assert_eq!(tapped, arrived.tapped);
+        assert_ne!(source, arrived.reference());
+        assert_eq!(
+            ErrorCode::StaleRevision,
+            restored.submit(&reply).unwrap_err().code
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the approved scheduler continuation artifact"]
+fn coldsteel_heart_uses_the_issued_color_after_a_real_entry_restore() {
+    use _quorune_rules_native::game::artifacts::ManaColor;
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V5",
+        "coldsteel-ordinary-entry",
+        &[
+            ("Coldsteel Heart", a, Zone::Hand),
+            ("Island", a, Zone::Battlefield),
+            ("Island", a, Zone::Battlefield),
+            ("Plains", a, Zone::Library),
+            ("Plains", b, Zone::Library),
+        ],
+        2,
+        a,
+        GameConfig::default(),
+    );
+    cast_named(&mut game, a, "Coldsteel Heart", None);
+    pass_round(&mut game, [a, b]);
+    assert_eq!(1, game.observe(Viewer::Spectator).unwrap().stack.len());
+    assert_eq!(Some(a), game.decision_owner());
+    let held = game.snapshot();
+    let origin = &_quorune_rules_native::game::scheduler::stack(held.state())[0];
+    let saved = serde_json::to_vec(&held).unwrap();
+    let mut restored = Game::restore(catalog, serde_json::from_slice(&saved).unwrap()).unwrap();
+    let reply = |game: &Game, id: &str| {
+        command(
+            game,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "entry_color".into(),
+                values: vec![ChoiceValue::Option { id: id.into() }],
+            }],
+        )
+    };
+    assert_eq!(
+        ErrorCode::InvalidSelection,
+        restored.submit(&reply(&restored, "C")).unwrap_err().code
+    );
+    assert_eq!(saved, serde_json::to_vec(&restored.snapshot()).unwrap());
+    let completed = restored.submit(&reply(&restored, "U")).unwrap();
+    let view = restored.observe(Viewer::Seat(a)).unwrap();
+    let permanent = view
+        .player(a)
+        .unwrap()
+        .battlefield
+        .iter()
+        .find(|card| card.name.as_deref() == Some("Coldsteel Heart"))
+        .unwrap();
+    assert!(permanent.tapped);
+    assert!(view.stack.is_empty());
+    let object = permanent.reference;
+    let (terminal, conclusion) = completed
+        .events
+        .iter()
+        .find_map(|event| match &event.kind {
+            EventKind::Scheduler(SchedulerEvent::StackConcluded { conclusion }) => {
+                Some((event.cause.unwrap(), conclusion))
+            }
+            _ => None,
+        })
+        .expect("schema V5 commits exact stack conclusion");
+    assert_eq!(origin.id, conclusion.stack);
+    assert_eq!(origin.object.source, conclusion.source);
+    assert_eq!(origin.public_announcement, conclusion.announcement);
+    assert_eq!(origin.action_announcement, conclusion.effect_cause);
+    assert!(completed.events.iter().any(|event| event.id == terminal
+        && matches!(event.kind,
+        EventKind::Scheduler(SchedulerEvent::StackResolved { stack }) if stack == origin.id)));
+    assert!(completed.events.iter().any(|event| Some(event.id) == conclusion.arrival && matches!(event.kind,
+        EventKind::ZoneChanged { from, to: Some(to), origin: Zone::Stack, destination: Zone::Battlefield, .. }
+            if from == origin.object.source && to == object)));
+    for _ in 0..60 {
+        let snapshot = restored.snapshot();
+        if snapshot.state().turn_sequence() == 3 && restored.decision_owner() == Some(a) {
+            break;
+        }
+        run(&mut restored, |action| *action == Action::Pass);
+    }
+    run(
+        &mut restored,
+        |action| matches!(action, Action::Activate { source, .. } if *source == object),
+    );
+    let snapshot = restored.snapshot();
+    let mana = snapshot.state().player(a).unwrap().mana;
+    assert_eq!(1, mana[ManaColor::Blue.index()]);
+    assert_eq!(1, mana.iter().sum::<u32>());
+}
+
+#[test]
+#[ignore = "requires the approved M2.3 artifact"]
+fn mogg_echo_uses_the_held_upkeep_payment_and_resumes_both_outcomes() {
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V5",
+        "mogg-echo-exact-upkeep",
+        &[
+            ("Mogg War Marshal", a, Zone::Hand),
+            ("Mountain", a, Zone::Battlefield),
+            ("Mountain", a, Zone::Battlefield),
+            ("Mountain", a, Zone::Library),
+            ("Mountain", b, Zone::Library),
+        ],
+        2,
+        a,
+        GameConfig::default(),
+    );
+    let original = game
+        .observe(Viewer::Seat(a))
+        .unwrap()
+        .player(a)
+        .unwrap()
+        .hand[0]
+        .reference;
+    cast_named(&mut game, a, "Mogg War Marshal", None);
+    let is_echo = |decision: &Decision| {
+        decision.offers.iter().any(|offer| {
+            offer
+                .choices
+                .iter()
+                .any(|slot| slot.id == "resolution_payment")
+        })
+    };
+    for _ in 0..55 {
+        if is_echo(&decision(&game)) {
+            break;
+        }
+        run(&mut game, |action| *action == Action::Pass);
+    }
+    let issued = decision(&game);
+    assert!(is_echo(&issued));
+    assert_eq!(issued.actor, a);
+    assert_eq!(Step::Upkeep, step(&game));
+    assert_eq!(3, game.priority_clock().turn.turn_sequence);
+    assert!(game.observe(Viewer::Seat(b)).unwrap().decision.is_none());
+    let [offer] = issued.offers.as_slice() else {
+        panic!("one resolving choice expected");
+    };
+    assert_eq!(Action::Choose, offer.action);
+    let quote = PaymentQuoteRequest {
+        expected_revision: issued.revision,
+        decision_id: issued.id,
+        offer_id: offer.id,
+        prefix: Selection::default(),
+    };
+    assert_eq!(
+        ErrorCode::ForeignPilot,
+        game.quote_payment(Viewer::Seat(b), &quote)
+            .unwrap_err()
+            .code
+    );
+    let ownership_quote = game.quote_payment(Viewer::Seat(a), &quote).unwrap();
+    assert!(!ownership_quote.can_finish);
+    let answer = |id: &str| ChoiceInput {
+        slot: "resolution_payment".into(),
+        values: vec![ChoiceValue::Option { id: id.into() }],
+    };
+    let paid_quote = game
+        .quote_payment(
+            Viewer::Seat(a),
+            &PaymentQuoteRequest {
+                prefix: Selection {
+                    choices: vec![answer("pay")],
+                },
+                ..quote
+            },
+        )
+        .unwrap();
+    assert!(paid_quote.can_finish);
+    let held = serde_json::to_vec(&game.snapshot()).unwrap();
+    let upkeep = game.priority_clock().turn.step_occurrence;
+    for (option, zone) in [("pay", Zone::Battlefield), ("decline", Zone::Graveyard)] {
+        let mut branched =
+            Game::restore(catalog.clone(), serde_json::from_slice(&held).unwrap()).unwrap();
+        let accepted = command(
+            &branched,
+            |action| *action == Action::Choose,
+            vec![answer(option)],
+        );
+        branched.submit(&accepted).unwrap();
+        assert_eq!(upkeep, branched.priority_clock().turn.step_occurrence);
+        let snapshot = branched.snapshot();
+        assert_eq!(zone, snapshot.state().card(original.id).unwrap().zone);
+        let paid_lands = snapshot
+            .state()
+            .objects_in(a, Zone::Battlefield)
+            .iter()
+            .filter(|id| snapshot.state().card(**id).is_some_and(|card| card.tapped))
+            .count();
+        assert_eq!(if option == "pay" { 2 } else { 0 }, paid_lands);
+        assert_eq!(
+            ErrorCode::StaleRevision,
+            branched.submit(&accepted).unwrap_err().code
+        );
+    }
+}

@@ -5,12 +5,14 @@
 
 mod choices;
 mod continuation;
+mod entry;
 mod execution;
 mod placement;
 mod policies;
 pub(crate) mod replies;
 mod stabilization;
 mod turn;
+mod turn_agenda;
 mod types;
 
 pub use policies::{
@@ -20,19 +22,22 @@ pub use policies::{
 pub(crate) use policies::{
     edit_priority, fork_timeline, manual_active_main, priority_status, priority_window_clock,
 };
-pub use turn::{active_player, apnap_order, turn};
+pub use turn::{active_player, apnap_order, current_turn_entry, turn};
+pub(crate) use turn::{schedule_extra_turn, schedule_turn_skip};
+pub use turn_agenda::{TurnEntry, TurnEntryId, TurnGrantSource};
 pub use types::{
     Direction, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState,
-    StackDisclosureBasis, StackEntry, StackKind, StackObject, Step, TurnState,
+    StackConclusion, StackDisclosureBasis, StackEntry, StackKind, StackObject, Step, TurnState,
 };
 
 pub(crate) use super::events::TriggerReceiptId;
 use choices::decision_for;
 pub(crate) use choices::{
     damage_replacement_slot, decode_damage_replacement, decode_optional_effect,
-    decode_zone_replacement, optional_effect_slot, priority_context, zone_replacement_slot,
+    optional_effect_slot, priority_context,
 };
 pub(crate) use continuation::validate_restored;
+pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
 pub(crate) use execution::counter_stack;
 use execution::{Work, drive, run_response};
 pub(crate) use placement::{equivalent_trigger_order, public_stack_card, trigger_order_previews};
@@ -94,21 +99,224 @@ pub(crate) fn optional_effect_body<'a>(
     state: &State,
     seat: SeatId,
 ) -> Option<(OfferId, &'a [super::artifacts::Operation])> {
-    let pending = state
-        .scheduler
-        .pending
-        .as_ref()
-        .filter(|pending| pending.actor == seat)?;
-    let PendingKind::Effect(held) = &pending.kind else {
-        return None;
-    };
-    if held.actor() != seat || !live(state, seat) {
-        return None;
-    }
-    held.optional_effect_body(catalog, stack(state).last()?)
+    let (held, entry) = checked_effect_prompt(state, seat).ok().flatten()?;
+    held.optional_effect_body(catalog, entry)
         .map(|body| (EFFECT_CHOICE_OFFER, body))
 }
 const EFFECT_CHOICE_OFFER: OfferId = OfferId(0);
+
+/// The authenticated reply consumed by the current Game transaction.
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NativeDecisionReceipt {
+    actor: SeatId,
+    revision: u64,
+    decision: DecisionId,
+    approved_optional: bool,
+    event: Option<events::EventId>,
+    #[serde(skip)]
+    private_objects: Vec<super::state::ObjectRef>,
+}
+
+impl NativeDecisionReceipt {
+    pub(crate) fn actor(&self) -> SeatId {
+        self.actor
+    }
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+    pub(crate) fn decision(&self) -> DecisionId {
+        self.decision
+    }
+
+    pub(crate) fn seal_optional_effect(
+        mut self,
+        state: &mut State,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+    ) -> Result<Self, Error> {
+        if !self.approved_optional || !self.can_seal(state, entry, path) {
+            return Err(invalid_state("Optional effect lost its accepted reply"));
+        }
+        self.event = Some(events::emit(
+            state,
+            EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted {
+                actor: self.actor,
+                decision: self.decision,
+                revision: self.revision,
+                stack: entry.id,
+                path: path.clone(),
+            }),
+        )?);
+        Ok(self)
+    }
+
+    pub(crate) fn validate_optional_effect(
+        &self,
+        state: &State,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+    ) -> Result<(), Error> {
+        let receipt = self.committed_reply(state, entry, path);
+        if !self.approved_optional
+            || !matches!(receipt,
+                Some(EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted { actor, decision, revision, stack, path: accepted }))
+                    if (*actor, *decision, *revision, *stack, accepted) == (self.actor, self.decision, self.revision, entry.id, path))
+        {
+            return Err(invalid_state(
+                "Optional continuation differs from its accepted reply",
+            ));
+        }
+        Ok(())
+    }
+
+    fn can_seal(
+        &self,
+        state: &State,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+    ) -> bool {
+        self.event.is_none()
+            && self.revision == state.revision()
+            && self.decision.0 == state.scheduler.next_decision
+            && entry.targets_checked
+            && stack(state).last() == Some(entry)
+            && path.root() == entry.instruction
+    }
+
+    fn committed_reply<'a>(
+        &self,
+        state: &'a State,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+    ) -> Option<&'a EventKind> {
+        if self.revision > state.revision()
+            || self.decision.0 >= state.scheduler.next_decision
+            || path.root() != entry.instruction
+        {
+            return None;
+        }
+        events::event_at(state, self.event?).map(|row| &row.kind)
+    }
+
+    pub(crate) fn seal_effect_objects(
+        mut self,
+        state: &mut State,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+        selected: &[super::state::ObjectRef],
+    ) -> Result<Self, Error> {
+        if self.approved_optional
+            || selected.is_empty()
+            || self.private_objects.as_slice() != selected
+            || !self.can_seal(state, entry, path)
+        {
+            return Err(invalid_state(
+                "Private movement lost its accepted object reply",
+            ));
+        }
+        self.event = Some(events::emit(
+            state,
+            EventKind::Scheduler(SchedulerEvent::EffectObjectsAccepted {
+                actor: self.actor,
+                decision: self.decision,
+                revision: self.revision,
+                stack: entry.id,
+                path: path.clone(),
+                objects: std::mem::take(&mut self.private_objects),
+            }),
+        )?);
+        Ok(self)
+    }
+
+    pub(crate) fn validate_effect_objects(
+        &self,
+        state: &State,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+        selected: &[super::state::ObjectRef],
+    ) -> Result<(), Error> {
+        if self.approved_optional
+            || selected.is_empty()
+            || !matches!(self.committed_reply(state, entry, path),
+                Some(EventKind::Scheduler(SchedulerEvent::EffectObjectsAccepted { actor, decision, revision, stack, path: accepted, objects }))
+                    if (*actor, *decision, *revision, *stack, accepted, objects.as_slice())
+                        == (self.actor, self.decision, self.revision, entry.id, path, selected))
+        {
+            return Err(invalid_state(
+                "Private continuation differs from its accepted object reply",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn accepted_private_objects(
+    pending: &PendingDecision,
+    offer: &Offer,
+    selection: &super::wire::Selection,
+) -> Vec<super::state::ObjectRef> {
+    if !matches!(pending.kind, PendingKind::Effect(_))
+        || !offer
+            .choices
+            .iter()
+            .any(|slot| slot.id == replies::SELECTION_CARDS)
+    {
+        return Vec::new();
+    }
+    selection
+        .choices
+        .iter()
+        .find(|input| input.slot == replies::SELECTION_CARDS)
+        .and_then(|input| {
+            input
+                .values
+                .iter()
+                .map(|value| match value {
+                    super::wire::ChoiceValue::Target {
+                        target: super::wire::Target::Object { object },
+                    } => Some(*object),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn entry_prompt<'a>(
+    catalog: &Catalog,
+    state: &'a State,
+    viewer: SeatId,
+) -> Result<Option<(OfferId, &'a events::ZoneChoice)>, Error> {
+    let Some(pending) = state
+        .scheduler
+        .pending
+        .as_ref()
+        .filter(|pending| pending.actor == viewer && live(state, viewer))
+    else {
+        return Ok(None);
+    };
+    validate_pending_header(state, pending)?;
+    match &pending.kind {
+        PendingKind::Entry(frame) => frame.authorized_prompt(catalog, state, viewer),
+        PendingKind::Effect(effect) => {
+            let Some(choice) = effect.held_zone_choice().filter(|choice| {
+                !matches!(choice.kind, events::ZoneChoiceKind::CommanderDestination)
+            }) else {
+                return Ok(None);
+            };
+            let entry = stack(state)
+                .last()
+                .ok_or_else(|| invalid_state("Held zone effect has no stack item"))?;
+            if effect.actor() != viewer || choice.actor != viewer {
+                return Err(invalid_state("Held entry effect changed its actor"));
+            }
+            super::effects::validate_continuation(state, catalog, entry, effect)?;
+            Ok(Some((EFFECT_CHOICE_OFFER, choice)))
+        }
+        _ => Ok(None),
+    }
+}
 
 /// One actor-scoped inspection of the exact library request already held.
 pub(crate) fn library_prompt<'a>(
@@ -116,6 +324,31 @@ pub(crate) fn library_prompt<'a>(
     state: &'a State,
     viewer: SeatId,
 ) -> Result<Option<(OfferId, super::effects::AuthorizedLibraryPrompt<'a>)>, Error> {
+    let Some((continuation, entry)) = checked_effect_prompt(state, viewer)? else {
+        return Ok(None);
+    };
+    Ok(continuation
+        .authorized_library_prompt(state, catalog, entry, viewer)?
+        .map(|prompt| (EFFECT_CHOICE_OFFER, prompt)))
+}
+
+pub(crate) fn private_selection_prompt(
+    catalog: &Catalog,
+    state: &State,
+    viewer: SeatId,
+) -> Result<Option<(OfferId, super::effects::AuthorizedPrivatePrompt)>, Error> {
+    let Some((continuation, entry)) = checked_effect_prompt(state, viewer)? else {
+        return Ok(None);
+    };
+    Ok(continuation
+        .authorized_private_prompt(state, catalog, entry, viewer)?
+        .map(|prompt| (EFFECT_CHOICE_OFFER, prompt)))
+}
+
+fn checked_effect_prompt(
+    state: &State,
+    viewer: SeatId,
+) -> Result<Option<(&super::effects::EffectContinuation, &StackEntry)>, Error> {
     let Some(pending) = state
         .scheduler
         .pending
@@ -133,10 +366,8 @@ pub(crate) fn library_prompt<'a>(
     validate_pending_header(state, pending)?;
     let entry = stack(state)
         .last()
-        .ok_or_else(|| invalid_state("Held library request has no active stack entry"))?;
-    Ok(continuation
-        .authorized_library_prompt(state, catalog, entry, viewer)?
-        .map(|prompt| (EFFECT_CHOICE_OFFER, prompt)))
+        .ok_or_else(|| invalid_state("Held effect request has no active stack entry"))?;
+    Ok(Some((continuation, entry)))
 }
 
 pub fn decision_kind(state: &State) -> Option<super::wire::DecisionKind> {
@@ -245,15 +476,24 @@ pub(crate) fn quote_payment(
     request: &PaymentQuoteRequest,
 ) -> Result<actions::PaymentQuote, Error> {
     let pending = authorize_header(state, actor, request.expected_revision, request.decision_id)?;
-
-    if !matches!(pending.kind, PendingKind::Priority) {
-        return Err(Error::new(
-            ErrorCode::IllegalAction,
-            "Payment quote requires a live priority offer",
-        ));
-    }
+    let resolution = match &pending.kind {
+        PendingKind::Priority => None,
+        PendingKind::Effect(effect) => {
+            let payment = effect
+                .resolution_mana_request()
+                .filter(|payment| payment.payer == actor)
+                .ok_or_else(payment_quote_unavailable)?;
+            let entry = stack(state).last().ok_or_else(payment_quote_unavailable)?;
+            super::effects::validate_continuation(state, catalog, entry, effect)?;
+            Some(payment)
+        }
+        _ => return Err(payment_quote_unavailable()),
+    };
     let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
     validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+    if let Some(payment) = resolution {
+        return actions::resolution_mana_quote(state, catalog, payment, &request.prefix);
+    }
     actions::quote_payment(
         state,
         catalog,
@@ -261,6 +501,13 @@ pub(crate) fn quote_payment(
         priority_context(state, actor),
         &offer,
         &request.prefix,
+    )
+}
+
+fn payment_quote_unavailable() -> Error {
+    Error::new(
+        ErrorCode::IllegalAction,
+        "Payment quote requires a live priority offer",
     )
 }
 pub(crate) fn submit(
@@ -328,6 +575,22 @@ fn submit_at_pending_decision(
         .pending
         .take()
         .ok_or_else(|| invalid_state("Decision vanished after authorization"))?;
+    let grant = NativeDecisionReceipt {
+        actor: pending.actor,
+        decision: pending.id,
+        revision,
+        approved_optional: matches!(pending.kind, PendingKind::Effect(_))
+            && offer
+                .choices
+                .iter()
+                .any(|slot| slot.id == choices::OPTIONAL_EFFECT_SLOT)
+            && matches!(
+                choices::decode_optional_effect(&command.selection),
+                Ok(super::effects::OptionalAnswer::Apply)
+            ),
+        event: None,
+        private_objects: accepted_private_objects(&pending, offer, &command.selection),
+    };
     let work = run_response(
         catalog,
         state,
@@ -335,6 +598,7 @@ fn submit_at_pending_decision(
         offer,
         &issued.offers,
         &command.selection,
+        grant,
     )?;
     drive(catalog, state, work)?;
     Ok(Transition {

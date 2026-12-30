@@ -48,8 +48,15 @@ def _targeted_damage_source(context):
             and ability.event == "activate" and ability.active_zone == "battlefield"):
         costs = ability.cost_schema or {}
         mana = costs.get("mana")
+        if (context.schema_version >= 5 and "activation.selected_zone_change.fixed" in ability.capability_dependencies
+                and type(costs.get("choices")) is list and len(costs["choices"]) == 1):
+            return True
         return (isinstance(mana, dict) and all(type(value) is int and value == 0 for value in mana.values())
                 and (costs.get("tap_source") is True or costs.get("sacrifice_source") is True))
+    if (context.schema_version >= 5 and ability is not None
+            and (ability.event, ability.active_zone) == ("creature.dies.self", "battlefield")
+            and "damage.source.stack_current_or_lki" in ability.capability_dependencies):
+        return True
     return _spell_source(ability) or (
         ability is not None and ability.event == "permanent.enter.self"
         and ability.active_zone == "battlefield" and ability.event_condition is None
@@ -163,6 +170,14 @@ def lower(context, effect, targets):
     if not isinstance(effect, dict):
         return None
     op = effect.get("op")
+    if context is not None and context.schema_version >= 5:
+        from .private_sequence import lower as lower_private_sequence
+        from .target_followon import lower as lower_target_followon
+
+        for lower_body in (lower_target_followon, lower_private_sequence):
+            result = lower_body(context, effect, targets)
+            if result is not None:
+                return result
     if context is not None and context.schema_version >= 4:
         from .library import lower as lower_library
         from .ordered import lower as lower_ordered
@@ -206,6 +221,11 @@ def lower(context, effect, targets):
             and _target_predicate(targets, "own_graveyard") is not None):
         return {"op": "return_to_hand", "target": 0}
     if op == "place_counters" and _fields(effect, "op", "card", "counter", "amount", "source"):
+        if (context is not None and context.schema_version >= 5 and not targets
+                and effect["card"] == "$source.zone_object" and effect["source"] == "$source"
+                and effect["counter"] == "page" and type(effect["amount"]) is int and effect["amount"] == 1
+                and "trigger.event.owned_commander_entry_or_attack" in context.current_ability.capability_dependencies):
+            return {"op": "add_source_counters", "count": 1, "kind": "page"}
         if (effect["card"] == "$target.0" and effect["source"] == "$source"
                 and effect["counter"] == "+1/+1" and _creature_target(targets) and _positive(effect["amount"])):
             return {"op": "add_counters", "target": 0, "count": effect["amount"], "kind": "plus_one_plus_one"}
@@ -215,7 +235,9 @@ def lower(context, effect, targets):
                 and effect["counter"] == "+1/+1" and _positive(effect["amount"])):
             return {"op": "add_source_counters", "count": effect["amount"], "kind": "plus_one_plus_one"}
     if op == "counter_stack_target" and _fields(effect, "op", "stack"):
-        if effect["stack"] == "$target.0" and targets == [{"stack_spell": {"exclude_self": True}}]:
+        stack = targets[0].get("stack_spell") if len(targets) == 1 and isinstance(targets[0], dict) else None
+        if (effect["stack"] == "$target.0" and isinstance(stack, dict) and stack.get("exclude_self") is True
+                and (set(stack) == {"exclude_self"} or context is not None and context.schema_version >= 5)) :
             if context is None or not _spell_source(context.current_ability):
                 raise PackError("stack counter requires a resolving spell source")
             return {"op": "counter_stack_target", "target": 0}

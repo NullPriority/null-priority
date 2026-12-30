@@ -125,7 +125,7 @@ async def _send_live_projection(
     observation_started_at_ns = perf_counter_ns()
     if external_owner:
         capture = await runtime.observe_external_game(
-            game_id, access.token, access.guest_id, membership, cursor_key, full=full,
+            game_id, access.token, access.guest_id, membership, cursor_key, full=full, live=True,
         )
     else:
         assert actor is not None

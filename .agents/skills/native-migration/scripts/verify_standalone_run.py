@@ -77,6 +77,29 @@ def benchmark_budget(setup):
             and setup["policy_seed"] >= 0, "Expected exact nonnegative seeds")
 
 
+def registered_checkpoint_setup(case, pack, profile):
+    setup = case["setup"]
+    require(set(setup) == {"format", "registrations", "seed", "first", "life"}
+            and setup["format"] == "constructed" and setup["life"] == 20
+            and profile == "commander_review" and pack["schema_version"] == 5,
+            "Unsupported fresh registered standalone setup")
+    rows = pack["registered_decks"]
+    eligible = {row["id"] for row in rows if row["scope"] == "constructed_private"}
+    registrations = setup["registrations"]
+    require(len({row["id"] for row in rows}) == len(rows) and isinstance(registrations, list)
+            and len(registrations) == 2 and all(isinstance(identity, str) and identity in eligible
+                                               for identity in registrations),
+            "Expected two exact eligible Constructed registrations")
+    require(type(setup["seed"]) is int and setup["seed"] >= 0
+            and type(setup["first"]) is int and 0 <= setup["first"] < len(registrations),
+            "Wrong fresh registration seed or first seat")
+    arguments = ["--format", "constructed", "--seed", str(setup["seed"]),
+                 "--first", str(setup["first"]), "--life", "20"]
+    for identity in registrations:
+        arguments.extend(["--registration", identity])
+    return arguments
+
+
 def prepare(plan, fixtures, plan_dir):
     require(type(plan["schema_version"]) is int and plan["schema_version"] == 1, "Unknown standalone plan version")
     cases = plan["cases"]
@@ -91,7 +114,8 @@ def prepare(plan, fixtures, plan_dir):
         pack_name = case["pack"]
         profile = case["review_profile"]
         require(profile in PROFILES, "Unknown review scope in a case")
-        pack_profile = load(input_path(fixtures, pack_name))["provenance"]["profile"]
+        pack = load(input_path(fixtures, pack_name))
+        pack_profile = pack["provenance"]["profile"]
         require(tag == "rejection" or pack_profile == profile, "Positive case artifact differs from its declared profile")
         inputs.add(pack_name)
         expected = case["expected_reply"]
@@ -115,24 +139,45 @@ def prepare(plan, fixtures, plan_dir):
                 args.extend(["--deck", deck])
             args.extend(["--games", "1", "--jobs", "1"])
             timeout = max(45, setup["max_ms"] / 1000 + 15)
-        elif tag in {"checkpoint", "rejection"}:
-            resume = case["resume"]
-            inputs.add(resume)
-            start = load(input_path(fixtures, resume))
-            require(start["state"]["config"].get("review_profile", "commander_review") == profile,
-                    "Resume profile differs from the immutable selected checkpoint")
-            args = ["checkpoint", *args, "--resume", f"/fixtures/{resume}"]
+        elif tag in {"checkpoint", "rejection", "registered_checkpoint"}:
+            args = ["checkpoint", *args]
+            if tag == "registered_checkpoint":
+                require("resume" not in case, "Fresh registration cannot resume")
+                args.extend(registered_checkpoint_setup(case, pack, profile))
+                start_revision = 0
+            else:
+                resume = case["resume"]
+                inputs.add(resume)
+                start = load(input_path(fixtures, resume))
+                require(start["state"]["config"].get("review_profile", "commander_review") == profile,
+                        "Resume profile differs from the immutable selected checkpoint")
+                args.extend(["--resume", f"/fixtures/{resume}"])
+                start_revision = start["state"]["revision"]
             commands = case.get("commands")
             if commands:
                 inputs.add(commands)
                 args.extend(["--commands", f"/fixtures/{commands}"])
-            if tag == "checkpoint":
-                require(commands and expected["status"] == "saved", "Fixed positive cases must supply accepted commands")
-                tape = load(input_path(fixtures, commands))
+            if tag in {"checkpoint", "registered_checkpoint"}:
+                require((commands or tag == "registered_checkpoint") and expected["status"] == "saved",
+                        "Fixed positive cases must supply accepted commands")
+                tape = load(input_path(fixtures, commands)) if commands else []
                 require(type(expected["accepted"]) is int and type(expected["revision"]) is int
-                        and expected["accepted"] == len(tape) and expected["revision"] == start["state"]["revision"] + len(tape),
+                        and isinstance(tape, list) and expected["accepted"] == len(tape)
+                        and expected["revision"] == start_revision + len(tape),
                         "Fixed acceptance count or revision is not pinned to the command tape")
                 reference = read_reference(plan_dir, case["reference_snapshot"])
+                if tag == "registered_checkpoint":
+                    endpoint = json.loads(reference)
+                    state = endpoint["state"]
+                    setup = case["setup"]
+                    require(endpoint["catalog_fingerprint"] == pack["fingerprint"]
+                            and state["config"]["format"] == setup["format"]
+                            and state["config"]["starting_life"] == setup["life"]
+                            and state["config"].get("review_profile", "commander_review") == profile
+                            and state["registration"]["seats"] == setup["registrations"]
+                            and state["first_player"] == setup["first"] and state["rng"]["seed"] == setup["seed"]
+                            and state["revision"] == expected["revision"],
+                            "Fresh registration reference differs from proposed authoritative setup")
             else:
                 require(expected["status"] in {"rejected", "artifact_rejected", "admission_rejected", "unsupported"}, "Invalid rejection expectation")
             args.extend(["--output", "/out/final.json"])

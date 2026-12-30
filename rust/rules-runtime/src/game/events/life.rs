@@ -166,3 +166,28 @@ pub fn apply_life_batch(
     }
     Ok(())
 }
+
+/// Pay an actual authorized entry cost. Its loss occurrence is discovered
+/// while the permanent has yet to enter and normal priority is still held.
+pub(super) fn apply_entry_life_payment(
+    state: &mut State,
+    catalog: &Catalog,
+    seat: SeatId,
+    amount: u32,
+    cause: Option<EventId>,
+) -> Result<EventId, EventError> {
+    let amount_signed =
+        i32::try_from(amount).map_err(|_| EventError::Invalid("entry life amount overflow"))?;
+    let payer = state.player(seat)?;
+    if !payer.in_game || amount == 0 || payer.life < amount_signed {
+        return Err(EventError::Invalid("cannot pay the actual entry life cost"));
+    }
+    state.add_life(seat, -amount_signed)?;
+    let kind = EventKind::EntryLifePaid { seat, amount };
+    let event = match cause {
+        Some(cause) => emit_caused(state, cause, kind)?,
+        None => emit(state, kind)?,
+    };
+    discover_life(state, catalog, event, seat, LifeDirection::Loss)?;
+    Ok(event)
+}

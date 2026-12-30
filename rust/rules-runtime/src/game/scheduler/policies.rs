@@ -430,7 +430,13 @@ fn refresh_epochs(state: &mut State) -> Result<(), Error> {
                 | SchedulerEvent::PriorityOpportunity { .. }
                 | SchedulerEvent::PriorityControlEdited { .. }
                 | SchedulerEvent::StepBegan { .. }
-                | SchedulerEvent::TurnBegan { .. },
+                | SchedulerEvent::TurnBegan { .. }
+                | SchedulerEvent::TurnAgendaInitialized { .. }
+                | SchedulerEvent::TurnEntryBegan { .. }
+                | SchedulerEvent::StackConcluded { .. }
+                | SchedulerEvent::LandEntryAccepted { .. }
+                | SchedulerEvent::EffectChoiceAccepted { .. }
+                | SchedulerEvent::EffectObjectsAccepted { .. },
             ) => {}
             _ => {
                 controls.public_epoch =
@@ -579,8 +585,11 @@ pub(super) fn open_priority(
     let signature = action_stamp(&offered, &facts);
     let stack = stack_stamp(stack(state));
     let [members, active] = [[actor], [turn(state).active]];
-    let next = super::turn::directed_from(state, turn(state).active, false);
-    let next = next.get(..1).unwrap_or_default();
+    let next = super::turn::following_turn_for_holds(state)?;
+    let next_turn = match next {
+        Some(_) => NextTurn::Known(next.as_slice()),
+        None => NextTurn::Uncertain,
+    };
     let position = yield_window(state, actor, &signature, &stack)?;
     let seat = state
         .scheduler
@@ -592,7 +601,7 @@ pub(super) fn open_priority(
             boundary: WindowBoundary::Ready { members: &members },
             position,
             active_turn_members: &active,
-            next_turn: NextTurn::Known(next),
+            next_turn,
             stack_waiting: !stack.is_empty(),
             offers: &facts,
         },

@@ -1,23 +1,25 @@
 use super::choices::{
-    decode_damage_replacement, mulligan_penalty, objects_for, priority_context,
-    selected_commander_move, selected_sba, selected_trigger_order,
+    cleanup_discard_count, decode_damage_replacement, mulligan_penalty, objects_for,
+    priority_context, selected_commander_move, selected_sba, selected_trigger_order,
 };
+use super::entry::{EntryFrame, EntryResume, decode_zone_choice};
 use super::placement;
 use super::policies;
 use super::stabilization::{
     after_commit, check_priority, continue_sba, eliminate, retire_priority, settle,
 };
-use super::turn::{directed_from, successor_step};
+use super::turn::{directed_from, drive_boundary, record_turn_entry, successor_step};
+use super::turn_agenda::TurnBoundary;
 use super::types::{AfterChecks, OpeningRound, PendingDecision, PendingKind};
 use super::{
-    SchedulerEvent, StackEntry, StackKind, Step, active_player, apnap_order, draw, increment,
-    invalid_state, issue, live, record, stack, turn,
+    NativeDecisionReceipt, SchedulerEvent, StackConclusion, StackEntry, StackKind, Step,
+    active_player, apnap_order, draw, increment, invalid_state, issue, live, record, stack, turn,
 };
 use crate::game::actions;
 use crate::game::artifacts::{CardType, Catalog};
 use crate::game::combat::{self, CombatPrompt};
 use crate::game::effects::{self, EffectProgress, InstructionOutcome};
-use crate::game::events::{self, DamageProgress, Trigger, ZoneProposal};
+use crate::game::events::{self, DamageProgress, Trigger, ZoneArrival, ZoneProgress, ZoneProposal};
 use crate::game::layers;
 use crate::game::sba;
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
@@ -83,6 +85,7 @@ pub(super) fn run_response(
     offer: &Offer,
     offered: &[Offer],
     selection: &Selection,
+    grant: NativeDecisionReceipt,
 ) -> Result<Work, Error> {
     let actor = pending.actor;
     match pending.kind {
@@ -99,7 +102,7 @@ pub(super) fn run_response(
                     selection,
                 )?;
             }
-            priority_response(catalog, state, actor, offer, selection)
+            priority_response(catalog, state, grant, offer, selection)
         }
         PendingKind::CleanupDiscard { .. } => {
             let proposals = objects_for(selection, "discard")?
@@ -128,10 +131,17 @@ pub(super) fn run_response(
                 .last()
                 .cloned()
                 .ok_or_else(|| invalid_state("Effect parent is missing"))?;
-            let progress =
-                effects::resume_instruction(state, catalog, &entry, *continuation, selection)?;
+            let progress = effects::resume_instruction(
+                state,
+                catalog,
+                &entry,
+                *continuation,
+                selection,
+                grant,
+            )?;
             finish_instruction(catalog, state, &entry, progress)
         }
+        PendingKind::Entry(frame) => resume_entry(catalog, state, actor, *frame, selection),
         PendingKind::CommanderZone { request, resume } => {
             let order = apnap_order(state);
             let committed = sba::complete_commander_zone(
@@ -238,10 +248,11 @@ fn continue_opening(catalog: &Catalog, state: &mut State) -> Result<Work, Error>
 fn priority_response(
     catalog: &Catalog,
     state: &mut State,
-    actor: SeatId,
+    grant: NativeDecisionReceipt,
     offer: &Offer,
     selection: &Selection,
 ) -> Result<Work, Error> {
+    let actor = grant.actor();
     if turn(state).priority != Some(actor) || state.scheduler.passes.contains(&actor) {
         return Err(invalid_state("Pilot no longer holds priority"));
     }
@@ -252,6 +263,18 @@ fn priority_response(
             let context = priority_context(state, actor);
             let outcome =
                 actions::apply_priority_offer(state, catalog, &actor, context, offer, selection)?;
+            if let Some(pending) = outcome.pending_land {
+                if !matches!(offer.action, Action::PlayLand { source } if source == pending.announcement.source)
+                    || outcome.stack.is_some()
+                    || !outcome.events.is_empty()
+                    || outcome.paid_cost.is_some()
+                {
+                    return Err(invalid_state("Held land entry already committed an action"));
+                }
+                let frame = EntryFrame::from_land(state, pending, grant)?;
+                retire_priority(state);
+                return hold_entry(frame);
+            }
             placement::publish_action(
                 catalog,
                 state,
@@ -313,8 +336,23 @@ pub(super) fn pass(state: &mut State, actor: SeatId, automatic: bool) -> Result<
     }
 }
 fn begin_turn(state: &mut State, fixture: bool) -> Result<Work, Error> {
+    let boundary = drive_boundary(state)?;
+    let entry = match boundary {
+        Some(TurnBoundary::Begun(entry)) => Some(entry),
+        Some(TurnBoundary::Skipped { entry, grant }) => {
+            record_turn_entry(state, SchedulerEvent::TurnSkipped { entry, grant })?;
+            return Ok(Work::BeginTurn { fixture: false });
+        }
+        Some(TurnBoundary::Departed(entry)) => {
+            record_turn_entry(state, SchedulerEvent::ExtraTurnDeparted { entry })?;
+            return Ok(Work::BeginTurn { fixture: false });
+        }
+        None => None,
+    };
     let prior = turn(state);
-    let active = if prior.number == 0 {
+    let active = if let Some(entry) = &entry {
+        entry.player
+    } else if prior.number == 0 {
         state.starting_player()
     } else {
         directed_from(state, prior.active, false)
@@ -327,6 +365,9 @@ fn begin_turn(state: &mut State, fixture: bool) -> Result<Work, Error> {
     state.scheduler.turn.number = number;
     state.begin_player_turn(active)?;
     record(state, SchedulerEvent::TurnBegan { active, number })?;
+    if let Some(entry) = entry {
+        record_turn_entry(state, SchedulerEvent::TurnEntryBegan { entry, number })?;
+    }
     Ok(Work::Enter(if fixture {
         Step::PrecombatMain
     } else {
@@ -362,7 +403,11 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
     }
     state.scheduler.turn.step = step;
     policies::note_step(state)?;
-    events::publish_step(state, catalog, number, active, step)?;
+    if step == Step::Upkeep && live(state, active) && catalog.schema_version() >= 5 {
+        let occurrence = state.scheduler.step_occurrence;
+        state.begin_player_upkeep(active, number, occurrence)?;
+    }
+    let step_event = events::publish_step(state, catalog, number, active, step)?;
     match step {
         Step::Opening => Err(invalid_state("Opening cannot execute as a turn step")),
         Step::Untap => {
@@ -396,12 +441,19 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
         }
         Step::Draw => {
             if live(state, active) {
+                if catalog.schema_version() >= 5 {
+                    return draw_step(catalog, state, active, step_event);
+                }
                 draw(catalog, state, active, 1, events::DrawMode::DuringPlay)?;
             }
             Ok(check_priority(active))
         }
         Step::BeginningCombat => {
-            combat::begin_combat(state);
+            if catalog.schema_version() >= 5 {
+                combat::begin_combat_with_receipt(state, step_event)?;
+            } else {
+                combat::begin_combat(state);
+            }
             Ok(check_priority(active))
         }
         Step::DeclareAttackers if live(state, active) => {
@@ -428,11 +480,7 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
         }
         Step::Cleanup => {
             if live(state, active) {
-                let maximum = state.player(active)?.max_hand_size;
-                let count = state
-                    .objects_in(active, Zone::Hand)
-                    .len()
-                    .saturating_sub(maximum);
+                let count = cleanup_discard_count(catalog, state, active)?;
                 if count > 0 {
                     return Ok(Work::Issue(active, PendingKind::CleanupDiscard { count }));
                 }
@@ -442,6 +490,31 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
         Step::Upkeep | Step::End => Ok(check_priority(active)),
         Step::PrecombatMain | Step::EndCombat | Step::PostcombatMain => Ok(check_priority(active)),
     }
+}
+
+fn draw_step(
+    catalog: &Catalog,
+    state: &mut State,
+    actor: SeatId,
+    beginning: events::EventId,
+) -> Result<Work, Error> {
+    let plan = match events::prepare_draw_one(state, catalog, actor, Some(beginning))? {
+        events::DrawProgress::Empty => None,
+        events::DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
+        events::DrawProgress::Zone(ZoneProgress::Awaiting(zone)) => {
+            return hold_entry(EntryFrame {
+                resume: EntryResume::TurnDraw {
+                    actor,
+                    turn_sequence: turn(state).number,
+                    step_occurrence: state.scheduler.step_occurrence,
+                    beginning,
+                },
+                zone,
+            });
+        }
+    };
+    events::commit_draw_one(state, catalog, actor, events::DrawMode::DuringPlay, plan)?;
+    Ok(check_priority(actor))
 }
 
 fn next_blocker(
@@ -462,6 +535,7 @@ fn next_blocker(
         combat::declare_blockers(catalog, state, actor, &[])?;
         remaining = rest;
     }
+    combat::publish_unblocked_attackers(state)?;
     Ok(check_priority(active_player(state)))
 }
 
@@ -523,8 +597,13 @@ fn finish_combat_damage(
 ) -> Result<Work, Error> {
     match progress {
         DamageProgress::Complete(draft) => {
-            events::commit_damage_with_catalog(state, catalog, draft)?;
-            combat::finish_damage_step(state)?;
+            if catalog.schema_version() >= 5 {
+                let receipts = events::commit_combat_damage(state, catalog, draft)?;
+                combat::finish_damage_step_with_receipt(state, receipts)?;
+            } else {
+                events::commit_damage_with_catalog(state, catalog, draft)?;
+                combat::finish_damage_step(state)?;
+            }
             Ok(check_priority(active_player(state)))
         }
         DamageProgress::Awaiting(continuation) => Ok(Work::Issue(
@@ -537,8 +616,14 @@ fn finish_combat_damage(
 fn finish_cleanup(state: &mut State) -> Result<Work, Error> {
     state.clear_damage();
     layers::expire_end_of_turn(state);
+    let active = active_player(state);
+    if live(state, active) {
+        let own_turn = state.player(active)?.turns_begun;
+        state.expire_play_permissions_at_cleanup(active, own_turn);
+    }
     let number = turn(state).number;
     events::expire_damage_modifiers(state, number);
+    events::expire_regeneration_shields(state);
     for seat in apnap_order(state) {
         state.clear_mana(seat)?;
     }
@@ -572,8 +657,11 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
             && !events::intervening_condition_holds(state, catalog, &entry)?
         {
             state.scheduler.stack.pop();
-            record(
+            record_stack_terminal(
+                catalog,
                 state,
+                &entry,
+                None,
                 SchedulerEvent::StackTriggerConditionFailed { stack: entry.id },
             )?;
             return Ok(check_priority(active_player(state)));
@@ -607,15 +695,23 @@ fn finish_instruction(
         .ok_or_else(|| invalid_state("Effect parent changed while resolving"))?;
     match progress {
         EffectProgress::Complete(InstructionOutcome::Exhausted) => {
+            if live.previous_effect_result.is_some() {
+                return Err(invalid_state(
+                    "Resolution left a committed child result unused",
+                ));
+            }
             finish_resolution(catalog, state, entry, true)
         }
         EffectProgress::Complete(InstructionOutcome::Applied | InstructionOutcome::Skipped) => {
-            live.instruction = live
-                .instruction
-                .checked_add(1)
-                .ok_or_else(|| invalid_state("Instruction cursor exhausted"))?;
-            Ok(Work::Resolve)
+            advance_instruction(live, None)
         }
+        EffectProgress::CompleteWithReceipt {
+            outcome: InstructionOutcome::Applied,
+            receipt,
+        } => advance_instruction(live, Some(receipt)),
+        EffectProgress::CompleteWithReceipt { .. } => Err(invalid_state(
+            "Uncommitted instruction returned a result receipt",
+        )),
         EffectProgress::Pending(decision) => {
             if decision.actor != decision.continuation.actor() {
                 return Err(invalid_state(
@@ -630,6 +726,18 @@ fn finish_instruction(
     }
 }
 
+fn advance_instruction(
+    live: &mut StackEntry,
+    result: Option<effects::EffectResultReceipt>,
+) -> Result<Work, Error> {
+    live.instruction = live
+        .instruction
+        .checked_add(1)
+        .ok_or_else(|| invalid_state("Instruction cursor exhausted"))?;
+    live.previous_effect_result = result;
+    Ok(Work::Resolve)
+}
+
 fn finish_resolution(
     catalog: &Catalog,
     state: &mut State,
@@ -639,7 +747,7 @@ fn finish_resolution(
     if stack(state).last() != Some(entry) {
         return Err(invalid_state("Only the top item can finish resolving"));
     }
-    if entry.object.kind == StackKind::Spell {
+    let arrival = if entry.object.kind == StackKind::Spell {
         let artifact = catalog.card(&entry.object.program.card).ok_or_else(|| {
             Error::new(
                 ErrorCode::InvalidArtifact,
@@ -655,22 +763,162 @@ fn finish_resolution(
             Zone::Graveyard
         };
         let controller = permanent.then_some(entry.object.controller);
-        if permanent && let Some(enchant) = &artifact.aura_enchant {
-            enter_aura_spell(catalog, state, entry, enchant)?;
+        let arrival = if permanent && let Some(enchant) = &artifact.aura_enchant {
+            enter_aura_spell(catalog, state, entry, enchant)?
+        } else if permanent {
+            let proposal = spell_proposal(state, entry, destination, controller)?;
+            match events::prepare_zone_change(state, catalog, vec![proposal])? {
+                ZoneProgress::Complete(draft) => {
+                    commit_spell_arrival(state, catalog, entry, draft)?
+                }
+                ZoneProgress::Awaiting(zone) => {
+                    return hold_entry(EntryFrame {
+                        resume: EntryResume::Spell {
+                            stack: entry.id,
+                            source: proposal.object,
+                            instruction: entry.instruction,
+                        },
+                        zone,
+                    });
+                }
+            }
         } else {
-            move_spell_card(catalog, state, entry, destination, controller)?;
-        }
+            move_spell_card(catalog, state, entry, destination, controller)?
+        };
+        Some(arrival)
+    } else {
+        None
+    };
+    retire_resolved_stack(catalog, state, entry, arrival.as_ref(), resolved)
+}
+
+fn retire_resolved_stack(
+    catalog: &Catalog,
+    state: &mut State,
+    entry: &StackEntry,
+    arrival: Option<&ZoneArrival>,
+    resolved: bool,
+) -> Result<Work, Error> {
+    if stack(state).last() != Some(entry) {
+        return Err(invalid_state("Only the top item can retire"));
     }
+    let id = entry.id;
     state.scheduler.stack.pop();
-    record(
+    record_stack_terminal(
+        catalog,
         state,
+        entry,
+        arrival,
         if resolved {
-            SchedulerEvent::StackResolved { stack: entry.id }
+            SchedulerEvent::StackResolved { stack: id }
         } else {
-            SchedulerEvent::StackFizzled { stack: entry.id }
+            SchedulerEvent::StackFizzled { stack: id }
         },
     )?;
     Ok(check_priority(active_player(state)))
+}
+
+fn record_stack_terminal(
+    catalog: &Catalog,
+    state: &mut State,
+    entry: &StackEntry,
+    arrival: Option<&ZoneArrival>,
+    terminal: SchedulerEvent,
+) -> Result<(), Error> {
+    let terminal = events::emit(state, events::EventKind::Scheduler(terminal))?;
+    if catalog.schema_version() >= 5 {
+        placement::validate_public_announcement(state, entry)?;
+        if arrival.is_some_and(|arrival| entry.object.source != Some(arrival.previous)) {
+            return Err(invalid_state(
+                "Stack retirement does not match its physical arrival",
+            ));
+        }
+        let conclusion = StackConclusion {
+            stack: entry.id,
+            controller: entry.object.controller,
+            kind: entry.object.kind,
+            announcement: entry.public_announcement,
+            source: entry.object.source,
+            arrival: arrival.map(|arrival| arrival.event),
+            effect_cause: effects::cause(entry),
+        };
+        events::emit_caused(
+            state,
+            terminal,
+            events::EventKind::Scheduler(SchedulerEvent::StackConcluded { conclusion }),
+        )?;
+    }
+    Ok(())
+}
+
+fn commit_spell_arrival(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    draft: events::ZoneDraft,
+) -> Result<ZoneArrival, Error> {
+    let mut arrivals = if catalog.schema_version() >= 5 {
+        events::commit_stack_spell_zone(state, catalog, entry, draft)?
+    } else {
+        events::commit_zone_change(state, catalog, draft)?
+    };
+    if arrivals.len() != 1 {
+        return Err(invalid_state("Spell placement changed its arrival count"));
+    }
+    arrivals
+        .pop()
+        .ok_or_else(|| invalid_state("Spell placement lost its arrival"))
+}
+
+fn hold_entry(frame: EntryFrame) -> Result<Work, Error> {
+    Ok(Work::Issue(
+        frame.zone.choice().actor,
+        PendingKind::Entry(Box::new(frame)),
+    ))
+}
+
+fn resume_entry(
+    catalog: &Catalog,
+    state: &mut State,
+    actor: SeatId,
+    frame: EntryFrame,
+    selection: &Selection,
+) -> Result<Work, Error> {
+    frame.validate(catalog, state, actor)?;
+    let answer = decode_zone_choice(frame.zone.choice(), selection)?;
+    let EntryFrame { zone, resume } = frame;
+    match events::resume_zone_change(state, catalog, zone, answer)? {
+        ZoneProgress::Awaiting(zone) => hold_entry(EntryFrame { zone, resume }),
+        ZoneProgress::Complete(draft) => match resume {
+            EntryResume::Land { announcement, .. } => {
+                let anchor = announcement.actor;
+                let context = priority_context(state, anchor);
+                let event =
+                    actions::commit_land_play(state, catalog, context, announcement, draft)?;
+                placement::publish_action(catalog, state, None, vec![event], None)?;
+                Ok(Work::Check(AfterChecks::RetainedPriority { anchor }))
+            }
+            EntryResume::Spell { stack, .. } => {
+                let entry = super::stack(state)
+                    .last()
+                    .filter(|entry| entry.id == stack)
+                    .cloned()
+                    .ok_or_else(|| invalid_state("Held spell no longer resolves"))?;
+                let arrival = commit_spell_arrival(state, catalog, &entry, draft)?;
+                retire_resolved_stack(catalog, state, &entry, Some(&arrival), true)
+            }
+            EntryResume::TurnDraw { actor, .. } => {
+                events::commit_draw_one(
+                    state,
+                    catalog,
+                    actor,
+                    events::DrawMode::DuringPlay,
+                    Some(draft),
+                )?;
+                Ok(check_priority(actor))
+            }
+        },
+    }
 }
 
 pub(crate) fn counter_stack(
@@ -709,10 +957,13 @@ pub(crate) fn counter_stack(
             "Counter target is not a spell",
         ));
     }
-    move_spell_card(catalog, state, &countered, Zone::Graveyard, None)?;
+    let arrival = move_spell_card(catalog, state, &countered, Zone::Graveyard, None)?;
     state.scheduler.stack.remove(index);
-    record(
+    record_stack_terminal(
+        catalog,
         state,
+        &countered,
+        Some(&arrival),
         SchedulerEvent::StackCountered {
             stack: target,
             by: resolving.id,
@@ -727,7 +978,19 @@ fn move_spell_card(
     entry: &StackEntry,
     destination: Zone,
     controller: Option<SeatId>,
-) -> Result<(), Error> {
+) -> Result<ZoneArrival, Error> {
+    let proposal = spell_proposal(state, entry, destination, controller)?;
+    Ok(events::move_stack_spell_zone(
+        state, catalog, entry, proposal,
+    )?)
+}
+
+fn spell_proposal(
+    state: &State,
+    entry: &StackEntry,
+    destination: Zone,
+    controller: Option<SeatId>,
+) -> Result<ZoneProposal, Error> {
     let source = entry
         .object
         .source
@@ -736,8 +999,7 @@ fn move_spell_card(
     if proposal.origin != Zone::Stack {
         return Err(invalid_state("Spell source is no longer on the stack"));
     }
-    events::move_zone(state, catalog, proposal)?;
-    Ok(())
+    Ok(proposal)
 }
 
 fn enter_aura_spell(
@@ -745,7 +1007,7 @@ fn enter_aura_spell(
     state: &mut State,
     entry: &StackEntry,
     enchant: &crate::game::artifacts::AuraEnchant,
-) -> Result<(), Error> {
+) -> Result<ZoneArrival, Error> {
     use crate::game::attachments::{
         AuraEntry, AuraEntryFailure, AuraEntryProgress, prepare_aura_entry,
     };
@@ -770,8 +1032,9 @@ fn enter_aura_spell(
         AuraEntryProgress::Attach(prepared) => {
             let proposal =
                 ZoneProposal::for_object(state, source, Zone::Battlefield, Some(controller))?;
-            events::move_zone_attached(state, catalog, proposal, enchant, prepared)?;
-            Ok(())
+            Ok(events::move_zone_attached(
+                state, catalog, proposal, enchant, prepared,
+            )?)
         }
         AuraEntryProgress::NoEntry(AuraEntryFailure::StackToOwnersGraveyard) => {
             move_spell_card(catalog, state, entry, Zone::Graveyard, None)

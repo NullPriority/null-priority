@@ -7,13 +7,25 @@ from unittest import TestCase
 from quorune.card_programs.adapters import _record_faces
 from scripts.native_game_pack import _parse_input, _unique_object, canonical_json, merge_inputs
 from scripts.native_pack.context import LoweringContext
+from scripts.native_pack.activated_actions import fixed_one
 from scripts.native_pack.inventory import FORMAT, SCHEMA_VERSION, validate_snapshot
 from scripts.native_pack.lowering import (
-    ANY_TARGET, ONE_CREATURE, PackError, _lower_ability, _lower_effect, _targets, lower_card,
+    ANY_TARGET, ONE_CREATURE, PackError, _ability_wire, _fixed_intrinsic_land_inventory,
+    _lower_ability, _lower_effect, _targets, lower_card,
 )
 
 
 class NativeGamePackTests(TestCase):
+    def test_dual_intrinsic_source_inventory_keeps_each_distinct_printed_subtype(self):
+        card = "land"
+        forest = _ability_wire(f"{card}:static:front:intrinsic-mana-forest", fixed_one("G"))
+        island = _ability_wire(f"{card}:static:front:intrinsic-mana-island", fixed_one("U"))
+        self.assertTrue(_fixed_intrinsic_land_inventory([forest, island], {"forest", "island"}, card))
+        self.assertFalse(_fixed_intrinsic_land_inventory([forest, forest], {"forest", "island"}, card))
+        self.assertFalse(_fixed_intrinsic_land_inventory(
+            [forest, _ability_wire(island["id"], fixed_one("R"))], {"forest", "island"}, card,
+        ))
+
     def test_ability_face_uses_verified_printed_row_even_when_compiler_order_differs(self):
         faces = (
             {"name": "Zither", "type_line": "Creature", "oracle_text": "Flying", "mana_cost": "{2}{U}"},

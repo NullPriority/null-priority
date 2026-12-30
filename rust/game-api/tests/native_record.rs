@@ -454,3 +454,161 @@ fn historical_closing_passes_resolve_both_spells_and_enter_combat() {
         &fixture.id,
     );
 }
+
+#[test]
+#[ignore = "requires genuine pinned stock held Scry and its native interaction Catalog"]
+fn verified_stock_scry_forks_to_a_fresh_native_only_private_continuation() {
+    use _quorune_rules_native::game::{
+        Game,
+        state::{SeatId, Snapshot, Zone},
+        wire::{ChoiceInput, ChoiceValue, Command, Selection, Target, Viewer},
+    };
+    use null_priority_game_api::native_record::{LegacyScryForkRequest, fork_verified_scry};
+
+    let witness = std::env::var_os("NP_NATIVE_LEGACY_SCRY_FORK_FIXTURE")
+        .expect("sealed stock held Scry fixture");
+    let fixture: CastResponseFixture = serde_json::from_slice(&fs::read(witness).unwrap()).unwrap();
+    let pack = std::env::var_os("NP_NATIVE_SCRY_FORK_PACK")
+        .expect("pinned source-qualified interaction Catalog");
+    let catalog = Arc::new(Catalog::from_json(&fs::read(pack).unwrap()).unwrap());
+    let open = |label: &str| {
+        GameRecordDirectory::open(
+            fixture.frames[label].directory.parent().unwrap(),
+            &fixture.id,
+        )
+        .unwrap()
+    };
+    let ready = open("ready");
+    let held = open("held");
+    let read_frame =
+        |label: &str, name| fs::read(fixture.frames[label].directory.join(name)).unwrap();
+    let held_bytes = read_frame("held", "checkpoint.json");
+    let held_commands = read_frame("held", "commands.jsonl");
+    let before = ready.read_verified_checkpoint().unwrap();
+    let suspended = held.read_verified_checkpoint().unwrap();
+    let request = || LegacyScryForkRequest {
+        ready_hash: before.state_hash(),
+        held_hash: suspended.state_hash(),
+        native_game_id: "verified-native-scry-branch",
+        native_seed: 711,
+        timeline_generation: 1,
+    };
+    let invalid = LegacyScryForkRequest {
+        held_hash: before.state_hash(),
+        ..request()
+    };
+    assert!(fork_verified_scry(&ready, &held, Arc::clone(&catalog), invalid).is_err());
+    let fork = fork_verified_scry(&ready, &held, Arc::clone(&catalog), request()).unwrap();
+    assert_eq!(fork.receipt.ancestor_game_id, fixture.id);
+    assert_eq!(fork.receipt.ancestor_held_revision, suspended.revision());
+    assert_eq!(fork.receipt.actor, SeatId(0));
+    assert_eq!(
+        fork.snapshot.state().game_id(),
+        "verified-native-scry-branch"
+    );
+    assert_eq!(
+        fork.snapshot.timeline_anchor().decision_owner,
+        Some(SeatId(0))
+    );
+    let held_state = fork.snapshot.state();
+    assert_eq!(held_state.cards().count(), 200);
+    assert!(held_state.timestamp() < held_state.cards().count() as u64);
+    let saved = serde_json::to_vec(&fork.snapshot).unwrap();
+    let snapshot: Snapshot = serde_json::from_slice(&saved).unwrap();
+    let mut resumed = Game::restore(Arc::clone(&catalog), snapshot).unwrap();
+    assert!(
+        resumed
+            .observe(Viewer::Spectator)
+            .unwrap()
+            .library_advice()
+            .is_none()
+    );
+    assert!(
+        resumed
+            .observe(Viewer::Seat(SeatId(1)))
+            .unwrap()
+            .library_advice()
+            .is_none()
+    );
+    let private = resumed.observe(Viewer::Seat(SeatId(0))).unwrap();
+    let decision = private.decision.as_ref().unwrap();
+    let advice = private.library_advice().unwrap();
+    let [inspected] = advice.options.as_slice() else {
+        panic!("the exact held Scry has one option")
+    };
+    let ChoiceValue::Target {
+        target: Target::Object { object },
+    } = inspected.issued
+    else {
+        panic!("issued private object")
+    };
+    let reply = Command {
+        pilot: SeatId(0),
+        expected_revision: decision.revision,
+        decision_id: decision.id,
+        offer_id: advice.offer,
+        selection: Selection {
+            choices: vec![ChoiceInput {
+                slot: "scry_bottom".into(),
+                values: vec![inspected.issued.clone()],
+            }],
+        },
+    };
+    let foreign = Command {
+        pilot: SeatId(1),
+        ..reply.clone()
+    };
+    assert!(resumed.submit(&foreign).is_err());
+    assert_eq!(serde_json::to_vec(&resumed.snapshot()).unwrap(), saved);
+    resumed.submit(&reply).unwrap();
+    assert_eq!(
+        resumed
+            .trusted_state()
+            .objects_in(SeatId(0), Zone::Library)
+            .first(),
+        Some(&object.id)
+    );
+    let stock_after = open("after").read_verified_checkpoint().unwrap();
+    assert_eq!(resumed.trusted_state().revision(), stock_after.revision());
+    let stock_players: Value =
+        serde_json::from_str(stock_after.state_member("players").unwrap().get()).unwrap();
+    let state = resumed.trusted_state();
+    for (zone, label) in [
+        (Zone::Library, "library"),
+        (Zone::Hand, "hand"),
+        (Zone::Graveyard, "graveyard"),
+    ] {
+        let successors: Vec<_> = state
+            .objects_in(SeatId(0), zone)
+            .iter()
+            .map(|id| {
+                state
+                    .card(*id)
+                    .unwrap()
+                    .legacy_identity()
+                    .unwrap()
+                    .object_id
+                    .as_str()
+            })
+            .collect();
+        assert_eq!(
+            serde_json::json!(successors),
+            stock_players["A"]["zones"][label]
+        );
+    }
+    assert!(
+        resumed
+            .observe(Viewer::Seat(SeatId(0)))
+            .unwrap()
+            .stack
+            .is_empty()
+    );
+    let post_reply = serde_json::to_vec(&resumed.snapshot()).unwrap();
+    let reopened = Game::restore(catalog, serde_json::from_slice(&post_reply).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&reopened.snapshot()).unwrap(),
+        post_reply
+    );
+    assert_eq!(read_frame("held", "checkpoint.json"), held_bytes);
+    assert_eq!(read_frame("held", "commands.jsonl"), held_commands);
+}

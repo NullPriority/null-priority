@@ -14,6 +14,7 @@ from quorune.rules.casting_additional_costs import (
 )
 
 from .context import COLORS, PackError
+from .cast_permissions import overload_price
 from .predicates import lower_object_predicate
 
 SACRIFICE = "casting.additional_cost.fixed_sacrifice"
@@ -53,7 +54,7 @@ def _discard(descriptor):
 
 def ordinary_kicker(context, ability):
     """Validate one attached-to-the-card cast price carrier at the owning stock seam."""
-    if context.schema_version != 4 or ability.event != "cast.cost" or ability.active_zone != "all":
+    if context.schema_version < 4 or ability.event != "cast.cost" or ability.active_zone != "all":
         return None
     descriptors = [row for row in ability.handlers if row.get("handler_id") == KICKER_COST_HANDLER_ID]
     if not descriptors:
@@ -78,7 +79,7 @@ def printed_x_units(context, ability, complex_symbols):
     """Authorize the stock printed-vector residual only with the paired known amount binding."""
     if "X" not in complex_symbols:
         return 0
-    if (context.schema_version != 4 or complex_symbols != ["X"]
+    if (context.schema_version < 4 or complex_symbols != ["X"]
             or ability.event != "resolve" or ability.active_zone != "stack"
             or "quantity_expression.declared_effect_amount" not in ability.capability_dependencies
             or "count_parameter" in (ability.target_schema or {})):
@@ -86,23 +87,51 @@ def printed_x_units(context, ability, complex_symbols):
     return 1
 
 
+def _separate_fixed_resolution(context, ability):
+    """Keep a trusted resolving body separate from an unfinished triggered clause."""
+    face = context.current_face
+    if (face is None or ability.cost_schema is not None or ability.trust_level != "trusted"
+            or ability.requires_arbiter
+            or "quantity_expression.declared_effect_amount" in ability.capability_dependencies
+            or "count_parameter" in (ability.target_schema or {})):
+        return False
+    body = ability.provenance.get("source_span") or {}
+    start, end, line = body.get("start"), body.get("end"), body.get("line")
+    if (type(start) is not int or type(end) is not int or type(line) is not int
+            or not 0 <= start < end <= len(face.oracle_text)):
+        return False
+    for residual in context.program.residuals:
+        if (residual.get("kind") != "trigger_effect" or residual.get("material") is not True
+                or residual.get("face_id") != face.face_id):
+            continue
+        span = residual.get("span") or {}
+        sibling_start, sibling_end, sibling_line = span.get("start"), span.get("end"), span.get("line")
+        if (type(sibling_start) is int and type(sibling_end) is int and type(sibling_line) is int
+                and 0 <= sibling_start < sibling_end <= start and 0 < sibling_line < line):
+            return True
+    return False
+
+
 def lower_spell(context, ability):
     """Return the supplemental price of the actual trusted stack program."""
     schema = ability.cost_schema
     price = {}
-    if context.schema_version == 4:
+    if context.schema_version >= 4:
         if ability.event != "resolve" or ability.active_zone != "stack":
             raise PackError("Declared price requires the exact stack spell program")
         face = context.current_face
-        if face is None:
+        if face is None or not context.is_current_face(ability):
             raise PackError("Declared price requires the verified source face")
         _, complex_symbols = read_printed_price(face.mana_cost)
-        units = printed_x_units(context, ability, complex_symbols)
         kickers = [
             term for source in context.program.abilities
             if context.is_current_face(source)
             if (term := ordinary_kicker(context, source)) is not None
         ]
+        if not kickers and complex_symbols == ["X"] and _separate_fixed_resolution(context, ability):
+            # X amount operands and whole-card admission still require a declared price.
+            return None
+        units = printed_x_units(context, ability, complex_symbols)
         if len(kickers) > 1 or units and kickers:
             raise PackError("The native price admits one fixed kicker or one printed X")
         if units:
@@ -111,7 +140,12 @@ def lower_spell(context, ability):
             price["kicker"] = kickers[0]
     if schema is None:
         return price or None
-    if (context.schema_version not in {3, 4} or ability.event != "resolve" or ability.active_zone != "stack"
+    if context.schema_version >= 5 and isinstance(schema, dict) and "overload" in schema:
+        overload_price(context, ability)
+        if price:
+            raise PackError("The admitted Overload shape carries only its correlated alternate price")
+        return None
+    if (context.schema_version < 3 or ability.event != "resolve" or ability.active_zone != "stack"
             or ability.trust_level != "trusted" or ability.requires_arbiter
             or not isinstance(schema, dict) or set(schema) != {"additional_costs"}):
         raise PackError("Unsupported additional spell price envelope")

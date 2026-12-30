@@ -173,6 +173,7 @@ impl LegacyStackRegion {
                 public_announcement: None,
                 paid_cost: None,
                 action_announcement: None,
+                previous_effect_result: None,
             });
             previous = identity.ordinal.0;
             earlier_stack.insert(identity.ordinal);

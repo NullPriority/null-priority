@@ -3,15 +3,21 @@
 use super::tap::{
     CommittedTapCause, TapPlan, append_committed_tap, has_tap_observers, publish_tap_observers,
 };
-use super::{EventError, EventId, EventKind, emit, emit_caused, tail};
+use super::{
+    DepartureCause, DepartureDemand, EventError, EventId, EventKind, PaidDepartureKind,
+    ZoneProposal, emit, emit_caused, move_zone_for_cost, tail,
+};
 use crate::game::artifacts::activation::{ActivationResult, ManaColorDomain, ManaOutput};
+use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::mana_rider::ImmediateManaRider;
 use crate::game::artifacts::{
-    AbilityId, AbilityKind, CardType, Catalog, ManaBundle, ManaSpendRestriction,
+    AbilityId, AbilityKind, CardType, Catalog, ManaBundle, ManaColor, ManaSpendRestriction,
 };
 use crate::game::attachments::current_object_attachment;
 use crate::game::layers::current_characteristics;
-use crate::game::state::{ManaSourceLot, ObjectRef, ReversibleManaStamp, SeatId, State, Zone};
+use crate::game::state::{
+    ManaSourceLot, ObjectKind, ObjectRef, ReversibleManaStamp, SeatId, State, Zone,
+};
 use crate::game::wire::{Error, ManaModeId};
 use std::collections::BTreeSet;
 
@@ -34,13 +40,16 @@ pub struct ManaLotSpec {
     pub ability: AbilityId,
     pub bundle: ManaBundle,
     pub restriction: Option<ManaSpendRestriction>,
+    pub snow: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PreparedManaProduction {
     proposal: ManaProductionProposal,
     tap: Option<TapPlan>,
+    sacrifice: Option<ZoneProposal>,
     lots: Vec<ManaLotSpec>,
+    base_snow: bool,
     can_ignore_in_priority: bool,
 }
 
@@ -63,6 +72,7 @@ pub struct ManaProductionReceipt {
     pub tap: Option<EventId>,
     pub base: EventId,
     pub immediate: Vec<EventId>,
+    pub lots: Vec<ManaLotSpec>,
     pub observed_ordinary_tap: bool,
     pub reversible: bool,
 }
@@ -79,12 +89,18 @@ pub(crate) fn mana_modes(
     state: &State,
     catalog: &Catalog,
     actor: SeatId,
+    source: ObjectRef,
     output: &ManaOutput,
 ) -> Result<Vec<(ManaModeId, ManaBundle)>, Error> {
     let commander;
+    let chosen;
     let colors = match output {
         ManaOutput::FixedBundle(bundle) => return Ok(vec![(ManaModeId::Fixed, *bundle)]),
         ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)) => colors.as_slice(),
+        ManaOutput::ChosenColor => {
+            chosen = state.chosen_color(source);
+            chosen.as_slice()
+        }
         ManaOutput::OneFrom(ManaColorDomain::CommanderIdentity) => {
             commander = state
                 .commander_colors(catalog, actor)
@@ -149,17 +165,41 @@ pub fn prepare_mana_production(
         .ok_or(EventError::Invalid(
             "mana producer lacks the exact activated ability",
         ))?;
-    if spec.cost.tap_source != proposal.paid_tap || spec.cost.sacrifice_source {
+    if spec.cost.tap_source != proposal.paid_tap {
         return Err(EventError::Unsupported(
             "mana cost needs its admitted tap or retained paid-source facts",
         ));
     }
+    let sacrifice = if spec.cost.sacrifice_source {
+        if catalog.schema_version() < 5
+            || !proposal.paid_tap
+            || spec.cost.costs_mana()
+            || proposal.restriction.is_some()
+            || card.kind != ObjectKind::Token
+            || !definition.card_types.contains(&CardType::Artifact)
+            || definition.card_types.contains(&CardType::Land)
+            || !matches!(output, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+                if colors.len() == 5 && ManaColor::ALL[..5].iter().all(|color| colors.contains(color)))
+        {
+            return Err(EventError::Unsupported(
+                "unrepresented sacrificial mana production",
+            ));
+        }
+        Some(ZoneProposal::for_object(
+            state,
+            proposal.source,
+            Zone::Graveyard,
+            None,
+        )?)
+    } else {
+        None
+    };
     if spec.spend_restriction != proposal.restriction {
         return Err(EventError::Invalid(
             "mana production changes the authored spending restriction",
         ));
     }
-    if !mana_modes(state, catalog, proposal.actor, output)
+    if !mana_modes(state, catalog, proposal.actor, proposal.source, output)
         .map_err(EventError::Dependency)?
         .iter()
         .any(|(_, bundle)| *bundle == proposal.replaced_bundle)
@@ -187,6 +227,18 @@ pub fn prepare_mana_production(
     } else {
         None
     };
+    let base_snow = if catalog.schema_version() < 5 {
+        false
+    } else if let Some(tap) = &tap {
+        tap.facts().snow
+    } else {
+        current_characteristics(state, catalog, proposal.source)
+            .map_err(EventError::Dependency)?
+            .ok_or(EventError::Invalid(
+                "mana production lacks exact source characteristics",
+            ))?
+            .snow
+    };
     let mut lots = Vec::new();
     if positive(&proposal.replaced_bundle) {
         lots.push(ManaLotSpec {
@@ -194,6 +246,7 @@ pub fn prepare_mana_production(
             ability: proposal.ability.clone(),
             bundle: proposal.replaced_bundle,
             restriction: proposal.restriction.clone(),
+            snow: base_snow,
         });
         if tap
             .as_ref()
@@ -206,6 +259,7 @@ pub fn prepare_mana_production(
     let can_ignore_in_priority = match &tap {
         Some(plan)
             if lots.len() == 1
+                && sacrifice.is_none()
                 && proposal.input_spent.is_none()
                 && proposal.restriction.is_none()
                 && matches!(output, ManaOutput::FixedBundle(_)) =>
@@ -224,7 +278,9 @@ pub fn prepare_mana_production(
     Ok(PreparedManaProduction {
         proposal: proposal.clone(),
         tap,
+        sacrifice,
         lots,
+        base_snow,
         can_ignore_in_priority,
     })
 }
@@ -274,6 +330,7 @@ fn gather_land_riders(
                 ability: ability.id.clone(),
                 bundle: *fixed_bundle,
                 restriction: None,
+                snow: catalog.schema_version() >= 5 && facts.snow,
             });
         }
     }
@@ -306,7 +363,7 @@ pub fn commit_mana_production_with_undo(
     let production = &prepared.proposal;
     let minimum_events = u64::try_from(prepared.lots.len())
         .ok()
-        .and_then(|count| count.checked_add(2))
+        .and_then(|count| count.checked_add(2 + u64::from(prepared.sacrifice.is_some())))
         .ok_or(EventError::Invalid("mana event allocation overflow"))?;
     tail(state)
         .0
@@ -315,6 +372,7 @@ pub fn commit_mana_production_with_undo(
 
     let reversible = reversible.filter(|stamp| {
         prepared.tap.is_some()
+            && prepared.sacrifice.is_none()
             && prepared.lots.len() == 1
             && production.input_spent.is_none()
             && production.restriction.is_none()
@@ -334,24 +392,54 @@ pub fn commit_mana_production_with_undo(
             source: lot.provider,
             bundle: lot.bundle,
             restriction: lot.restriction.clone(),
+            snow: lot.snow,
             reversible: if index == 0 { reversible.clone() } else { None },
         })
         .collect();
-    state.commit_mana_production(
-        production.actor,
-        prepared.tap.as_ref().map(|_| production.source),
-        &lots,
-    )?;
-    state.mark_permanent_activation(production.source)?;
-
     let tap_cause = CommittedTapCause::ManaCost {
         positive_output: positive(&production.replaced_bundle),
     };
-    let tap = prepared
-        .tap
-        .as_ref()
-        .map(|plan| append_committed_tap(state, plan, tap_cause))
-        .transpose()?;
+    let (tap, sacrifice, early_observer) = if let Some(movement) = prepared.sacrifice {
+        let plan = prepared.tap.as_ref().ok_or(EventError::Invalid(
+            "sacrificial mana lacks its approved tap",
+        ))?;
+        state.set_tapped(production.source, true)?;
+        state.mark_permanent_activation(production.source)?;
+        let tap = append_committed_tap(state, plan, tap_cause)?;
+        let observed = publish_tap_observers(state, catalog, tap, plan, tap_cause)?;
+        let arrival = move_zone_for_cost(
+            state,
+            catalog,
+            movement,
+            DepartureCause::PaidCost {
+                payer: production.actor,
+                ability: production.ability.clone(),
+                cost_slot: CostSlotId::SOURCE,
+                operation: PaidDepartureKind::Sacrifice,
+            },
+            DepartureDemand::default(),
+        )?;
+        state.commit_departed_mana_production(
+            production.actor,
+            &lots,
+            production.source,
+            arrival.event,
+        )?;
+        (Some(tap), Some(arrival.event), observed)
+    } else {
+        state.commit_mana_production(
+            production.actor,
+            prepared.tap.as_ref().map(|_| production.source),
+            &lots,
+        )?;
+        state.mark_permanent_activation(production.source)?;
+        let tap = prepared
+            .tap
+            .as_ref()
+            .map(|plan| append_committed_tap(state, plan, tap_cause))
+            .transpose()?;
+        (tap, None, false)
+    };
     let base = EventKind::ManaProduced {
         seat: production.actor,
         source: production.source,
@@ -359,9 +447,10 @@ pub fn commit_mana_production_with_undo(
         bundle: production.replaced_bundle,
         input_spent: production.input_spent,
         restriction: production.restriction.clone(),
+        snow: prepared.base_snow,
     };
-    let base = if let Some(tap) = tap {
-        emit_caused(state, tap, base)?
+    let base = if let Some(cause) = sacrifice.or(tap) {
+        emit_caused(state, cause, base)?
     } else {
         emit(state, base)?
     };
@@ -377,12 +466,15 @@ pub fn commit_mana_production_with_undo(
                 provider: lot.provider,
                 ability: lot.ability.clone(),
                 bundle: lot.bundle,
+                snow: lot.snow,
             },
         )?);
     }
-    let observed_ordinary_tap = match (prepared.tap.as_ref(), tap) {
-        (Some(plan), Some(tap)) => publish_tap_observers(state, catalog, tap, plan, tap_cause)?,
-        _ => false,
+    let observed_ordinary_tap = match (prepared.tap.as_ref(), tap, sacrifice) {
+        (Some(plan), Some(tap), None) => {
+            publish_tap_observers(state, catalog, tap, plan, tap_cause)?
+        }
+        _ => early_observer,
     };
     if observed_ordinary_tap && reversible.is_some() {
         state.clear_mana_reversibility(production.actor)?;
@@ -391,6 +483,7 @@ pub fn commit_mana_production_with_undo(
         tap,
         base,
         immediate,
+        lots: prepared.lots,
         observed_ordinary_tap,
         reversible: reversible.is_some() && !observed_ordinary_tap,
     })
@@ -398,4 +491,34 @@ pub fn commit_mana_production_with_undo(
 
 fn positive(bundle: &ManaBundle) -> bool {
     bundle.iter().any(|&amount| amount > 0)
+}
+
+/// Publish the actual spent result of the trusted shared resolution payment.
+pub(crate) fn publish_resolution_mana_paid(
+    state: &mut State,
+    resolving: crate::game::state::StackId,
+    payer: SeatId,
+    spent: crate::game::state::ManaPool,
+    cause: Option<EventId>,
+) -> Result<EventId, EventError> {
+    if !crate::game::scheduler::stack(state)
+        .last()
+        .is_some_and(|item| {
+            item.id == resolving && item.targets_checked && item.object.controller == payer
+        })
+        || cause.is_some_and(|cause| super::event_at(state, cause).is_none())
+    {
+        return Err(EventError::Invalid(
+            "resolution payment lacks its exact actor and resolving item",
+        ));
+    }
+    let kind = EventKind::ResolutionManaPaid {
+        stack: resolving,
+        payer,
+        spent,
+    };
+    match cause {
+        Some(cause) => emit_caused(state, cause, kind),
+        None => emit(state, kind),
+    }
 }

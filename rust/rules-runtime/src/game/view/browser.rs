@@ -124,22 +124,26 @@ fn priority_receipt(
     Ok(json!({"holds": holds, "policy": policy}))
 }
 
-pub(crate) fn priority_holds(
+pub(crate) fn priority_holds_recorded(
     game: &mut Game,
     seat: SeatId,
     seats: &[String],
     body: Option<&[u8]>,
     legacy_nonce: &str,
-) -> Result<Value, Error> {
+) -> Result<(Value, Option<PriorityEdit>), Error> {
     let viewer = Viewer::Seat(seat);
     let current = game.priority_status(viewer)?;
     if !current.enabled {
-        return Ok(json!({"ok": false, "code": "priority_controls_unavailable"}));
+        return Ok((
+            json!({"ok": false, "code": "priority_controls_unavailable"}),
+            None,
+        ));
     }
     let Some(body) = body else {
-        return Ok(
+        return Ok((
             json!({"ok": true, "changed": false, "receipt": priority_receipt(&current, seats, false)?}),
-        );
+            None,
+        ));
     };
     let input: PriorityHoldsInput =
         serde_json::from_slice(body).map_err(|_| invalid_priority_input())?;
@@ -192,10 +196,14 @@ pub(crate) fn priority_holds(
         },
     };
     let receipt = game.edit_priority(viewer, &edit)?;
-    Ok(json!({
-        "ok": true, "changed": receipt.policy_revision != current.policy_revision,
-        "receipt": priority_receipt(&receipt, seats, legacy)?,
-    }))
+    let changed = receipt.policy_revision != current.policy_revision;
+    Ok((
+        json!({
+            "ok": true, "changed": changed,
+            "receipt": priority_receipt(&receipt, seats, legacy)?,
+        }),
+        changed.then_some(edit),
+    ))
 }
 
 fn invalid_priority_input() -> Error {
@@ -506,6 +514,14 @@ pub fn quote_payment(game: &Game, pilot: SeatId, data: &[u8]) -> Result<Value, E
 
 /// Apply one scoped external response through the same scheduler as a typed native command.
 pub fn submit(game: &mut Game, pilot: SeatId, data: &[u8]) -> Result<Value, Error> {
+    submit_recorded(game, pilot, data).map(|(value, _)| value)
+}
+
+pub(crate) fn submit_recorded(
+    game: &mut Game,
+    pilot: SeatId,
+    data: &[u8],
+) -> Result<(Value, Command), Error> {
     let input: BrowserResponse = serde_json::from_slice(data).map_err(|_| {
         Error::new(
             ErrorCode::InvalidSelection,
@@ -533,12 +549,15 @@ pub fn submit(game: &mut Game, pilot: SeatId, data: &[u8]) -> Result<Value, Erro
         }
     }
     let transition = game.submit(&command)?;
-    Ok(json!({
-        "ok": true,
-        "revision": transition.revision,
-        "status": if game.is_over() {"complete"} else {"active"},
-        "event_ids": transition.events.iter().map(|event| event.id.0).collect::<Vec<_>>(),
-    }))
+    Ok((
+        json!({
+            "ok": true,
+            "revision": transition.revision,
+            "status": if game.is_over() {"complete"} else {"active"},
+            "event_ids": transition.events.iter().map(|event| event.id.0).collect::<Vec<_>>(),
+        }),
+        command,
+    ))
 }
 
 pub(super) fn target_ref(observation: &Observation, target: &Target) -> Option<String> {

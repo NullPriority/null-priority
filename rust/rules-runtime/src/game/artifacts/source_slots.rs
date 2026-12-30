@@ -62,7 +62,7 @@ enum SlotRepresentation {
 }
 
 impl CardSlots {
-    fn verify(&self, card: &CardDefinition, wire: &Value) -> Result<(), ArtifactError> {
+    fn verify(&self, card: &CardDefinition, wire: &Value, version: u16) -> Result<(), ArtifactError> {
         let invalid = |reason| ArtifactError::new(format!("{}: {reason}", card.id));
         if self.oracle_id != card.id
             || self.card_program_fingerprint != card.source.card_program_fingerprint
@@ -211,7 +211,10 @@ impl CardSlots {
                     ability.id == implicit_spell
                         && matches!(ability.kind, super::AbilityKind::Spell)
                         && ability.instructions.is_empty()
-                        && ability.costs.is_none()
+                        && ability.costs.as_ref().is_none_or(|cost| {
+                            version >= 5 && kicker == Some(implicit_spell.as_str())
+                                && cost.objects.is_empty() && cost.x_units == 0 && cost.kicker.is_some()
+                        })
                         && ability.modes.is_empty()
                 }))
         {
@@ -283,7 +286,7 @@ pub(super) fn verify(
         ));
     }
     for ((slot, card), raw) in receipt.cards.iter().zip(&pack.cards).zip(raw_cards) {
-        slot.verify(card, raw)?;
+        slot.verify(card, raw, pack.schema_version)?;
     }
     Ok(())
 }

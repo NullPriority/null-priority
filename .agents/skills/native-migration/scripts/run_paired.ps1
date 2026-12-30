@@ -8,12 +8,18 @@ param(
     [string]$V3Pack,
     [string]$V4Pack,
     [string]$V4PrimaryPack,
+    [string]$V5Pack,
+    [string]$V5PrimaryPack,
+    [string]$ConstructedV5Pack,
+    [string]$SnowV5Pack,
     [string]$TraditionalV3Pack,
     [string]$CommanderDuelV3Pack,
     [string]$CommanderReviewV3Pack,
     [string]$LegacyFixture,
     [string]$LegacyStackFixture,
     [string]$LegacyResolutionFixture,
+    [string]$LegacyScryForkFixture,
+    [string]$ScryForkPack,
     [string]$CardDatabase,
     [Parameter(Mandatory)][string]$CargoTargetDirectory,
     [string]$Python = '.venv/Scripts/python.exe',
@@ -35,12 +41,18 @@ $inputs = [ordered]@{
     'stateful-v3' = $V3Pack
     'stateful-v4' = $(if ($V4PrimaryPack) { $V4PrimaryPack } else { $V4Pack })
     'stateful-v4-witnesses' = $(if ($V4PrimaryPack) { $V4Pack })
+    'stateful-v5' = $(if ($V5PrimaryPack) { $V5PrimaryPack } else { $V5Pack })
+    'stateful-v5-witnesses' = $(if ($V5PrimaryPack) { $V5Pack })
+    'constructed-v5' = $ConstructedV5Pack
+    'snow-v5' = $SnowV5Pack
     'traditional-v3' = $TraditionalV3Pack
     'commander_duel-v3' = $CommanderDuelV3Pack
     'commander_review-v3' = $CommanderReviewV3Pack
     'legacy' = $LegacyFixture
     'legacy-stack' = $LegacyStackFixture
     'legacy-resolution' = $LegacyResolutionFixture
+    'legacy-scry-fork' = $LegacyScryForkFixture
+    'scry-fork-v4' = $ScryForkPack
     'card-database' = $CardDatabase
 }
 $command = @('test', '--repo', $repo, '--evidence', $evidence, '--cargo-target-dir', $target,
@@ -52,7 +64,7 @@ if ($ProfilesReceipt) {
     $command += @('--profiles', [IO.Path]::GetFullPath($ProfilesReceipt, $repo))
     if (!$Suite) { $Suite = 'both' }
 } else {
-    if (($LegacyStackFixture -or $LegacyResolutionFixture) -and !$LegacyFixture) {
+    if (($LegacyStackFixture -or $LegacyResolutionFixture -or $LegacyScryForkFixture) -and !$LegacyFixture) {
         throw 'The native-record suite also requires the ordinary pass fixture'
     }
     foreach ($role in $inputs.Keys) {

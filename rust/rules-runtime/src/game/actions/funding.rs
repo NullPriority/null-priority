@@ -52,28 +52,47 @@ impl FundingStep {
         }
     }
     pub(super) fn after_scoped(&self, pool: Funds) -> Option<Funds> {
-        pool.after(self.input, self.output_lots())
+        pool.after(
+            self.input,
+            self.output_lots()
+                .map(|(bundle, restriction, _)| (bundle, restriction)),
+        )
     }
 
     pub(super) fn after(&self, pool: Pool) -> Option<Pool> {
         self.after_scoped(Funds::ordinary(pool)).map(Funds::total)
     }
 
-    fn output_lots(&self) -> impl Iterator<Item = (ManaBundle, Option<ManaSpendRestriction>)> + '_ {
+    fn output_lots(
+        &self,
+    ) -> impl Iterator<Item = (ManaBundle, Option<ManaSpendRestriction>, bool)> + '_ {
         self.quoted_lots
             .iter()
-            .flat_map(|lots| lots.iter().map(|lot| (lot.bundle, lot.restriction)))
+            .flat_map(|lots| {
+                lots.iter()
+                    .map(|lot| (lot.bundle, lot.restriction, lot.snow))
+            })
             .chain(
                 self.quoted_lots
                     .is_none()
-                    .then_some((self.bundle, self.restriction)),
+                    .then_some((self.bundle, self.restriction, false)),
             )
     }
 
     fn gross(&self, color: usize) -> i64 {
         self.output_lots()
-            .map(|(bundle, _)| i64::from(bundle[color]))
+            .map(|(bundle, _, _)| i64::from(bundle[color]))
             .sum()
+    }
+
+    fn snow_gain(&self) -> Pool {
+        let mut result = [0; 6];
+        for (bundle, _, snow) in self.output_lots() {
+            if snow {
+                result = plus(result, bundle);
+            }
+        }
+        result
     }
 
     fn special_output(&self) -> bool {
@@ -83,7 +102,13 @@ impl FundingStep {
                 .as_ref()
                 .is_some_and(|lots| match lots.as_slice() {
                     [] => self.bundle != [0; 6],
-                    [lot] => lot.bundle != self.bundle || lot.restriction.is_some(),
+                    [lot] => {
+                        lot.bundle != self.bundle
+                            || lot.provider != self.source
+                            || lot.ability != self.ability
+                            || lot.restriction.is_some()
+                            || lot.snow
+                    }
                     _ => true,
                 })
     }
@@ -150,7 +175,7 @@ pub(super) fn discover(
             if !activation::available(state, catalog, player, card, spec, None)? {
                 continue;
             }
-            let outputs = mana_modes(state, catalog, player.id, output)?;
+            let outputs = mana_modes(state, catalog, player.id, card.reference(), output)?;
             for (mode, bundle) in outputs {
                 let step = FundingStep {
                     source,
@@ -424,7 +449,7 @@ fn rated_plan(
                 let gain = mode.bundle.map(i64::from);
                 SolverMode {
                     gain,
-                    snow_gain: [0; 6],
+                    snow_gain: mode.snow_gain(),
                     price: mode.solver_price(),
                     life_loss: 0,
                     life_payment_only: 0,
@@ -434,11 +459,12 @@ fn rated_plan(
                 }
             })
             .collect();
+        let snow = modes.iter().any(|mode| mode.snow_gain != [0; 6]);
         sources.push(SolverSource {
             id,
             ref_rank: index as u32,
             class_id: 0,
-            snow: false,
+            snow,
             treasure: false,
             consumed_matters: false,
             modes,
@@ -469,12 +495,11 @@ fn rated_plan(
     demand.satisfied_by(pool).then_some(result)
 }
 
-// Equal price/output tables are interchangeable for feasibility because the
-// admitted producers have a tap-only source cost and no attachment or result
-// riders. Keep their identities in deterministic order for the actual plan.
+// Group equivalent payment effects, including per-lot requirements and Snow
+// provenance. Each chosen action still retains its exact provider and rider refs.
 type ModeTable = Vec<(
     Option<ManaColor>,
-    Vec<(ManaBundle, Option<ManaSpendRestriction>)>,
+    Vec<(ManaBundle, Option<ManaSpendRestriction>, bool)>,
 )>;
 
 fn exact_ordered(

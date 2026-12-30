@@ -1,0 +1,39 @@
+{
+  "cards": [],
+  "decks": [],
+  "registrations": [
+    {
+      "name": "City and Forests",
+      "scope": "constructed_private",
+      "entries": [
+        {
+          "card": "City of Brass",
+          "quantity": 4,
+          "role": {
+            "kind": "main"
+          }
+        },
+        {
+          "card": "Forest",
+          "quantity": 56,
+          "role": {
+            "kind": "main"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Islands",
+      "scope": "constructed_private",
+      "entries": [
+        {
+          "card": "Island",
+          "quantity": 60,
+          "role": {
+            "kind": "main"
+          }
+        }
+      ]
+    }
+  ]
+}

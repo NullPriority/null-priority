@@ -31,6 +31,160 @@ pub(super) fn cast_score(
     Some(60 + value - price)
 }
 
+pub(super) fn extended_cast_score(view: &Observation, seat: SeatId, offer: &Offer) -> Option<i32> {
+    extended_grant_value(view, seat, offer)
+        .or_else(|| contextual_cast_score(view, seat, offer))
+        .or_else(|| {
+            let Action::Cast { source, .. } = offer.action else {
+                return None;
+            };
+            let card = view.visible_card(source)?;
+            let permanent = card.card_types.iter().any(|kind| {
+                matches!(
+                    kind,
+                    CardType::Creature
+                        | CardType::Artifact
+                        | CardType::Enchantment
+                        | CardType::Planeswalker
+                        | CardType::Battle
+                )
+            });
+            let actual_kicker = offer.choices.iter().any(|slot| {
+                slot.id == "kicker"
+                    && (super::option(slot, "base").is_some()
+                        || super::option(slot, "pay").is_some())
+            });
+            if permanent
+                && actual_kicker
+                && view
+                    .offer_effects(offer.id)
+                    .is_some_and(<[Operation]>::is_empty)
+            {
+                // The base permanent supplies a payoff even when any paid entry
+                // effect belongs to its separate triggered ability.
+                cast_score(view, seat, offer, true)
+            } else {
+                None
+            }
+        })
+}
+
+pub(super) fn extended_grant_value(view: &Observation, seat: SeatId, offer: &Offer) -> Option<i32> {
+    let ordered = view.offer_effects(offer.id)?;
+    if !ordered.iter().any(|effect| {
+        matches!(
+            effect,
+            Operation::ShuffleTargetIntoOwnerLibrary { .. }
+                | Operation::Reanimate { .. }
+                | Operation::TapTarget { .. }
+                | Operation::Regenerate { .. }
+        )
+    }) {
+        return None;
+    }
+
+    let value = offer
+        .choices
+        .iter()
+        .filter_map(|slot| Some((target_index(&slot.id)?, slot)))
+        .flat_map(|(index, slot)| slot.options.iter().map(move |choice| (index, choice)))
+        .filter_map(|(index, choice)| match choice {
+            ChoiceValue::Target { target } => {
+                extended_target_score(view, seat, offer, index, *target)
+            }
+            _ => None,
+        })
+        .max()?;
+    Some(value - choice_penalty(view, seat, offer, true))
+}
+
+pub(super) fn extended_target_score(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+    index: usize,
+    target: Target,
+) -> Option<i32> {
+    let operations = view.offer_effects(offer.id)?;
+    operations
+        .iter()
+        .take(super::MAX_ADVICE_OPERATIONS)
+        .filter(|operation| operation.target_slot() == Some(index))
+        .filter_map(|operation| score_extended_effect(view, seat, offer, operation, target))
+        .max()
+}
+
+pub(super) fn score_extended_effect(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+    operation: &Operation,
+    target: Target,
+) -> Option<i32> {
+    let Target::Object { object } = target else {
+        return None;
+    };
+    match operation {
+        Operation::ShuffleTargetIntoOwnerLibrary { .. } => {
+            // An opposing permanent can leave through this authorized exile-like
+            // interaction even when indestructible. Price its owner’s replacement
+            // reveal conservatively from public board pressure, not unknown cards.
+            let card = opposing_object(view, seat, target)?;
+            let value = card_value(card);
+            (value >= 8).then_some(25 + value)
+        }
+        Operation::Reanimate { .. } => {
+            let owner = view.player(seat)?;
+            let card = owner
+                .graveyard
+                .iter()
+                .find(|card| card.reference == object)?;
+            card.card_types
+                .contains(&CardType::Creature)
+                .then_some(40 + card_value(card))
+        }
+        Operation::TapTarget { .. } => {
+            let card = opposing_object(view, seat, target)?;
+            if card.tapped {
+                return None;
+            }
+            Some(16 + card_value(card))
+        }
+        Operation::Regenerate { .. } => {
+            use super::super::artifacts::recipient::RegenerationPolicy;
+            let card = friendly_object(view, seat, target)?;
+            if card.keywords.contains(&Keyword::Indestructible) {
+                return None;
+            }
+            let threatened = view
+                .stack_target_advice()
+                .iter()
+                .rev()
+                .take(128)
+                .any(|advice| {
+                    advice.controller != seat
+                        && advice.target == target
+                        && advice
+                            .operations
+                            .iter()
+                            .take(super::MAX_ADVICE_OPERATIONS)
+                            .any(|op| {
+                                op.target_slot() == Some(advice.operand)
+                                    && match op {
+                                        Operation::Destroy { .. } => true,
+                                        Operation::DestructionBatch { batch } => {
+                                            batch.regeneration == RegenerationPolicy::Allowed
+                                        }
+                                        _ => false,
+                                    }
+                            })
+                });
+            threatened.then_some(80 + card_value(card))
+        }
+        _ => score_effect(view, seat, offer, operation, target),
+    }
+}
+
 pub(super) fn contextual_cast_score(
     view: &Observation,
     seat: SeatId,

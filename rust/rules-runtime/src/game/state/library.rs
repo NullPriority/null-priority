@@ -202,12 +202,18 @@ impl State {
         reordered.extend(put_bottom.iter().map(|reference| reference.id));
         reordered.extend_from_slice(&library[..half]);
         reordered.extend(keep_top.iter().rev().map(|reference| reference.id));
+        let obscured = self
+            .library_top_disclosures
+            .get(&owner)
+            .map(|disclosure| disclosure.occurrence.id)
+            .filter(|id| reordered.last() != Some(id));
         let mut renewals = Vec::new();
         for (index, id) in reordered.iter().copied().enumerate() {
             let card = self.card(id).ok_or(StateError::UnknownObject(id))?;
-            if positions[&id] != index
-                && original.contains(&card.reference())
-                && !card.revealed_to.is_empty()
+            if Some(id) == obscured
+                || (positions[&id] != index
+                    && original.contains(&card.reference())
+                    && !card.revealed_to.is_empty())
             {
                 card.incarnation
                     .checked_add(1)
@@ -243,6 +249,8 @@ impl State {
     /// Retire a revealed identity after a private move or a shuffle. The
     /// caller has already reserved this exact number of renewal stamps.
     pub(super) fn renew_revealed_library_occurrence(&mut self, id: ObjectId) {
+        let card = self.card(id).expect("verified current library object");
+        self.remove_library_disclosure(card.owner, card.reference());
         let timestamp = self
             .next_timestamp()
             .expect("reserved library renewal timestamp");

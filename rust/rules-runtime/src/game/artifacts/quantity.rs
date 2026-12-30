@@ -35,6 +35,7 @@ pub enum QueryDomain {
 pub enum QueryReduction {
     Count,
     Maximum(EffectiveStat),
+    MaximumNameCount,
     Sum(EffectiveStat),
 }
 
@@ -91,8 +92,12 @@ impl QueryQuantity {
             || self.predicate.requires_v4()
     }
 
+    pub fn requires_v5(&self) -> bool {
+        self.reduction == QueryReduction::MaximumNameCount || self.predicate.requires_v5()
+    }
+
     pub fn needs_completed_stats(&self) -> bool {
-        self.predicate.power.is_some()
+        self.predicate.needs_completed_facts()
             || matches!(
                 self.reduction,
                 QueryReduction::Maximum(_) | QueryReduction::Sum(_)
@@ -102,7 +107,9 @@ impl QueryQuantity {
     pub fn validate_stable(&self) -> Result<(), Error> {
         self.validate()?;
         if self.needs_completed_stats() {
-            return Err(unsupported("stable quantity cannot read completed P/T"));
+            return Err(unsupported(
+                "stable quantity cannot read completed characteristics",
+            ));
         }
         Ok(())
     }
@@ -154,6 +161,10 @@ impl AmountExpr {
             )
     }
 
+    pub fn requires_v5(&self) -> bool {
+        matches!(self, Self::PublicQuery { quantity, .. } if quantity.requires_v5())
+    }
+
     /// Instruction owners additionally authorize the source or receipt in context.
     pub fn validate(&self) -> Result<(), Error> {
         if let Self::PublicQuery { quantity, read } = self {
@@ -178,6 +189,7 @@ pub enum ConditionSubject {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PublicCondition {
+    ControllerCreatedTokenThisTurn,
     ObjectMatches {
         subject: ConditionSubject,
         predicate: ObjectPredicate,
@@ -200,6 +212,17 @@ impl PublicCondition {
             Self::SourceCounterAtLeast { .. } | Self::ControllerControlsOwnCommander => true,
             Self::QuantityAtLeast { quantity, .. } => quantity.requires_v4(),
             Self::ObjectMatches { predicate, .. } => predicate.requires_v4(),
+            Self::ControllerCreatedTokenThisTurn => false,
+        }
+    }
+
+    pub fn requires_v5(&self) -> bool {
+        match self {
+            Self::ControllerCreatedTokenThisTurn => true,
+            Self::QuantityAtLeast { quantity, .. } => quantity.requires_v5(),
+            Self::ObjectMatches { predicate, .. } => predicate.requires_v5(),
+            Self::SourceCounterAtLeast { counter, .. } => *counter == CounterKind::Page,
+            Self::ControllerControlsOwnCommander => false,
         }
     }
 
@@ -207,7 +230,9 @@ impl PublicCondition {
         match self {
             Self::ObjectMatches { predicate, .. } => {
                 predicate.validate()?;
-                if predicate.zones.as_slice() != [Zone::Battlefield] || predicate.power.is_some() {
+                if predicate.zones.as_slice() != [Zone::Battlefield]
+                    || predicate.needs_completed_facts()
+                {
                     return Err(unsupported(
                         "stable condition requires earlier battlefield facts",
                     ));
@@ -229,7 +254,9 @@ impl PublicCondition {
             Self::SourceCounterAtLeast { minimum: 0, .. } => {
                 return Err(unsupported("source counter threshold must be positive"));
             }
-            Self::SourceCounterAtLeast { .. } | Self::ControllerControlsOwnCommander => {}
+            Self::SourceCounterAtLeast { .. }
+            | Self::ControllerControlsOwnCommander
+            | Self::ControllerCreatedTokenThisTurn => {}
         }
         Ok(())
     }

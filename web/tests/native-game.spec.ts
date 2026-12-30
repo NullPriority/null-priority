@@ -5,6 +5,7 @@ import type { ChoiceForm } from "../src/generated/protocol.ts";
 import { clickMove, projectedPacket } from "./support/playtest";
 import { openGameMenu } from "./support/startup";
 import { createRoomAndJoinSeatB, enter } from "./support/tableAuth";
+import { observedCues, watchMotion } from "./support/nativeMotionWitness";
 
 type NativePack = {
   cards: { id: string; name: string }[];
@@ -227,10 +228,12 @@ if (process.env.NP_NATIVE_PRIVATE_OPT_SEED) {
       { card: opt.id, quantity: 1 },
     ] }] }, 0);
     const b = submittedDeck(pack, 0);
+    const chooserFrames = watchMotion(page);
     await enter(page, "Native Scry pilot");
     const opponent = await browser.newContext({ baseURL: new URL(page.url()).origin });
     try {
       const other = await opponent.newPage();
+      const opponentFrames = watchMotion(other);
       await enter(other, "Scry opponent");
       await Promise.all([page, other].map(pilot => pilot.route("**/api/v1/cards/*/image**", route => route.abort())));
       await page.route(/\/api\/v1\/rooms$/, async route => {
@@ -291,6 +294,14 @@ if (process.env.NP_NATIVE_PRIVATE_OPT_SEED) {
       await page.reload();
       await expect.poll(async () => (await projectedPacket(page)).decision?.id).toBe(pending.decision.id);
       await clickMove(page, page.getByRole("button", { name: "Top", exact: true }));
+      for (const [viewer, frames] of [[page, chooserFrames], [other, opponentFrames]] as const) {
+        await expect.poll(async () => (await observedCues(viewer, frames)).some(beat => !beat.full
+          && beat.zone.some(cue => cue.kind === "draw" && cue.seat === "A" && cue.count === 1))).toBe(true);
+        expect(frames.filter(frame => frame.packet.mode === "full").every(frame =>
+          (frame.packet.events ?? []).every(event => !("motion" in event) && !("entry_cues" in event)))).toBe(true);
+      }
+      const opponentCues = (await observedCues(other, opponentFrames)).flatMap(beat => beat.zone);
+      expect(opponentCues.every(cue => cue.kind !== "draw" || cue.seat !== "A" || cue.refs.length === 0)).toBe(true);
       expect((await projectedPacket(page)).state.players.A.hand.some((card: { n: string }) => card.n === preview.n)).toBe(true);
     } finally {
       await opponent.close();
