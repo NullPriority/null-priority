@@ -5,6 +5,7 @@ pub mod artifacts;
 pub mod attachments;
 pub(crate) mod authority;
 pub mod combat;
+pub mod diff_runner;
 pub mod effects;
 pub mod events;
 pub mod layers;

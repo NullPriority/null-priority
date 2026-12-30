@@ -1221,3 +1221,406 @@ fn v6_sweep2_mana_output_and_damage_rule_serde_hash_determinism() {
         canonical_sha256_hex(&serde_json::to_value(&triple).unwrap())
     );
 }
+
+fn synthetic_catalog() -> Arc<Catalog> {
+    use _np_rules_native::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
+        ActivationResult, ActivationSpec, ActivationTiming, CapabilityProfile, CardDefinition,
+        CardProvenance, CardType, ManaColor, ManaCost, ManaOutput,
+    };
+
+    let prov = CardProvenance {
+        oracle_source_hash: "a".repeat(64),
+        rulings_source_hash: "b".repeat(64),
+        card_program_fingerprint: "c".repeat(64),
+        commander_legal: true,
+    };
+    let mut red_bundle = [0u32; 6];
+    red_bundle[ManaColor::Red.index()] = 1;
+    let mountain_def = CardDefinition {
+        id: MOUNTAIN.into(),
+        name: "Mountain".into(),
+        card_types: vec![CardType::Land],
+        legendary: false,
+        basic: true,
+        snow: false,
+        world: false,
+        token: false,
+        subtypes: vec!["mountain".into()],
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        colors: Vec::new(),
+        color_identity: vec![ManaColor::Red],
+        mana_cost: None,
+        aura_enchant: None,
+        abilities: vec![AbilityDefinition {
+            id: format!("{MOUNTAIN}:mana"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: true,
+                        sacrifice_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle(red_bundle)),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }],
+        source: prov.clone(),
+    };
+    let mut green_colored = [0u16; 6];
+    green_colored[ManaColor::Green.index()] = 1;
+    let bear_def = CardDefinition {
+        id: GRIZZLY_BEARS.into(),
+        name: "Grizzly Bears".into(),
+        card_types: vec![CardType::Creature],
+        legendary: false,
+        basic: false,
+        snow: false,
+        world: false,
+        token: false,
+        subtypes: vec!["bear".into()],
+        power: Some(2),
+        toughness: Some(2),
+        keywords: Vec::new(),
+        colors: vec![ManaColor::Green],
+        color_identity: vec![ManaColor::Green],
+        mana_cost: Some(ManaCost {
+            generic: 1,
+            colored: green_colored,
+        }),
+        aura_enchant: None,
+        abilities: vec![AbilityDefinition {
+            id: format!("{GRIZZLY_BEARS}:spell"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }],
+        source: prov,
+    };
+    let cards = vec![mountain_def, bear_def];
+    let programs: Vec<(&str, &str)> = cards
+        .iter()
+        .map(|card| (card.id.as_str(), card.source.card_program_fingerprint.as_str()))
+        .collect();
+    let profile_sha = canonical_sha256_hex(&json!({
+        "profile": CapabilityProfile::CommanderReview,
+        "programs": programs,
+    }));
+    let mut pack = json!({
+        "schema_version": 3,
+        "provenance": {
+            "source_revision": "0".repeat(40),
+            "compiler_version": "oracle-ir-v0-test-fixture",
+            "card_program_schema_version": 2,
+            "profile": "commander_review",
+            "rules_source_sha256": "0".repeat(64),
+            "oracle_source_sha256": "0".repeat(64),
+            "rulings_source_sha256": "0".repeat(64),
+            "capability_registry_fingerprint": "0".repeat(64),
+            "capability_evidence_fingerprint": "0".repeat(64),
+            "authoring_inputs_sha256": "0".repeat(64),
+            "producer_extension_sha256": "0".repeat(64),
+            "profile_receipt": {
+                "profile": "commander_review",
+                "card_programs_sha256": profile_sha,
+            },
+        },
+        "cards": cards,
+        "decks": [],
+        "token_definitions": [],
+    });
+    let fp = canonical_sha256_hex(&pack);
+    pack["fingerprint"] = json!(fp);
+    Arc::new(
+        Catalog::from_json(&serde_json::to_vec(&pack).expect("encode synthetic catalog"))
+            .expect("validate synthetic catalog"),
+    )
+}
+
+fn synthetic_4p_game(catalog: Arc<Catalog>, game_id: &str, seed: u64) -> Game {
+    let fixture = Fixture {
+        game_id: game_id.into(),
+        seed,
+        first_player: A,
+        config: GameConfig::default(),
+        players: ["A", "B", "C", "D"]
+            .into_iter()
+            .map(|label| FixturePlayer {
+                label: label.into(),
+                life: 40,
+            })
+            .collect(),
+        cards: vec![
+            fixture_card(MOUNTAIN, A, Zone::Hand, false),
+            fixture_card(GRIZZLY_BEARS, A, Zone::Hand, false),
+            fixture_card(GRIZZLY_BEARS, B, Zone::Hand, false),
+            fixture_card(GRIZZLY_BEARS, SeatId(2), Zone::Hand, false),
+            fixture_card(GRIZZLY_BEARS, SeatId(3), Zone::Hand, false),
+        ],
+    };
+    Game::from_checked_fixture(catalog, fixture).expect("create synthetic 4p game")
+}
+
+fn concede(game: &Game, actor: SeatId) -> Command {
+    let mut cmd = command(game, actor, |action| matches!(action, Action::Concede));
+    cmd.selection.choices.push(ChoiceInput {
+        slot: "concede".into(),
+        values: vec![ChoiceValue::Option {
+            id: "confirm".into(),
+        }],
+    });
+    cmd
+}
+
+#[test]
+fn stale_revision_and_foreign_pilot_rejections_preserve_state_hash() {
+    let catalog = synthetic_catalog();
+    let mut game = synthetic_4p_game(catalog, "diff-rejection-invariants", 9001);
+    let initial_hash = state_hash(&game);
+    let mut accepted = Vec::new();
+
+    let source = zone_object(&game, A, Zone::Hand, MOUNTAIN);
+    let old_play = command(
+        &game,
+        A,
+        |action| matches!(action, Action::PlayLand { source: card } if *card == source),
+    );
+    submit(&mut game, &mut accepted, old_play.clone());
+    let after_land_hash = state_hash(&game);
+    assert_ne!(after_land_hash, initial_hash);
+
+    reject_unchanged(&mut game, &old_play, ErrorCode::StaleRevision);
+    assert_eq!(state_hash(&game), after_land_hash);
+
+    let pass_a = command(&game, A, |action| matches!(action, Action::Pass));
+    let mut future_rev = pass_a.clone();
+    future_rev.expected_revision = pass_a.expected_revision + 1;
+    reject_unchanged(&mut game, &future_rev, ErrorCode::StaleRevision);
+    assert_eq!(state_hash(&game), after_land_hash);
+
+    for pilot in [B, SeatId(2), SeatId(3), SeatId(4)] {
+        let mut foreign = pass_a.clone();
+        foreign.pilot = pilot;
+        reject_unchanged(&mut game, &foreign, ErrorCode::ForeignPilot);
+        assert_eq!(state_hash(&game), after_land_hash);
+    }
+
+    pass(&mut game, &mut accepted, A);
+    let after_pass_hash = state_hash(&game);
+    let mut stale_actor_pass = command(&game, B, |action| matches!(action, Action::Pass));
+    stale_actor_pass.pilot = A;
+    reject_unchanged(&mut game, &stale_actor_pass, ErrorCode::ForeignPilot);
+    assert_eq!(state_hash(&game), after_pass_hash);
+}
+
+#[test]
+fn hidden_info_privacy_sentinels_hold_for_all_seats_spectator_and_eliminated_seat() {
+    let catalog = synthetic_catalog();
+    let mut game = synthetic_4p_game(catalog, "diff-privacy-eliminated", 9002);
+    let mut accepted = Vec::new();
+    let b_hand_ref = zone_object(&game, B, Zone::Hand, GRIZZLY_BEARS);
+
+    assert_hidden_info_privacy_sentinels(&game, 4);
+    assert!(observe(&game, B).visible_card(b_hand_ref).is_some());
+    for viewer in [A, SeatId(2), SeatId(3)] {
+        assert!(observe(&game, viewer).visible_card(b_hand_ref).is_none());
+    }
+    assert!(public(&game).visible_card(b_hand_ref).is_none());
+
+    pass(&mut game, &mut accepted, A);
+    assert_hidden_info_privacy_sentinels(&game, 4);
+
+    let cmd = concede(&game, B);
+    let transition = submit(&mut game, &mut accepted, cmd);
+    assert!(transition.events.iter().any(|event| matches!(
+        event.kind,
+        EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat }) if seat == B
+    )));
+
+    let b_view = observe(&game, B);
+    let b_player = b_view.player(B).expect("eliminated seat row");
+    assert!(b_player.eliminated);
+    assert_eq!(b_player.hand_count, 0);
+    assert!(b_player.hand.is_empty());
+    assert!(b_view.visible_card(b_hand_ref).is_none());
+    assert!(b_view.decision.is_none());
+    for viewer in [A, SeatId(2), SeatId(3)] {
+        assert!(observe(&game, viewer).visible_card(b_hand_ref).is_none());
+    }
+    assert!(public(&game).visible_card(b_hand_ref).is_none());
+    assert_hidden_info_privacy_sentinels(&game, 4);
+}
+
+#[test]
+fn deterministic_rng_and_replay_equivalence_across_cold_save_reopen_mid_game() {
+    let catalog = synthetic_catalog();
+    let mut live = synthetic_4p_game(Arc::clone(&catalog), "diff-cold-replay", 9003);
+    let mut twin = synthetic_4p_game(Arc::clone(&catalog), "diff-cold-replay", 9003);
+    let mut commands = Vec::new();
+    let mut twin_commands = Vec::new();
+
+    let source = zone_object(&live, A, Zone::Hand, MOUNTAIN);
+    let play = command(
+        &live,
+        A,
+        |action| matches!(action, Action::PlayLand { source: card } if *card == source),
+    );
+    submit(&mut live, &mut commands, play.clone());
+    submit(&mut twin, &mut twin_commands, play);
+
+    let bf_mountain = zone_object(&live, A, Zone::Battlefield, MOUNTAIN);
+    let tap = command(
+        &live,
+        A,
+        |action| matches!(action, Action::Activate { source: card, .. } if *card == bf_mountain),
+    );
+    submit(&mut live, &mut commands, tap.clone());
+    submit(&mut twin, &mut twin_commands, tap);
+    assert_eq!(public(&live).player(A).unwrap().mana[RED], 1);
+
+    let pass_a = command(&live, A, |action| matches!(action, Action::Pass));
+    submit(&mut live, &mut commands, pass_a.clone());
+    submit(&mut twin, &mut twin_commands, pass_a);
+
+    let replay_from = commands.len();
+    let saved = snapshot_bytes(&live);
+    let saved_json: Value = serde_json::from_slice(&saved).expect("decode mid-game JSON");
+
+    let live_events = {
+        let mut events = Vec::new();
+        for actor in [B, SeatId(2), SeatId(3)] {
+            events.extend(pass(&mut live, &mut commands, actor).events);
+        }
+        assert_eq!(public(&live).turn.step, Step::BeginningCombat);
+        for actor in [A, B, SeatId(2), SeatId(3)] {
+            events.extend(pass(&mut live, &mut commands, actor).events);
+        }
+        events
+    };
+    let twin_events = {
+        let mut events = Vec::new();
+        for actor in [B, SeatId(2), SeatId(3)] {
+            events.extend(pass(&mut twin, &mut twin_commands, actor).events);
+        }
+        for actor in [A, B, SeatId(2), SeatId(3)] {
+            events.extend(pass(&mut twin, &mut twin_commands, actor).events);
+        }
+        events
+    };
+
+    let mut reopened = Game::restore(
+        Arc::clone(&catalog),
+        serde_json::from_slice::<Snapshot>(&saved).expect("decode snapshot for cold reopen"),
+    )
+    .expect("cold reopen mid-game snapshot");
+    let reopened_json: Value = serde_json::to_value(reopened.snapshot()).expect("encode reopened");
+    assert_eq!(reopened_json["state"]["rng"], saved_json["state"]["rng"]);
+
+    let mut reopened_events = Vec::new();
+    for cmd in &commands[replay_from..] {
+        reopened_events.extend(
+            reopened
+                .submit(cmd)
+                .expect("replay post-checkpoint command")
+                .events,
+        );
+    }
+
+    assert_eq!(snapshot_bytes(&reopened), snapshot_bytes(&live));
+    assert_eq!(snapshot_bytes(&twin), snapshot_bytes(&live));
+    assert_differential_step(&live, &reopened, &live_events, &reopened_events, 4, "cold_reopen");
+    assert_differential_step(&live, &twin, &live_events, &twin_events, 4, "twin_replay");
+    assert_hidden_info_privacy_sentinels(&reopened, 4);
+}
+
+#[test]
+fn four_player_commander_elimination_continues_turn_and_priority_order() {
+    let catalog = synthetic_catalog();
+    let mut game = synthetic_4p_game(Arc::clone(&catalog), "diff-4p-elimination", 9004);
+    let mut accepted = Vec::new();
+
+    assert_eq!(public(&game).turn.number, 1);
+    assert_eq!(public(&game).turn.step, Step::PrecombatMain);
+    assert_eq!(public(&game).turn.active, A);
+    assert_eq!(game.decision_owner(), Some(A));
+
+    pass(&mut game, &mut accepted, A);
+    assert_eq!(game.decision_owner(), Some(B));
+
+    let concede_b = concede(&game, B);
+    let elim = submit(&mut game, &mut accepted, concede_b);
+    assert!(elim.events.iter().any(|event| matches!(
+        event.kind,
+        EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat }) if seat == B
+    )));
+    assert!(!game.is_over());
+    let pub_after_elim = public(&game);
+    assert!(pub_after_elim.player(B).unwrap().eliminated);
+    for seat in [A, SeatId(2), SeatId(3)] {
+        assert!(!pub_after_elim.player(seat).unwrap().eliminated);
+    }
+    assert_eq!(pub_after_elim.turn.step, Step::PrecombatMain);
+    assert_eq!(pub_after_elim.turn.active, A);
+    assert_eq!(game.decision_owner(), Some(SeatId(2)));
+
+    let mut eliminated_attempt = command(&game, SeatId(2), |action| matches!(action, Action::Pass));
+    eliminated_attempt.pilot = B;
+    reject_unchanged(&mut game, &eliminated_attempt, ErrorCode::ForeignPilot);
+
+    pass(&mut game, &mut accepted, SeatId(2));
+    assert_eq!(game.decision_owner(), Some(SeatId(3)));
+    pass(&mut game, &mut accepted, SeatId(3));
+    assert_eq!(game.decision_owner(), Some(A));
+    pass(&mut game, &mut accepted, A);
+
+    assert_eq!(public(&game).turn.step, Step::BeginningCombat);
+    assert_eq!(public(&game).turn.active, A);
+    assert_eq!(game.decision_owner(), Some(A));
+
+    let saved = snapshot_bytes(&game);
+    let mut reopened = Game::restore(
+        catalog,
+        serde_json::from_slice::<Snapshot>(&saved).expect("decode post-elimination snapshot"),
+    )
+    .expect("restore post-elimination state");
+
+    let mut live_events = Vec::new();
+    let mut reopened_events = Vec::new();
+    let mut reopened_accepted = Vec::new();
+    for seat in [A, SeatId(2), SeatId(3)] {
+        live_events.extend(pass(&mut game, &mut accepted, seat).events);
+        reopened_events.extend(pass(&mut reopened, &mut reopened_accepted, seat).events);
+    }
+    assert_ne!(public(&game).turn.step, Step::BeginningCombat);
+    assert_eq!(public(&game).turn.active, A);
+    assert_differential_step(
+        &game,
+        &reopened,
+        &live_events,
+        &reopened_events,
+        4,
+        "post_elim_continue",
+    );
+}
