@@ -1,8 +1,9 @@
 //! Lower closed fixed creature, artifact-creature (e.g. Germ), and predefined
-//! artifact ability token definitions (Treasure, Gold, Food, Clue, Map).
+//! ability token definitions (Treasure, Gold, Food, Clue, Map, Shard).
 //!
-//! Faithfully mirrors `scripts/native_pack/tokens.py` and aligns byte-for-byte with
-//! `crate::game::artifacts::token::is_exact_ability_token` and `validate_for_pack`.
+//! Uses `crate::game::artifacts::token::PREDEFINED_TOKENS` as the single
+//! declarative source of truth and aligns byte-for-byte with
+//! `artifacts::token::is_exact_ability_token` and `validate_for_pack`.
 
 use ring::digest::{SHA256, digest};
 use serde_json::{Map, Value};
@@ -15,12 +16,14 @@ use super::context::{
 };
 use super::input::parse_type_line;
 use crate::game::artifacts::activation::{
-    ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
-    ManaColorDomain, ManaOutput,
+    ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ManaColorDomain, ManaOutput,
 };
 use crate::game::artifacts::library::LibraryInstruction;
 use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use crate::game::artifacts::token::TokenDefinition;
+use crate::game::artifacts::token::{
+    PredefinedTokenKind, TokenDefinition, predefined_token_by_profile,
+};
+use crate::game::artifacts::instruction::TokenCleanup;
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardId, CardType, Keyword, ManaColor, ManaCost, Operation,
     TargetRequirement,
@@ -28,6 +31,46 @@ use crate::game::artifacts::{
 use crate::game::state::Zone;
 
 const FIXED_TOKEN_KEYS: &[&str] = &["op", "controller", "name", "quantity", "characteristics"];
+const OPTIONAL_DEFAULT_FALSE_FLAGS: &[&str] = &["tapped", "attacking"];
+const BLOCKED_CREATION_FLAGS: &[(&str, &str)] = &[
+    (
+        "tapped",
+        "create_token with `tapped: true` must be stripped into Operation::CreateToken* options before lowering TokenDefinition",
+    ),
+    (
+        "attacking",
+        "create_token with `attacking: true` must be stripped into Operation::CreateToken* options before lowering TokenDefinition",
+    ),
+    (
+        "token_cleanup",
+        "create_token with `token_cleanup` must be stripped into Operation::CreateToken* options before lowering TokenDefinition",
+    ),
+    (
+        "sacrifice_at_end_of_turn",
+        "create_token with temporary sacrifice must be stripped into Operation::CreateToken* cleanup before lowering TokenDefinition",
+    ),
+    (
+        "sacrificed_at_end_step",
+        "create_token with temporary sacrifice must be stripped into Operation::CreateToken* cleanup before lowering TokenDefinition",
+    ),
+    (
+        "exile_at_end_of_turn",
+        "create_token with temporary exile must be stripped into Operation::CreateToken* cleanup before lowering TokenDefinition",
+    ),
+    (
+        "exiled_at_end_step",
+        "create_token with temporary exile must be stripped into Operation::CreateToken* cleanup before lowering TokenDefinition",
+    ),
+    (
+        "copy_of",
+        "copy-token creation is lowered directly as Operation::CreateTokenCopy rather than a static TokenDefinition",
+    ),
+    (
+        "copy_token",
+        "copy-token creation is lowered directly as Operation::CreateTokenCopy rather than a static TokenDefinition",
+    ),
+];
+const TOKEN_COPY_ALLOWED_KEYS: &[&str] = &["op", "controller", "quantity", "copy_of"];
 const CREATURE_REQUIRED_KEYS: &[&str] = &[
     "type_line",
     "colors",
@@ -124,7 +167,23 @@ fn token_id_for_context(ctx: &LoweringContext<'_>) -> LoweringResult<(CardId, St
 
 fn check_closed_fixed_effect<'a>(raw: &'a Value) -> LoweringResult<(&'a Map<String, Value>, &'a str)> {
     let map = require_keys(raw, FIXED_TOKEN_KEYS, "fixed token effect")?;
-    allow_keys(raw, FIXED_TOKEN_KEYS, "fixed token effect")?;
+    for (flag, reason) in BLOCKED_CREATION_FLAGS {
+        if let Some(value) = map.get(*flag) {
+            if OPTIONAL_DEFAULT_FALSE_FLAGS.contains(flag) && value.as_bool() == Some(false) {
+                continue;
+            }
+            return Err(LoweringError::native(*reason));
+        }
+    }
+    for key in map.keys() {
+        if !FIXED_TOKEN_KEYS.contains(&key.as_str())
+            && !OPTIONAL_DEFAULT_FALSE_FLAGS.contains(&key.as_str())
+        {
+            return Err(LoweringError::native(format!(
+                "fixed token effect has unexpected key {key:?}"
+            )));
+        }
+    }
     if map["op"].as_str() != Some("create_token")
         || map["controller"].as_str() != Some("$controller")
     {
@@ -189,6 +248,7 @@ fn parse_unique_colors(value: &Value) -> LoweringResult<Vec<ManaColor>> {
     Ok(colors)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finalize_token(
     ctx: &LoweringContext<'_>,
     id: CardId,
@@ -250,105 +310,38 @@ fn zero_or_generic_cost(generic: u16, tap_source: bool) -> ActivationCost {
     }
 }
 
-struct PredefinedProfile {
-    type_line: &'static str,
-    subtype: &'static str,
-    display_text: &'static str,
-    capability: &'static str,
-    ability_suffix: &'static str,
-    timing: ActivationTiming,
-    generic: u16,
-    tap_source: bool,
-    error: &'static str,
-}
-
-fn predefined_profile(name: &str) -> Option<PredefinedProfile> {
-    match name {
-        "tap_sac_any_color_mana_v1" => Some(PredefinedProfile {
-            type_line: "Token Artifact \u{2014} Treasure",
-            subtype: "treasure",
-            display_text: "{T}, Sacrifice this token: Add one mana of any color.",
-            capability: "mana.activated.fixed_output",
-            ability_suffix: "mana:0",
-            timing: ActivationTiming::Priority,
-            generic: 0,
-            tap_source: true,
-            error: "Treasure result lacks its exact typed token mana activation",
-        }),
-        "sac_any_color_mana_v1" => Some(PredefinedProfile {
-            type_line: "Token Artifact \u{2014} Gold",
-            subtype: "gold",
-            display_text: "Sacrifice this token: Add one mana of any color.",
-            capability: "mana.activated.fixed_output",
-            ability_suffix: "mana:0",
-            timing: ActivationTiming::Priority,
-            generic: 0,
-            tap_source: false,
-            error: "Gold result lacks its exact typed token mana activation",
-        }),
-        "two_tap_sac_gain_three_life_v1" => Some(PredefinedProfile {
-            type_line: "Token Artifact \u{2014} Food",
-            subtype: "food",
-            display_text: "{2}, {T}, Sacrifice this token: You gain 3 life.",
-            capability: "life.change.effect",
-            ability_suffix: "activated:0",
-            timing: ActivationTiming::Priority,
-            generic: 2,
-            tap_source: true,
-            error: "Food result lacks its exact typed token life activation",
-        }),
-        "two_sac_draw_card_v1" => Some(PredefinedProfile {
-            type_line: "Token Artifact \u{2014} Clue",
-            subtype: "clue",
-            display_text: "{2}, Sacrifice this token: Draw a card.",
-            capability: "zone.draw.library_to_hand",
-            ability_suffix: "activated:0",
-            timing: ActivationTiming::Priority,
-            generic: 2,
-            tap_source: false,
-            error: "Clue result lacks its exact typed token draw activation",
-        }),
-        "one_tap_sac_explore_controlled_creature_v1" => Some(PredefinedProfile {
-            type_line: "Token Artifact \u{2014} Map",
-            subtype: "map",
-            display_text: "{1}, {T}, Sacrifice this token: Target creature you control explores. Activate only as a sorcery.",
-            capability: "keyword_action.explore.single",
-            ability_suffix: "activated:0",
-            timing: ActivationTiming::Sorcery,
-            generic: 1,
-            tap_source: true,
-            error: "Map result lacks its exact typed token explore activation",
-        }),
-        _ => None,
-    }
-}
-
 fn lower_predefined_ability_token(
     ctx: &LoweringContext<'_>,
     chars: &Map<String, Value>,
     name: &str,
     raw_chars: &Value,
 ) -> LoweringResult<TokenDefinition> {
-    ctx.require_version(5, "predefined artifact ability token")?;
     let profile_name = exact_str(&chars["activated_ability_profile"], "activated_ability_profile")?;
-    let profile = predefined_profile(profile_name).ok_or_else(|| {
+    let spec = predefined_token_by_profile(profile_name).ok_or_else(|| {
         LoweringError::native(format!(
             "unsupported predefined token activated ability profile {profile_name:?}"
         ))
     })?;
+    if let PredefinedTokenKind::Blocked { reason } = spec.kind {
+        return Err(LoweringError::native(reason));
+    }
+    if spec.kind == PredefinedTokenKind::FixedCreature {
+        return Err(LoweringError::native(spec.error));
+    }
+    ctx.require_version(spec.min_version, spec.type_line)?;
     require_keys(raw_chars, PREDEFINED_KEYS, "predefined token characteristics")?;
     allow_keys(raw_chars, PREDEFINED_KEYS, "predefined token characteristics")?;
-    if chars["type_line"].as_str() != Some(profile.type_line)
+    if chars["type_line"].as_str() != Some(spec.type_line)
         || !is_version_one(&chars["literal_token_name_version"])
-        || chars["display_text"].as_str() != Some(profile.display_text)
+        || chars["display_text"].as_str() != Some(spec.display_text)
         || !ctx.has_capability("token.creation.fixed_definition")
-        || !ctx.has_capability(profile.capability)
+        || !ctx.has_capability(spec.capability)
     {
-        return Err(LoweringError::native(profile.error));
+        return Err(LoweringError::native(spec.error));
     }
 
     let (token_id, parent_ability) = token_id_for_context(ctx)?;
-    let (targets, instructions, result) = match profile.subtype {
+    let (targets, instructions, result) = match spec.subtype {
         "treasure" | "gold" => (Vec::new(), Vec::new(), any_color_mana_result()),
         "food" => (
             Vec::new(),
@@ -374,16 +367,26 @@ fn lower_predefined_ability_token(
             }],
             ActivationResult::Stack,
         ),
-        _ => unreachable!("closed predefined profile set"),
+        "shard" => (
+            Vec::new(),
+            vec![
+                Operation::Library {
+                    instruction: LibraryInstruction::Scry { count: 1 },
+                },
+                Operation::Draw { amount: 1 },
+            ],
+            ActivationResult::Stack,
+        ),
+        _ => unreachable!("closed predefined ability token set"),
     };
 
     let ability = AbilityDefinition {
-        id: format!("{token_id}:{}", profile.ability_suffix),
+        id: format!("{token_id}:{}", spec.ability_suffix),
         kind: AbilityKind::Activated {
             activation: ActivationSpec {
                 access: ActivationAccess::BattlefieldController,
-                timing: profile.timing,
-                cost: zero_or_generic_cost(profile.generic, profile.tap_source),
+                timing: spec.timing,
+                cost: zero_or_generic_cost(spec.generic, spec.tap_source),
                 result,
                 spend_restriction: None,
                 requirements: Default::default(),
@@ -402,8 +405,8 @@ fn lower_predefined_ability_token(
         token_id,
         parent_ability,
         name,
-        vec![CardType::Artifact],
-        vec![profile.subtype.to_string()],
+        spec.card_types.to_vec(),
+        vec![spec.subtype.to_string()],
         Vec::new(),
         None,
         None,
@@ -433,7 +436,8 @@ fn lower_fixed_creature_token(
 
     let raw_type_line = exact_str(&chars["type_line"], "token type_line")?;
     let normalized_type_line = if ctx.schema_version >= 4
-        && raw_type_line.starts_with("Token Creature \u{fffd} ")
+        && raw_type_line.starts_with("Token ")
+        && raw_type_line.contains(" \u{fffd} ")
         && raw_type_line.matches('\u{fffd}').count() == 1
     {
         raw_type_line.replacen(" \u{fffd} ", " \u{2014} ", 1)
@@ -548,8 +552,138 @@ fn lower_fixed_creature_token(
     )
 }
 
+/// Return `true` if the `create_token` JSON object carries a copy-token selector.
+pub(super) fn is_token_copy_effect(map: &Map<String, Value>) -> bool {
+    map.contains_key("copy_of") || map.contains_key("copy_token")
+}
+
+/// Validate a copy-token effect after creation options (`tapped`, `attacking`,
+/// cleanup) have been extracted, returning the `copy_of` reference string.
+pub(super) fn validate_token_copy_effect(map: &Map<String, Value>) -> LoweringResult<&str> {
+    if map.contains_key("copy_token") {
+        return Err(LoweringError::native(
+            "unsupported `copy_token` field; expected closed `copy_of` reference",
+        ));
+    }
+    for key in map.keys() {
+        if !TOKEN_COPY_ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(LoweringError::native(format!(
+                "copy-token effect has unexpected key {key:?}"
+            )));
+        }
+    }
+    if map.get("op").and_then(Value::as_str) != Some("create_token")
+        || map.get("controller").and_then(Value::as_str) != Some("$controller")
+    {
+        return Err(LoweringError::native(
+            "copy-token effect must be a controller `create_token`",
+        ));
+    }
+    let target = map
+        .get("copy_of")
+        .ok_or_else(|| LoweringError::native("copy-token effect requires `copy_of`"))?;
+    let binding = exact_str(target, "copy_of")?;
+    if binding.trim().is_empty() {
+        return Err(LoweringError::native("copy_of reference must be non-empty"));
+    }
+    Ok(binding)
+}
+
+/// Parse a closed `CreatedTokenCleanupSpec` JSON object into `TokenCleanup`.
+pub(super) fn parse_token_cleanup(value: &Value) -> LoweringResult<TokenCleanup> {
+    let map = require_keys(
+        value,
+        &["kind", "schema_version", "action", "timing"],
+        "token_cleanup",
+    )?;
+    allow_keys(
+        value,
+        &["kind", "schema_version", "action", "timing"],
+        "token_cleanup",
+    )?;
+    if map["kind"].as_str() != Some("created_token_cleanup")
+        || !is_version_one(&map["schema_version"])
+    {
+        return Err(LoweringError::native(
+            "token_cleanup requires kind `created_token_cleanup` and schema_version 1",
+        ));
+    }
+    let action = exact_str(&map["action"], "token_cleanup.action")?;
+    let timing = exact_str(&map["timing"], "token_cleanup.timing")?;
+    match (action, timing) {
+        ("sacrifice", "next_end_step" | "controller_next_end_step") => {
+            Ok(TokenCleanup::SacrificeAtEndStep)
+        }
+        ("exile", "next_end_step" | "controller_next_end_step") => {
+            Ok(TokenCleanup::ExileAtEndStep)
+        }
+        ("sacrifice", "end_of_combat") => Ok(TokenCleanup::SacrificeAtEndOfCombat),
+        ("exile", "end_of_combat") => Ok(TokenCleanup::ExileAtEndOfCombat),
+        _ => Err(LoweringError::native(format!(
+            "unsupported token_cleanup action/timing ({action:?}, {timing:?})"
+        ))),
+    }
+}
+
+/// Extract and strip operation-level token creation options (`tapped`, `attacking`,
+/// `cleanup`) from a normalized `create_token` JSON object before calling
+/// [`lower_fixed_token`] or [`validate_token_copy_effect`].
+///
+/// Any non-default option (`tapped: true`, `attacking: true`, or `Some(cleanup)`)
+/// requires `schema_version >= 6`.
+pub(super) fn extract_token_creation_options(
+    map: &mut Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<(bool, bool, Option<TokenCleanup>)> {
+    let take_bool = |m: &mut Map<String, Value>, key: &str| -> LoweringResult<Option<bool>> {
+        match m.remove(key) {
+            None => Ok(None),
+            Some(v) => v.as_bool().map(Some).ok_or_else(|| {
+                LoweringError::native(format!("token option `{key}` must be a boolean"))
+            }),
+        }
+    };
+
+    let tapped = take_bool(map, "tapped")?.unwrap_or(false);
+    let attacking = take_bool(map, "attacking")?.unwrap_or(false);
+
+    let mut cleanup: Option<TokenCleanup> = None;
+    let mut set_cleanup = |next: TokenCleanup| -> LoweringResult<()> {
+        if let Some(prev) = cleanup {
+            if prev != next {
+                return Err(LoweringError::native(
+                    "conflicting token cleanup directives on create_token",
+                ));
+            }
+        }
+        cleanup = Some(next);
+        Ok(())
+    };
+
+    if let Some(raw_cleanup) = map.remove("token_cleanup") {
+        set_cleanup(parse_token_cleanup(&raw_cleanup)?)?;
+    }
+    for (flag, action) in [
+        ("sacrifice_at_end_of_turn", TokenCleanup::SacrificeAtEndStep),
+        ("sacrificed_at_end_step", TokenCleanup::SacrificeAtEndStep),
+        ("exile_at_end_of_turn", TokenCleanup::ExileAtEndStep),
+        ("exiled_at_end_step", TokenCleanup::ExileAtEndStep),
+    ] {
+        if take_bool(map, flag)? == Some(true) {
+            set_cleanup(action)?;
+        }
+    }
+
+    if (tapped || attacking || cleanup.is_some()) && schema_version < 6 {
+        return Err(LoweringError::native(
+            "token creation options (tapped, attacking, cleanup) require schema version 6+",
+        ));
+    }
+    Ok((tapped, attacking, cleanup))
+}
+
 /// Lower any closed fixed token definition (creature, artifact creature such as Germ,
-/// or predefined artifact ability token: Treasure, Gold, Food, Clue, Map).
+/// or predefined ability token: Treasure, Gold, Food, Clue, Map, Shard).
 pub fn lower_fixed_token(
     ctx: &LoweringContext<'_>,
     raw: &Value,
@@ -635,4 +769,240 @@ pub fn register_token(derivatives: &mut Vec<TokenDefinition>, token: TokenDefini
     let id = token.id.clone();
     derivatives.push(token);
     id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn test_record_program(caps: Vec<&str>) -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            key: "card-1:resolve:front:n1".to_string(),
+            ability_id: "card-1:resolve:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: caps.into_iter().map(str::to_string).collect(),
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "card-1".to_string(),
+            name: "Test Spell".to_string(),
+            layout: "normal".to_string(),
+            type_line: "Sorcery".to_string(),
+            mana_cost: Some("{1}".to_string()),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "card-1".to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: "Sorcery".to_string(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    #[test]
+    fn predefined_ability_tokens_lower_from_shared_table() {
+        let (record, program) = test_record_program(vec![
+            "token.creation.fixed_definition",
+            "mana.activated.fixed_output",
+            "life.change.effect",
+            "zone.draw.library_to_hand",
+            "keyword_action.explore.single",
+        ]);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+
+        for (name, profile, type_line, display_text, expected_type) in [
+            (
+                "Treasure",
+                "tap_sac_any_color_mana_v1",
+                "Token Artifact \u{2014} Treasure",
+                "{T}, Sacrifice this token: Add one mana of any color.",
+                CardType::Artifact,
+            ),
+            (
+                "Gold",
+                "sac_any_color_mana_v1",
+                "Token Artifact \u{2014} Gold",
+                "Sacrifice this token: Add one mana of any color.",
+                CardType::Artifact,
+            ),
+            (
+                "Food",
+                "two_tap_sac_gain_three_life_v1",
+                "Token Artifact \u{2014} Food",
+                "{2}, {T}, Sacrifice this token: You gain 3 life.",
+                CardType::Artifact,
+            ),
+            (
+                "Clue",
+                "two_sac_draw_card_v1",
+                "Token Artifact \u{2014} Clue",
+                "{2}, Sacrifice this token: Draw a card.",
+                CardType::Artifact,
+            ),
+            (
+                "Map",
+                "one_tap_sac_explore_controlled_creature_v1",
+                "Token Artifact \u{2014} Map",
+                "{1}, {T}, Sacrifice this token: Target creature you control explores. Activate only as a sorcery.",
+                CardType::Artifact,
+            ),
+            (
+                "Shard",
+                "two_sac_scry_one_draw_one_v1",
+                "Token Enchantment \u{2014} Shard",
+                "{2}, Sacrifice this token: Scry 1, then draw a card.",
+                CardType::Enchantment,
+            ),
+        ] {
+            let raw = json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "name": name,
+                "quantity": 1,
+                "characteristics": {
+                    "type_line": type_line,
+                    "literal_token_name_version": 1,
+                    "activated_ability_profile": profile,
+                    "display_text": display_text,
+                }
+            });
+            let lowered = lower_fixed_token(&ctx, &raw).expect(name);
+            assert_eq!(lowered.card_types, vec![expected_type]);
+            assert_eq!(lowered.definition_sha256.len(), 64);
+            assert!(lowered.validate_for_pack(6));
+        }
+
+        // Shard rejects schema V5.
+        let base_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let shard_raw = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Shard",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Enchantment \u{2014} Shard",
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "two_sac_scry_one_draw_one_v1",
+                "display_text": "{2}, Sacrifice this token: Scry 1, then draw a card.",
+            }
+        });
+        assert!(lower_fixed_token(&ctx_v5, &shard_raw).is_err());
+    }
+
+    #[test]
+    fn germ_and_blocked_tokens_and_flags_fail_closed() {
+        let (record, program) = test_record_program(vec!["token.creation.fixed_definition"]);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+
+        let germ = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Phyrexian Germ",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact Creature \u{fffd} Phyrexian Germ",
+                "colors": ["B"],
+                "power": "0",
+                "toughness": "0",
+                "literal_token_name_version": 1,
+            }
+        });
+        let lowered = lower_fixed_token(&ctx, &germ).unwrap();
+        assert_eq!(lowered.card_types, vec![CardType::Artifact, CardType::Creature]);
+        assert_eq!(lowered.subtypes, vec!["germ", "phyrexian"]);
+        assert_eq!(lowered.colors, vec![ManaColor::Black]);
+
+        let mut derivatives = Vec::new();
+        let first = register_token(&mut derivatives, lowered.clone());
+        let second = register_token(&mut derivatives, lowered);
+        assert_eq!(first, second);
+        assert_eq!(derivatives.len(), 1);
+
+        let tapped = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Zombie",
+            "quantity": 1,
+            "tapped": true,
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Zombie",
+                "colors": ["B"],
+                "power": "2",
+                "toughness": "2",
+                "literal_token_name_version": 1,
+            }
+        });
+        assert!(lower_fixed_token(&ctx, &tapped).unwrap_err().message.contains("tapped"));
+
+        let blood = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Blood",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact \u{2014} Blood",
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "one_tap_sac_discard_draw_card_v1",
+                "display_text": "{1}, {T}, Discard a card, Sacrifice this token: Draw a card.",
+            }
+        });
+        assert!(lower_fixed_token(&ctx, &blood).unwrap_err().message.contains("discard-card"));
+    }
+
+    #[test]
+    fn token_creation_options_and_copy_effect_validation() {
+        let mut raw = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "quantity": 1,
+            "copy_of": "$target.0",
+            "tapped": true,
+            "attacking": true,
+            "token_cleanup": {
+                "kind": "created_token_cleanup",
+                "schema_version": 1,
+                "action": "exile",
+                "timing": "end_of_combat",
+            }
+        });
+        let map = raw.as_object_mut().unwrap();
+        assert!(is_token_copy_effect(map));
+        assert!(extract_token_creation_options(&mut map.clone(), 5).is_err());
+        let (tapped, attacking, cleanup) = extract_token_creation_options(map, 6).unwrap();
+        assert!(tapped);
+        assert!(attacking);
+        assert_eq!(cleanup, Some(TokenCleanup::ExileAtEndOfCombat));
+        assert_eq!(validate_token_copy_effect(map).unwrap(), "$target.0");
+
+        let mut conflict = json!({
+            "op": "create_token",
+            "sacrifice_at_end_of_turn": true,
+            "exile_at_end_of_turn": true,
+        });
+        assert!(extract_token_creation_options(conflict.as_object_mut().unwrap(), 6).is_err());
+    }
 }

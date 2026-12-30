@@ -3,10 +3,12 @@
 use serde_json::{Map, Value};
 
 use super::context::{
-    LoweringError, LoweringResult, exact_bool, exact_i32, exact_str, exact_u32, is_version_one,
+    LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_i32, exact_str,
+    exact_u32, is_version_one, keyword_from_name, mana_color_from_symbol,
 };
 use crate::game::artifacts::object_predicate::{
-    ControllerRelation, ManaValueFilter, ObjectPredicate, PowerBound,
+    ControllerRelation, KindredTypeFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate,
+    ObjectStatePredicate, PowerBound, SeatRelation,
 };
 use crate::game::artifacts::{CardType, Keyword, ManaColor};
 use crate::game::state::Zone;
@@ -59,8 +61,17 @@ const KNOWN_QUERY_FIELDS: &[&str] = &[
     "_serialization_version",
 ];
 
+const KNOWN_STATE_PREDICATE_FIELDS: &[&str] = &[
+    "equipped",
+    "enchanted",
+    "goaded",
+    "entered_this_turn",
+    "has_any_counter",
+    "counter_absence",
+];
+
 pub(super) fn parse_zone(name: &str) -> LoweringResult<Zone> {
-    match name {
+    match name.trim().to_ascii_lowercase().as_str() {
         "library" => Ok(Zone::Library),
         "hand" => Ok(Zone::Hand),
         "battlefield" => Ok(Zone::Battlefield),
@@ -75,28 +86,14 @@ pub(super) fn parse_zone(name: &str) -> LoweringResult<Zone> {
 }
 
 pub(super) fn parse_card_type(name: &str) -> LoweringResult<CardType> {
-    match name {
-        "land" => Ok(CardType::Land),
-        "creature" => Ok(CardType::Creature),
-        "artifact" => Ok(CardType::Artifact),
-        "enchantment" => Ok(CardType::Enchantment),
-        "instant" => Ok(CardType::Instant),
-        "sorcery" => Ok(CardType::Sorcery),
-        "planeswalker" => Ok(CardType::Planeswalker),
-        "battle" => Ok(CardType::Battle),
-        _ => Err(LoweringError::native(format!(
-            "unsupported object predicate card type `{name}`"
-        ))),
-    }
+    card_type_from_name(name).ok_or_else(|| {
+        LoweringError::native(format!("unsupported object predicate card type `{name}`"))
+    })
 }
 
 pub(super) fn parse_color(code: &str) -> LoweringResult<ManaColor> {
-    match code {
-        "W" => Ok(ManaColor::White),
-        "U" => Ok(ManaColor::Blue),
-        "B" => Ok(ManaColor::Black),
-        "R" => Ok(ManaColor::Red),
-        "G" => Ok(ManaColor::Green),
+    match mana_color_from_symbol(code) {
+        Some(color) if color != ManaColor::Colorless => Ok(color),
         _ => Err(LoweringError::native(format!(
             "unsupported object predicate color `{code}`"
         ))),
@@ -104,27 +101,9 @@ pub(super) fn parse_color(code: &str) -> LoweringResult<ManaColor> {
 }
 
 pub(super) fn parse_keyword(name: &str) -> LoweringResult<Keyword> {
-    match name {
-        "flying" => Ok(Keyword::Flying),
-        "reach" => Ok(Keyword::Reach),
-        "vigilance" => Ok(Keyword::Vigilance),
-        "haste" => Ok(Keyword::Haste),
-        "defender" => Ok(Keyword::Defender),
-        "first strike" => Ok(Keyword::FirstStrike),
-        "double strike" => Ok(Keyword::DoubleStrike),
-        "trample" => Ok(Keyword::Trample),
-        "deathtouch" => Ok(Keyword::Deathtouch),
-        "lifelink" => Ok(Keyword::Lifelink),
-        "menace" => Ok(Keyword::Menace),
-        "hexproof" => Ok(Keyword::Hexproof),
-        "shroud" => Ok(Keyword::Shroud),
-        "indestructible" => Ok(Keyword::Indestructible),
-        "phasing" => Ok(Keyword::Phasing),
-        "banding" => Ok(Keyword::Banding),
-        _ => Err(LoweringError::native(format!(
-            "unsupported native keyword qualifier `{name}`"
-        ))),
-    }
+    keyword_from_name(name).ok_or_else(|| {
+        LoweringError::native(format!("unsupported native keyword qualifier `{name}`"))
+    })
 }
 
 pub(super) fn normalize_counter_name(raw: &str) -> LoweringResult<String> {
@@ -137,6 +116,18 @@ pub(super) fn normalize_counter_name(raw: &str) -> LoweringResult<String> {
         return Err(LoweringError::native("counter name must be non-empty"));
     }
     Ok(normalized)
+}
+
+pub(super) fn parse_seat_relation(raw: &str, field_name: &str) -> LoweringResult<SeatRelation> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "$controller" | "$source.controller" | "you" => Ok(SeatRelation::ContextController),
+        "$opponent" | "$opponents" | "opponent" | "opponents" => Ok(SeatRelation::Opponent),
+        "$owner" | "$source.owner" => Ok(SeatRelation::SourceOwner),
+        "$target_player" | "target_player" => Ok(SeatRelation::TargetPlayer),
+        _ => Err(LoweringError::native(format!(
+            "unsupported {field_name} relation `{raw}`"
+        ))),
+    }
 }
 
 fn is_default_field_value(key: &str, value: &Value) -> bool {
@@ -164,13 +155,35 @@ fn is_supported_field(
     schema_version: u16,
     allow_token: bool,
     allow_keywords: bool,
-    allow_counter_absence: bool,
+    // `state_predicate` carries non-absence v6 flags as well; absence gating runs in `parse_state_predicate`.
+    _allow_counter_absence: bool,
 ) -> bool {
     BASE_SUPPORTED_FIELDS.contains(&key)
-        || (schema_version >= 4 && matches!(key, "excluded_types" | "permanent_mana_value_max"))
+        || (schema_version >= 4
+            && matches!(key, "excluded_types" | "permanent_mana_value_max" | "mana_value_max"))
         || (schema_version >= 5 && allow_token && key == "token")
         || (schema_version >= 5 && allow_keywords && key == "keywords_all")
-        || (schema_version >= 6 && allow_counter_absence && key == "state_predicate")
+        || (schema_version >= 6 && allow_keywords && key == "keywords_none")
+        || (schema_version >= 6
+            && matches!(
+                key,
+                "owner"
+                    | "excluded_controllers"
+                    | "subtypes_all"
+                    | "excluded_subtypes"
+                    | "excluded_supertypes"
+                    | "colors_any"
+                    | "colors_none"
+                    | "colorless"
+                    | "minimum_color_count"
+                    | "commander"
+                    | "tapped"
+                    | "include_phased_out"
+                    | "known_to_actor"
+                    | "controlled_by_nonowner"
+                    | "any_of"
+                    | "state_predicate"
+            ))
 }
 
 fn parse_normalized_strings(
@@ -183,7 +196,7 @@ fn parse_normalized_strings(
     })?;
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-        let s = exact_str(item, field_name)?;
+        let s = exact_str(item, field_name)?.trim();
         if s.is_empty() {
             return Err(LoweringError::native(format!(
                 "object predicate `{field_name}` requires nonempty strings"
@@ -208,6 +221,45 @@ fn parse_normalized_strings(
 fn parse_zone_list(value: &Value) -> LoweringResult<Vec<Zone>> {
     let names = parse_normalized_strings(value, "zones", false)?;
     names.iter().map(|name| parse_zone(name)).collect()
+}
+
+fn parse_optional_strings(map: &Map<String, Value>, key: &str) -> LoweringResult<Vec<String>> {
+    match map.get(key) {
+        None => Ok(Vec::new()),
+        Some(value) => parse_normalized_strings(value, key, false),
+    }
+}
+
+fn parse_color_list(map: &Map<String, Value>, key: &str) -> LoweringResult<Vec<ManaColor>> {
+    match map.get(key) {
+        None => Ok(Vec::new()),
+        Some(value) => parse_normalized_strings(value, key, true)?
+            .into_iter()
+            .map(|code| parse_color(&code))
+            .collect(),
+    }
+}
+
+fn parse_keyword_list(
+    map: &Map<String, Value>,
+    key: &str,
+    schema_version: u16,
+) -> LoweringResult<Vec<Keyword>> {
+    let Some(value) = map.get(key) else {
+        return Ok(Vec::new());
+    };
+    let names = parse_normalized_strings(value, key, false)?;
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        let keyword = parse_keyword(&name)?;
+        if keyword.requires_v6() && schema_version < 6 {
+            return Err(LoweringError::native(format!(
+                "keyword `{name}` requires schema version 6+"
+            )));
+        }
+        out.push(keyword);
+    }
+    Ok(out)
 }
 
 fn resolve_zones(map: &Map<String, Value>, supplied: Option<&[Zone]>) -> LoweringResult<Vec<Zone>> {
@@ -237,11 +289,16 @@ fn resolve_zones(map: &Map<String, Value>, supplied: Option<&[Zone]>) -> Lowerin
 fn resolve_controller(
     map: &Map<String, Value>,
     supplied: Option<ControllerRelation>,
+    schema_version: u16,
 ) -> LoweringResult<ControllerRelation> {
     let explicit = match map.get("controller") {
         None | Some(Value::Null) => None,
         Some(value) => match exact_str(value, "controller")? {
             "$controller" | "$source.controller" => Some(ControllerRelation::ContextController),
+            "you" if schema_version >= 6 => Some(ControllerRelation::ContextController),
+            "$opponent" | "$opponents" | "opponent" | "opponents" if schema_version >= 6 => {
+                Some(ControllerRelation::Opponent)
+            }
             _ => {
                 return Err(LoweringError::native(
                     "unsupported stock controller relation",
@@ -283,70 +340,248 @@ fn resolve_exclude_source(
     }
 }
 
-fn parse_card_types(map: &Map<String, Value>, key: &str) -> LoweringResult<Vec<CardType>> {
-    match map.get(key) {
-        None => Ok(Vec::new()),
-        Some(value) => parse_normalized_strings(value, key, false)?
-            .into_iter()
-            .map(|name| parse_card_type(&name))
-            .collect(),
-    }
-}
-
-fn parse_legendary(map: &Map<String, Value>) -> LoweringResult<Option<bool>> {
-    let Some(value) = map.get("supertypes_all") else {
-        return Ok(None);
+fn parse_card_types_and_kindred(
+    map: &Map<String, Value>,
+    key: &str,
+    schema_version: u16,
+) -> LoweringResult<(Vec<CardType>, bool)> {
+    let Some(value) = map.get(key) else {
+        return Ok((Vec::new(), false));
     };
-    let supertypes = parse_normalized_strings(value, "supertypes_all", false)?;
-    match supertypes.as_slice() {
-        [] => Ok(None),
-        [single] if single == "legendary" => Ok(Some(true)),
-        _ => Err(LoweringError::native(
-            "unsupported object predicate supertype qualifier",
-        )),
+    let items = value.as_array().ok_or_else(|| {
+        LoweringError::native(format!("object predicate `{key}` must be an array"))
+    })?;
+    let mut normalized = Vec::with_capacity(items.len());
+    for item in items {
+        let raw = exact_str(item, key)?.trim().to_lowercase();
+        if raw.is_empty() {
+            return Err(LoweringError::native(format!(
+                "object predicate `{key}` requires nonempty strings"
+            )));
+        }
+        let canonical = if raw == "tribal" {
+            "kindred".to_string()
+        } else {
+            raw
+        };
+        if normalized.contains(&canonical) {
+            return Err(LoweringError::native(format!(
+                "object predicate `{key}` requires unique normalized strings"
+            )));
+        }
+        normalized.push(canonical);
     }
+    normalized.sort();
+
+    let mut types = Vec::with_capacity(normalized.len());
+    let mut saw_kindred = false;
+    for name in normalized {
+        if name == "kindred" {
+            if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "kindred card type filter requires schema version 6+",
+                ));
+            }
+            saw_kindred = true;
+        } else {
+            types.push(parse_card_type(&name)?);
+        }
+    }
+    Ok((types, saw_kindred))
 }
 
-fn parse_counter_absence(
+fn parse_supertypes(
+    map: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<(Option<bool>, Vec<String>, Vec<String>)> {
+    let mut legendary = None;
+    let mut supertypes_all = Vec::new();
+    let mut supertypes_none = Vec::new();
+
+    if let Some(value) = map.get("supertypes_all") {
+        let items = parse_normalized_strings(value, "supertypes_all", false)?;
+        for name in items {
+            if name == "legendary" {
+                legendary = Some(true);
+            } else if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "unsupported object predicate supertype qualifier",
+                ));
+            } else {
+                supertypes_all.push(name);
+            }
+        }
+    }
+
+    if let Some(value) = map.get("excluded_supertypes") {
+        let items = parse_normalized_strings(value, "excluded_supertypes", false)?;
+        if !items.is_empty() && schema_version < 6 {
+            return Err(LoweringError::native(
+                "excluded_supertypes filter requires schema version 6+",
+            ));
+        }
+        for name in items {
+            if name == "legendary" {
+                if legendary == Some(true) {
+                    return Err(LoweringError::native(
+                        "contradictory legendary supertype qualifiers",
+                    ));
+                }
+                legendary = Some(false);
+            } else {
+                supertypes_none.push(name);
+            }
+        }
+    }
+
+    Ok((legendary, supertypes_all, supertypes_none))
+}
+
+fn parse_state_predicate(
     map: &Map<String, Value>,
     resolved_zones: &[Zone],
     schema_version: u16,
     allow_counter_absence: bool,
-) -> LoweringResult<Option<String>> {
+) -> LoweringResult<(Option<String>, Option<ObjectStatePredicate>)> {
     let Some(value) = map.get("state_predicate") else {
-        return Ok(None);
+        return Ok((None, None));
     };
     if value.is_null() {
-        return Ok(None);
+        return Ok((None, None));
     }
-    if schema_version < 6 || !allow_counter_absence {
+    if schema_version < 6 {
         return Err(LoweringError::native(
-            "counter_absence state predicate requires schema version 6+",
+            "state_predicate requires schema version 6+",
         ));
     }
     let state = value.as_object().ok_or_else(|| {
-        LoweringError::native("state_predicate must be a mapping containing counter_absence")
+        LoweringError::native("state_predicate must be a mapping of closed state flags")
     })?;
-    if state.len() != 1 || !state.contains_key("counter_absence") {
-        return Err(LoweringError::native(
-            "only battlefield counter_absence state predicates are supported",
-        ));
+    for key in state.keys() {
+        if !KNOWN_STATE_PREDICATE_FIELDS.contains(&key.as_str()) {
+            return Err(LoweringError::native(format!(
+                "unsupported state_predicate field `{key}`"
+            )));
+        }
     }
-    let absence = state["counter_absence"].as_object().ok_or_else(|| {
-        LoweringError::native("counter_absence requires a mapping with counter_name")
-    })?;
-    if absence.len() != 1 || !absence.contains_key("counter_name") {
-        return Err(LoweringError::native(
-            "counter_absence requires its exact counter_name field",
-        ));
+
+    let parse_opt_bool = |key: &str| -> LoweringResult<Option<bool>> {
+        match state.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => Ok(Some(exact_bool(v, key)?)),
+        }
+    };
+
+    let equipped = parse_opt_bool("equipped")?;
+    let enchanted = parse_opt_bool("enchanted")?;
+    let goaded = parse_opt_bool("goaded")?;
+    // `ObjectStatePredicate.entered_this_turn` defaults to `false` in Python IR.
+    let entered_this_turn = match state.get("entered_this_turn") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            if exact_bool(v, "entered_this_turn")? {
+                Some(true)
+            } else {
+                None
+            }
+        }
+    };
+    let has_any_counter = parse_opt_bool("has_any_counter")?;
+
+    let counter_absence = match state.get("counter_absence") {
+        None | Some(Value::Null) => None,
+        Some(raw_absence) => {
+            if !allow_counter_absence {
+                return Err(LoweringError::native(
+                    "counter_absence state predicate is not authorized in this context",
+                ));
+            }
+            let absence = raw_absence.as_object().ok_or_else(|| {
+                LoweringError::native("counter_absence requires a mapping with counter_name")
+            })?;
+            if absence.len() != 1 || !absence.contains_key("counter_name") {
+                return Err(LoweringError::native(
+                    "counter_absence requires its exact counter_name field",
+                ));
+            }
+            let raw_name = exact_str(&absence["counter_name"], "counter_absence.counter_name")?;
+            if resolved_zones != [Zone::Battlefield] {
+                return Err(LoweringError::native(
+                    "only battlefield counter_absence state predicates are supported",
+                ));
+            }
+            Some(normalize_counter_name(raw_name)?)
+        }
+    };
+
+    let has_other_flags = equipped.is_some()
+        || enchanted.is_some()
+        || goaded.is_some()
+        || entered_this_turn.is_some()
+        || has_any_counter.is_some();
+
+    if !has_other_flags {
+        return Ok((counter_absence, None));
     }
-    let raw_name = exact_str(&absence["counter_name"], "counter_absence.counter_name")?;
+
     if resolved_zones != [Zone::Battlefield] {
         return Err(LoweringError::native(
-            "only battlefield counter_absence state predicates are supported",
+            "state_predicate requires an exact battlefield zone scope",
         ));
     }
-    Ok(Some(normalize_counter_name(raw_name)?))
+    let state_pred = ObjectStatePredicate {
+        equipped,
+        enchanted,
+        goaded,
+        entered_this_turn,
+        has_any_counter,
+        counter_absence,
+    };
+    Ok((None, Some(state_pred)))
+}
+
+fn parse_mana_value(
+    map: &Map<String, Value>,
+    resolved_zones: &[Zone],
+    schema_version: u16,
+) -> LoweringResult<Option<ManaValueFilter>> {
+    let general = match map.get("mana_value_max") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            if schema_version < 4 {
+                return Err(LoweringError::native(
+                    "mana_value_max filter requires schema version 4+",
+                ));
+            }
+            Some(exact_u32(value, "object_predicate.mana_value_max")?)
+        }
+    };
+    let permanent = match map.get("permanent_mana_value_max") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            if schema_version < 4 {
+                return Err(LoweringError::native(
+                    "permanent mana-value filter requires schema version 4+",
+                ));
+            }
+            if resolved_zones != [Zone::Battlefield] {
+                return Err(LoweringError::native(
+                    "permanent_mana_value_max requires an exact battlefield zone scope",
+                ));
+            }
+            Some(exact_u32(
+                value,
+                "object_predicate.permanent_mana_value_max",
+            )?)
+        }
+    };
+    match (general, permanent) {
+        (Some(a), Some(b)) if a != b => Err(LoweringError::native(
+            "conflicting mana_value_max and permanent_mana_value_max bounds",
+        )),
+        (Some(bound), _) | (_, Some(bound)) => Ok(Some(ManaValueFilter::AtMost(bound))),
+        (None, None) => Ok(None),
+    }
 }
 
 /// Lower a bounded native mana-value filter from either the version-1 envelope
@@ -438,7 +673,7 @@ pub fn lower_power_bound(raw: &Value) -> LoweringResult<PowerBound> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn lower_object_predicate_ext(
+fn lower_object_predicate_inner(
     raw: &Value,
     zones: Option<&[Zone]>,
     controller: Option<ControllerRelation>,
@@ -447,6 +682,7 @@ pub(super) fn lower_object_predicate_ext(
     allow_token: bool,
     allow_keywords: bool,
     allow_counter_absence: bool,
+    allow_any_of: bool,
 ) -> LoweringResult<ObjectPredicate> {
     let map = raw
         .as_object()
@@ -482,50 +718,112 @@ pub(super) fn lower_object_predicate_ext(
     }
 
     let resolved_zones = resolve_zones(map, zones)?;
-    let resolved_controller = resolve_controller(map, controller)?;
+    let resolved_controller = resolve_controller(map, controller, schema_version)?;
     let resolved_exclude_source = resolve_exclude_source(map, exclude_source)?;
 
-    let types_all = parse_card_types(map, "types_all")?;
-    let types_any = parse_card_types(map, "types_any")?;
-    let types_none = parse_card_types(map, "excluded_types")?;
-    if !types_none.is_empty() && schema_version < 4 {
-        return Err(LoweringError::native(
-            "excluded_types filter requires schema version 4+",
-        ));
-    }
-
-    let subtypes_any = match map.get("subtypes_any") {
-        None => Vec::new(),
-        Some(value) => parse_normalized_strings(value, "subtypes_any", false)?,
+    let owner = match map.get("owner") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "owner predicate qualifier requires schema version 6+",
+                ));
+            }
+            Some(parse_seat_relation(
+                exact_str(value, "object_predicate.owner")?,
+                "owner",
+            )?)
+        }
     };
 
-    let colors_all = match map.get("colors_all") {
-        None => Vec::new(),
-        Some(value) => parse_normalized_strings(value, "colors_all", true)?
-            .into_iter()
-            .map(|code| parse_color(&code))
-            .collect::<LoweringResult<Vec<_>>>()?,
-    };
-
-    let keywords_all = match map.get("keywords_all") {
+    let excluded_controllers = match map.get("excluded_controllers") {
         None => Vec::new(),
         Some(value) => {
-            let names = parse_normalized_strings(value, "keywords_all", false)?;
+            let names = parse_normalized_strings(value, "excluded_controllers", false)?;
+            if !names.is_empty() && schema_version < 6 {
+                return Err(LoweringError::native(
+                    "excluded_controllers filter requires schema version 6+",
+                ));
+            }
             let mut out = Vec::with_capacity(names.len());
             for name in names {
-                let keyword = parse_keyword(&name)?;
-                if keyword.requires_v6() && schema_version < 6 {
-                    return Err(LoweringError::native(format!(
-                        "keyword `{name}` requires schema version 6+"
-                    )));
+                let relation = parse_seat_relation(&name, "excluded_controllers")?;
+                if out.contains(&relation) {
+                    return Err(LoweringError::native(
+                        "object predicate `excluded_controllers` requires unique relations",
+                    ));
                 }
-                out.push(keyword);
+                out.push(relation);
             }
             out
         }
     };
 
-    let legendary = parse_legendary(map)?;
+    let (types_all, kindred_all) = parse_card_types_and_kindred(map, "types_all", schema_version)?;
+    let (types_any, kindred_any) = parse_card_types_and_kindred(map, "types_any", schema_version)?;
+    let (types_none, kindred_none) =
+        parse_card_types_and_kindred(map, "excluded_types", schema_version)?;
+    if (!types_none.is_empty() || kindred_none) && schema_version < 4 {
+        return Err(LoweringError::native(
+            "excluded_types filter requires schema version 4+",
+        ));
+    }
+    let kindred = KindredTypeFilter {
+        required: kindred_all,
+        allowed_in_any: kindred_any,
+        excluded: kindred_none,
+    };
+
+    let subtypes_all = parse_optional_strings(map, "subtypes_all")?;
+    let subtypes_any = parse_optional_strings(map, "subtypes_any")?;
+    let subtypes_none = parse_optional_strings(map, "excluded_subtypes")?;
+    if (!subtypes_all.is_empty() || !subtypes_none.is_empty()) && schema_version < 6 {
+        return Err(LoweringError::native(
+            "subtypes_all and excluded_subtypes require schema version 6+",
+        ));
+    }
+
+    let (legendary, supertypes_all, supertypes_none) = parse_supertypes(map, schema_version)?;
+
+    let colors_all = parse_color_list(map, "colors_all")?;
+    let colors_any = parse_color_list(map, "colors_any")?;
+    let colors_none = parse_color_list(map, "colors_none")?;
+    if (!colors_any.is_empty() || !colors_none.is_empty()) && schema_version < 6 {
+        return Err(LoweringError::native(
+            "colors_any and colors_none require schema version 6+",
+        ));
+    }
+
+    let colorless = match map.get("colorless") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "colorless qualifier requires schema version 6+",
+                ));
+            }
+            Some(exact_bool(value, "object_predicate.colorless")?)
+        }
+    };
+
+    let minimum_color_count = match map.get("minimum_color_count") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "minimum_color_count requires schema version 6+",
+                ));
+            }
+            let raw_min = exact_u32(value, "object_predicate.minimum_color_count")?;
+            let min = u8::try_from(raw_min).map_err(|_| {
+                LoweringError::native("minimum_color_count exceeds valid range 1..=5")
+            })?;
+            Some(min)
+        }
+    };
+
+    let keywords_all = parse_keyword_list(map, "keywords_all", schema_version)?;
+    let keywords_none = parse_keyword_list(map, "keywords_none", schema_version)?;
 
     let token = match map.get("token") {
         None | Some(Value::Null) => None,
@@ -539,47 +837,191 @@ pub(super) fn lower_object_predicate_ext(
         }
     };
 
+    let commander = match map.get("commander") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "commander qualifier requires schema version 6+",
+                ));
+            }
+            Some(exact_bool(value, "object_predicate.commander")?)
+        }
+    };
+
+    let tapped = match map.get("tapped") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "tapped qualifier requires schema version 6+",
+                ));
+            }
+            Some(exact_bool(value, "object_predicate.tapped")?)
+        }
+    };
+
+    let include_phased_out = match map.get("include_phased_out") {
+        None | Some(Value::Null) => false,
+        Some(value) => {
+            let flag = exact_bool(value, "object_predicate.include_phased_out")?;
+            if flag && schema_version < 6 {
+                return Err(LoweringError::native(
+                    "include_phased_out requires schema version 6+",
+                ));
+            }
+            flag
+        }
+    };
+
+    let known_to_actor = match map.get("known_to_actor") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "known_to_actor qualifier requires schema version 6+",
+                ));
+            }
+            Some(exact_bool(value, "object_predicate.known_to_actor")?)
+        }
+    };
+
+    let controlled_by_nonowner = match map.get("controlled_by_nonowner") {
+        None | Some(Value::Null) => false,
+        Some(value) => {
+            let flag = exact_bool(value, "object_predicate.controlled_by_nonowner")?;
+            if flag && schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controlled_by_nonowner requires schema version 6+",
+                ));
+            }
+            flag
+        }
+    };
+
     let power = match map.get("numeric_characteristic") {
         None | Some(Value::Null) => None,
         Some(value) => Some(lower_power_bound(value)?),
     };
 
-    let mana_value = match map.get("permanent_mana_value_max") {
-        None | Some(Value::Null) => None,
+    let mana_value = parse_mana_value(map, &resolved_zones, schema_version)?;
+
+    let (counter_absence, state_predicate) =
+        parse_state_predicate(map, &resolved_zones, schema_version, allow_counter_absence)?;
+
+    let any_of = match map.get("any_of") {
+        None => Vec::new(),
         Some(value) => {
-            if schema_version < 4 {
-                return Err(LoweringError::native(
-                    "permanent mana-value filter requires schema version 4+",
-                ));
+            let branches = value.as_array().ok_or_else(|| {
+                LoweringError::native("object predicate `any_of` must be an array")
+            })?;
+            if branches.is_empty() {
+                Vec::new()
+            } else {
+                if !allow_any_of {
+                    return Err(LoweringError::native("nested any_of is not supported"));
+                }
+                if schema_version < 6 {
+                    return Err(LoweringError::native(
+                        "any_of predicate union requires schema version 6+",
+                    ));
+                }
+                if branches.len() > MAX_ANY_OF_BRANCHES {
+                    return Err(LoweringError::native(format!(
+                        "any_of exceeds maximum branch count ({MAX_ANY_OF_BRANCHES})"
+                    )));
+                }
+                let mut lowered = Vec::with_capacity(branches.len());
+                for branch in branches {
+                    let branch_zones = branch
+                        .as_object()
+                        .and_then(|obj| obj.get("zones"))
+                        .map(parse_zone_list)
+                        .transpose()?
+                        .filter(|z| !z.is_empty());
+                    let effective_zones = branch_zones
+                        .as_deref()
+                        .unwrap_or(resolved_zones.as_slice());
+                    lowered.push(lower_object_predicate_inner(
+                        branch,
+                        Some(effective_zones),
+                        None,
+                        resolved_exclude_source.then_some(true),
+                        schema_version,
+                        allow_token,
+                        allow_keywords,
+                        allow_counter_absence,
+                        false,
+                    )?);
+                }
+                lowered
             }
-            let max_mv = exact_u32(value, "object_predicate.permanent_mana_value_max")?;
-            Some(ManaValueFilter::AtMost(max_mv))
         }
     };
-
-    let counter_absence =
-        parse_counter_absence(map, &resolved_zones, schema_version, allow_counter_absence)?;
 
     let predicate = ObjectPredicate {
         zones: resolved_zones,
         controller: resolved_controller,
+        owner,
+        excluded_controllers,
         types_all,
         types_any,
         types_none,
+        kindred,
         token,
+        commander,
+        tapped,
+        include_phased_out,
+        known_to_actor,
+        controlled_by_nonowner,
+        subtypes_all,
         subtypes_any,
+        subtypes_none,
+        supertypes_all,
+        supertypes_none,
         colors_all,
+        colors_any,
+        colors_none,
+        colorless,
+        minimum_color_count,
         keywords_all,
+        keywords_none,
         legendary,
         power,
         mana_value,
         counter_absence,
+        state_predicate,
+        any_of,
         exclude_source: resolved_exclude_source,
     };
     predicate
         .validate()
         .map_err(|err| LoweringError::native(err.to_string()))?;
     Ok(predicate)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn lower_object_predicate_ext(
+    raw: &Value,
+    zones: Option<&[Zone]>,
+    controller: Option<ControllerRelation>,
+    exclude_source: Option<bool>,
+    schema_version: u16,
+    allow_token: bool,
+    allow_keywords: bool,
+    allow_counter_absence: bool,
+) -> LoweringResult<ObjectPredicate> {
+    lower_object_predicate_inner(
+        raw,
+        zones,
+        controller,
+        exclude_source,
+        schema_version,
+        allow_token,
+        allow_keywords,
+        allow_counter_absence,
+        true,
+    )
 }
 
 /// Lower a typed `ObjectQuerySpec` mapping into a validated `ObjectPredicate`.
@@ -603,4 +1045,132 @@ pub fn lower_object_predicate(
         allow_keywords,
         allow_counter_absence,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn lowers_full_v6_object_query_fields() {
+        let raw = json!({
+            "zones": ["battlefield"],
+            "owner": "$controller",
+            "controller": "$opponent",
+            "excluded_controllers": ["$target_player"],
+            "types_all": ["creature", "tribal"],
+            "excluded_types": ["artifact"],
+            "subtypes_all": ["Goblin"],
+            "excluded_subtypes": ["Token"],
+            "supertypes_all": ["legendary", "snow"],
+            "excluded_supertypes": ["world"],
+            "colors_any": ["r", "b"],
+            "colors_none": ["w"],
+            "minimum_color_count": 2,
+            "keywords_all": ["haste"],
+            "keywords_none": ["defender"],
+            "commander": false,
+            "token": false,
+            "tapped": true,
+            "include_phased_out": true,
+            "known_to_actor": true,
+            "controlled_by_nonowner": true,
+            "mana_value_max": 4,
+            "state_predicate": {
+                "equipped": true,
+                "entered_this_turn": false,
+                "has_any_counter": true,
+                "counter_absence": { "counter_name": "Stun" }
+            }
+        });
+        let pred = lower_object_predicate_ext(&raw, None, None, None, 6, true, true, true).unwrap();
+        assert_eq!(pred.controller, ControllerRelation::Opponent);
+        assert_eq!(pred.owner, Some(SeatRelation::ContextController));
+        assert_eq!(pred.excluded_controllers, vec![SeatRelation::TargetPlayer]);
+        assert_eq!(pred.types_all, vec![CardType::Creature]);
+        assert!(pred.kindred.required);
+        assert_eq!(pred.types_none, vec![CardType::Artifact]);
+        assert_eq!(pred.subtypes_all, vec!["goblin"]);
+        assert_eq!(pred.subtypes_none, vec!["token"]);
+        assert_eq!(pred.legendary, Some(true));
+        assert_eq!(pred.supertypes_all, vec!["snow"]);
+        assert_eq!(pred.supertypes_none, vec!["world"]);
+        assert_eq!(pred.colors_any, vec![ManaColor::Black, ManaColor::Red]);
+        assert_eq!(pred.colors_none, vec![ManaColor::White]);
+        assert_eq!(pred.minimum_color_count, Some(2));
+        assert_eq!(pred.keywords_all, vec![Keyword::Haste]);
+        assert_eq!(pred.keywords_none, vec![Keyword::Defender]);
+        assert_eq!(pred.commander, Some(false));
+        assert_eq!(pred.token, Some(false));
+        assert_eq!(pred.tapped, Some(true));
+        assert!(pred.include_phased_out);
+        assert_eq!(pred.known_to_actor, Some(true));
+        assert!(pred.controlled_by_nonowner);
+        assert_eq!(pred.mana_value, Some(ManaValueFilter::AtMost(4)));
+        let state = pred.state_predicate.unwrap();
+        assert_eq!(state.equipped, Some(true));
+        assert_eq!(state.entered_this_turn, None);
+        assert_eq!(state.has_any_counter, Some(true));
+        assert_eq!(state.counter_absence.as_deref(), Some("stun"));
+    }
+
+    #[test]
+    fn lowers_bounded_any_of_and_rejects_v5_for_v6_fields() {
+        let union = json!({
+            "zones": ["battlefield"],
+            "any_of": [
+                { "types_all": ["artifact"] },
+                { "types_all": ["enchantment"] }
+            ]
+        });
+        assert!(lower_object_predicate_ext(&union, None, None, None, 5, false, false, false).is_err());
+        let lowered =
+            lower_object_predicate_ext(&union, None, None, None, 6, false, false, false).unwrap();
+        assert_eq!(lowered.any_of.len(), 2);
+        assert_eq!(lowered.any_of[0].types_all, vec![CardType::Artifact]);
+        assert_eq!(lowered.any_of[1].types_all, vec![CardType::Enchantment]);
+
+        let nested = json!({
+            "zones": ["battlefield"],
+            "any_of": [{ "any_of": [{ "types_all": ["creature"] }] }]
+        });
+        assert!(lower_object_predicate_ext(&nested, None, None, None, 6, false, false, false).is_err());
+    }
+
+    #[test]
+    fn keeps_solo_counter_absence_in_legacy_field_and_rejects_conflicts() {
+        let solo = json!({
+            "zones": ["battlefield"],
+            "state_predicate": { "counter_absence": { "counter_name": "Fate" } }
+        });
+        let pred = lower_object_predicate_ext(&solo, None, None, None, 6, false, false, true).unwrap();
+        assert_eq!(pred.counter_absence.as_deref(), Some("fate"));
+        assert!(pred.state_predicate.is_none());
+
+        let conflict = json!({
+            "zones": ["battlefield"],
+            "mana_value_max": 2,
+            "permanent_mana_value_max": 3
+        });
+        assert!(lower_object_predicate_ext(&conflict, None, None, None, 4, false, false, false).is_err());
+
+        let perm_mv_wrong_zone = json!({
+            "zones": ["graveyard"],
+            "permanent_mana_value_max": 3
+        });
+        assert!(
+            lower_object_predicate_ext(&perm_mv_wrong_zone, None, None, None, 4, false, false, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn reuses_context_parsers_and_rejects_colorless_color_filter() {
+        assert_eq!(parse_card_type("Creature").unwrap(), CardType::Creature);
+        assert_eq!(parse_color("g").unwrap(), ManaColor::Green);
+        assert!(parse_color("C").is_err());
+        assert_eq!(parse_keyword("first-strike").unwrap(), Keyword::FirstStrike);
+        assert_eq!(parse_zone("Graveyard").unwrap(), Zone::Graveyard);
+    }
 }

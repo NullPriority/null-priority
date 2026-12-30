@@ -39,8 +39,8 @@ use std::collections::BTreeSet;
 
 /// Lower a captured `CardRecord` and `CardProgram` into a strict `CardProjection`.
 ///
-/// Fails closed on unsupported layouts, faces, supertypes, types (including `Kindred`/`Tribal`),
-/// mana prices, colors, stats, or unlowered abilities.
+/// Fails closed on unsupported layouts, faces, supertypes, types (including v5-gated
+/// `Kindred`/`Tribal`), mana prices, colors, stats, or unlowered abilities.
 pub fn lower_card_record(
     record: &CardRecord,
     program: &CardProgram,
@@ -150,7 +150,7 @@ pub fn lower_card_record(
                     pseudo_keywords.insert(tag);
                 }
                 if let Some(ability_def) = outcome.ability {
-                    finding.native_kind = Some(ability_kind_name(&ability_def.kind).to_string());
+                    finding.native_kind = Some(ability_def.kind.kind_name().to_string());
                     finding.native_ops = ability_def
                         .instructions
                         .iter()
@@ -248,7 +248,17 @@ pub fn lower_card_record(
     }
 }
 
+const MULTI_FACE_LAYOUTS: &[&str] = &[
+    "transform",
+    "modal_dfc",
+    "split",
+    "adventure",
+    "flip",
+    "meld",
+];
+
 struct ParsedHeader {
+    primary_face_id: String,
     card_types: Vec<CardType>,
     subtypes: Vec<String>,
     legendary: bool,
@@ -263,6 +273,169 @@ struct ParsedHeader {
     complex_symbols: Vec<String>,
     colors: Vec<ManaColor>,
     color_identity: Vec<ManaColor>,
+    power: Option<String>,
+    toughness: Option<String>,
+}
+
+fn validate_multi_face_header<'a>(
+    record: &'a CardRecord,
+    program: &'a CardProgram,
+) -> LoweringResult<&'a FaceIR> {
+    if program.faces.len() < 2 {
+        return Err(LoweringError::native(format!(
+            "multi-face layout {:?} is missing secondary face metadata in card program",
+            record.layout
+        )));
+    }
+    if record.faces.is_empty() {
+        return Err(LoweringError::native(format!(
+            "multi-face layout {:?} is missing printed face metadata on card record",
+            record.layout
+        )));
+    }
+
+    let mut program_face_ids = BTreeSet::new();
+    for face in &program.faces {
+        let fid = face.face_id.trim();
+        if fid.is_empty() || !program_face_ids.insert(fid) {
+            return Err(LoweringError::native(format!(
+                "multi-face layout {:?} has empty or duplicate program face_id {:?}",
+                record.layout, face.face_id
+            )));
+        }
+        if face.name.trim().is_empty() || face.type_line.trim().is_empty() {
+            return Err(LoweringError::native(format!(
+                "multi-face layout {:?} face {fid:?} is missing name or type_line metadata",
+                record.layout
+            )));
+        }
+    }
+
+    let mut record_face_ids = BTreeSet::new();
+    for face in &record.faces {
+        let fid = face.face_id.trim();
+        if fid.is_empty() || !record_face_ids.insert(fid) {
+            return Err(LoweringError::native(format!(
+                "multi-face layout {:?} has empty or duplicate printed face_id {:?}",
+                record.layout, face.face_id
+            )));
+        }
+        if face.name.trim().is_empty() || face.type_line.trim().is_empty() {
+            return Err(LoweringError::native(format!(
+                "multi-face layout {:?} printed face {fid:?} is missing name or type_line metadata",
+                record.layout
+            )));
+        }
+    }
+
+    if program_face_ids != record_face_ids {
+        return Err(LoweringError::native(format!(
+            "multi-face layout {:?} printed faces {:?} do not match program faces {:?}",
+            record.layout, record_face_ids, program_face_ids
+        )));
+    }
+
+    let primary_face = program
+        .faces
+        .iter()
+        .find(|f| f.face_id == "front")
+        .or_else(|| {
+            (record.layout == "split")
+                .then(|| program.faces.iter().find(|f| f.face_id == "left"))
+                .flatten()
+        })
+        .ok_or_else(|| {
+            LoweringError::native(format!(
+                "multi-face layout {:?} lacks a verified primary face",
+                record.layout
+            ))
+        })?;
+    let primary_id = primary_face.face_id.as_str();
+
+    // Fail closed if any ability has an ambiguous face or belongs to a secondary face.
+    let mut secondary_ability_faces = BTreeSet::new();
+    let mut secondary_ability_count = 0usize;
+    for ability in &program.abilities {
+        match ability.resolved_face_id() {
+            Some(fid) if fid == primary_id => {}
+            Some(fid) => {
+                secondary_ability_count += 1;
+                secondary_ability_faces.insert(fid);
+            }
+            None => {
+                return Err(LoweringError::native(format!(
+                    "ability {:?} on multi-face layout {:?} lacks an explicit verified face_id",
+                    ability.key, record.layout
+                )));
+            }
+        }
+    }
+    if secondary_ability_count > 0 {
+        return Err(LoweringError::native(format!(
+            "multi-face layout {:?} carries {secondary_ability_count} unlowered secondary-face ability/abilities on {:?}",
+            record.layout, secondary_ability_faces
+        )));
+    }
+
+    // Fail closed if any secondary face carries uncompiled oracle text or residuals.
+    for face in &program.faces {
+        if face.face_id == primary_id {
+            continue;
+        }
+        if !face.oracle_text.trim().is_empty() {
+            return Err(LoweringError::native(format!(
+                "secondary face {:?} in layout {:?} carries unlowered oracle text",
+                face.face_id, record.layout
+            )));
+        }
+    }
+    for residual in &program.residuals {
+        if let Some(fid) = residual.get("face_id").and_then(Value::as_str) {
+            if fid != primary_id {
+                return Err(LoweringError::upstream(format!(
+                    "secondary face {fid:?} in layout {:?} carries an uncompiled residual",
+                    record.layout
+                )));
+            }
+        }
+    }
+
+    Ok(primary_face)
+}
+
+fn is_allowed_card_type_combination(
+    card_types: &[CardType],
+    is_land: bool,
+    is_spell_form: bool,
+    basic: bool,
+    schema_version: u16,
+) -> Result<(), &'static str> {
+    if card_types.is_empty() {
+        return Err("printed card type header is empty");
+    }
+    if basic && !is_land {
+        return Err("unsupported card type combination");
+    }
+    if card_types == [CardType::Kindred] {
+        return Err("unsupported card type combination");
+    }
+    if is_spell_form && card_types.len() != 1 {
+        let kindred_spell_v6 = schema_version >= 6
+            && card_types.len() == 2
+            && card_types.contains(&CardType::Kindred);
+        if !kindred_spell_v6 {
+            return Err("unsupported card type combination");
+        }
+    }
+    if is_land && card_types.len() != 1 {
+        let compound_land_v6 = schema_version >= 6
+            && (card_types == [CardType::Land, CardType::Artifact]
+                || card_types == [CardType::Land, CardType::Enchantment]);
+        if !compound_land_v6 {
+            return Err("unsupported card type combination");
+        }
+    }
+    Ok(())
 }
 
 fn validate_header(
@@ -270,18 +443,46 @@ fn validate_header(
     program: &CardProgram,
     schema_version: u16,
 ) -> LoweringResult<ParsedHeader> {
-    if record.layout != "normal"
-        || !record.faces.is_empty()
-        || program.faces.len() != 1
-        || program.faces[0].face_id != "front"
-    {
-        return Err(LoweringError::native(format!(
-            "unsupported printed card layout or face structure ({:?})",
-            record.layout
-        )));
-    }
+    let is_multi_face = MULTI_FACE_LAYOUTS.contains(&record.layout.as_str());
+    let (primary_face_id, effective_type_line, effective_mana_cost, effective_power, effective_toughness, effective_loyalty, effective_defense) =
+        if record.layout == "normal" {
+            if !record.faces.is_empty()
+                || program.faces.len() != 1
+                || program.faces[0].face_id != "front"
+            {
+                return Err(LoweringError::native(format!(
+                    "unsupported printed card layout or face structure ({:?})",
+                    record.layout
+                )));
+            }
+            (
+                program.faces[0].face_id.clone(),
+                record.type_line.as_str(),
+                record.mana_cost.as_deref(),
+                record.power.clone(),
+                record.toughness.clone(),
+                record.loyalty.as_deref(),
+                record.defense.as_deref(),
+            )
+        } else if is_multi_face {
+            let primary = validate_multi_face_header(record, program)?;
+            (
+                primary.face_id.clone(),
+                primary.type_line.as_str(),
+                primary.mana_cost.as_deref(),
+                primary.power.clone(),
+                primary.toughness.clone(),
+                primary.loyalty.as_deref(),
+                primary.defense.as_deref(),
+            )
+        } else {
+            return Err(LoweringError::native(format!(
+                "unsupported printed card layout or face structure ({:?})",
+                record.layout
+            )));
+        };
 
-    let (supertypes, raw_types, raw_subtypes) = input::parse_type_line(&record.type_line);
+    let (supertypes, raw_types, raw_subtypes) = input::parse_type_line(effective_type_line);
 
     // Reject duplicate supertypes/types explicitly.
     let mut seen_super = BTreeSet::new();
@@ -299,12 +500,6 @@ fn validate_header(
                 "duplicate printed card type {t:?}"
             )));
         }
-    }
-
-    if raw_types.iter().any(|t| t == "kindred" || t == "tribal") {
-        return Err(LoweringError::native(
-            "unsupported card type kindred (missing from native CardType enum)",
-        ));
     }
 
     let base_ctx = LoweringContext::new(record, program, schema_version);
@@ -330,12 +525,12 @@ fn validate_header(
             "battle requires schema-v6 with closed authored abilities",
         ));
     }
-    if record.loyalty.is_some() && !(schema_version >= 6 && is_planeswalker) {
+    if effective_loyalty.is_some() && !(schema_version >= 6 && is_planeswalker) {
         return Err(LoweringError::native(
             "loyalty value requires a schema-v6 planeswalker card form",
         ));
     }
-    if record.defense.is_some() && !(schema_version >= 6 && is_battle) {
+    if effective_defense.is_some() && !(schema_version >= 6 && is_battle) {
         return Err(LoweringError::native(
             "defense value requires a schema-v6 battle card form",
         ));
@@ -365,9 +560,8 @@ fn validate_header(
             "unsupported snow instant or sorcery card form",
         ));
     }
-    if ((is_land || is_spell_form) && card_types.len() != 1) || (basic && !is_land) {
-        return Err(LoweringError::native("unsupported card type combination"));
-    }
+    is_allowed_card_type_combination(&card_types, is_land, is_spell_form, basic, schema_version)
+        .map_err(LoweringError::native)?;
 
     let mut subtypes = raw_subtypes;
     subtypes.sort();
@@ -379,7 +573,7 @@ fn validate_header(
         ));
     }
 
-    let raw_mana = record.mana_cost.as_deref().unwrap_or("").trim();
+    let raw_mana = effective_mana_cost.unwrap_or("").trim();
     if is_land && !raw_mana.is_empty() {
         return Err(LoweringError::native(
             "land cannot carry a nonempty printed mana cost",
@@ -391,15 +585,18 @@ fn validate_header(
         ));
     }
 
-    let (parsed_cost, complex_symbols) = input::parse_printed_mana_cost(record.mana_cost.as_deref())
-        .map_err(LoweringError::native)?;
-    if !complex_symbols.is_empty()
-        && !(schema_version >= 4 && complex_symbols.as_slice() == ["X"])
-    {
-        return Err(LoweringError::native(format!(
-            "unsupported printed mana price {:?}",
-            record.mana_cost
-        )));
+    // Use costs::parse_printed_mana_cost to strictly validate hybrid, 2-brid, Phyrexian,
+    // snow, and X symbols while rejecting unknown or malformed symbols fail-closed.
+    let (parsed_cost, complex_symbols) =
+        costs::parse_printed_mana_cost((!raw_mana.is_empty()).then_some(raw_mana))?;
+    if !complex_symbols.is_empty() {
+        let x_only_v4 = schema_version >= 4 && complex_symbols.as_slice() == ["X"];
+        if !x_only_v4 && schema_version < 6 {
+            return Err(LoweringError::native(format!(
+                "unsupported printed mana price {:?}",
+                effective_mana_cost
+            )));
+        }
     }
     let mana_cost = if is_land { None } else { Some(parsed_cost) };
 
@@ -412,6 +609,7 @@ fn validate_header(
     }
 
     Ok(ParsedHeader {
+        primary_face_id,
         card_types,
         subtypes,
         legendary,
@@ -426,6 +624,8 @@ fn validate_header(
         complex_symbols,
         colors,
         color_identity,
+        power: effective_power,
+        toughness: effective_toughness,
     })
 }
 
@@ -435,6 +635,55 @@ struct AbilityOutcome {
     keywords: Vec<Keyword>,
     pseudo_keywords: Vec<String>,
     qualified_tags: Vec<String>,
+}
+
+impl AbilityOutcome {
+    fn static_ability(face_id: Option<String>, key: String, kind: AbilityKind) -> Self {
+        Self::static_ability_with_pseudo(face_id, key, kind, Vec::new())
+    }
+
+    fn static_ability_with_pseudo(
+        face_id: Option<String>,
+        key: String,
+        kind: AbilityKind,
+        pseudo_keywords: Vec<String>,
+    ) -> Self {
+        Self {
+            face_id,
+            ability: Some(make_ability(key, kind, vec![], vec![], None, vec![], None)),
+            keywords: vec![],
+            pseudo_keywords,
+            qualified_tags: vec![],
+        }
+    }
+
+    fn keyword_only(
+        face_id: Option<String>,
+        keywords: Vec<Keyword>,
+        pseudo_keywords: Vec<String>,
+    ) -> Self {
+        Self {
+            face_id,
+            ability: None,
+            keywords,
+            pseudo_keywords,
+            qualified_tags: vec![],
+        }
+    }
+
+    fn executable(
+        face_id: Option<String>,
+        ability: AbilityDefinition,
+        pseudo_keywords: Vec<String>,
+    ) -> Self {
+        Self {
+            face_id,
+            ability: Some(ability),
+            keywords: vec![],
+            pseudo_keywords,
+            qualified_tags: vec![],
+        }
+    }
 }
 
 fn lower_single_ability<'a>(
@@ -466,14 +715,24 @@ fn lower_single_ability<'a>(
                     "intrinsic entry counter cannot erase effects or targets",
                 ));
             }
-            return Ok(AbilityOutcome {
-                face_id,
-                ability: Some(make_ability(ability.key.clone(), kind, vec![], vec![], None, vec![], None)),
-                keywords: vec![],
-                pseudo_keywords: vec![],
-                qualified_tags: vec![],
-            });
+            return Ok(AbilityOutcome::static_ability(face_id, ability.key.clone(), kind));
         }
+    }
+
+    // V6 counter placement quantity replacements.
+    if ability.event == "counter.place" {
+        if !v6 {
+            return Err(LoweringError::native("counter.place requires schema-v6"));
+        }
+        let kind = entry::lower_counter_replacement(&ctx, ability)?.ok_or_else(|| {
+            LoweringError::native("unsupported counter.place replacement envelope")
+        })?;
+        if !ability.effects.is_empty() || ability.target_schema.is_some() {
+            return Err(LoweringError::native(
+                "counter replacement cannot erase effects or targets",
+            ));
+        }
+        return Ok(AbilityOutcome::static_ability(face_id, ability.key.clone(), kind));
     }
 
     // V6 untap phasing declaration.
@@ -487,26 +746,23 @@ fn lower_single_ability<'a>(
                 "Phasing lacks its exact compiled untap lifecycle declaration",
             ));
         }
-        return Ok(AbilityOutcome {
+        return Ok(AbilityOutcome::keyword_only(
             face_id,
-            ability: None,
-            keywords: vec![Keyword::Phasing],
-            pseudo_keywords: vec![],
-            qualified_tags: vec![],
-        });
+            vec![Keyword::Phasing],
+            vec![],
+        ));
     }
 
     // V5+ cast permissions and V6 umbra armor.
     if v5 {
         if v6 {
             if let Some(kind) = attachments::lower_umbra(&ctx, ability)? {
-                return Ok(AbilityOutcome {
+                return Ok(AbilityOutcome::static_ability_with_pseudo(
                     face_id,
-                    ability: Some(make_ability(ability.key.clone(), kind, vec![], vec![], None, vec![], None)),
-                    keywords: vec![],
-                    pseudo_keywords: vec!["umbra armor".to_string()],
-                    qualified_tags: vec![],
-                });
+                    ability.key.clone(),
+                    kind,
+                    vec!["umbra armor".to_string()],
+                ));
             }
         }
         if let Some(kind) = cast_permissions::lower_cast_permission(&ctx, ability)? {
@@ -514,13 +770,12 @@ fn lower_single_ability<'a>(
                 AbilityKind::CastPermission { permission } => cast_permission_keyword(permission),
                 _ => None,
             };
-            return Ok(AbilityOutcome {
+            return Ok(AbilityOutcome::static_ability_with_pseudo(
                 face_id,
-                ability: Some(make_ability(ability.key.clone(), kind, vec![], vec![], None, vec![], None)),
-                keywords: vec![],
-                pseudo_keywords: printed.into_iter().map(str::to_string).collect(),
-                qualified_tags: vec![],
-            });
+                ability.key.clone(),
+                kind,
+                printed.into_iter().map(str::to_string).collect(),
+            ));
         }
     }
 
@@ -533,13 +788,11 @@ fn lower_single_ability<'a>(
                 ));
             }
             *aura_enchant = Some(enchant);
-            return Ok(AbilityOutcome {
+            return Ok(AbilityOutcome::keyword_only(
                 face_id,
-                ability: None,
-                keywords: vec![],
-                pseudo_keywords: vec!["enchant".to_string()],
-                qualified_tags: vec![],
-            });
+                vec![],
+                vec!["enchant".to_string()],
+            ));
         }
         if ability.event == "zone.change" {
             if let Some(kind) = entry::lower_entry(&ctx, ability)? {
@@ -548,13 +801,7 @@ fn lower_single_ability<'a>(
                         "entry rule cannot erase effects or targets",
                     ));
                 }
-                return Ok(AbilityOutcome {
-                    face_id,
-                    ability: Some(make_ability(ability.key.clone(), kind, vec![], vec![], None, vec![], None)),
-                    keywords: vec![],
-                    pseudo_keywords: vec![],
-                    qualified_tags: vec![],
-                });
+                return Ok(AbilityOutcome::static_ability(face_id, ability.key.clone(), kind));
             }
         }
     }
@@ -570,47 +817,27 @@ fn lower_single_ability<'a>(
                     "static producer would erase executable source operands",
                 ));
             }
-            return Ok(AbilityOutcome {
-                face_id,
-                ability: Some(make_ability(ability.key.clone(), kind, vec![], vec![], None, vec![], None)),
-                keywords: vec![],
-                pseudo_keywords: vec![],
-                qualified_tags: vec![],
-            });
+            return Ok(AbilityOutcome::static_ability(face_id, ability.key.clone(), kind));
         }
     }
 
     // Printed keyword declarations on `continuous`.
     if ability.event == "continuous" {
         if let Some(kind) = continuous::lower_continuous(&ctx, ability)? {
-            return Ok(AbilityOutcome {
-                face_id,
-                ability: Some(make_ability(ability.key.clone(), kind, vec![], vec![], None, vec![], None)),
-                keywords: vec![],
-                pseudo_keywords: vec![],
-                qualified_tags: vec![],
-            });
+            return Ok(AbilityOutcome::static_ability(face_id, ability.key.clone(), kind));
         }
         let (keywords, pseudo_keywords) = lower_printed_keywords(ability, v4, v6)?;
-        return Ok(AbilityOutcome {
+        return Ok(AbilityOutcome::keyword_only(
             face_id,
-            ability: None,
             keywords,
             pseudo_keywords,
-            qualified_tags: vec![],
-        });
+        ));
     }
 
     // Intrinsic basic land mana abilities.
     if ability.event == "intrinsic_ability" && header.is_land {
         let kind = lower_intrinsic_mana(ability, &header.subtypes)?;
-        return Ok(AbilityOutcome {
-            face_id,
-            ability: Some(make_ability(ability.key.clone(), kind, vec![], vec![], None, vec![], None)),
-            keywords: vec![],
-            pseudo_keywords: vec![],
-            qualified_tags: vec![],
-        });
+        return Ok(AbilityOutcome::static_ability(face_id, ability.key.clone(), kind));
     }
 
     // Domain dispatch for executable / static ability kinds.
@@ -678,6 +905,47 @@ fn lower_single_ability<'a>(
             cost = activations::lower_object_costs(&ctx, ability)?;
         }
         kind
+    } else if ability.event == "intrinsic_entry" {
+        return Err(LoweringError::native(if !v6 {
+            "intrinsic_entry requires schema-v6"
+        } else {
+            "unsupported intrinsic_entry envelope"
+        }));
+    } else if ability.event == "cast.permission" {
+        return Err(LoweringError::native(if !v5 {
+            "cast.permission requires schema-v5"
+        } else {
+            "unsupported cast.permission envelope"
+        }));
+    } else if ability.event == "zone.change" {
+        triggers::lower_trigger(&ctx, ability)?.ok_or_else(|| {
+            LoweringError::native(format!(
+                "unsupported zone.change envelope (active_zone={:?})",
+                ability.active_zone
+            ))
+        })?
+    } else if ability.event == "cast.cost" {
+        if v4 && costs::ordinary_kicker(&ctx, ability)?.is_some() {
+            return Ok(AbilityOutcome::keyword_only(
+                face_id,
+                vec![],
+                vec!["kicker".to_string()],
+            ));
+        }
+        if v6 && costs::repeatable_addon(&ctx, ability)?.is_some() {
+            return Ok(AbilityOutcome::keyword_only(
+                face_id,
+                vec![],
+                vec!["multikicker".to_string()],
+            ));
+        }
+        costs::lower_cost_modifier(&ctx, ability)?.ok_or_else(|| {
+            LoweringError::native(if !v4 {
+                "cast.cost requires schema-v4"
+            } else {
+                "unsupported cast.cost envelope"
+            })
+        })?
     } else if ability.event == "cast.cost.modify" {
         costs::lower_cost_modifier(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported cast cost modifier envelope")
@@ -689,6 +957,34 @@ fn lower_single_ability<'a>(
     } else if ability.event == "damage" || (v4 && ability.event == "damage.permission") {
         damage_rules::lower_damage_rule(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported damage rule envelope")
+        })?
+    } else if matches!(
+        ability.event.as_str(),
+        "damage.dealt" | "damage.dealt.self"
+    ) {
+        if let Some(rule_kind) = damage_rules::lower_damage_rule(&ctx, ability)? {
+            rule_kind
+        } else {
+            triggers::lower_trigger(&ctx, ability)?.ok_or_else(|| {
+                LoweringError::native(format!(
+                    "unsupported {} trigger envelope (active_zone={:?})",
+                    ability.event, ability.active_zone
+                ))
+            })?
+        }
+    } else if matches!(
+        ability.event.as_str(),
+        "spell.cast"
+            | "step.begin"
+            | "creature.attacks"
+            | "permanent.enter"
+            | "permanent.enter.self"
+    ) {
+        triggers::lower_trigger(&ctx, ability)?.ok_or_else(|| {
+            LoweringError::native(format!(
+                "unsupported {} trigger envelope (active_zone={:?})",
+                ability.event, ability.active_zone
+            ))
         })?
     } else if ability.event == "combat.declaration" {
         combat_restrictions::lower_combat_restriction(&ctx, ability)?.ok_or_else(|| {
@@ -736,9 +1032,9 @@ fn lower_single_ability<'a>(
     }
 
     if !modes.is_empty() {
-        return Ok(AbilityOutcome {
+        return Ok(AbilityOutcome::executable(
             face_id,
-            ability: Some(make_ability(
+            make_ability(
                 ability.key.clone(),
                 kind,
                 vec![],
@@ -746,11 +1042,62 @@ fn lower_single_ability<'a>(
                 cost,
                 modes,
                 mode_count,
-            )),
-            keywords: vec![],
+            ),
             pseudo_keywords,
-            qualified_tags: vec![],
-        });
+        ));
+    }
+
+    // Verified attachment triggers (Ardenn controlled attachment set, Equipment self-entry
+    // attach / attach-and-grant / legendary-restricted attach, Living Weapon, For Mirrodin!,
+    // and Job Select). Registers any derived token definitions into `derivatives`.
+    if matches!(kind, AbilityKind::Triggered { .. }) {
+        if let Some((attach_targets, attach_ops)) =
+            attachments::lower_attachment_trigger_with_derivatives(&ctx, ability, derivatives)?
+        {
+            if !v6
+                && matches!(
+                    attach_ops.as_slice(),
+                    [Operation::CreateTokenThenAttachSource { .. }]
+                )
+            {
+                return Err(LoweringError::native(
+                    "create_token_then_attach_source requires schema-v6",
+                ));
+            }
+            if v6 {
+                if let AbilityKind::Triggered { event } = &kind {
+                    if *event == TriggerEvent::SelfEnteredBattlefield
+                        && ability.has_coverage("living weapon")
+                    {
+                        if !attach_targets.is_empty()
+                            || cost.is_some()
+                            || !matches!(
+                                attach_ops.as_slice(),
+                                [Operation::CreateTokenThenAttachSource { .. }]
+                            )
+                        {
+                            return Err(LoweringError::native(
+                                "Living weapon needs the exact self-entry creation and attachment",
+                            ));
+                        }
+                        pseudo_keywords.push("living weapon".to_string());
+                    }
+                }
+            }
+            return Ok(AbilityOutcome::executable(
+                face_id,
+                make_ability(
+                    ability.key.clone(),
+                    kind,
+                    attach_targets,
+                    attach_ops,
+                    cost,
+                    vec![],
+                    None,
+                ),
+                pseudo_keywords,
+            ));
+        }
     }
 
     let target_requirements: Vec<TargetRequirement> = match &ability.target_schema {
@@ -801,9 +1148,9 @@ fn lower_single_ability<'a>(
         }
     }
 
-    Ok(AbilityOutcome {
+    Ok(AbilityOutcome::executable(
         face_id,
-        ability: Some(make_ability(
+        make_ability(
             ability.key.clone(),
             kind,
             target_requirements,
@@ -811,11 +1158,9 @@ fn lower_single_ability<'a>(
             cost,
             vec![],
             None,
-        )),
-        keywords: vec![],
+        ),
         pseudo_keywords,
-        qualified_tags: vec![],
-    })
+    ))
 }
 
 fn lower_modes(
@@ -1037,7 +1382,7 @@ fn finalize_card_definition(
     if schema_version < 6 && printed_keywords.iter().any(|k| k.requires_v6()) {
         return Err(LoweringError::native("keyword requires schema-v6"));
     }
-    if !header.complex_symbols.is_empty()
+    if header.complex_symbols.iter().any(|sym| sym == "X")
         && !abilities
             .iter()
             .any(|ability| ability.costs.as_ref().is_some_and(|c| c.x_units == 1))
@@ -1050,10 +1395,10 @@ fn finalize_card_definition(
     // Power / toughness checks for creatures.
     let (power, toughness) = if header.is_creature {
         (
-            parse_stat(record.power.as_deref(), "power", &abilities)?,
-            parse_stat(record.toughness.as_deref(), "toughness", &abilities)?,
+            parse_stat(header.power.as_deref(), "power", &abilities)?,
+            parse_stat(header.toughness.as_deref(), "toughness", &abilities)?,
         )
-    } else if record.power.is_some() || record.toughness.is_some() {
+    } else if header.power.is_some() || header.toughness.is_some() {
         return Err(LoweringError::native(
             "noncreature card cannot carry printed power or toughness",
         ));
@@ -1090,7 +1435,7 @@ fn finalize_card_definition(
         abilities.insert(
             0,
             make_ability(
-                format!("{}:spell:front", record.oracle_id),
+                format!("{}:spell:{}", record.oracle_id, header.primary_face_id),
                 AbilityKind::Spell,
                 aura_targets.unwrap_or_default(),
                 vec![],
@@ -1229,35 +1574,33 @@ fn cast_permission_keyword(permission: &CastPermission) -> Option<&'static str> 
         CastPermission::Foretell { .. } => Some("foretell"),
         CastPermission::Plot { .. } => Some("plot"),
         CastPermission::Warp { .. } => Some("warp"),
-        CastPermission::CannotBeCountered
+        CastPermission::Suspend { .. } => Some("suspend"),
+        CastPermission::Buyback { .. } => Some("buyback"),
+        CastPermission::Dash { .. } => Some("dash"),
+        CastPermission::Blitz { .. } => Some("blitz"),
+        CastPermission::Retrace => Some("retrace"),
+        CastPermission::JumpStart => Some("jump-start"),
+        CastPermission::Rebound => Some("rebound"),
+        CastPermission::Aftermath => Some("aftermath"),
+        CastPermission::Mayhem { .. } => Some("mayhem"),
+        CastPermission::Convoke => Some("convoke"),
+        CastPermission::Delve => Some("delve"),
+        CastPermission::Improvise => Some("improvise"),
+        CastPermission::Assist => Some("assist"),
+        CastPermission::Affinity { .. } => Some("affinity"),
+        CastPermission::Emerge { .. } => Some("emerge"),
+        CastPermission::Morph { .. } => Some("morph"),
+        CastPermission::Megamorph { .. } => Some("megamorph"),
+        CastPermission::Disguise { .. } => Some("disguise"),
+        CastPermission::Cloak { .. } => Some("cloak"),
+        CastPermission::FlashWithCondition { .. }
+        | CastPermission::CannotBeCountered
+        | CastPermission::PlayFromTopOfLibrary { .. }
+        | CastPermission::CastFromExile { .. }
         | CastPermission::AlternativeFixedMana { .. }
+        | CastPermission::AlternateCostWithObjectCost { .. }
         | CastPermission::PrintedPublicZones { .. }
         | CastPermission::RestrictedWindow { .. } => None,
-    }
-}
-
-fn ability_kind_name(kind: &AbilityKind) -> &'static str {
-    match kind {
-        AbilityKind::Spell => "spell",
-        AbilityKind::OverloadedSpell { .. } => "overloaded_spell",
-        AbilityKind::CastPermission { .. } => "cast_permission",
-        AbilityKind::UnlimitedHandSize => "unlimited_hand_size",
-        AbilityKind::Activated { .. } => "activated",
-        AbilityKind::Triggered { .. } => "triggered",
-        AbilityKind::Continuous { .. } => "continuous",
-        AbilityKind::CastCost { .. } => "cast_cost",
-        AbilityKind::DamageRule { .. } => "damage_rule",
-        AbilityKind::Entry { .. } => "entry",
-        AbilityKind::StatDefinition { .. } => "stat_definition",
-        AbilityKind::QualifiedContinuous { .. } => "qualified_continuous",
-        AbilityKind::QualifiedContinuousGroup { .. } => "qualified_continuous_group",
-        AbilityKind::EquipGrant { .. } => "equip_grant",
-        AbilityKind::GrantedEquip { .. } => "granted_equip",
-        AbilityKind::CommanderPermission { .. } => "commander_permission",
-        AbilityKind::BandsWithOther { .. } => "bands_with_other",
-        AbilityKind::UmbraArmor => "umbra_armor",
-        AbilityKind::ImmediateManaRider { .. } => "immediate_mana_rider",
-        AbilityKind::BlockerRestriction { .. } => "blocker_restriction",
     }
 }
 
@@ -1265,4 +1608,251 @@ fn operation_name(op: &Operation) -> Option<String> {
     serde_json::to_value(op)
         .ok()
         .and_then(|value| value.get("op").and_then(Value::as_str).map(str::to_string))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const ORACLE_ID: &str = "00000000-0000-0000-0000-000000000001";
+
+    fn hash_64(ch: char) -> String {
+        std::iter::repeat_n(ch, 64).collect()
+    }
+
+    fn base_record(name: &str, type_line: &str, mana_cost: Option<&str>) -> CardRecord {
+        CardRecord {
+            oracle_id: ORACLE_ID.to_string(),
+            name: name.to_string(),
+            layout: "normal".to_string(),
+            type_line: type_line.to_string(),
+            mana_cost: mana_cost.map(str::to_string),
+            colors: vec![],
+            color_identity: vec![],
+            keywords: vec![],
+            power: None,
+            toughness: None,
+            loyalty: None,
+            defense: None,
+            commander_legal: true,
+            faces: vec![],
+            oracle_text: String::new(),
+            ..CardRecord::default()
+        }
+    }
+
+    fn base_program() -> CardProgram {
+        CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            compiler_version: "oracle-ir-v2".to_string(),
+            trust_level: "trusted".to_string(),
+            requires_arbiter: false,
+            abilities: vec![],
+            residuals: vec![],
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                name: "Test".to_string(),
+                type_line: "Artifact".to_string(),
+                ..FaceIR::default()
+            }],
+            oracle_source_hash: hash_64('a'),
+            rulings_source_hash: hash_64('b'),
+            fingerprint: hash_64('c'),
+        }
+    }
+
+    #[test]
+    fn header_supports_compound_lands_and_v6_complex_mana_costs() {
+        let artifact_land = base_record("Seat", "Artifact Land", None);
+        let program = base_program();
+        assert_eq!(
+            lower_card_record(&artifact_land, &program, 5).status,
+            CardStatus::BlockedNative
+        );
+        let lowered = lower_card_record(&artifact_land, &program, 6);
+        assert_eq!(lowered.status, CardStatus::Lowered);
+        let card = lowered.card.unwrap();
+        assert_eq!(card.card_types, vec![CardType::Land, CardType::Artifact]);
+        assert!(card.mana_cost.is_none());
+
+        let ench_land = base_record("Urza's Saga Test", "Enchantment Land", None);
+        let lowered_ench = lower_card_record(&ench_land, &program, 6);
+        assert_eq!(lowered_ench.status, CardStatus::Lowered);
+        assert_eq!(
+            lowered_ench.card.unwrap().card_types,
+            vec![CardType::Land, CardType::Enchantment]
+        );
+
+        let mut hybrid = base_record("Hybrid Creature", "Creature — Human", Some("{1}{W/U}{2/R}{G/P}{S}"));
+        hybrid.power = Some("2".to_string());
+        hybrid.toughness = Some("2".to_string());
+        hybrid.colors = vec!["W".to_string(), "U".to_string(), "R".to_string(), "G".to_string()];
+        hybrid.color_identity = hybrid.colors.clone();
+        assert_eq!(
+            lower_card_record(&hybrid, &program, 5).status,
+            CardStatus::BlockedNative
+        );
+        assert_eq!(
+            lower_card_record(&hybrid, &program, 6).status,
+            CardStatus::Lowered
+        );
+
+        let bad_mana = base_record("Bad Mana", "Artifact", Some("{2}{Z}"));
+        assert_eq!(
+            lower_card_record(&bad_mana, &program, 6).status,
+            CardStatus::BlockedNative
+        );
+    }
+
+    #[test]
+    fn header_supports_kindred_and_rejects_unsupported_combinations() {
+        let program = base_program();
+        let kindred = base_record("Tribal Artifact", "Kindred Artifact", Some("{2}"));
+        assert_eq!(
+            lower_card_record(&kindred, &program, 5).status,
+            CardStatus::BlockedNative
+        );
+        let proj = lower_card_record(&kindred, &program, 6);
+        assert_eq!(proj.status, CardStatus::Lowered);
+        let kindred_types = proj.card.unwrap().card_types;
+        assert_eq!(kindred_types.len(), 2);
+        assert!(kindred_types.contains(&CardType::Artifact));
+        assert!(kindred_types.contains(&CardType::Kindred));
+
+        let kindred_instant = base_record("Tribal Instant", "Kindred Instant — Goblin", Some("{R}"));
+        assert_eq!(
+            lower_card_record(&kindred_instant, &program, 5).status,
+            CardStatus::BlockedNative
+        );
+        let proj_spell = lower_card_record(&kindred_instant, &program, 6);
+        assert_eq!(proj_spell.status, CardStatus::BlockedNative);
+        assert!(proj_spell.card_issue.unwrap().contains("casting program"));
+
+        let kindred_only = base_record("Bare Kindred", "Kindred", Some("{1}"));
+        assert_eq!(
+            lower_card_record(&kindred_only, &program, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        let snow_instant = base_record("Snow Bolt", "Snow Instant", Some("{R}"));
+        assert_eq!(
+            lower_card_record(&snow_instant, &program, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        let world_ench = base_record("Concordant", "World Enchantment", Some("{G}"));
+        assert_eq!(
+            lower_card_record(&world_ench, &program, 6).status,
+            CardStatus::Lowered
+        );
+        assert_eq!(
+            lower_card_record(&world_ench, &program, 5).status,
+            CardStatus::BlockedNative
+        );
+    }
+
+    #[test]
+    fn upstream_and_residuals_fail_closed() {
+        let mut record = base_record("Vanilla", "Creature — Bear", Some("{1}{G}"));
+        record.power = Some("2".to_string());
+        record.toughness = Some("2".to_string());
+        record.colors = vec!["G".to_string()];
+        record.color_identity = vec!["G".to_string()];
+
+        let mut with_residual = base_program();
+        with_residual.residuals.push(json!({"kind": "uncompiled"}));
+        let proj = lower_card_record(&record, &with_residual, 6);
+        assert_eq!(proj.status, CardStatus::BlockedUpstream);
+        assert!(proj.card.is_none());
+        assert!(proj.card_issue.unwrap().contains("residual"));
+
+        let mut untrusted = base_program();
+        untrusted.trust_level = "review".to_string();
+        assert_eq!(
+            lower_card_record(&record, &untrusted, 6).status,
+            CardStatus::BlockedUpstream
+        );
+
+        let mut arbiter = base_program();
+        arbiter.requires_arbiter = true;
+        assert_eq!(
+            lower_card_record(&record, &arbiter, 6).status,
+            CardStatus::BlockedUpstream
+        );
+    }
+
+    #[test]
+    fn multi_face_header_scopes_primary_and_fails_closed_on_secondary() {
+        let front = FaceIR {
+            face_id: "front".to_string(),
+            name: "Day Bear".to_string(),
+            type_line: "Creature — Bear".to_string(),
+            mana_cost: Some("{1}{G}".to_string()),
+            power: Some("2".to_string()),
+            toughness: Some("2".to_string()),
+            ..FaceIR::default()
+        };
+        let back_clean = FaceIR {
+            face_id: "back".to_string(),
+            name: "Night Bear".to_string(),
+            type_line: "Creature — Bear".to_string(),
+            ..FaceIR::default()
+        };
+        let mut record = base_record("Day Bear // Night Bear", "Creature — Bear // Creature — Bear", Some("{1}{G}"));
+        record.layout = "transform".to_string();
+        record.colors = vec!["G".to_string()];
+        record.color_identity = vec!["G".to_string()];
+        record.faces = vec![front.clone(), back_clean.clone()];
+
+        let mut program = base_program();
+        program.faces = vec![front.clone(), back_clean.clone()];
+        let ok = lower_card_record(&record, &program, 6);
+        assert_eq!(ok.status, CardStatus::Lowered);
+
+        // Missing printed faces metadata fails closed.
+        let mut missing_record_faces = record.clone();
+        missing_record_faces.faces.clear();
+        assert_eq!(
+            lower_card_record(&missing_record_faces, &program, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        // Secondary face carrying oracle text fails closed.
+        let mut back_with_text = back_clean.clone();
+        back_with_text.oracle_text = "Flying".to_string();
+        let mut record_text = record.clone();
+        record_text.faces = vec![front.clone(), back_with_text.clone()];
+        let mut prog_text = program.clone();
+        prog_text.faces = vec![front.clone(), back_with_text];
+        let blocked_text = lower_card_record(&record_text, &prog_text, 6);
+        assert_eq!(blocked_text.status, CardStatus::BlockedNative);
+        assert!(blocked_text.card_issue.unwrap().contains("secondary face"));
+
+        // Secondary face carrying an ability fails closed.
+        let mut prog_ability = program.clone();
+        prog_ability.abilities.push(AbilityIR {
+            key: format!("{ORACLE_ID}:static:back:n1"),
+            ability_id: "static:back:n1".to_string(),
+            face_id: Some("back".to_string()),
+            event: "continuous".to_string(),
+            active_zone: "battlefield".to_string(),
+            ..AbilityIR::default()
+        });
+        let blocked_ab = lower_card_record(&record, &prog_ability, 6);
+        assert_eq!(blocked_ab.status, CardStatus::BlockedNative);
+        assert!(blocked_ab.card_issue.unwrap().contains("secondary-face"));
+    }
+
+    #[test]
+    fn keyword_closure_matching_fails_closed_on_mismatch() {
+        let mut record = base_record("Bear", "Creature — Bear", Some("{1}{G}"));
+        record.power = Some("2".to_string());
+        record.toughness = Some("2".to_string());
+        record.keywords = vec!["Flying".to_string()];
+        let program = base_program();
+        let proj = lower_card_record(&record, &program, 6);
+        assert_eq!(proj.status, CardStatus::BlockedNative);
+        assert!(proj.card_issue.unwrap().contains("keyword closure"));
+    }
 }

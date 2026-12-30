@@ -12,6 +12,7 @@ use super::context::{
     LoweringContext, LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_i32,
     exact_str, exact_u16, exact_u32, is_version_one,
 };
+use super::costs::{checked_mana_vector, parse_printed_mana_cost};
 use super::input::{AbilityIR, parse_type_line};
 use super::predicates::lower_object_predicate_ext;
 use super::quantities::{lower_counter_kind, lower_public_condition, lower_public_query};
@@ -25,6 +26,9 @@ use crate::game::artifacts::activation_requirements::{
     PriceOptionId, SourceCounterCost,
 };
 use crate::game::artifacts::cost::{CostSpec, ObjectCost, validate_priced_mana_input};
+use crate::game::artifacts::quantity::{
+    ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
+};
 use crate::game::artifacts::selected_cost::{
     PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
 };
@@ -54,10 +58,14 @@ const SELECTED_ZONE_CHANGE_CAPABILITY: &str = "activation.selected_zone_change.f
 const SELECTED_TAP_CAPABILITY: &str = "activation.selected_tap.fixed";
 const SOURCE_COUNTER_CAPABILITY: &str = "activation.source_counter_removal.fixed";
 const ONCE_PER_TURN_CAPABILITY: &str = "activation.usage.once_per_turn";
+const TWICE_PER_TURN_CAPABILITY: &str = "activation.usage.twice_per_turn";
 const MANA_COST_OPTIONS_CAPABILITY: &str = "activation.mana_cost.fixed_complex";
 const FIXED_MANA_RESULT_CAPABILITY: &str = "mana.activated.fixed_result";
 const FIXED_MANA_OUTPUT_CAPABILITY: &str = "mana.activated.fixed_output";
 const PUBLIC_QUANTITY_MANA_CAPABILITY: &str = "mana.production.public_quantity";
+const CONTROLLED_LAND_SUBTYPE_PAIR_CAPABILITY: &str = "mana.production.controlled_land_subtype_pair";
+const CONTROLLED_CREATURE_THRESHOLD_CAPABILITY: &str =
+    "mana.production.controlled_creature_threshold";
 const CREW_CAPABILITY: &str = "activation.crew.fixed_power";
 const UNEARTH_CAPABILITY: &str = "activation.unearth.fixed_mana";
 const ENCORE_CAPABILITY: &str = "combat.entry.lifecycle.fixed_public";
@@ -86,7 +94,6 @@ const ACTIVATION_BOOL_FLAGS: &[&str] = &[
     "sorcery_speed",
 ];
 
-const MANA_KEYS: &[&str] = &["GENERIC", "W", "U", "B", "R", "G", "C"];
 const COLOR_KEYS: &[(&str, ManaColor)] = &[
     ("W", ManaColor::White),
     ("U", ManaColor::Blue),
@@ -94,6 +101,10 @@ const COLOR_KEYS: &[(&str, ManaColor)] = &[
     ("R", ManaColor::Red),
     ("G", ManaColor::Green),
     ("C", ManaColor::Colorless),
+];
+
+const TWO_COLOR_HYBRIDS: &[&str] = &[
+    "W/U", "W/B", "U/B", "U/R", "B/R", "B/G", "R/G", "R/W", "G/W", "G/U",
 ];
 
 const MAX_COMPLEX_OPTIONS: usize = 128;
@@ -107,6 +118,8 @@ struct SelectedCostRow {
     zone: &'static str,
     payer_field: &'static str,
     capability: &'static str,
+    require_another: bool,
+    min_count: u16,
 }
 
 /// Closed declarative table mapping upstream `CostChoice.kind` to `artifacts::SelectedCost`.
@@ -118,6 +131,8 @@ const SELECTED_COST_TABLE: &[SelectedCostRow] = &[
         zone: "battlefield",
         payer_field: "controller",
         capability: SELECTED_ZONE_CHANGE_CAPABILITY,
+        require_another: false,
+        min_count: 1,
     },
     SelectedCostRow {
         ir_kind: "discard_one",
@@ -126,6 +141,18 @@ const SELECTED_COST_TABLE: &[SelectedCostRow] = &[
         zone: "hand",
         payer_field: "owner",
         capability: SELECTED_ZONE_CHANGE_CAPABILITY,
+        require_another: false,
+        min_count: 1,
+    },
+    SelectedCostRow {
+        ir_kind: "discard_multiple",
+        operation: SelectedOperation::Discard,
+        access: PayerAccess::OwnHand,
+        zone: "hand",
+        payer_field: "owner",
+        capability: SELECTED_ZONE_CHANGE_CAPABILITY,
+        require_another: false,
+        min_count: 2,
     },
     SelectedCostRow {
         ir_kind: "exile_one_from_graveyard",
@@ -134,6 +161,8 @@ const SELECTED_COST_TABLE: &[SelectedCostRow] = &[
         zone: "graveyard",
         payer_field: "owner",
         capability: SELECTED_ZONE_CHANGE_CAPABILITY,
+        require_another: false,
+        min_count: 1,
     },
     SelectedCostRow {
         ir_kind: "tap",
@@ -142,6 +171,28 @@ const SELECTED_COST_TABLE: &[SelectedCostRow] = &[
         zone: "battlefield",
         payer_field: "controller",
         capability: SELECTED_TAP_CAPABILITY,
+        require_another: false,
+        min_count: 1,
+    },
+    SelectedCostRow {
+        ir_kind: "tap_other",
+        operation: SelectedOperation::Tap,
+        access: PayerAccess::ControlledBattlefield,
+        zone: "battlefield",
+        payer_field: "controller",
+        capability: SELECTED_TAP_CAPABILITY,
+        require_another: true,
+        min_count: 1,
+    },
+    SelectedCostRow {
+        ir_kind: "tap_multiple",
+        operation: SelectedOperation::Tap,
+        access: PayerAccess::ControlledBattlefield,
+        zone: "battlefield",
+        payer_field: "controller",
+        capability: SELECTED_TAP_CAPABILITY,
+        require_another: false,
+        min_count: 2,
     },
 ];
 
@@ -369,27 +420,103 @@ fn handler_id(handler: &Value) -> Option<&str> {
     handler.get("handler_id").and_then(Value::as_str)
 }
 
-fn parse_mana_cost(value: &Value, allow_zero: bool, label: &str) -> LoweringResult<ManaCost> {
-    let map = value
+fn partition_handlers(ability: &AbilityIR) -> (Vec<&Value>, Vec<&Value>) {
+    let mut catalogs = Vec::new();
+    let mut authorities = Vec::new();
+    for handler in &ability.handlers {
+        if handler_id(handler) == Some(CATALOG) {
+            catalogs.push(handler);
+        } else {
+            authorities.push(handler);
+        }
+    }
+    (catalogs, authorities)
+}
+
+fn parse_handler_envelope<'a>(
+    descriptor: &'a Value,
+    expected_id: &str,
+    expected_version: u64,
+    require_complete: Option<bool>,
+    label: &str,
+) -> LoweringResult<&'a Map<String, Value>> {
+    let map = descriptor
         .as_object()
-        .ok_or_else(|| LoweringError::native(format!("{label} must be a complete typed mana vector")))?;
-    if map.len() != MANA_KEYS.len() || !MANA_KEYS.iter().all(|key| map.contains_key(*key)) {
+        .ok_or_else(|| LoweringError::native(format!("{label} descriptor must be a JSON object")))?;
+    let expected_len = if require_complete.is_some() { 5 } else { 4 };
+    if map.len() != expected_len
+        || map.get("handler_id").and_then(Value::as_str) != Some(expected_id)
+        || map.get("schema_version").and_then(Value::as_u64) != Some(expected_version)
+        || map.get("event").and_then(Value::as_str) != Some("activate")
+        || require_complete
+            .is_some_and(|expected| map.get("requires_complete_card_program") != Some(&json!(expected)))
+    {
         return Err(LoweringError::native(format!(
-            "{label} requires a complete typed mana vector"
+            "{label} requires its closed v{expected_version} handler envelope"
         )));
     }
-    let generic = exact_u16(&map["GENERIC"], label)?;
-    let mut colored = [0u16; 6];
-    for (symbol, color) in COLOR_KEYS {
-        colored[color.index()] = exact_u16(&map[*symbol], label)?;
-    }
-    let cost = ManaCost { generic, colored };
-    if !allow_zero && !mana_is_nonzero(cost) {
+    map.get("ability")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native(format!("{label} descriptor missing ability body")))
+}
+
+fn parse_catalog_context<'a>(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    catalog: &'a Value,
+    label: &str,
+) -> LoweringResult<(
+    &'a Map<String, Value>,
+    SourceMeta,
+    ManaCost,
+    ActivationFlags,
+    Map<String, Value>,
+)> {
+    let raw = catalog
+        .get("ability")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native(format!("malformed {label} catalog operands")))?;
+    let meta = extract_metadata(ctx, ability, raw)?;
+    let mana = checked_mana_vector(
+        raw.get("mana")
+            .ok_or_else(|| LoweringError::native(format!("{label} catalog missing mana")))?,
+        true,
+        &format!("{label} mana"),
+    )?;
+    let flags = parse_flags(raw)?;
+    let expected = expected_catalog_map(&meta, &mana_cost_to_json(mana), flags, raw);
+    Ok((raw, meta, mana, flags, expected))
+}
+
+fn require_ordinary_cost_text(cost_text: &str, expected: ManaCost, label: &str) -> LoweringResult<()> {
+    let (parsed, complex) = parse_printed_mana_cost(Some(cost_text))?;
+    if !complex.is_empty() || parsed != expected {
         return Err(LoweringError::native(format!(
-            "{label} requires a positive bounded ordinary mana vector"
+            "{label} mana vector does not match its cost text {cost_text:?}"
         )));
     }
-    Ok(cost)
+    Ok(())
+}
+
+fn stack_activation(
+    access: ActivationAccess,
+    timing: ActivationTiming,
+    cost: ActivationCost,
+    requirements: ActivationRequirements,
+    supplemental: Option<&CostSpec>,
+) -> LoweringResult<AbilityKind> {
+    let activation = ActivationSpec {
+        access,
+        timing,
+        cost,
+        result: ActivationResult::Stack,
+        spend_restriction: None,
+        requirements,
+    };
+    activation
+        .validate(supplemental)
+        .map_err(LoweringError::native)?;
+    Ok(AbilityKind::Activated { activation })
 }
 
 fn mana_cost_to_json(cost: ManaCost) -> Value {
@@ -540,7 +667,7 @@ fn common_attachment_catalog_ok(raw: &Map<String, Value>, allow_zero_mana: bool)
     allow_zero_mana
         || raw
             .get("mana")
-            .and_then(|v| parse_mana_cost(v, true, "attachment mana").ok())
+            .and_then(|v| checked_mana_vector(v, true, "attachment mana").ok())
             .is_some_and(mana_is_nonzero)
 }
 
@@ -614,7 +741,7 @@ fn restricted_equip_requirement(
         equip_keyword_authorization(ctx, ability, line_index, RESTRICTED_EQUIP_CAPABILITY);
     let raw_mana_matches = raw
         .get("mana")
-        .and_then(|v| parse_mana_cost(v, true, "restricted Equip mana").ok())
+        .and_then(|v| checked_mana_vector(v, true, "restricted Equip mana").ok())
         == Some(mana);
     // Any mismatch between the pinned catalog and verified upstream declaration
     // (e.g. Blackblade Reforged ab2) must fail closed as an upstream blocker.
@@ -879,13 +1006,7 @@ fn mana_self_damage_result(
     meta: &SourceMeta,
     mana: ManaCost,
 ) -> LoweringResult<(ManaOutput, u32)> {
-    let map = descriptor.as_object().ok_or_else(|| {
-        LoweringError::native("mana self-damage requires schema-v6 fixed-result v2 authority")
-    })?;
     if ctx.schema_version < 6
-        || map.get("handler_id").and_then(Value::as_str) != Some(FIXED_RESULT)
-        || map.get("schema_version").and_then(Value::as_u64) != Some(2)
-        || map.get("event").and_then(Value::as_str) != Some("activate")
         || !ability.has_capability(FIXED_MANA_RESULT_CAPABILITY)
         || !ability.has_capability(FIXED_MANA_OUTPUT_CAPABILITY)
     {
@@ -893,10 +1014,7 @@ fn mana_self_damage_result(
             "mana self-damage requires schema-v6 fixed-result v2 authority",
         ));
     }
-    let spec = map
-        .get("ability")
-        .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("invalid fixed mana self-damage descriptor"))?;
+    let spec = parse_handler_envelope(descriptor, FIXED_RESULT, 2, None, "mana self-damage")?;
     let result = spec
         .get("result")
         .and_then(Value::as_object)
@@ -922,7 +1040,7 @@ fn mana_self_damage_result(
     let spec_mana = spec
         .get("mana_cost")
         .ok_or_else(|| LoweringError::native("mana self-damage descriptor missing mana_cost"))?;
-    let spec_mana_cost = parse_mana_cost(spec_mana, true, "mana self-damage mana_cost")?;
+    let spec_mana_cost = checked_mana_vector(spec_mana, true, "mana self-damage mana_cost")?;
     let empty_array = json!([]);
     if spec.get("tap_source") != Some(&json!(true))
         || spec.get("sacrifice_source") != Some(&json!(false))
@@ -961,6 +1079,7 @@ fn mana_self_damage_result(
     Ok((output, amount))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_mana_result(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -968,10 +1087,17 @@ fn lower_mana_result(
     raw: &Map<String, Value>,
     meta: &SourceMeta,
     mana: ManaCost,
+    tap_source: bool,
+    sacrifice_source: bool,
     life_payment: u32,
 ) -> LoweringResult<(ManaOutput, Option<u32>)> {
     let tag = handler_id(descriptor);
     if tag == Some(FIXED_RESULT) {
+        if !tap_source || sacrifice_source {
+            return Err(LoweringError::native(
+                "mana self-damage requires a tap-only non-sacrifice cost",
+            ));
+        }
         let (output, damage) = mana_self_damage_result(ctx, ability, descriptor, raw, meta, mana)?;
         return Ok((output, Some(damage)));
     }
@@ -983,8 +1109,8 @@ fn lower_mana_result(
     body.insert("cost_text".into(), json!(meta.cost_text));
     body.insert("effect_text".into(), json!(meta.effect_text));
     body.insert("mana_cost".into(), mana_json);
-    body.insert("tap_source".into(), json!(true));
-    body.insert("sacrifice_source".into(), json!(false));
+    body.insert("tap_source".into(), json!(tap_source));
+    body.insert("sacrifice_source".into(), json!(sacrifice_source));
     body.insert("life_payment".into(), json!(life_payment));
 
     match tag {
@@ -993,6 +1119,22 @@ fn lower_mana_result(
                 LoweringError::native("fixed mana provider has no declared output modes")
             })?;
             let output = lower_fixed_modes(raw_modes)?;
+            let is_tap_sacrifice_five = tap_source
+                && sacrifice_source
+                && !mana_is_nonzero(mana)
+                && raw
+                    .get("mana_spend_restriction")
+                    .is_none_or(Value::is_null)
+                && matches!(
+                    &output,
+                    ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+                        if colors.as_slice() == &ManaColor::ALL[..5]
+                );
+            if !tap_source || (sacrifice_source && !is_tap_sacrifice_five) {
+                return Err(LoweringError::native(
+                    "fixed mana output requires tap-only or unpriced five-color tap-and-sacrifice cost",
+                ));
+            }
             body.insert("modes".into(), raw_modes.clone());
             if let Some(restriction) = raw.get("mana_spend_restriction").filter(|v| !v.is_null()) {
                 body.insert("spend_restriction".into(), restriction.clone());
@@ -1014,6 +1156,11 @@ fn lower_mana_result(
             Ok((output, None))
         }
         Some(IDENTITY) => {
+            if !tap_source || sacrifice_source {
+                return Err(LoweringError::native(
+                    "commander identity mana requires a tap-only non-sacrifice cost",
+                ));
+            }
             if raw
                 .get("mana_spend_restriction")
                 .is_some_and(|v| !v.is_null())
@@ -1057,23 +1204,12 @@ fn source_chosen_color(
     meta: &SourceMeta,
     mana: ManaCost,
 ) -> LoweringResult<ManaOutput> {
-    let map = descriptor
-        .as_object()
-        .ok_or_else(|| LoweringError::native("chosen-color output has an unsupported stock authority"))?;
-    if map.len() != 4
-        || map.get("event").and_then(Value::as_str) != Some("activate")
-        || map.get("handler_id").and_then(Value::as_str) != Some(CHOSEN_COLOR)
-        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
-        || !ability.has_capability(CHOSEN_COLOR_CAPABILITY)
-    {
+    if !ability.has_capability(CHOSEN_COLOR_CAPABILITY) {
         return Err(LoweringError::native(
             "chosen-color output has an unsupported stock authority",
         ));
     }
-    let spec = map
-        .get("ability")
-        .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("chosen-color descriptor missing ability body"))?;
+    let spec = parse_handler_envelope(descriptor, CHOSEN_COLOR, 1, None, "chosen-color")?;
     let expected_output = json!({
         "kind": "source_chosen_color_mana",
         "schema_version": 1,
@@ -1089,7 +1225,7 @@ fn source_chosen_color(
     let cost_mana = costs
         .get("mana_cost")
         .ok_or_else(|| LoweringError::native("chosen-color costs missing mana_cost"))?;
-    let cost_mana_parsed = parse_mana_cost(cost_mana, true, "chosen-color mana_cost")?;
+    let cost_mana_parsed = checked_mana_vector(cost_mana, true, "chosen-color mana_cost")?;
     if output != &expected_output
         || raw.get("dynamic_mana_output") != Some(&expected_output)
         || raw.get("fixed_mana_outputs") != Some(&json!([]))
@@ -1117,6 +1253,35 @@ fn source_chosen_color(
     Ok(ManaOutput::ChosenColor)
 }
 
+fn parse_single_fixed_color(output: &Map<String, Value>, label: &str) -> LoweringResult<ManaColor> {
+    let selection = output.get("selection").and_then(Value::as_str);
+    if selection == Some("combination") {
+        return Err(LoweringError::native(format!(
+            "{label} selection \"combination\" has no ManaOutput::Combination variant"
+        )));
+    }
+    if selection != Some("fixed") {
+        return Err(LoweringError::native(format!(
+            "{label} requires fixed single-color selection (ManaOutput has no ColorChoice variant)"
+        )));
+    }
+    let colors = output
+        .get("colors")
+        .and_then(Value::as_array)
+        .ok_or_else(|| LoweringError::native(format!("{label} missing colors array")))?;
+    if colors.len() != 1 {
+        return Err(LoweringError::native(format!(
+            "{label} requires exactly one output color"
+        )));
+    }
+    let sym = exact_str(&colors[0], "mana output color")?;
+    COLOR_KEYS
+        .iter()
+        .find(|(code, _)| *code == sym)
+        .map(|(_, color)| *color)
+        .ok_or_else(|| LoweringError::native(format!("{label} has unsupported color {sym:?}")))
+}
+
 fn public_quantity_mana(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1125,24 +1290,18 @@ fn public_quantity_mana(
     meta: &SourceMeta,
     mana: ManaCost,
 ) -> LoweringResult<ManaOutput> {
-    let map = descriptor.as_object().ok_or_else(|| {
-        LoweringError::native("dynamic mana quantity requires schema-v6 public-quantity v1 authority")
-    })?;
-    if ctx.schema_version < 6
-        || map.len() != 4
-        || map.get("handler_id").and_then(Value::as_str) != Some(PUBLIC_QUANTITY)
-        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
-        || map.get("event").and_then(Value::as_str) != Some("activate")
-        || !ability.has_capability(PUBLIC_QUANTITY_MANA_CAPABILITY)
-    {
+    if ctx.schema_version < 6 || !ability.has_capability(PUBLIC_QUANTITY_MANA_CAPABILITY) {
         return Err(LoweringError::native(
             "dynamic mana quantity requires schema-v6 public-quantity v1 authority",
         ));
     }
-    let spec = map
-        .get("ability")
-        .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("invalid public-quantity mana descriptor"))?;
+    let spec = parse_handler_envelope(
+        descriptor,
+        PUBLIC_QUANTITY,
+        1,
+        None,
+        "public-quantity mana",
+    )?;
     let costs = spec
         .get("costs")
         .and_then(Value::as_object)
@@ -1154,7 +1313,7 @@ fn public_quantity_mana(
     let cost_mana = costs
         .get("mana_cost")
         .ok_or_else(|| LoweringError::native("public-quantity costs missing mana_cost"))?;
-    let cost_mana_parsed = parse_mana_cost(cost_mana, true, "public-quantity mana_cost")?;
+    let cost_mana_parsed = checked_mana_vector(cost_mana, true, "public-quantity mana_cost")?;
     if spec.get("output") != raw.get("dynamic_mana_output")
         || raw.get("fixed_mana_outputs") != Some(&json!([]))
         || raw.get("color_set_mana_output") != Some(&Value::Null)
@@ -1175,31 +1334,160 @@ fn public_quantity_mana(
         ));
     }
 
+    if let Some(restriction) = output.get("restriction").filter(|v| !v.is_null()) {
+        if restriction.as_str() != Some("creature_spell_only")
+            || !ability.has_capability(RESTRICTED_MANA_CAPABILITY)
+        {
+            return Err(LoweringError::native(format!(
+                "dynamic mana spend restriction {restriction} is unsupported \
+                 (artifacts::ManaSpendRestriction only admits \"creature_spell_only\")"
+            )));
+        }
+    }
+    if output.get("selection").and_then(Value::as_str) == Some("combination") {
+        return Err(LoweringError::native(
+            "dynamic mana selection \"combination\" has no ManaOutput::Combination variant",
+        ));
+    }
+
     let amount = output
         .get("amount")
         .and_then(Value::as_object)
         .ok_or_else(|| LoweringError::native("dynamic mana quantity missing amount object"))?;
-    let query_value = if amount.get("kind").and_then(Value::as_str) == Some("public_query_effect_amount")
-    {
-        amount.get("quantity").ok_or_else(|| {
-            LoweringError::native("public_query_effect_amount dynamic mana missing quantity")
-        })?
-    } else if amount.contains_key("query") {
-        output.get("amount").expect("checked Some")
-    } else {
-        let kind = amount
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
-        return Err(LoweringError::native(format!(
-            "dynamic mana amount {kind:?} has no QueryQuantity representation in artifacts::ManaOutput"
-        )));
+    let mana_output = match amount.get("kind").and_then(Value::as_str) {
+        Some("controlled_land_subtype_pair_mana") => {
+            if !ability.has_capability(CONTROLLED_LAND_SUBTYPE_PAIR_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "controlled_land_subtype_pair_mana lacks capability proof",
+                ));
+            }
+            let raw_subtypes = amount
+                .get("land_subtypes")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "controlled_land_subtype_pair_mana missing land_subtypes array",
+                    )
+                })?;
+            if raw_subtypes.len() != 2 {
+                return Err(LoweringError::native(
+                    "controlled_land_subtype_pair_mana requires exactly two land subtypes",
+                ));
+            }
+            let s0 = exact_str(&raw_subtypes[0], "land_subtypes[0]")?.to_ascii_lowercase();
+            let s1 = exact_str(&raw_subtypes[1], "land_subtypes[1]")?.to_ascii_lowercase();
+            let enhanced = exact_u32(
+                amount.get("enhanced_amount").unwrap_or(&Value::Null),
+                "enhanced_amount",
+            )?;
+            let color = parse_single_fixed_color(output, "controlled_land_subtype_pair_mana")?;
+            let mut bundle = [0u32; 6];
+            bundle[color.index()] = enhanced;
+            ManaOutput::ControlledLandSubtypePair {
+                subtypes: [s0, s1],
+                output: bundle,
+            }
+        }
+        Some("controlled_creature_threshold_mana") => {
+            if !ability.has_capability(CONTROLLED_CREATURE_THRESHOLD_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "controlled_creature_threshold_mana lacks capability proof",
+                ));
+            }
+            let minimum_count = exact_u32(
+                amount.get("minimum_creatures").unwrap_or(&Value::Null),
+                "minimum_creatures",
+            )?;
+            let bundle = if let Some(raw_bundle) = amount.get("output").filter(|v| !v.is_null()) {
+                parse_color_bundle(raw_bundle)?
+            } else if let Some(raw_enhanced) =
+                amount.get("enhanced_amount").filter(|v| !v.is_null())
+            {
+                let color =
+                    parse_single_fixed_color(output, "controlled_creature_threshold_mana")?;
+                let enhanced = exact_u32(raw_enhanced, "enhanced_amount")?;
+                let mut out = [0u32; 6];
+                out[color.index()] = enhanced;
+                out
+            } else {
+                return Err(LoweringError::native(
+                    "controlled_creature_threshold_mana missing explicit output bundle or enhanced_amount",
+                ));
+            };
+            let predicate = match amount.get("predicate").filter(|v| !v.is_null()) {
+                None => None,
+                Some(raw_pred) => Some(lower_object_predicate_ext(
+                    raw_pred,
+                    Some(&[Zone::Battlefield]),
+                    Some(ControllerRelation::ContextController),
+                    Some(false),
+                    ctx.schema_version,
+                    true,
+                    false,
+                    false,
+                )?),
+            };
+            ManaOutput::ControlledCreatureThreshold {
+                minimum_count,
+                output: bundle,
+                predicate,
+            }
+        }
+        Some("public_board_mana") => {
+            let query_value = amount
+                .get("quantity")
+                .or_else(|| amount.get("query"))
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "public_board_mana {fact, names} lacks a QueryQuantity representation for ManaOutput::PublicBoard",
+                    )
+                })?;
+            let quantity = lower_public_query(query_value, ctx.schema_version)?;
+            let color = parse_single_fixed_color(output, "public_board_mana")?;
+            let per_unit = match amount.get("per_unit").filter(|v| !v.is_null()) {
+                None => 1,
+                Some(val) => exact_u32(val, "public_board_mana.per_unit")?,
+            };
+            ManaOutput::PublicBoard {
+                quantity,
+                color,
+                per_unit,
+            }
+        }
+        Some("opponents_attacked_this_turn") => {
+            let color = parse_single_fixed_color(output, "opponents_attacked_this_turn")?;
+            let per_opponent = match amount.get("per_opponent").filter(|v| !v.is_null()) {
+                None => 1,
+                Some(val) => exact_u32(val, "opponents_attacked_this_turn.per_opponent")?,
+            };
+            ManaOutput::OpponentsAttackedThisTurn {
+                color,
+                per_opponent,
+            }
+        }
+        Some("public_query_effect_amount") => {
+            let query_value = amount.get("quantity").ok_or_else(|| {
+                LoweringError::native("public_query_effect_amount dynamic mana missing quantity")
+            })?;
+            let quantity = lower_public_query(query_value, ctx.schema_version)?;
+            ManaOutput::Quantity { quantity }
+        }
+        _ if amount.contains_key("query") => {
+            let quantity =
+                lower_public_query(output.get("amount").expect("checked Some"), ctx.schema_version)?;
+            ManaOutput::Quantity { quantity }
+        }
+        other => {
+            let kind = other.unwrap_or("unknown");
+            return Err(LoweringError::native(format!(
+                "dynamic mana amount {kind:?} has no QueryQuantity representation in artifacts::ManaOutput"
+            )));
+        }
     };
-    let quantity = lower_public_query(query_value, ctx.schema_version)?;
-    quantity
+    mana_output
         .validate()
-        .map_err(|err| LoweringError::native(err.to_string()))?;
-    Ok(ManaOutput::Quantity { quantity })
+        .map_err(LoweringError::native)?;
+    Ok(mana_output)
 }
 
 fn own_graveyard_return(
@@ -1356,6 +1644,20 @@ fn source_counter_cost(
     Ok(Some(SourceCounterCost { counter, amount }))
 }
 
+fn push_activation_limit(
+    requirements: &mut ActivationRequirements,
+    limit: ActivationUseLimit,
+) -> LoweringResult<()> {
+    if requirements.limit.is_none() {
+        requirements.limit = Some(limit);
+    } else if requirements.limit != Some(limit) && !requirements.extra_limits.contains(&limit) {
+        requirements.extra_limits.push(limit);
+    }
+    requirements
+        .validate_limits()
+        .map_err(|err| LoweringError::native(err.detail))
+}
+
 fn activation_limit_value(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1364,15 +1666,455 @@ fn activation_limit_value(
     if raw_limit.is_null() {
         return Ok(None);
     }
-    if ctx.schema_version < 6
-        || raw_limit.as_str() != Some("once_per_turn")
-        || !ability.has_capability(ONCE_PER_TURN_CAPABILITY)
-    {
-        return Err(LoweringError::native(
-            "activation use limit requires schema-v6 once_per_turn capability proof",
-        ));
+    let limit = exact_str(raw_limit, "activation_limit")?;
+    match limit {
+        "once_per_turn" => {
+            if ctx.schema_version < 6 || !ability.has_capability(ONCE_PER_TURN_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "activation use limit \"once_per_turn\" requires schema-v6 capability proof",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::OncePerTurn))
+        }
+        "twice_per_turn" => {
+            if ctx.schema_version < 6 || !ability.has_capability(TWICE_PER_TURN_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "activation use limit \"twice_per_turn\" requires schema-v6 capability proof",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::TwicePerTurn))
+        }
+        "your_turn_only" => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "activation use limit \"your_turn_only\" requires schema-v6",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::YourTurnOnly))
+        }
+        "combat_only" => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "activation use limit \"combat_only\" requires schema-v6",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::CombatOnly))
+        }
+        "sorcery_timing" => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "activation use limit \"sorcery_timing\" requires schema-v6",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::SorceryTiming))
+        }
+        "once_per_object" | "exhaust_once" | "power_up_once" => {
+            Err(LoweringError::native(format!(
+                "activation_limit {limit:?} is not yet represented in artifacts::ActivationUseLimit"
+            )))
+        }
+        other => Err(LoweringError::native(format!(
+            "unsupported activation_limit {other:?}"
+        ))),
     }
-    Ok(Some(ActivationUseLimit::OncePerTurn))
+}
+
+fn is_current_combat_condition(value: &Value) -> bool {
+    let Some(map) = value.as_object() else {
+        return false;
+    };
+    map.get("kind").and_then(Value::as_str) == Some("public_fact_at_least")
+        && exact_u32(map.get("schema_version").unwrap_or(&Value::Null), "condition.schema_version")
+            .ok()
+            == Some(4)
+        && map.get("fact").and_then(Value::as_str) == Some("current_combat")
+        && is_version_one(map.get("amount").unwrap_or(&Value::Null))
+        && map.get("fact_parameter").is_none_or(Value::is_null)
+        && map.get("counter_name").is_none_or(Value::is_null)
+        && map.get("predicate").is_none_or(Value::is_null)
+        && map.get("quantity").is_none_or(Value::is_null)
+}
+
+fn lower_stock_activation_condition(
+    ctx: &LoweringContext<'_>,
+    cond_obj: &Map<String, Value>,
+    requirements: &mut ActivationRequirements,
+) -> LoweringResult<bool> {
+    let has_base_keys = cond_obj.len() == 3
+        && cond_obj.contains_key("kind")
+        && cond_obj.contains_key("minimum")
+        && cond_obj.contains_key("card_type");
+    let has_query_keys = cond_obj.len() == 5
+        && cond_obj.contains_key("kind")
+        && cond_obj.contains_key("minimum")
+        && cond_obj.contains_key("card_type")
+        && cond_obj.contains_key("maximum")
+        && cond_obj.contains_key("query");
+    if !has_base_keys && !has_query_keys {
+        return Ok(false);
+    }
+    let kind = exact_str(&cond_obj["kind"], "activation_conditions[].kind")?;
+    let set_condition = |reqs: &mut ActivationRequirements, cond: PublicCondition| -> LoweringResult<()> {
+        if reqs.condition.is_some() {
+            return Err(LoweringError::native(
+                "activation requires at most one PublicCondition in ActivationRequirements",
+            ));
+        }
+        cond.validate()
+            .map_err(|err| LoweringError::native(err.detail))?;
+        reqs.condition = Some(cond);
+        Ok(())
+    };
+    match kind {
+        "controllers_turn"
+            if has_base_keys && cond_obj["minimum"].is_null() && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controllers_turn activation limit requires schema-v6",
+                ));
+            }
+            push_activation_limit(requirements, ActivationUseLimit::YourTurnOnly)?;
+            Ok(true)
+        }
+        "token_created_this_turn"
+            if has_base_keys && cond_obj["minimum"].is_null() && cond_obj["card_type"].is_null() =>
+        {
+            set_condition(requirements, PublicCondition::ControllerCreatedTokenThisTurn)?;
+            Ok(true)
+        }
+        "controls_three_same_named_lands"
+            if has_base_keys && cond_obj["minimum"].is_null() && cond_obj["card_type"].is_null() =>
+        {
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            };
+            let quantity = QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate,
+                reduction: QueryReduction::MaximumNameCount,
+            };
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity,
+                    minimum: 3,
+                },
+            )?;
+            Ok(true)
+        }
+        "controls_type" if has_base_keys => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controls_type activation condition requires schema-v6",
+                ));
+            }
+            let minimum = exact_i32(&cond_obj["minimum"], "controls_type.minimum")?;
+            let type_name = exact_str(&cond_obj["card_type"], "controls_type.card_type")?;
+            let card_type = card_type_from_name(type_name).ok_or_else(|| {
+                LoweringError::native(format!(
+                    "controls_type activation condition type {type_name:?} is unsupported"
+                ))
+            })?;
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![card_type],
+                ..ObjectPredicate::default()
+            };
+            let quantity = QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate,
+                reduction: QueryReduction::Count,
+            };
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity,
+                    minimum,
+                },
+            )?;
+            Ok(true)
+        }
+        "graveyard_distinct_types" if has_base_keys && cond_obj["card_type"].is_null() => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "graveyard_distinct_types activation condition requires schema-v6",
+                ));
+            }
+            let minimum = exact_i32(&cond_obj["minimum"], "graveyard_distinct_types.minimum")?;
+            let quantity = QueryQuantity {
+                domain: QueryDomain::Graveyard {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::DistinctTypes,
+            };
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity,
+                    minimum,
+                },
+            )?;
+            Ok(true)
+        }
+        "public_query_count" if has_query_keys && cond_obj["card_type"].is_null() => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "public_query_count activation condition requires schema-v6",
+                ));
+            }
+            if !cond_obj["maximum"].is_null() {
+                return Err(LoweringError::native(
+                    "public_query_count upper bound (maximum) is not yet represented in artifacts::PublicCondition",
+                ));
+            }
+            let minimum = exact_i32(&cond_obj["minimum"], "public_query_count.minimum")?;
+            let query_map = cond_obj["query"].as_object().ok_or_else(|| {
+                LoweringError::native("public_query_count query must be a JSON object")
+            })?;
+            let zones = query_map
+                .get("zones")
+                .and_then(Value::as_array)
+                .ok_or_else(|| LoweringError::native("public_query_count query missing zones"))?;
+            if zones.len() != 1 {
+                return Err(LoweringError::native(
+                    "public_query_count requires exactly one zone",
+                ));
+            }
+            let zone_name = exact_str(&zones[0], "public_query_count.query.zones[0]")?;
+            let (domain, zone, controller) = match zone_name {
+                "battlefield" => (
+                    QueryDomain::Battlefield,
+                    Zone::Battlefield,
+                    ControllerRelation::ContextController,
+                ),
+                "graveyard" => (
+                    QueryDomain::Graveyard {
+                        scope: ZoneScope::Controller,
+                    },
+                    Zone::Graveyard,
+                    ControllerRelation::Any,
+                ),
+                "hand" => (
+                    QueryDomain::Hand {
+                        scope: ZoneScope::Controller,
+                    },
+                    Zone::Hand,
+                    ControllerRelation::Any,
+                ),
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "public_query_count zone {other:?} is unsupported"
+                    )));
+                }
+            };
+            let predicate = lower_object_predicate_ext(
+                &cond_obj["query"],
+                Some(&[zone]),
+                Some(controller),
+                Some(false),
+                ctx.schema_version,
+                true,
+                false,
+                false,
+            )?;
+            let quantity = QueryQuantity {
+                domain,
+                predicate,
+                reduction: QueryReduction::Count,
+            };
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity,
+                    minimum,
+                },
+            )?;
+            Ok(true)
+        }
+        other => Err(LoweringError::native(format!(
+            "activation condition {other:?} is not yet represented in artifacts::PublicCondition or ActivationUseLimit"
+        ))),
+    }
+}
+
+fn lower_activation_conditions(
+    ctx: &LoweringContext<'_>,
+    cond_list: &[Value],
+    requirements: &mut ActivationRequirements,
+) -> LoweringResult<()> {
+    for entry in cond_list {
+        if let Some(cond_obj) = entry.as_object() {
+            if cond_obj.len() == 1 {
+                if let Some((key, val)) = cond_obj.iter().next() {
+                    match key.as_str() {
+                        "your_turn" if val == &json!(true) => {
+                            if ctx.schema_version < 6 {
+                                return Err(LoweringError::native(
+                                    "your_turn activation limit requires schema-v6",
+                                ));
+                            }
+                            push_activation_limit(requirements, ActivationUseLimit::YourTurnOnly)?;
+                            continue;
+                        }
+                        "combat_only" if val == &json!(true) => {
+                            if ctx.schema_version < 6 {
+                                return Err(LoweringError::native(
+                                    "combat_only activation limit requires schema-v6",
+                                ));
+                            }
+                            push_activation_limit(requirements, ActivationUseLimit::CombatOnly)?;
+                            continue;
+                        }
+                        "sorcery_timing" if val == &json!(true) => {
+                            if ctx.schema_version < 6 {
+                                return Err(LoweringError::native(
+                                    "sorcery_timing activation limit requires schema-v6",
+                                ));
+                            }
+                            push_activation_limit(requirements, ActivationUseLimit::SorceryTiming)?;
+                            continue;
+                        }
+                        "not_your_turn" => {
+                            return Err(LoweringError::native(
+                                "activation condition \"not_your_turn\" is not yet represented in artifacts::ActivationUseLimit",
+                            ));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if cond_obj.len() == 3
+                && cond_obj.get("kind").and_then(Value::as_str) == Some("fixed_public_state")
+                && exact_u32(
+                    cond_obj.get("schema_version").unwrap_or(&Value::Null),
+                    "activation_conditions[].schema_version",
+                )
+                .ok()
+                    == Some(2)
+            {
+                let inner = cond_obj.get("condition").unwrap_or(&Value::Null);
+                if ctx.schema_version >= 6 && is_current_combat_condition(inner) {
+                    push_activation_limit(requirements, ActivationUseLimit::CombatOnly)?;
+                    continue;
+                }
+                if requirements.condition.is_some() {
+                    return Err(LoweringError::native(
+                        "activation requires at most one PublicCondition in ActivationRequirements",
+                    ));
+                }
+                let condition = lower_public_condition(inner, ctx.schema_version)?;
+                requirements.condition = Some(condition);
+                continue;
+            }
+            if lower_stock_activation_condition(ctx, cond_obj, requirements)? {
+                continue;
+            }
+        }
+        if requirements.condition.is_some() {
+            return Err(LoweringError::native(
+                "activation requires at most one PublicCondition in ActivationRequirements",
+            ));
+        }
+        let condition = lower_public_condition(entry, ctx.schema_version)?;
+        requirements.condition = Some(condition);
+    }
+    Ok(())
+}
+
+fn describe_unported_catalog_field(raw: &Map<String, Value>) -> Option<&'static str> {
+    if raw.get("untap_source") == Some(&json!(true)) {
+        return Some("untap_source (missing from ActivationCost)");
+    }
+    if raw.get("exile_source") == Some(&json!(true)) {
+        return Some("exile_source (battlefield exile-self cost missing from ActivationCost)");
+    }
+    if raw.get("discard_source") == Some(&json!(true)) {
+        return Some("discard_source (battlefield discard-self cost missing from ActivationCost)");
+    }
+    if raw.get("energy_payment").and_then(Value::as_u64).is_some_and(|v| v > 0) {
+        return Some("energy_payment (missing from ActivationCost)");
+    }
+    if raw.get("ticket_payment").and_then(Value::as_u64).is_some_and(|v| v > 0) {
+        return Some("ticket_payment (missing from ActivationCost)");
+    }
+    if raw.get("random_discard_payment").and_then(Value::as_u64).is_some_and(|v| v > 0) {
+        return Some("random_discard_payment (missing from CostSpec)");
+    }
+    if raw.get("mill_library_cost").and_then(Value::as_u64).is_some_and(|v| v > 0) {
+        return Some("mill_library_cost (missing from ActivationCost)");
+    }
+    if raw.get("exert_source") == Some(&json!(true)) {
+        return Some("exert_source (missing from ActivationCost)");
+    }
+    if raw.get("discard_hand") == Some(&json!(true)) {
+        return Some("discard_hand (missing from ActivationCost)");
+    }
+    if raw.get("exile_library_top") == Some(&json!(true)) {
+        return Some("exile_library_top (missing from ActivationCost)");
+    }
+    if raw.get("loyalty_x") == Some(&json!(true)) {
+        return Some("loyalty_x (missing from ActivationCost)");
+    }
+    if raw.get("boast") == Some(&json!(true)) {
+        return Some("boast (missing from ActivationRequirements)");
+    }
+    if raw.get("forecast") == Some(&json!(true)) {
+        return Some("forecast (missing from ActivationAccess/ActivationRequirements)");
+    }
+    if raw.get("saddle_threshold").is_some_and(|v| !v.is_null()) {
+        return Some("saddle_threshold (missing from ActivationCost)");
+    }
+    if raw.get("power_up").is_some_and(|v| !v.is_null()) {
+        return Some("power_up (missing from ActivationRequirements)");
+    }
+    if raw.get("waterbend").is_some_and(|v| !v.is_null()) {
+        return Some("waterbend (missing from ActivationCost)");
+    }
+    if raw.get("fractional_life_payment").is_some_and(|v| !v.is_null()) {
+        return Some("fractional_life_payment (missing from ActivationCost)");
+    }
+    if raw.get("source_counter_placement_cost").is_some_and(|v| !v.is_null()) {
+        return Some("source_counter_placement_cost (missing from ActivationRequirements)");
+    }
+    if raw.get("announced_x_symbols").is_some_and(|v| !v.is_null()) {
+        return Some("announced_x_symbols (missing from ActivationCost)");
+    }
+    if raw.get("uncompiled_costs").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+        return Some("uncompiled_costs (non-empty uncompiled cost tokens)");
+    }
+    if raw.get("generic_reduction_per_legendary_creature").and_then(Value::as_u64).is_some_and(|v| v > 0) {
+        return Some("generic_reduction_per_legendary_creature (missing from ActivationRequirements)");
+    }
+    None
+}
+
+fn is_valid_complex_symbol(token: &str) -> bool {
+    if matches!(token, "X" | "S") || TWO_COLOR_HYBRIDS.contains(&token) {
+        return true;
+    }
+    if let Some(base) = token.strip_suffix("/P") {
+        return matches!(base, "W" | "U" | "B" | "R" | "G") || TWO_COLOR_HYBRIDS.contains(&base);
+    }
+    if let Some(color) = token
+        .strip_prefix("2/")
+        .or_else(|| token.strip_prefix("C/"))
+    {
+        return matches!(color, "W" | "U" | "B" | "R" | "G");
+    }
+    false
 }
 
 fn complex_symbol_choices(token: &str) -> Option<Vec<(Option<ManaColor>, u16, u32, u16)>> {
@@ -1380,7 +2122,7 @@ fn complex_symbol_choices(token: &str) -> Option<Vec<(Option<ManaColor>, u16, u3
     if token == "S" {
         return Some(vec![(None, 0, 0, 1)]);
     }
-    if !token.contains('/') {
+    if !is_valid_complex_symbol(token) || token == "X" {
         return None;
     }
     let mut choices = Vec::new();
@@ -1493,7 +2235,7 @@ fn parse_raw_price_option(raw: &Value) -> LoweringResult<(String, Option<(u32, u
             "activation mana-cost option identity is invalid",
         ));
     }
-    let mana = parse_mana_cost(&map["requirements"], true, "activation option requirements")?;
+    let mana = checked_mana_vector(&map["requirements"], true, "activation option requirements")?;
     let life = exact_u32(&map["life_payment"], "activation option life_payment")?;
     let snow = exact_u16(&map["snow_payment"], "activation option snow_payment")?;
     Ok((id.to_string(), Some((life, snow, mana.generic, mana.colored))))
@@ -1629,6 +2371,9 @@ fn expected_compact_choice(choice: &Map<String, Value>) -> Value {
     if let Some(predicate) = choice.get("predicate") {
         compact.insert("q".into(), predicate.clone());
     }
+    if let Some(version) = choice.get("tap_schema_version") {
+        compact.insert("tap_schema_version".into(), version.clone());
+    }
     Value::Object(compact)
 }
 
@@ -1763,11 +2508,11 @@ fn selected_object_payment(
     let choice = list[0].as_object().ok_or_else(|| {
         LoweringError::native("selected activation costs require exactly one closed choice entry")
     })?;
-    let expected_len = if choice.contains_key("predicate") {
-        BASE_CHOICE_KEYS.len() + 1
-    } else {
-        BASE_CHOICE_KEYS.len()
-    };
+    let has_predicate = choice.contains_key("predicate");
+    let has_tap_version = choice.contains_key("tap_schema_version");
+    let expected_len = BASE_CHOICE_KEYS.len()
+        + usize::from(has_predicate)
+        + usize::from(has_tap_version);
     if choice.len() != expected_len || !BASE_CHOICE_KEYS.iter().all(|key| choice.contains_key(*key))
     {
         return Err(LoweringError::native(
@@ -1781,15 +2526,30 @@ fn selected_object_payment(
         .ok_or_else(|| {
             LoweringError::native(format!("selected activation cost kind {kind:?} is not admitted"))
         })?;
+    if has_tap_version {
+        let tap_version = exact_u32(&choice["tap_schema_version"], "tap_schema_version")?;
+        if row.operation != SelectedOperation::Tap
+            || !has_predicate
+            || !choice["card_type"].is_null()
+            || !matches!(tap_version, 3 | 4)
+        {
+            return Err(LoweringError::native(
+                "tap_schema_version requires a predicated selected tap cost with version 3 or 4",
+            ));
+        }
+    }
     let count = exact_u16(&choice["count"], "selected cost count")?;
     let mut another = exact_bool(&choice["another"], "selected cost another")?;
-    if count == 0
+    if count < row.min_count
         || choice["zone"].as_str() != Some(row.zone)
         || !ability.has_capability(row.capability)
     {
         return Err(LoweringError::native(
             "selected activation cost lacks exact count, zone, or capability proof",
         ));
+    }
+    if row.require_another {
+        another = true;
     }
     let compact = expected_compact_choice(choice);
     if ability
@@ -1823,6 +2583,8 @@ fn selected_object_payment(
             x_units: 0,
             kicker: None,
             addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
         };
         spec.validate_for_activation()
             .map_err(|err| LoweringError::native(err.to_string()))?;
@@ -1832,16 +2594,6 @@ fn selected_object_payment(
     if schema_version < 6 {
         return Err(LoweringError::native(
             "generalized selected object activation costs require schema-v6",
-        ));
-    }
-    if another
-        && !matches!(
-            row.operation,
-            SelectedOperation::Sacrifice | SelectedOperation::Exile
-        )
-    {
-        return Err(LoweringError::native(
-            "source exclusion is only admitted for selected sacrifice or graveyard exile",
         ));
     }
 
@@ -1870,11 +2622,6 @@ fn selected_object_payment(
                 "selected activation cost card_type {type_name:?} is unsupported"
             ))
         })?;
-        if matches!(card_type, CardType::Planeswalker | CardType::Battle) {
-            return Err(LoweringError::native(format!(
-                "selected activation cost card_type {type_name:?} is unsupported"
-            )));
-        }
         Some(ObjectPredicate {
             zones: vec![zone],
             controller: ControllerRelation::Any,
@@ -1901,6 +2648,8 @@ fn selected_object_payment(
         x_units: 0,
         kicker: None,
         addons: Vec::new(),
+        payment_modifiers: Vec::new(),
+        extended_mana: None,
     };
     spec.validate_for_activation()
         .map_err(|err| LoweringError::native(err.to_string()))?;
@@ -1938,13 +2687,7 @@ fn lower_cycling(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResu
         .ok_or_else(|| {
             LoweringError::native("Cycling requires its source and pinned ability catalog")
         })?;
-    let desc_map = cycling.as_object().ok_or_else(|| {
-        LoweringError::native("Cycling descriptor has a changed authority envelope")
-    })?;
-    let encoded = desc_map
-        .get("ability")
-        .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("invalid ordinary Cycling source operand"))?;
+    let encoded = parse_handler_envelope(cycling, CYCLING, 1, None, "Cycling")?;
     let expected_keys = [
         "ability_id",
         "line_index",
@@ -1952,17 +2695,14 @@ fn lower_cycling(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResu
         "cost_text",
         "mana_cost",
     ];
-    if desc_map.len() != 4
-        || !is_version_one(desc_map.get("schema_version").unwrap_or(&Value::Null))
-        || desc_map.get("event").and_then(Value::as_str) != Some("activate")
-        || encoded.len() != expected_keys.len()
+    if encoded.len() != expected_keys.len()
         || !expected_keys.iter().all(|k| encoded.contains_key(*k))
     {
         return Err(LoweringError::native(
             "Cycling operand adds an unsupported price or access clause",
         ));
     }
-    let mana = parse_mana_cost(&encoded["mana_cost"], false, "Cycling mana_cost")?;
+    let mana = checked_mana_vector(&encoded["mana_cost"], false, "Cycling mana_cost")?;
     let raw = catalog
         .get("ability")
         .and_then(Value::as_object)
@@ -2026,22 +2766,23 @@ fn channel_hand_activation(
     raw: &Map<String, Value>,
     meta: &SourceMeta,
     mana: ManaCost,
-) -> LoweringResult<ActivationAccess> {
+    flags: ActivationFlags,
+    life_payment: u32,
+) -> LoweringResult<(ActivationAccess, ActivationTiming)> {
     if ctx.schema_version < 6
         || ability.active_zone != "hand"
         || raw.get("zones") != Some(&json!(["hand"]))
         || raw.get("discard_source") != Some(&json!(true))
-        || raw.get("tap_source") != Some(&json!(false))
-        || raw.get("sacrifice_source") != Some(&json!(false))
+        || flags.tap_source
+        || flags.sacrifice_source
         || raw.get("exile_source") != Some(&json!(false))
-        || raw.get("mana_ability") != Some(&json!(false))
-        || raw.get("sorcery_speed") != Some(&json!(false))
+        || flags.mana_ability
         || raw.get("builtin_semantic_key").and_then(Value::as_str) != Some(ability.key.as_str())
-        || !mana_is_nonzero(mana)
+        || (!mana_is_nonzero(mana) && life_payment == 0)
         || ability.effects.is_empty()
     {
         return Err(LoweringError::native(
-            "Channel hand activation requires schema-v6 hand discard and nonzero mana",
+            "Channel hand activation requires schema-v6 hand discard and nonzero mana or life cost",
         ));
     }
     let mana_json = mana_cost_to_json(mana);
@@ -2052,7 +2793,7 @@ fn channel_hand_activation(
         false,
         true,
         false,
-        0,
+        life_payment,
         None,
         None,
         None,
@@ -2068,7 +2809,12 @@ fn channel_hand_activation(
             "Channel activation price or targets differ from source declarations",
         ));
     }
-    Ok(ActivationAccess::HandOwner)
+    let timing = if flags.sorcery_speed {
+        ActivationTiming::Sorcery
+    } else {
+        ActivationTiming::Priority
+    };
+    Ok((ActivationAccess::HandOwner, timing))
 }
 
 fn crew_activation(
@@ -2079,25 +2825,16 @@ fn crew_activation(
     mana: ManaCost,
     descriptor: &Value,
 ) -> LoweringResult<(u32, ActivationRequirements)> {
-    let map = descriptor.as_object().ok_or_else(|| {
-        LoweringError::native("Crew activation requires its exact crew.v1 handler descriptor")
-    })?;
     if ctx.schema_version < 6
         || ability.event != "activate"
         || ability.active_zone != "battlefield"
         || !ability.has_capability(CREW_CAPABILITY)
-        || map.get("handler_id").and_then(Value::as_str) != Some(CREW)
-        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
-        || map.get("event").and_then(Value::as_str) != Some("activate")
     {
         return Err(LoweringError::native(
             "Crew activation requires schema-v6 battlefield authority",
         ));
     }
-    let spec = map
-        .get("ability")
-        .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("invalid Crew activation descriptor"))?;
+    let spec = parse_handler_envelope(descriptor, CREW, 1, None, "Crew activation")?;
     let threshold = exact_u32(
         spec.get("threshold").unwrap_or(&Value::Null),
         "Crew threshold",
@@ -2139,30 +2876,21 @@ fn unearth_activation(
     ability: &AbilityIR,
     descriptor: &Value,
 ) -> LoweringResult<AbilityKind> {
-    let map = descriptor.as_object().ok_or_else(|| {
-        LoweringError::native("Unearth requires its closed fixed-mana v1 handler descriptor")
-    })?;
     if ctx.schema_version < 6
         || ability.active_zone != "graveyard"
         || !ability.has_capability(UNEARTH_CAPABILITY)
-        || map.get("handler_id").and_then(Value::as_str) != Some(UNEARTH)
-        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
-        || map.get("event").and_then(Value::as_str) != Some("activate")
-        || map.get("requires_complete_card_program") != Some(&json!(true))
     {
         return Err(LoweringError::native(
             "Unearth activation requires schema-v6 graveyard authority",
         ));
     }
-    let spec = map
-        .get("ability")
-        .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("invalid Unearth activation descriptor"))?;
+    let spec = parse_handler_envelope(descriptor, UNEARTH, 1, Some(true), "Unearth")?;
     let mana_value = spec
         .get("mana_cost")
         .ok_or_else(|| LoweringError::native("Unearth descriptor missing mana_cost"))?;
-    let mana = parse_mana_cost(mana_value, false, "Unearth")?;
+    let mana = checked_mana_vector(mana_value, false, "Unearth")?;
     let cost_text = exact_str(spec.get("cost_text").unwrap_or(&Value::Null), "Unearth cost_text")?;
+    require_ordinary_cost_text(cost_text, mana, "Unearth")?;
     let expected_cost = expected_cost_schema(
         &mana_cost_to_json(mana),
         cost_text,
@@ -2185,16 +2913,13 @@ fn unearth_activation(
             "Unearth cost or effect differs from its verified descriptor",
         ));
     }
-    Ok(AbilityKind::Activated {
-        activation: ActivationSpec {
-            access: ActivationAccess::GraveyardOwner,
-            timing: ActivationTiming::Sorcery,
-            cost: base_cost(mana, false, false),
-            result: ActivationResult::Stack,
-            spend_restriction: None,
-            requirements: ActivationRequirements::default(),
-        },
-    })
+    stack_activation(
+        ActivationAccess::GraveyardOwner,
+        ActivationTiming::Sorcery,
+        base_cost(mana, false, false),
+        ActivationRequirements::default(),
+        None,
+    )
 }
 
 fn encore_activation(
@@ -2202,29 +2927,19 @@ fn encore_activation(
     ability: &AbilityIR,
     descriptor: &Value,
 ) -> LoweringResult<AbilityKind> {
-    let map = descriptor.as_object().ok_or_else(|| {
-        LoweringError::native("Encore requires its closed fixed-mana v1 handler descriptor")
-    })?;
     if ctx.schema_version < 6
         || ability.active_zone != "graveyard"
         || !ability.has_capability(ENCORE_CAPABILITY)
-        || map.get("handler_id").and_then(Value::as_str) != Some(ENCORE)
-        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
-        || map.get("event").and_then(Value::as_str) != Some("activate")
-        || map.get("requires_complete_card_program") != Some(&json!(true))
     {
         return Err(LoweringError::native(
             "Encore activation requires schema-v6 graveyard authority",
         ));
     }
-    let spec = map
-        .get("ability")
-        .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("invalid Encore activation descriptor"))?;
+    let spec = parse_handler_envelope(descriptor, ENCORE, 1, Some(true), "Encore")?;
     let mana_value = spec
         .get("mana_cost")
         .ok_or_else(|| LoweringError::native("Encore descriptor missing mana_cost"))?;
-    let mana = parse_mana_cost(mana_value, false, "Encore")?;
+    let mana = checked_mana_vector(mana_value, false, "Encore")?;
     let cost_text = exact_str(spec.get("cost_text").unwrap_or(&Value::Null), "Encore cost_text")?;
     let expected_cost = expected_cost_schema(
         &mana_cost_to_json(mana),
@@ -2246,22 +2961,20 @@ fn encore_activation(
             "Encore cost or effect differs from its verified descriptor",
         ));
     }
-    Ok(AbilityKind::Activated {
-        activation: ActivationSpec {
-            access: ActivationAccess::GraveyardOwner,
-            timing: ActivationTiming::Sorcery,
-            cost: base_cost(mana, false, false),
-            result: ActivationResult::Stack,
-            spend_restriction: None,
-            requirements: ActivationRequirements::default(),
-        },
-    })
+    stack_activation(
+        ActivationAccess::GraveyardOwner,
+        ActivationTiming::Sorcery,
+        base_cost(mana, false, false),
+        ActivationRequirements::default(),
+        None,
+    )
 }
 
 fn graveyard_copy_activation(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
     raw: &Map<String, Value>,
+    meta: &SourceMeta,
     descriptor: &Value,
     mana: ManaCost,
 ) -> LoweringResult<AbilityKind> {
@@ -2290,16 +3003,33 @@ fn graveyard_copy_activation(
             "Embalm/Eternalize requires its closed graveyard exile-copy carrier",
         ));
     }
-    Ok(AbilityKind::Activated {
-        activation: ActivationSpec {
-            access: ActivationAccess::GraveyardOwner,
-            timing: ActivationTiming::Sorcery,
-            cost: base_cost(mana, false, false),
-            result: ActivationResult::Stack,
-            spend_restriction: None,
-            requirements: ActivationRequirements::default(),
-        },
-    })
+    let expected_cost = expected_cost_schema(
+        &mana_cost_to_json(mana),
+        &meta.cost_text,
+        false,
+        false,
+        false,
+        true,
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    if ability.cost_schema.as_ref() != Some(&expected_cost) || ability.target_schema.is_some() {
+        return Err(LoweringError::native(
+            "Embalm/Eternalize cost or target schema differs from source declarations",
+        ));
+    }
+    stack_activation(
+        ActivationAccess::GraveyardOwner,
+        ActivationTiming::Sorcery,
+        base_cost(mana, false, false),
+        ActivationRequirements::default(),
+        None,
+    )
 }
 
 fn try_non_battlefield_access(
@@ -2316,19 +3046,12 @@ fn try_non_battlefield_access(
         }
         if ability.handlers.len() == 1 && handler_id(&ability.handlers[0]) == Some(CATALOG) {
             let catalog = &ability.handlers[0];
-            let raw = catalog
-                .get("ability")
-                .and_then(Value::as_object)
-                .ok_or_else(|| LoweringError::native("malformed Channel activation catalog"))?;
-            let meta = extract_metadata(ctx, ability, raw)?;
-            let mana = parse_mana_cost(
-                raw.get("mana")
-                    .ok_or_else(|| LoweringError::native("Channel catalog missing mana"))?,
-                true,
-                "Channel mana",
-            )?;
-            let flags = parse_flags(raw)?;
-            let mut expected = expected_catalog_map(&meta, &mana_cost_to_json(mana), flags, raw);
+            let (raw, meta, mana, flags, mut expected) =
+                parse_catalog_context(ctx, ability, catalog, "Channel activation")?;
+            let life_payment = checked_life_payment(ctx, ability, raw)?;
+            if life_payment > 0 {
+                expected.insert("life_payment".into(), json!(life_payment));
+            }
             expected.insert("zones".into(), json!(["hand"]));
             expected.insert("discard_source".into(), json!(true));
             if catalog != &catalog_envelope(Value::Object(expected)) {
@@ -2336,32 +3059,24 @@ fn try_non_battlefield_access(
                     "Channel activation catalog retains an unported field",
                 ));
             }
-            let access = channel_hand_activation(ctx, ability, raw, &meta, mana)?;
-            return Ok(Some(AbilityKind::Activated {
-                activation: ActivationSpec {
-                    access,
-                    timing: ActivationTiming::Priority,
-                    cost: base_cost(mana, false, false),
-                    result: ActivationResult::Stack,
-                    spend_restriction: None,
-                    requirements: ActivationRequirements::default(),
-                },
-            }));
+            let (access, timing) =
+                channel_hand_activation(ctx, ability, raw, &meta, mana, flags, life_payment)?;
+            let cost = ActivationCost {
+                mana,
+                tap_source: false,
+                sacrifice_source: false,
+                life_payment,
+                loyalty_delta: None,
+                crew_power: None,
+            };
+            return stack_activation(access, timing, cost, ActivationRequirements::default(), None)
+                .map(Some);
         }
         return lower_cycling(ctx, ability).map(Some);
     }
 
     if ability.active_zone == "graveyard" && ctx.schema_version >= 6 {
-        let catalogs: Vec<&Value> = ability
-            .handlers
-            .iter()
-            .filter(|h| handler_id(h) == Some(CATALOG))
-            .collect();
-        let authorities: Vec<&Value> = ability
-            .handlers
-            .iter()
-            .filter(|h| handler_id(h) != Some(CATALOG))
-            .collect();
+        let (catalogs, authorities) = partition_handlers(ability);
         if catalogs.is_empty() && authorities.len() == 1 {
             match handler_id(authorities[0]) {
                 Some(UNEARTH) => return unearth_activation(ctx, ability, authorities[0]).map(Some),
@@ -2374,22 +3089,8 @@ fn try_non_battlefield_access(
             && handler_id(authorities[0]) == Some(GRAVEYARD_COPY)
         {
             let catalog = catalogs[0];
-            let raw = catalog
-                .get("ability")
-                .and_then(Value::as_object)
-                .ok_or_else(|| {
-                    LoweringError::native("malformed graveyard copy activation catalog operands")
-                })?;
-            let meta = extract_metadata(ctx, ability, raw)?;
-            let mana = parse_mana_cost(
-                raw.get("mana").ok_or_else(|| {
-                    LoweringError::native("graveyard copy catalog missing mana")
-                })?,
-                true,
-                "graveyard copy mana",
-            )?;
-            let flags = parse_flags(raw)?;
-            let mut expected = expected_catalog_map(&meta, &mana_cost_to_json(mana), flags, raw);
+            let (raw, meta, mana, _flags, mut expected) =
+                parse_catalog_context(ctx, ability, catalog, "graveyard copy activation")?;
             expected.insert("zones".into(), json!(["graveyard"]));
             expected.insert("exile_source".into(), json!(true));
             if catalog != &catalog_envelope(Value::Object(expected)) {
@@ -2397,13 +3098,34 @@ fn try_non_battlefield_access(
                     "Embalm/Eternalize catalog retains an unported field",
                 ));
             }
-            return graveyard_copy_activation(ctx, ability, raw, authorities[0], mana).map(Some);
+            return graveyard_copy_activation(ctx, ability, raw, &meta, authorities[0], mana)
+                .map(Some);
         }
     }
 
     if ability.active_zone == "exile" {
         return Err(LoweringError::native(
             "exile-zone activation lacks a closed native owner-zone authority",
+        ));
+    }
+
+    // Note: Morph/Megamorph/Disguise/Cloak casting permissions are lowered in
+    // `cast_permissions.rs` (`FaceDownMethod`). Turn-face-up is a special action
+    // (CR 702.37e / 116.2b), not an activated ability in `ActivationSpec`.
+    if ability.handlers.iter().any(|h| {
+        matches!(
+            handler_id(h),
+            Some(id)
+                if id.contains("turn_face_up")
+                    || id.contains("turn-face-up")
+                    || id.contains("morph")
+                    || id.contains("disguise")
+                    || id.contains("manifest")
+                    || id.contains("cloak")
+        )
+    }) {
+        return Err(LoweringError::native(
+            "face-down turn-face-up is a special action (CR 702.37e), not an activated ability in ActivationSpec",
         ));
     }
 
@@ -2470,16 +3192,7 @@ pub fn lower_activation(
         ));
     }
 
-    let catalogs: Vec<&Value> = ability
-        .handlers
-        .iter()
-        .filter(|h| handler_id(h) == Some(CATALOG))
-        .collect();
-    let authorities: Vec<&Value> = ability
-        .handlers
-        .iter()
-        .filter(|h| handler_id(h) != Some(CATALOG))
-        .collect();
+    let (catalogs, authorities) = partition_handlers(ability);
 
     // Standalone Crew ability without pinned catalog wrapper.
     if catalogs.is_empty()
@@ -2487,10 +3200,7 @@ pub fn lower_activation(
         && authorities.len() == 1
         && handler_id(authorities[0]) == Some(CREW)
     {
-        let spec = authorities[0]
-            .get("ability")
-            .and_then(Value::as_object)
-            .ok_or_else(|| LoweringError::native("invalid standalone Crew descriptor"))?;
+        let spec = parse_handler_envelope(authorities[0], CREW, 1, None, "Crew activation")?;
         let meta = SourceMeta {
             ability_id: exact_str(spec.get("ability_id").unwrap_or(&Value::Null), "ability_id")?
                 .to_string(),
@@ -2517,21 +3227,17 @@ pub fn lower_activation(
         synthetic_raw.insert("target_schema".into(), Value::Null);
         let (threshold, requirements) =
             crew_activation(ctx, ability, &synthetic_raw, &meta, zero_mana(), authorities[0])?;
-        let activation = ActivationSpec {
-            access: ActivationAccess::BattlefieldController,
-            timing: ActivationTiming::Priority,
-            cost: ActivationCost {
+        return stack_activation(
+            ActivationAccess::BattlefieldController,
+            ActivationTiming::Priority,
+            ActivationCost {
                 crew_power: Some(threshold),
                 ..base_cost(zero_mana(), false, false)
             },
-            result: ActivationResult::Stack,
-            spend_restriction: None,
             requirements,
-        };
-        activation
-            .validate(None)
-            .map_err(LoweringError::native)?;
-        return Ok(Some(AbilityKind::Activated { activation }));
+            None,
+        )
+        .map(Some);
     }
 
     if catalogs.len() != 1 {
@@ -2540,20 +3246,9 @@ pub fn lower_activation(
         ));
     }
     let catalog = catalogs[0];
-    let raw = catalog
-        .get("ability")
-        .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("malformed activation catalog operands"))?;
-    let meta = extract_metadata(ctx, ability, raw)?;
-    let mana = parse_mana_cost(
-        raw.get("mana")
-            .ok_or_else(|| LoweringError::native("activation catalog missing mana"))?,
-        true,
-        "activation mana",
-    )?;
-    let flags = parse_flags(raw)?;
+    let (raw, meta, mana, flags, mut expected) =
+        parse_catalog_context(ctx, ability, catalog, "activation")?;
     let mana_json = mana_cost_to_json(mana);
-    let mut expected = expected_catalog_map(&meta, &mana_json, flags, raw);
 
     // Reconfigure pair (schema-v6).
     if ctx.schema_version >= 6 && ability.has_capability(RECONFIGURE_CAPABILITY) {
@@ -2664,20 +3359,14 @@ pub fn lower_activation(
                 LoweringError::native("activation_conditions must be a JSON array")
             })?;
             if !cond_list.is_empty() {
-                if cond_list.len() != 1 {
-                    return Err(LoweringError::native(
-                        "activation needs one exact shared public condition",
-                    ));
-                }
-                let condition = lower_public_condition(&cond_list[0], ctx.schema_version)?;
-                requirements.condition = Some(condition);
+                lower_activation_conditions(ctx, cond_list, &mut requirements)?;
                 expected.insert("activation_conditions".into(), raw_conditions.clone());
             }
         }
 
         if let Some(raw_limit) = raw.get("activation_limit") {
             if let Some(limit) = activation_limit_value(ctx, ability, raw_limit)? {
-                requirements.limit = Some(limit);
+                push_activation_limit(&mut requirements, limit)?;
                 expected.insert("activation_limit".into(), raw_limit.clone());
             }
         }
@@ -2760,6 +3449,11 @@ pub fn lower_activation(
             return Err(LoweringError::upstream(
                 "Restricted Equip activation differs from its verified upstream declaration",
             ));
+        }
+        if let Some(field) = describe_unported_catalog_field(raw) {
+            return Err(LoweringError::native(format!(
+                "activation catalog retains unported payment or requirement field: {field}"
+            )));
         }
         return Err(LoweringError::native(
             "activation catalog retains an unported condition, payment or handler field",
@@ -2858,9 +3552,7 @@ pub fn lower_activation(
     }
 
     let has_price_options = !requirements.price_options.is_empty();
-    let limit_wire = requirements.limit.map(|limit| match limit {
-        ActivationUseLimit::OncePerTurn => "once_per_turn",
-    });
+    let limit_wire = raw.get("activation_limit").and_then(Value::as_str);
     let expected_cost = expected_cost_schema(
         &mana_json,
         &meta.cost_text,
@@ -2891,11 +3583,15 @@ pub fn lower_activation(
         },
         limit_wire,
     );
+    let allow_sorcery_stack = ctx.schema_version >= 6
+        && !flags.mana_ability
+        && !graveyard
+        && access == ActivationAccess::BattlefieldController;
     if raw.get("builtin_semantic_key").and_then(Value::as_str) != Some(ability.key.as_str())
         || ability.cost_schema.as_ref() != Some(&expected_cost)
         || ability.target_schema.as_ref().unwrap_or(&Value::Null)
             != raw.get("target_schema").unwrap_or(&Value::Null)
-        || (flags.sorcery_speed && loyalty_delta.is_none())
+        || (flags.sorcery_speed && loyalty_delta.is_none() && !allow_sorcery_stack)
     {
         return Err(LoweringError::native(
             "activation price, targets or timing differ from source declarations",
@@ -2905,7 +3601,7 @@ pub fn lower_activation(
     if flags.mana_ability {
         if authorities.len() != 1
             || !flags.tap_source
-            || flags.sacrifice_source
+            || flags.sorcery_speed
             || !ability.effects.is_empty()
             || ability.target_schema.is_some()
         {
@@ -2914,11 +3610,27 @@ pub fn lower_activation(
             ));
         }
         let (output, self_damage) = match chosen_output {
-            Some(output) => (output, None),
-            None => lower_mana_result(ctx, ability, authorities[0], raw, &meta, mana, life_payment)?,
+            Some(output) => {
+                if flags.sacrifice_source {
+                    return Err(LoweringError::native(
+                        "dynamic mana output does not support sacrifice_source",
+                    ));
+                }
+                (output, None)
+            }
+            None => lower_mana_result(
+                ctx,
+                ability,
+                authorities[0],
+                raw,
+                &meta,
+                mana,
+                flags.tap_source,
+                flags.sacrifice_source,
+                life_payment,
+            )?,
         };
-        let is_dynamic_quantity =
-            ctx.schema_version >= 6 && matches!(output, ManaOutput::Quantity { .. });
+        let is_dynamic_quantity = ctx.schema_version >= 6 && output.is_dynamic();
         if mana_is_nonzero(mana) && !is_dynamic_quantity {
             if ctx.schema_version < 3 {
                 return Err(LoweringError::native(
@@ -2931,6 +3643,7 @@ pub fn lower_activation(
         if spend_restriction.is_some()
             && !is_dynamic_quantity
             && (mana_is_nonzero(mana)
+                || flags.sacrifice_source
                 || !matches!(
                     &output,
                     ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
@@ -2960,18 +3673,14 @@ pub fn lower_activation(
     }
 
     if access != ActivationAccess::BattlefieldController {
-        let activation = ActivationSpec {
+        return stack_activation(
             access,
-            timing: ActivationTiming::Priority,
+            ActivationTiming::Priority,
             cost,
-            result: ActivationResult::Stack,
-            spend_restriction: None,
-            requirements: ActivationRequirements::default(),
-        };
-        activation
-            .validate(None)
-            .map_err(LoweringError::native)?;
-        return Ok(Some(AbilityKind::Activated { activation }));
+            ActivationRequirements::default(),
+            None,
+        )
+        .map(Some);
     }
 
     if loyalty_delta.is_some() {
@@ -2983,18 +3692,14 @@ pub fn lower_activation(
                 "loyalty activation carries an unported handler or mana output",
             ));
         }
-        let activation = ActivationSpec {
-            access: ActivationAccess::BattlefieldController,
-            timing: ActivationTiming::Sorcery,
+        return stack_activation(
+            ActivationAccess::BattlefieldController,
+            ActivationTiming::Sorcery,
             cost,
-            result: ActivationResult::Stack,
-            spend_restriction: None,
             requirements,
-        };
-        activation
-            .validate(supplemental.as_ref())
-            .map_err(LoweringError::native)?;
-        return Ok(Some(AbilityKind::Activated { activation }));
+            supplemental.as_ref(),
+        )
+        .map(Some);
     }
 
     if ability.handlers.len() != 1
@@ -3014,21 +3719,22 @@ pub fn lower_activation(
         ));
     }
 
-    let activation = ActivationSpec {
-        access: ActivationAccess::BattlefieldController,
-        timing: ActivationTiming::Priority,
-        cost,
-        result: ActivationResult::Stack,
-        spend_restriction: None,
-        requirements,
+    let timing = if flags.sorcery_speed {
+        ActivationTiming::Sorcery
+    } else {
+        ActivationTiming::Priority
     };
-    activation
-        .validate(supplemental.as_ref())
-        .map_err(LoweringError::native)?;
-    Ok(Some(AbilityKind::Activated { activation }))
+    stack_activation(
+        ActivationAccess::BattlefieldController,
+        timing,
+        cost,
+        requirements,
+        supplemental.as_ref(),
+    )
+    .map(Some)
 }
 
-/// Return the canonical target and effect payload for an admitted Equip activation.
+/// Return the canonical target and effect payload for an admitted Equip or Reconfigure activation.
 pub fn equip_payload(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -3039,7 +3745,10 @@ pub fn equip_payload(
     let Some(raw) = ability.handlers[0].get("ability").and_then(Value::as_object) else {
         return Ok(None);
     };
-    if raw.get("builtin_semantic_key").and_then(Value::as_str) != Some("builtin:equip") {
+    let is_equip = raw.get("builtin_semantic_key").and_then(Value::as_str) == Some("builtin:equip");
+    let is_reconfigure =
+        ctx.schema_version >= 6 && ability.has_capability(RECONFIGURE_CAPABILITY);
+    if !is_equip && !is_reconfigure {
         return Ok(None);
     }
     let Some(AbilityKind::Activated { activation }) = lower_activation(ctx, ability)? else {
@@ -3048,7 +3757,578 @@ pub fn equip_payload(
     if activation.timing != ActivationTiming::Sorcery {
         return Err(LoweringError::native("unsupported Equip activation carrier"));
     }
-    let target_schema = equip_target_schema();
+    if is_reconfigure {
+        return match activation.requirements.attachment {
+            Some(AttachmentActivation::ReconfigureAttach) => {
+                let targets = lower_targets(ctx, &reconfigure_target_schema())?;
+                Ok(Some((targets, vec![Operation::AttachSource { target: 0 }])))
+            }
+            Some(AttachmentActivation::ReconfigureUnattach) => {
+                Ok(Some((Vec::new(), vec![Operation::UnattachSource])))
+            }
+            _ => Err(LoweringError::native(
+                "unsupported Reconfigure activation payload",
+            )),
+        };
+    }
+    let target_schema = if ctx.schema_version >= 6
+        && raw
+            .get("target_schema")
+            .and_then(Value::as_object)
+            .and_then(|schema| schema.get("supertypes_any"))
+            == Some(&json!(["legendary"]))
+    {
+        restricted_equip_target_schema()
+    } else {
+        equip_target_schema()
+    };
     let targets = lower_targets(ctx, &target_schema)?;
     Ok(Some((targets, vec![Operation::AttachSource { target: 0 }])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+
+    fn base_ctx(
+        type_line: &str,
+        abilities: Vec<AbilityIR>,
+    ) -> (CardRecord, CardProgram) {
+        let face = FaceIR {
+            face_id: "front".to_string(),
+            name: "Test Card".to_string(),
+            type_line: type_line.to_string(),
+            ..FaceIR::default()
+        };
+        let record = CardRecord {
+            oracle_id: "00000000-0000-0000-0000-000000000001".to_string(),
+            name: "Test Card".to_string(),
+            layout: "normal".to_string(),
+            type_line: type_line.to_string(),
+            ..CardRecord::default()
+        };
+        let program = CardProgram {
+            oracle_id: record.oracle_id.clone(),
+            trust_level: "trusted".to_string(),
+            abilities,
+            faces: vec![face],
+            ..CardProgram::default()
+        };
+        (record, program)
+    }
+
+    fn catalog_ability(
+        mana: ManaCost,
+        cost_text: &str,
+        flags: ActivationFlags,
+        raw_overrides: &[(&str, Value)],
+        cost_overrides: &[(&str, Value)],
+        extra_handlers: Vec<Value>,
+        capabilities: &[&str],
+        effects: Vec<Value>,
+        active_zone: &str,
+    ) -> AbilityIR {
+        let key = "00000000-0000-0000-0000-000000000001:ability:ab1".to_string();
+        let meta = SourceMeta {
+            ability_id: "ab1".to_string(),
+            line_index: 0,
+            oracle_line: format!("{cost_text}: Effect."),
+            cost_text: cost_text.to_string(),
+            effect_text: "Effect.".to_string(),
+        };
+        let mana_json = mana_cost_to_json(mana);
+        let mut seed = Map::new();
+        seed.insert("builtin_semantic_key".into(), json!(key));
+        seed.insert("fixed_mana_outputs".into(), json!([]));
+        seed.insert("color_set_mana_output".into(), Value::Null);
+        seed.insert("mana_spend_restriction".into(), Value::Null);
+        seed.insert("target_schema".into(), Value::Null);
+        for (k, v) in raw_overrides {
+            seed.insert((*k).to_string(), v.clone());
+        }
+        let mut payload = expected_catalog_map(&meta, &mana_json, flags, &seed);
+        for (k, v) in raw_overrides {
+            payload.insert((*k).to_string(), v.clone());
+        }
+
+        let mut cost_schema = expected_cost_schema(
+            &mana_json,
+            cost_text,
+            flags.tap_source,
+            flags.sacrifice_source,
+            payload.get("discard_source") == Some(&json!(true)),
+            payload.get("exile_source") == Some(&json!(true)),
+            payload
+                .get("life_payment")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as u32,
+            payload
+                .get("loyalty_delta")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32),
+            payload.get("source_counter_removal_cost"),
+            None,
+            None,
+            None,
+            None,
+        );
+        if let Some(obj) = cost_schema.as_object_mut() {
+            for (k, v) in cost_overrides {
+                obj.insert((*k).to_string(), v.clone());
+            }
+        }
+
+        let mut handlers = vec![catalog_envelope(Value::Object(payload))];
+        handlers.extend(extra_handlers);
+
+        AbilityIR {
+            key,
+            ability_id: "ability:ab1".to_string(),
+            face_id: Some("front".to_string()),
+            event: "activate".to_string(),
+            active_zone: active_zone.to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: capabilities.iter().map(|s| (*s).to_string()).collect(),
+            effects,
+            handlers,
+            cost_schema: Some(cost_schema),
+            ..AbilityIR::default()
+        }
+    }
+
+    #[test]
+    fn lowers_fixed_mana_and_tap_sacrifice_five_color_mana() {
+        let flags = ActivationFlags {
+            tap_source: true,
+            sacrifice_source: true,
+            mana_ability: true,
+            sorcery_speed: false,
+        };
+        let modes = json!([
+            { "bundle": { "W": 1, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 } },
+            { "bundle": { "W": 0, "U": 1, "B": 0, "R": 0, "G": 0, "C": 0 } },
+            { "bundle": { "W": 0, "U": 0, "B": 1, "R": 0, "G": 0, "C": 0 } },
+            { "bundle": { "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0 } },
+            { "bundle": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 1, "C": 0 } },
+        ]);
+        let handler = json!({
+            "handler_id": FIXED,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": "{T}, Sacrifice: Effect.",
+                "cost_text": "{T}, Sacrifice",
+                "effect_text": "Effect.",
+                "mana_cost": mana_cost_to_json(zero_mana()),
+                "tap_source": true,
+                "sacrifice_source": true,
+                "life_payment": 0,
+                "modes": modes,
+            }
+        });
+        let ability = catalog_ability(
+            zero_mana(),
+            "{T}, Sacrifice",
+            flags,
+            &[("fixed_mana_outputs", modes)],
+            &[],
+            vec![handler],
+            &[FIXED_MANA_OUTPUT_CAPABILITY],
+            vec![],
+            "battlefield",
+        );
+        let (record, program) = base_ctx("Artifact", vec![ability]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let kind = lower_activation(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        match kind {
+            AbilityKind::Activated { activation } => {
+                assert!(activation.is_tap_sacrifice_mana());
+                assert_eq!(
+                    activation.result,
+                    ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
+                        ManaColor::ALL[..5].to_vec()
+                    )))
+                );
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lowers_selected_object_costs_including_tap_other_and_tap_multiple() {
+        for (kind, count, another, zone, cap, expected_op, expected_rel) in [
+            (
+                "sacrifice_one",
+                1u16,
+                false,
+                "battlefield",
+                SELECTED_ZONE_CHANGE_CAPABILITY,
+                SelectedOperation::Sacrifice,
+                SourceRelation::Eligible,
+            ),
+            (
+                "discard_one",
+                1u16,
+                false,
+                "hand",
+                SELECTED_ZONE_CHANGE_CAPABILITY,
+                SelectedOperation::Discard,
+                SourceRelation::Eligible,
+            ),
+            (
+                "exile_one_from_graveyard",
+                1u16,
+                true,
+                "graveyard",
+                SELECTED_ZONE_CHANGE_CAPABILITY,
+                SelectedOperation::Exile,
+                SourceRelation::Another,
+            ),
+            (
+                "tap_other",
+                1u16,
+                true,
+                "battlefield",
+                SELECTED_TAP_CAPABILITY,
+                SelectedOperation::Tap,
+                SourceRelation::Another,
+            ),
+            (
+                "tap_multiple",
+                2u16,
+                false,
+                "battlefield",
+                SELECTED_TAP_CAPABILITY,
+                SelectedOperation::Tap,
+                SourceRelation::Eligible,
+            ),
+        ] {
+            let choice = json!([{
+                "kind": kind,
+                "count": count,
+                "zone": zone,
+                "card_type": null,
+                "another": another,
+            }]);
+            let compact = expected_compact_choice(choice[0].as_object().unwrap());
+            let ability = catalog_ability(
+                zero_mana(),
+                "Cost",
+                ActivationFlags {
+                    tap_source: false,
+                    sacrifice_source: false,
+                    mana_ability: false,
+                    sorcery_speed: false,
+                },
+                &[("choices", choice)],
+                &[("choices", json!([compact]))],
+                vec![],
+                &[cap],
+                vec![json!({"op": "draw", "count": 1, "player": "$controller", "private": true})],
+                "battlefield",
+            );
+            let (record, program) = base_ctx("Artifact", vec![ability]);
+            let ctx = LoweringContext::new(&record, &program, 6);
+            let cost = lower_object_costs(&ctx, &program.abilities[0])
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                cost.objects,
+                vec![ObjectCost::Selected {
+                    term: SelectedCost {
+                        operation: expected_op,
+                        access: match zone {
+                            "battlefield" => PayerAccess::ControlledBattlefield,
+                            "hand" => PayerAccess::OwnHand,
+                            "graveyard" => PayerAccess::OwnGraveyard,
+                            _ => unreachable!(),
+                        },
+                        source_relation: expected_rel,
+                        count,
+                        predicate: None,
+                    }
+                }]
+            );
+        }
+
+        // tap_multiple requires count >= 2
+        let bad_tap = json!([{
+            "kind": "tap_multiple",
+            "count": 1,
+            "zone": "battlefield",
+            "card_type": null,
+            "another": false,
+        }]);
+        let bad_compact = expected_compact_choice(bad_tap[0].as_object().unwrap());
+        let bad_ability = catalog_ability(
+            zero_mana(),
+            "Cost",
+            ActivationFlags {
+                tap_source: false,
+                sacrifice_source: false,
+                mana_ability: false,
+                sorcery_speed: false,
+            },
+            &[("choices", bad_tap)],
+            &[("choices", json!([bad_compact]))],
+            vec![],
+            &[SELECTED_TAP_CAPABILITY],
+            vec![json!({"op": "draw", "count": 1, "player": "$controller", "private": true})],
+            "battlefield",
+        );
+        let (record, program) = base_ctx("Artifact", vec![bad_ability]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(lower_object_costs(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn lowers_life_payment_loyalty_sorcery_timing_and_crew() {
+        let draw_effect =
+            vec![json!({"op": "draw", "count": 1, "player": "$controller", "private": true})];
+        let life_ability = catalog_ability(
+            zero_mana(),
+            "Pay 2 life",
+            ActivationFlags {
+                tap_source: false,
+                sacrifice_source: false,
+                mana_ability: false,
+                sorcery_speed: true,
+            },
+            &[("life_payment", json!(2))],
+            &[],
+            vec![],
+            &[],
+            draw_effect.clone(),
+            "battlefield",
+        );
+        let (record, program) = base_ctx("Artifact", vec![life_ability]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let AbilityKind::Activated { activation } = lower_activation(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+        else {
+            panic!("expected Activated");
+        };
+        assert_eq!(activation.cost.life_payment, 2);
+        assert_eq!(activation.timing, ActivationTiming::Sorcery);
+
+        let loyalty_ability = catalog_ability(
+            zero_mana(),
+            "-2",
+            ActivationFlags {
+                tap_source: false,
+                sacrifice_source: false,
+                mana_ability: false,
+                sorcery_speed: true,
+            },
+            &[("loyalty_delta", json!(-2))],
+            &[],
+            vec![],
+            &[],
+            draw_effect,
+            "battlefield",
+        );
+        let (record, program) = base_ctx("Planeswalker", vec![loyalty_ability]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let AbilityKind::Activated { activation } = lower_activation(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+        else {
+            panic!("expected Activated");
+        };
+        assert_eq!(activation.cost.loyalty_delta, Some(-2));
+        assert_eq!(activation.timing, ActivationTiming::Sorcery);
+
+        let crew_ability = AbilityIR {
+            key: "oracle:crew".to_string(),
+            ability_id: "ability:ab1".to_string(),
+            face_id: Some("front".to_string()),
+            event: "activate".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                CREW_CAPABILITY.to_string(),
+                ONCE_PER_TURN_CAPABILITY.to_string(),
+            ],
+            effects: vec![crew_effect()],
+            handlers: vec![json!({
+                "handler_id": CREW,
+                "schema_version": 1,
+                "event": "activate",
+                "ability": {
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": "Crew 3",
+                    "threshold": 3,
+                    "once_each_turn": true,
+                }
+            })],
+            ..AbilityIR::default()
+        };
+        let (record, program) = base_ctx("Artifact — Vehicle", vec![crew_ability]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let AbilityKind::Activated { activation } = lower_activation(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+        else {
+            panic!("expected Activated");
+        };
+        assert_eq!(activation.cost.crew_power, Some(3));
+        assert_eq!(activation.requirements.limit, Some(ActivationUseLimit::OncePerTurn));
+    }
+
+    #[test]
+    fn validates_activation_limit_price_options_and_fail_closed_cases() {
+        let ability = AbilityIR {
+            capability_dependencies: vec![
+                ONCE_PER_TURN_CAPABILITY.to_string(),
+                TWICE_PER_TURN_CAPABILITY.to_string(),
+            ],
+            ..AbilityIR::default()
+        };
+        let (record, program) = base_ctx("Artifact", vec![ability]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert_eq!(
+            activation_limit_value(&ctx, &program.abilities[0], &json!("once_per_turn")).unwrap(),
+            Some(ActivationUseLimit::OncePerTurn)
+        );
+        assert_eq!(
+            activation_limit_value(&ctx, &program.abilities[0], &json!("twice_per_turn")).unwrap(),
+            Some(ActivationUseLimit::TwicePerTurn)
+        );
+        assert_eq!(
+            activation_limit_value(&ctx, &program.abilities[0], &json!("your_turn_only")).unwrap(),
+            Some(ActivationUseLimit::YourTurnOnly)
+        );
+        assert_eq!(
+            activation_limit_value(&ctx, &program.abilities[0], &json!("combat_only")).unwrap(),
+            Some(ActivationUseLimit::CombatOnly)
+        );
+        assert_eq!(
+            activation_limit_value(&ctx, &program.abilities[0], &json!("sorcery_timing")).unwrap(),
+            Some(ActivationUseLimit::SorceryTiming)
+        );
+        assert!(
+            activation_limit_value(&ctx, &program.abilities[0], &json!("once_per_object"))
+                .unwrap_err()
+                .message
+                .contains("once_per_object")
+        );
+
+        let mut reqs = ActivationRequirements::default();
+        push_activation_limit(&mut reqs, ActivationUseLimit::OncePerTurn).unwrap();
+        push_activation_limit(&mut reqs, ActivationUseLimit::YourTurnOnly).unwrap();
+        push_activation_limit(&mut reqs, ActivationUseLimit::CombatOnly).unwrap();
+        assert_eq!(reqs.limit, Some(ActivationUseLimit::OncePerTurn));
+        assert_eq!(
+            reqs.extra_limits,
+            vec![
+                ActivationUseLimit::YourTurnOnly,
+                ActivationUseLimit::CombatOnly,
+            ]
+        );
+        assert!(push_activation_limit(&mut reqs, ActivationUseLimit::TwicePerTurn).is_err());
+
+        let mut cond_reqs = ActivationRequirements::default();
+        lower_activation_conditions(
+            &ctx,
+            &[
+                json!({"kind": "controllers_turn", "minimum": null, "card_type": null}),
+                json!({
+                    "schema_version": 2,
+                    "kind": "fixed_public_state",
+                    "condition": {
+                        "schema_version": 4,
+                        "kind": "public_fact_at_least",
+                        "fact": "current_combat",
+                        "fact_parameter": null,
+                        "amount": 1,
+                        "counter_name": null,
+                        "predicate": null,
+                        "quantity": null
+                    }
+                }),
+                json!({"kind": "token_created_this_turn", "minimum": null, "card_type": null}),
+            ],
+            &mut cond_reqs,
+        )
+        .unwrap();
+        assert_eq!(cond_reqs.limit, Some(ActivationUseLimit::YourTurnOnly));
+        assert_eq!(cond_reqs.extra_limits, vec![ActivationUseLimit::CombatOnly]);
+        assert_eq!(
+            cond_reqs.condition,
+            Some(PublicCondition::ControllerCreatedTokenThisTurn)
+        );
+
+        let hybrid = expand_complex_price_options(zero_mana(), &["W/U".to_string()]).unwrap();
+        assert_eq!(
+            hybrid,
+            vec![
+                ActivationPriceOption {
+                    id: PriceOptionId(0),
+                    mana: ManaCost {
+                        generic: 0,
+                        colored: [0, 1, 0, 0, 0, 0],
+                    },
+                    life: 0,
+                    snow: 0,
+                },
+                ActivationPriceOption {
+                    id: PriceOptionId(1),
+                    mana: ManaCost {
+                        generic: 0,
+                        colored: [1, 0, 0, 0, 0, 0],
+                    },
+                    life: 0,
+                    snow: 0,
+                },
+            ]
+        );
+        let phyrexian = expand_complex_price_options(zero_mana(), &["W/U/P".to_string()]).unwrap();
+        assert_eq!(phyrexian.len(), 3);
+        assert_eq!(phyrexian[2].life, 2);
+        assert!(expand_complex_price_options(zero_mana(), &["W/W".to_string()]).is_err());
+        assert!(expand_complex_price_options(zero_mana(), &["2/2".to_string()]).is_err());
+        assert!(expand_complex_price_options(zero_mana(), &["S".to_string()]).is_err());
+
+        // Exile-zone activations fail closed.
+        let exile_ability = AbilityIR {
+            event: "activate".to_string(),
+            active_zone: "exile".to_string(),
+            ..AbilityIR::default()
+        };
+        let (record, program) = base_ctx("Artifact", vec![exile_ability]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(lower_activation(&ctx, &program.abilities[0]).is_err());
+
+        // Mismatched restricted Equip (e.g. Blackblade Reforged ab2) stays upstream-blocked.
+        let mut raw_map = Map::new();
+        raw_map.insert("builtin_semantic_key".into(), json!("builtin:equip"));
+        raw_map.insert("target_schema".into(), restricted_equip_target_schema());
+        raw_map.insert("mana".into(), mana_cost_to_json(ManaCost { generic: 3, colored: [0; 6] }));
+        let equip_ability = AbilityIR {
+            ability_id: "ability:ab2".to_string(),
+            face_id: Some("front".to_string()),
+            event: "activate".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            ..AbilityIR::default()
+        };
+        let (record, program) = base_ctx("Artifact — Equipment", vec![equip_ability]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let err = restricted_equip_requirement(
+            &ctx,
+            &program.abilities[0],
+            &raw_map,
+            1,
+            ManaCost { generic: 3, colored: [0; 6] },
+        )
+        .unwrap_err();
+        assert!(err.upstream, "expected upstream error, got: {err}");
+    }
 }

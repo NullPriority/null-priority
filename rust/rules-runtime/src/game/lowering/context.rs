@@ -4,7 +4,7 @@
 
 use crate::game::artifacts::{CardDefinition, CardType, Keyword, ManaColor, TokenDefinition};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 use std::fmt;
 
 use super::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
@@ -210,8 +210,10 @@ impl<'a> LoweringContext<'a> {
             let card_type = card_type_from_name(raw).ok_or_else(|| {
                 LoweringError::native(format!("unsupported card type {raw:?}"))
             })?;
-            if matches!(card_type, CardType::Planeswalker | CardType::Battle)
-                && self.schema_version < 6
+            if matches!(
+                card_type,
+                CardType::Planeswalker | CardType::Battle | CardType::Kindred
+            ) && self.schema_version < 6
             {
                 return Err(LoweringError::native(format!(
                     "card type {raw:?} requires schema-v6"
@@ -263,7 +265,15 @@ impl<'a> LoweringContext<'a> {
     }
 }
 
+/// Return true when `name` refers to the CR `Kindred` card type (formerly `Tribal`).
+pub fn is_kindred_type_name(name: &str) -> bool {
+    matches!(name.trim().to_ascii_lowercase().as_str(), "kindred" | "tribal")
+}
+
 /// Map a normalized lowercase card type token to `artifacts::CardType`.
+///
+/// `"planeswalker"`, `"battle"`, and `"kindred"` / `"tribal"` are gated for
+/// schema-v6 in `LoweringContext::parse_card_types`.
 pub fn card_type_from_name(name: &str) -> Option<CardType> {
     match name.trim().to_ascii_lowercase().as_str() {
         "land" => Some(CardType::Land),
@@ -274,9 +284,14 @@ pub fn card_type_from_name(name: &str) -> Option<CardType> {
         "sorcery" => Some(CardType::Sorcery),
         "planeswalker" => Some(CardType::Planeswalker),
         "battle" => Some(CardType::Battle),
+        "kindred" | "tribal" => Some(CardType::Kindred),
         _ => None,
     }
 }
+
+/// Normalized CR evergreen/deciduous keyword names queued for S01 `artifacts::Keyword`
+/// alignment. Emptied once all 40 variants are mapped in `keyword_from_name`.
+pub const S01_PENDING_KEYWORDS: &[(&str, &str)] = &[];
 
 /// Map a keyword name (spaces, hyphens, or underscores, case-insensitive) to `artifacts::Keyword`.
 pub fn keyword_from_name(name: &str) -> Option<Keyword> {
@@ -301,8 +316,60 @@ pub fn keyword_from_name(name: &str) -> Option<Keyword> {
         "indestructible" => Some(Keyword::Indestructible),
         "phasing" => Some(Keyword::Phasing),
         "banding" => Some(Keyword::Banding),
+        "annihilator" => Some(Keyword::Annihilator),
+        "battle_cry" => Some(Keyword::BattleCry),
+        "cascade" => Some(Keyword::Cascade),
+        "changeling" => Some(Keyword::Changeling),
+        "convoke" => Some(Keyword::Convoke),
+        "decayed" => Some(Keyword::Decayed),
+        "delve" => Some(Keyword::Delve),
+        "dethrone" => Some(Keyword::Dethrone),
+        "devoid" => Some(Keyword::Devoid),
+        "exalted" => Some(Keyword::Exalted),
+        "extort" => Some(Keyword::Extort),
+        "fear" => Some(Keyword::Fear),
+        "flanking" => Some(Keyword::Flanking),
+        "flash" => Some(Keyword::Flash),
+        "forestwalk" => Some(Keyword::Forestwalk),
+        "horsemanship" => Some(Keyword::Horsemanship),
+        "infect" => Some(Keyword::Infect),
+        "intimidate" => Some(Keyword::Intimidate),
+        "islandwalk" => Some(Keyword::Islandwalk),
+        "melee" => Some(Keyword::Melee),
+        "modular" => Some(Keyword::Modular),
+        "mountainwalk" => Some(Keyword::Mountainwalk),
+        "myriad" => Some(Keyword::Myriad),
+        "persist" => Some(Keyword::Persist),
+        "plainswalk" => Some(Keyword::Plainswalk),
+        "protection" => Some(Keyword::Protection),
+        "prowess" => Some(Keyword::Prowess),
+        "rebound" => Some(Keyword::Rebound),
+        "riot" => Some(Keyword::Riot),
+        "shadow" => Some(Keyword::Shadow),
+        "skulk" => Some(Keyword::Skulk),
+        "split_second" => Some(Keyword::SplitSecond),
+        "storm" => Some(Keyword::Storm),
+        "sunburst" => Some(Keyword::Sunburst),
+        "swampwalk" => Some(Keyword::Swampwalk),
+        "toxic" => Some(Keyword::Toxic),
+        "training" => Some(Keyword::Training),
+        "undying" => Some(Keyword::Undying),
+        "ward" => Some(Keyword::Ward),
+        "wither" => Some(Keyword::Wither),
         _ => None,
     }
+}
+
+/// Look up the planned S01 `artifacts::Keyword` variant name for an unported keyword string.
+pub fn pending_s01_keyword_variant(name: &str) -> Option<&'static str> {
+    let normalized = name
+        .trim()
+        .to_ascii_lowercase()
+        .replace(['-', ' '], "_");
+    S01_PENDING_KEYWORDS
+        .iter()
+        .find(|(key, _)| *key == normalized)
+        .map(|(_, variant)| *variant)
 }
 
 /// Map a color symbol (`W`, `U`, `B`, `R`, `G`, `C`) or name to `artifacts::ManaColor`.
@@ -360,6 +427,76 @@ pub fn exact_str<'a>(value: &'a Value, label: &str) -> LoweringResult<&'a str> {
         .ok_or_else(|| LoweringError::native(format!("{label} must be a string")))
 }
 
+pub fn exact_nonempty_str<'a>(value: &'a Value, label: &str) -> LoweringResult<&'a str> {
+    let text = exact_str(value, label)?;
+    if text.trim().is_empty() {
+        return Err(LoweringError::native(format!(
+            "{label} must be a non-empty string"
+        )));
+    }
+    Ok(text)
+}
+
+pub fn exact_str_list<'a>(value: &'a Value, label: &str) -> LoweringResult<Vec<&'a str>> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be a JSON array")))?;
+    let mut out = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        out.push(exact_str(item, &format!("{label}[{index}]"))?);
+    }
+    Ok(out)
+}
+
+fn exact_number_eq(left: &Number, right: &Number) -> bool {
+    match (left.as_u64(), right.as_u64()) {
+        (Some(a), Some(b)) => return a == b,
+        (Some(_), None) | (None, Some(_)) => return false,
+        (None, None) => {}
+    }
+    match (left.as_i64(), right.as_i64()) {
+        (Some(a), Some(b)) => return a == b,
+        (Some(_), None) | (None, Some(_)) => return false,
+        (None, None) => {}
+    }
+    let ls = left.to_string();
+    let rs = right.to_string();
+    let l_float = ls.contains(['.', 'e', 'E']);
+    let r_float = rs.contains(['.', 'e', 'E']);
+    if l_float != r_float {
+        return false;
+    }
+    if l_float {
+        match (ls.parse::<f64>(), rs.parse::<f64>()) {
+            (Ok(a), Ok(b)) if a.is_finite() && b.is_finite() => a == b,
+            _ => ls == rs,
+        }
+    } else {
+        // Exact integer outside i64/u64 range under serde_json arbitrary_precision.
+        ls == rs
+    }
+}
+
+/// Strict recursive JSON equality that avoids conflating booleans, strings,
+/// integers, floats, and out-of-range arbitrary-precision numbers.
+pub fn exact_json_eq(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Null, Value::Null) => true,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::String(a), Value::String(b)) => a == b,
+        (Value::Number(a), Value::Number(b)) => exact_number_eq(a, b),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| exact_json_eq(x, y))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(k, v)| b.get(k).is_some_and(|rv| exact_json_eq(v, rv)))
+        }
+        _ => false,
+    }
+}
+
 pub fn require_keys<'a>(
     value: &'a Value,
     required: &[&str],
@@ -396,6 +533,220 @@ pub fn allow_keys<'a>(
     Ok(object)
 }
 
+pub fn has_exact_keys<'a>(
+    value: &'a Value,
+    keys: &[&str],
+    label: &str,
+) -> LoweringResult<&'a Map<String, Value>> {
+    let object = require_keys(value, keys, label)?;
+    allow_keys(value, keys, label)?;
+    Ok(object)
+}
+
 pub fn is_version_one(value: &Value) -> bool {
     value.as_u64() == Some(1)
+}
+
+pub fn require_version_one(value: &Value, label: &str) -> LoweringResult<()> {
+    if is_version_one(value) {
+        Ok(())
+    } else {
+        Err(LoweringError::native(format!(
+            "{label} must be schema version 1"
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::collections::BTreeSet;
+
+    fn sample_context<'a>(
+        record: &'a CardRecord,
+        program: &'a CardProgram,
+        schema_version: u16,
+    ) -> LoweringContext<'a> {
+        LoweringContext::new(record, program, schema_version)
+    }
+
+    #[test]
+    fn card_type_parsing_gates_planeswalker_battle_and_kindred() {
+        let record = CardRecord::default();
+        let program = CardProgram {
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                ..FaceIR::default()
+            }],
+            ..CardProgram::default()
+        };
+
+        let v5 = sample_context(&record, &program, 5);
+        assert!(v5.parse_card_types(&["planeswalker".to_string()]).is_err());
+        assert!(v5.parse_card_types(&["battle".to_string()]).is_err());
+        assert!(
+            v5.parse_card_types(&["kindred".to_string()])
+                .unwrap_err()
+                .message
+                .contains("schema-v6")
+        );
+        assert!(is_kindred_type_name("Tribal"));
+        assert!(is_kindred_type_name(" kindred "));
+        assert!(!is_kindred_type_name("creature"));
+
+        let v6 = sample_context(&record, &program, 6);
+        assert_eq!(
+            v6.parse_card_types(&["creature".to_string(), "artifact".to_string()])
+                .unwrap(),
+            vec![CardType::Creature, CardType::Artifact]
+        );
+        assert_eq!(
+            v6.parse_card_types(&["planeswalker".to_string()]).unwrap(),
+            vec![CardType::Planeswalker]
+        );
+        assert_eq!(
+            v6.parse_card_types(&["battle".to_string()]).unwrap(),
+            vec![CardType::Battle]
+        );
+        assert_eq!(
+            v6.parse_card_types(&["tribal".to_string()]).unwrap(),
+            vec![CardType::Kindred]
+        );
+        assert_eq!(
+            v6.parse_card_types(&["kindred".to_string()]).unwrap(),
+            vec![CardType::Kindred]
+        );
+    }
+
+    #[test]
+    fn keyword_tables_are_disjoint_and_unique() {
+        assert!(S01_PENDING_KEYWORDS.is_empty());
+        assert_eq!(keyword_from_name("First Strike"), Some(Keyword::FirstStrike));
+        assert_eq!(keyword_from_name("double-strike"), Some(Keyword::DoubleStrike));
+        assert_eq!(keyword_from_name("phasing"), Some(Keyword::Phasing));
+        assert_eq!(keyword_from_name("Flash"), Some(Keyword::Flash));
+        assert_eq!(
+            keyword_from_name("split second"),
+            Some(Keyword::SplitSecond)
+        );
+        assert_eq!(keyword_from_name("battle-cry"), Some(Keyword::BattleCry));
+        assert_eq!(keyword_from_name("ward"), Some(Keyword::Ward));
+        assert_eq!(keyword_from_name("wither"), Some(Keyword::Wither));
+        assert_eq!(pending_s01_keyword_variant("Flash"), None);
+        assert_eq!(pending_s01_keyword_variant("split second"), None);
+
+        for name in [
+            "annihilator",
+            "battle_cry",
+            "cascade",
+            "changeling",
+            "convoke",
+            "decayed",
+            "delve",
+            "dethrone",
+            "devoid",
+            "exalted",
+            "extort",
+            "fear",
+            "flanking",
+            "flash",
+            "forestwalk",
+            "horsemanship",
+            "infect",
+            "intimidate",
+            "islandwalk",
+            "melee",
+            "modular",
+            "mountainwalk",
+            "myriad",
+            "persist",
+            "plainswalk",
+            "protection",
+            "prowess",
+            "rebound",
+            "riot",
+            "shadow",
+            "skulk",
+            "split_second",
+            "storm",
+            "sunburst",
+            "swampwalk",
+            "toxic",
+            "training",
+            "undying",
+            "ward",
+            "wither",
+        ] {
+            assert!(
+                keyword_from_name(name).is_some(),
+                "expected S01 keyword {name} to map to Keyword variant"
+            );
+        }
+
+        let mut seen = BTreeSet::new();
+        for (name, variant) in S01_PENDING_KEYWORDS {
+            assert!(seen.insert(*name), "duplicate S01 keyword {name}");
+            assert!(
+                keyword_from_name(name).is_none(),
+                "S01 pending keyword {name} already mapped to {variant}"
+            );
+            assert!(variant.starts_with("Keyword::"));
+        }
+    }
+
+    #[test]
+    fn strict_json_helpers_reject_coercion_and_empty_strings() {
+        assert_eq!(exact_nonempty_str(&json!("ok"), "f").unwrap(), "ok");
+        assert!(exact_nonempty_str(&json!("   "), "f").is_err());
+        assert!(exact_nonempty_str(&json!(1), "f").is_err());
+
+        assert_eq!(
+            exact_str_list(&json!(["a", "b"]), "list").unwrap(),
+            vec!["a", "b"]
+        );
+        assert!(exact_str_list(&json!(["a", 2]), "list").is_err());
+        assert!(exact_str_list(&json!("a"), "list").is_err());
+
+        let value = json!({"a": 1, "b": 2});
+        let obj = has_exact_keys(&value, &["a", "b"], "obj").unwrap();
+        assert_eq!(obj.len(), 2);
+        assert!(has_exact_keys(&json!({"a": 1}), &["a", "b"], "obj").is_err());
+        assert!(has_exact_keys(&json!({"a": 1, "b": 2, "c": 3}), &["a", "b"], "obj").is_err());
+
+        assert!(require_version_one(&json!(1), "v").is_ok());
+        assert!(require_version_one(&json!(true), "v").is_err());
+        assert!(require_version_one(&json!(1.0), "v").is_err());
+        assert!(require_version_one(&json!("1"), "v").is_err());
+        assert!(require_version_one(&json!(2), "v").is_err());
+    }
+
+    #[test]
+    fn exact_json_eq_avoids_arbitrary_precision_conflation() {
+        assert!(exact_json_eq(&json!(1), &json!(1)));
+        assert!(!exact_json_eq(&json!(1), &json!(1.0)));
+        assert!(!exact_json_eq(&json!(-5), &json!(-5.0)));
+        assert!(!exact_json_eq(&json!(1), &json!(true)));
+        assert!(!exact_json_eq(&json!(1), &json!("1")));
+        assert!(exact_json_eq(&json!(1.5), &json!(1.5)));
+        assert!(exact_json_eq(
+            &json!({"a": [1, {"b": true}]}),
+            &json!({"a": [1, {"b": true}]})
+        ));
+        assert!(!exact_json_eq(
+            &json!({"a": [1, {"b": true}]}),
+            &json!({"a": [1.0, {"b": true}]})
+        ));
+        assert!(!exact_json_eq(
+            &json!({"a": 1}),
+            &json!({"a": 1, "b": null})
+        ));
+
+        let big_a: Value = serde_json::from_str("18446744073709551616").unwrap();
+        let big_b: Value = serde_json::from_str("18446744073709551617").unwrap();
+        let big_f: Value = serde_json::from_str("18446744073709551616.0").unwrap();
+        assert!(exact_json_eq(&big_a, &big_a));
+        assert!(!exact_json_eq(&big_a, &big_b));
+        assert!(!exact_json_eq(&big_a, &big_f));
+    }
 }

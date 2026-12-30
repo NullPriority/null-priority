@@ -1,26 +1,53 @@
-//! Closed V3–V6 self-entry replacement and intrinsic card-form counter lowering.
+//! Closed V3–V6 self-entry replacement, counter-replacement, and intrinsic card-form counter lowering.
 //!
-//! Faithfully mirrors `scripts/native_pack/entry.py` and `entry_extensions.py`
-//! directly into `crate::game::artifacts::entry::EntryRule`.
+//! Faithfully mirrors `scripts/native_pack/entry.py`, `entry_extensions.py`, and
+//! `quorune/` entry descriptors directly into `crate::game::artifacts::entry::EntryRule`.
 
 use serde_json::{Map, Value};
 
 use super::context::{
-    LoweringContext, LoweringError, LoweringResult, allow_keys, exact_bool, exact_str, exact_u32,
-    is_version_one, require_keys,
+    LoweringContext, LoweringError, LoweringResult, allow_keys, exact_bool, exact_i32, exact_str,
+    exact_u32, is_version_one, require_keys,
 };
+use super::costs::checked_mana_vector;
 use super::input::AbilityIR;
+use super::predicates::lower_object_predicate_ext;
 use super::quantities::{lower_counter_kind, lower_public_query};
+use crate::game::artifacts::AbilityKind;
 use crate::game::artifacts::cost::{KickerEntryCounterSpec, KickerEntryKeyword};
-use crate::game::artifacts::entry::{BasicLandType, EntryRule, IntrinsicCounterType};
+use crate::game::artifacts::entry::{
+    BasicLandType, CounterReplacementCondition, EntryCounterEffectScope, EntryCounterRelation,
+    EntryCounterTargetKind, EntryRule, IntrinsicCounterType, LandCountMetric,
+};
 use crate::game::artifacts::instruction::CounterKind;
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef, ObjectRead, QueryDomain};
-use crate::game::artifacts::{AbilityKind, ManaCost};
 
 const MAX_NATIVE_INT: u32 = i32::MAX as u32;
 const MAX_DYNAMIC_COEFFICIENT: u32 = 10;
 const MAX_DYNAMIC_OFFSET: u32 = 10;
 
+const ENTRY_STATE_HANDLER_ID: &str = "replacement.zone.entry-state.v1";
+const ENTRY_STATE_FIXED_CONDITION_HANDLER_ID: &str =
+    "replacement.zone.entry-state-fixed-condition.v1";
+const ENTRY_STATE_FIXED_CONDITION_CAPABILITY: &str = "zone.entry.tapped_state.fixed_condition";
+const ENTRY_REVEAL_HAND_HANDLER_ID: &str = "replacement.zone.entry-reveal-hand.v1";
+const ENTRY_REVEAL_HAND_CAPABILITY: &str = "zone.entry.reveal_hand_or_tapped";
+const ENTRY_DESIGNATION_HANDLER_ID: &str = "replacement.zone.entry-designation.v1";
+const ENTRY_DESIGNATION_CAPABILITY: &str = "zone.entry.public_designation";
+const ENTRY_FACTION_CAPABILITY: &str = "zone.entry.faction_designation";
+const ENTRY_CREATURE_TYPE_OPTIONS_HANDLER_ID: &str =
+    "replacement.zone.entry-creature-type-options.v3";
+const ENTRY_CREATURE_TYPE_OPTIONS_CAPABILITY: &str = "zone.entry.limited_creature_type_designation";
+const ENTRY_CREATURE_TYPE_COUNTER_HANDLER_ID: &str =
+    "replacement.zone.entry-creature-type-counter.v4";
+const ENTRY_CREATURE_TYPE_COUNTER_CAPABILITY: &str = "zone.entry.chosen_creature_type_counter";
+const ENTRY_PLAYER_HANDLER_ID: &str = "replacement.zone.linked-entry-player.v2";
+const ENTRY_PAIR_HANDLER_ID: &str = "replacement.zone.linked-entry-pair.v4";
+const ENTRY_OPPONENT_HANDLER_ID: &str = "replacement.zone.linked-entry-opponent.v1";
+const ENTRY_CONTROL_OPPONENT_HANDLER_ID: &str = "replacement.zone.entry-control-opponent.v3";
+const ENTRY_CONTROL_OPPONENT_CAPABILITY: &str = "zone.entry.opponent_controller_choice";
+const COUNTED_ENTRY_OPPONENT_HANDLER_ID: &str = "replacement.zone.chosen-opponent-entry-counter.v1";
+const ENTRY_COPY_CAPABILITY: &str = "zone.entry.fixed_copy";
 const KICKED_ENTRY_HANDLER_ID: &str = "replacement.zone.kicked-entry.v1";
 const KICKED_ENTRY_CAPABILITY_ID: &str = "replacement.kicker.fixed_entry";
 const DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID: &str = "replacement.zone.dynamic-self-entry-counter.v1";
@@ -32,7 +59,18 @@ const MADNESS_REPLACEMENT_HANDLER_ID: &str = "replacement.zone.madness-discard.v
 const MADNESS_CAPABILITY_ID: &str = "casting.madness.fixed_mana";
 const MADNESS_DISCARD_CAPABILITY_ID: &str = "zone.discard.typed_cause";
 const DESTINATION_REPLACEMENT_CAPABILITY: &str = "zone.change.destination_replacement";
+const COUNTER_QUANTITY_V1_HANDLER_ID: &str = "replacement.counter.quantity.v1";
+const COUNTER_QUANTITY_V2_HANDLER_ID: &str = "replacement.counter.quantity.v2";
+const COUNTER_OPPONENT_HALVING_HANDLER_ID: &str = "replacement.counter.opponent-halving.v1";
+const COUNTER_MIXED_RECIPIENT_HANDLER_ID: &str =
+    "replacement.counter.mixed-controlled-recipient-plus-one.v1";
+const COUNTER_QUANTITY_CAPABILITY: &str = "counter.placement.quantity_replacement";
+const COUNTER_MIXED_RECIPIENT_CAPABILITY: &str =
+    "counter.placement.mixed_controlled_recipients_plus_one";
 const REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: &str = "requires_complete_card_program";
+const EXCLUDE_SOURCE_FIELD: &str = "exclude_counter_replacement_source";
+const ONLY_SOURCE_FIELD: &str = "only_counter_replacement_source";
+const INSTRUCTION_ORDER_FIELD: &str = "counter_instruction_order_version";
 
 const ENTRY_STATE_KEYS: &[&str] = &[
     "handler_id",
@@ -43,6 +81,16 @@ const ENTRY_STATE_KEYS: &[&str] = &[
     "condition",
     "instruction",
 ];
+const ENTRY_STATE_FIXED_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "subject",
+    "condition",
+];
+const ENTRY_STATE_FIXED_CONDITION_KEYS: &[&str] =
+    &["metric", "minimum", "maximum", "tapped_when_met"];
+const ENTRY_REVEAL_KEYS: &[&str] = &["handler_id", "schema_version", "event", "spec"];
 const SELF_ENTRY_COUNTER_KEYS: &[&str] = &[
     "handler_id",
     "schema_version",
@@ -53,6 +101,22 @@ const SELF_ENTRY_COUNTER_KEYS: &[&str] = &[
     "optional",
 ];
 const ENTRY_DESIGNATION_KEYS: &[&str] = &["handler_id", "schema_version", "event", "designation"];
+const ENTRY_CREATURE_TYPE_OPTIONS_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "designation",
+    "options",
+];
+const ENTRY_CREATURE_TYPE_COUNTER_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "designation",
+    "counter_name",
+];
+const ENVELOPE_ONLY_KEYS: &[&str] = &["handler_id", "schema_version", "event"];
+const ENTRY_COPY_KEYS: &[&str] = &["handler_id", "schema_version", "event", "copy"];
 const KICKED_ENTRY_KEYS: &[&str] = &["handler_id", "schema_version", "event", "entry"];
 const KICKED_ENTRY_SPEC_KEYS: &[&str] = &["schema_version", "counter_amount", "keyword"];
 const DYNAMIC_COUNTER_KEYS: &[&str] = &[
@@ -85,17 +149,32 @@ const MADNESS_KEYS: &[&str] = &[
     REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
     "madness",
 ];
+const COUNTER_REPLACEMENT_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "condition",
+    "modification",
+];
+const COUNTER_COND_V1_KEYS: &[&str] = &[
+    "placing_player_relation",
+    "target_controller_relation",
+    "counter_names",
+    "target_types_all",
+    "effect_generated",
+];
+const COUNTER_COND_V2_KEYS: &[&str] = &[
+    "effect_scope",
+    "placing_player_relation",
+    "target_controller_relation",
+    "target_kinds",
+    "counter_names",
+    "target_types_all",
+    "target_types_any",
+];
+const COUNTER_MOD_KEYS: &[&str] = &["multiplier", "additional"];
 const INTRINSIC_DESCRIPTOR_KEYS: &[&str] =
     &["kind", "counter_name", "amount", "required_type", "rule_id"];
-
-const MANA_KEYS: &[(&str, usize)] = &[
-    ("W", 0),
-    ("U", 1),
-    ("B", 2),
-    ("R", 3),
-    ("G", 4),
-    ("C", 5),
-];
 
 fn has_exact_keys<'a>(
     value: &'a Value,
@@ -111,6 +190,53 @@ fn is_bounded_positive(value: u32) -> bool {
     (1..=MAX_NATIVE_INT).contains(&value)
 }
 
+fn optional_u32(value: &Value, label: &str) -> LoweringResult<Option<u32>> {
+    if value.is_null() {
+        Ok(None)
+    } else {
+        Ok(Some(exact_u32(value, label)?))
+    }
+}
+
+fn optional_bool_field(
+    map: &Map<String, Value>,
+    key: &str,
+    default: bool,
+    label: &str,
+) -> LoweringResult<bool> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(value) => exact_bool(value, label),
+    }
+}
+
+fn parse_normalized_string_list(value: &Value, label: &str) -> LoweringResult<Vec<String>> {
+    let raw = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be an array")))?;
+    let mut out = Vec::with_capacity(raw.len());
+    for item in raw {
+        let normalized = exact_str(item, label)?
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        if normalized.is_empty() || out.contains(&normalized) {
+            return Err(LoweringError::native(format!(
+                "{label} contains an empty or duplicate entry {normalized:?}"
+            )));
+        }
+        out.push(normalized);
+    }
+    Ok(out)
+}
+
+fn validate_entry_rule(rule: EntryRule) -> LoweringResult<EntryRule> {
+    rule.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(rule)
+}
+
 fn require_capabilities(ability: &AbilityIR, required: &[&str], label: &str) -> LoweringResult<()> {
     for cap in required {
         if !ability.has_capability(cap) {
@@ -122,7 +248,11 @@ fn require_capabilities(ability: &AbilityIR, required: &[&str], label: &str) -> 
     Ok(())
 }
 
-fn zone_change_handler<'a>(ability: &'a AbilityIR, min_version: u16, schema_version: u16) -> Option<&'a Value> {
+fn zone_change_handler<'a>(
+    ability: &'a AbilityIR,
+    min_version: u16,
+    schema_version: u16,
+) -> Option<&'a Value> {
     if schema_version < min_version
         || ability.event != "zone.change"
         || ability.active_zone != "all"
@@ -139,17 +269,6 @@ fn zone_change_handler<'a>(ability: &'a AbilityIR, min_version: u16, schema_vers
     }
     let handler = &ability.handlers[0];
     handler.is_object().then_some(handler)
-}
-
-fn parse_basic_land_type(name: &str) -> Option<BasicLandType> {
-    match name {
-        "plains" => Some(BasicLandType::Plains),
-        "island" => Some(BasicLandType::Island),
-        "swamp" => Some(BasicLandType::Swamp),
-        "mountain" => Some(BasicLandType::Mountain),
-        "forest" => Some(BasicLandType::Forest),
-        _ => None,
-    }
 }
 
 fn parse_kicker_entry_keyword(name: &str) -> LoweringResult<KickerEntryKeyword> {
@@ -180,6 +299,17 @@ fn lower_entry_counter_kind(counter_name: &str, schema_version: u16) -> Lowering
     Ok(counter)
 }
 
+fn parse_counter_relation(value: &Value, label: &str) -> LoweringResult<EntryCounterRelation> {
+    match exact_str(value, label)? {
+        "any" => Ok(EntryCounterRelation::Any),
+        "source_controller" => Ok(EntryCounterRelation::SourceController),
+        "opponent" => Ok(EntryCounterRelation::Opponent),
+        other => Err(LoweringError::native(format!(
+            "unsupported counter replacement relation {other:?}"
+        ))),
+    }
+}
+
 fn lower_entry_state(handler: &Value, schema_version: u16) -> LoweringResult<Option<EntryRule>> {
     let Ok(map) = has_exact_keys(handler, ENTRY_STATE_KEYS, "entry-state handler") else {
         return Ok(None);
@@ -197,9 +327,10 @@ fn lower_entry_state(handler: &Value, schema_version: u16) -> LoweringResult<Opt
     ) else {
         return Ok(None);
     };
-    if !condition["minimum_opponents"].is_null() {
-        return Ok(None);
-    }
+    let min_opponents = match optional_u32(&condition["minimum_opponents"], "minimum_opponents") {
+        Ok(value) => value,
+        Err(_) => return Ok(None),
+    };
     let Some(raw_types) = condition["controlled_basic_types_any"].as_array() else {
         return Ok(None);
     };
@@ -208,7 +339,7 @@ fn lower_entry_state(handler: &Value, schema_version: u16) -> LoweringResult<Opt
         let Some(name) = item.as_str() else {
             return Ok(None);
         };
-        let Some(parsed) = parse_basic_land_type(name) else {
+        let Some(parsed) = BasicLandType::parse(name) else {
             return Ok(None);
         };
         land_types.push(parsed);
@@ -224,10 +355,7 @@ fn lower_entry_state(handler: &Value, schema_version: u16) -> LoweringResult<Opt
     if instruction["tapped"].as_bool() != Some(true) {
         return Ok(None);
     }
-    let Some(payment_u64) = instruction["optional_life"].as_u64() else {
-        return Ok(None);
-    };
-    let Ok(payment) = u32::try_from(payment_u64) else {
+    let Ok(payment) = exact_u32(&instruction["optional_life"], "optional_life") else {
         return Ok(None);
     };
 
@@ -238,24 +366,200 @@ fn lower_entry_state(handler: &Value, schema_version: u16) -> LoweringResult<Opt
         return Ok(None);
     };
 
-    if subject_types.is_empty() && land_types.is_empty() && payment == 0 {
+    if subject_types.is_empty()
+        && land_types.is_empty()
+        && payment == 0
+        && min_opponents.is_none()
+    {
         return Ok(Some(EntryRule::Tapped));
     }
-    if schema_version < 5
-        || subject_types.len() != 1
-        || subject_types[0].as_str() != Some("land")
-    {
+    if subject_types.len() != 1 || subject_types[0].as_str() != Some("land") {
         return Ok(None);
     }
-    if land_types.is_empty() && is_bounded_positive(payment) {
+    if land_types.is_empty() && min_opponents.is_none() && payment == 0 {
+        return Ok(Some(EntryRule::Tapped));
+    }
+    if schema_version < 5 {
+        return Ok(None);
+    }
+    if land_types.is_empty() && min_opponents.is_none() && is_bounded_positive(payment) {
         return Ok(Some(EntryRule::TappedUnlessLifePaid { amount: payment }));
     }
-    if payment == 0 && land_types.len() == 2 && land_types[0] != land_types[1] {
+    if payment == 0
+        && min_opponents.is_none()
+        && land_types.len() == 2
+        && land_types[0] != land_types[1]
+    {
         return Ok(Some(EntryRule::TappedUnlessControlledBasicType {
             basic_land_types: [land_types[0], land_types[1]],
         }));
     }
+    if schema_version >= 6 && payment == 0 {
+        if min_opponents.is_none() && !land_types.is_empty() {
+            return Ok(Some(validate_entry_rule(
+                EntryRule::TappedUnlessControlledBasicTypes {
+                    basic_land_types: land_types,
+                    minimum_opponents: None,
+                },
+            )?));
+        }
+        if land_types.is_empty()
+            && let Some(count) = min_opponents
+        {
+            return Ok(Some(validate_entry_rule(
+                EntryRule::TappedUnlessControlledBasicTypes {
+                    basic_land_types: Vec::new(),
+                    minimum_opponents: Some(count),
+                },
+            )?));
+        }
+    }
     Ok(None)
+}
+
+fn lower_entry_state_fixed_condition(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "fixed entry-state condition")?;
+    require_capabilities(
+        ability,
+        &[ENTRY_STATE_FIXED_CONDITION_CAPABILITY],
+        "fixed entry-state condition",
+    )?;
+    let map = has_exact_keys(handler, ENTRY_STATE_FIXED_KEYS, "fixed entry-state handler")?;
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
+        return Err(LoweringError::native(
+            "invalid fixed entry-state condition version or event",
+        ));
+    }
+    let cond = has_exact_keys(
+        &map["condition"],
+        ENTRY_STATE_FIXED_CONDITION_KEYS,
+        "fixed entry-state condition",
+    )?;
+    let metric_name = exact_str(&cond["metric"], "fixed entry-state metric")?;
+    let metric = LandCountMetric::parse(metric_name).ok_or_else(|| {
+        LoweringError::native(format!(
+            "unsupported fixed entry-state metric {metric_name:?}"
+        ))
+    })?;
+    let subject = has_exact_keys(&map["subject"], &["types_all"], "fixed entry-state subject")?;
+    let subject_types = parse_normalized_string_list(&subject["types_all"], "subject.types_all")?;
+    let expected_subject = match metric.expected_subject_type() {
+        crate::game::artifacts::CardType::Creature => "creature",
+        _ => "land",
+    };
+    if subject_types.as_slice() != [expected_subject] {
+        return Err(LoweringError::native(format!(
+            "fixed entry-state metric {metric_name:?} requires subject type {expected_subject:?}"
+        )));
+    }
+    let minimum = optional_u32(&cond["minimum"], "fixed entry-state minimum")?;
+    let maximum = optional_u32(&cond["maximum"], "fixed entry-state maximum")?;
+    let tapped_when_met = exact_bool(&cond["tapped_when_met"], "tapped_when_met")?;
+    validate_entry_rule(EntryRule::TappedUnlessControlledLandCount {
+        metric,
+        minimum,
+        maximum,
+        tapped_when_met,
+    })
+}
+
+fn lower_entry_reveal_hand(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "reveal-hand entry replacement")?;
+    require_capabilities(
+        ability,
+        &[ENTRY_REVEAL_HAND_CAPABILITY],
+        "reveal-hand entry replacement",
+    )?;
+    let map = has_exact_keys(handler, ENTRY_REVEAL_KEYS, "reveal-hand entry handler")?;
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
+        return Err(LoweringError::native(
+            "invalid reveal-hand entry version or event",
+        ));
+    }
+    let spec_map = map["spec"]
+        .as_object()
+        .ok_or_else(|| LoweringError::native("reveal-hand entry spec must be an object"))?;
+    let version = exact_u32(&spec_map["schema_version"], "reveal spec schema_version")?;
+    let unless_controls_subtype = match version {
+        1 => {
+            has_exact_keys(&map["spec"], &["schema_version", "query"], "reveal spec v1")?;
+            false
+        }
+        2 => {
+            has_exact_keys(
+                &map["spec"],
+                &["schema_version", "query", "unless_controls_subtype"],
+                "reveal spec v2",
+            )?;
+            if !exact_bool(
+                &spec_map["unless_controls_subtype"],
+                "unless_controls_subtype",
+            )? {
+                return Err(LoweringError::native(
+                    "reveal spec v2 requires unless_controls_subtype = true",
+                ));
+            }
+            true
+        }
+        _ => {
+            return Err(LoweringError::native(format!(
+                "unsupported reveal-hand entry spec schema_version {version}"
+            )));
+        }
+    };
+    let query = spec_map["query"]
+        .as_object()
+        .ok_or_else(|| LoweringError::native("reveal-hand entry query must be an object"))?;
+    let zones = parse_normalized_string_list(
+        query
+            .get("zones")
+            .ok_or_else(|| LoweringError::native("reveal query missing zones"))?,
+        "reveal query.zones",
+    )?;
+    if zones.as_slice() != ["hand"]
+        || query.get("owner").and_then(Value::as_str) != Some("$actor")
+        || query.get("known_to_actor").and_then(Value::as_bool) != Some(true)
+    {
+        return Err(LoweringError::native(
+            "reveal-hand entry query requires owner $actor, hand zone, and known_to_actor=true",
+        ));
+    }
+    let subtypes_any = parse_normalized_string_list(
+        query
+            .get("subtypes_any")
+            .ok_or_else(|| LoweringError::native("reveal query missing subtypes_any"))?,
+        "reveal query.subtypes_any",
+    )?;
+    for (key, value) in query {
+        match key.as_str() {
+            "zones" | "owner" | "known_to_actor" | "subtypes_any" => {}
+            "_serialization_version" => {
+                let _ = exact_u32(value, "reveal query._serialization_version")?;
+            }
+            _ => {
+                let is_default = value.is_null()
+                    || value.as_bool() == Some(false)
+                    || value.as_array().is_some_and(Vec::is_empty);
+                if !is_default {
+                    return Err(LoweringError::native(format!(
+                        "reveal-hand entry query does not support non-default field {key:?}"
+                    )));
+                }
+            }
+        }
+    }
+    validate_entry_rule(EntryRule::TappedUnlessRevealFromHand {
+        subtypes_any,
+        unless_controls_subtype,
+    })
 }
 
 fn lower_fixed_self_entry_counter(
@@ -272,10 +576,7 @@ fn lower_fixed_self_entry_counter(
     {
         return Ok(None);
     }
-    let Some(amount_u64) = map["amount"].as_u64() else {
-        return Ok(None);
-    };
-    let Ok(amount) = u32::try_from(amount_u64) else {
+    let Ok(amount) = exact_u32(&map["amount"], "self-entry counter amount") else {
         return Ok(None);
     };
     if !is_bounded_positive(amount) {
@@ -293,19 +594,248 @@ fn lower_fixed_self_entry_counter(
     Ok(Some(EntryRule::Counters { counter, amount }))
 }
 
-fn lower_entry_designation(handler: &Value, schema_version: u16) -> Option<EntryRule> {
-    if schema_version < 5 {
-        return None;
+fn lower_entry_designation(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<Option<EntryRule>> {
+    if ctx.schema_version < 5 {
+        return Ok(None);
     }
-    let map = has_exact_keys(handler, ENTRY_DESIGNATION_KEYS, "entry designation").ok()?;
-    if is_version_one(&map["schema_version"])
-        && map["event"].as_str() == Some("zone.change")
-        && map["designation"].as_str() == Some("color")
+    let Ok(map) = has_exact_keys(handler, ENTRY_DESIGNATION_KEYS, "entry designation") else {
+        return Ok(None);
+    };
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
+        return Ok(None);
+    }
+    match map["designation"].as_str() {
+        Some("color") => Ok(Some(EntryRule::ChooseColor)),
+        Some("creature_type") if ctx.schema_version >= 6 => {
+            require_capabilities(
+                ability,
+                &[ENTRY_DESIGNATION_CAPABILITY],
+                "creature-type entry designation",
+            )?;
+            Ok(Some(validate_entry_rule(EntryRule::ChooseCreatureType {
+                options: Vec::new(),
+                counter_per_controlled: None,
+            })?))
+        }
+        Some("khans_dragons_faction") if ctx.schema_version >= 6 => {
+            require_capabilities(
+                ability,
+                &[ENTRY_DESIGNATION_CAPABILITY, ENTRY_FACTION_CAPABILITY],
+                "siege entry designation",
+            )?;
+            // `ChooseSiegeMode::validate()` intentionally fails closed until executable
+            // siege mode runtime wiring lands; preserve projection parity with madness.
+            Ok(Some(EntryRule::ChooseSiegeMode))
+        }
+        Some("khans_dragons_faction") => Err(LoweringError::native(
+            "siege entry designation (EntryRule::ChooseSiegeMode) requires schema-v6",
+        )),
+        _ => Ok(None),
+    }
+}
+
+fn lower_creature_type_options(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "limited creature-type entry designation")?;
+    require_capabilities(
+        ability,
+        &[
+            ENTRY_DESIGNATION_CAPABILITY,
+            ENTRY_CREATURE_TYPE_OPTIONS_CAPABILITY,
+        ],
+        "limited creature-type entry designation",
+    )?;
+    let map = has_exact_keys(
+        handler,
+        ENTRY_CREATURE_TYPE_OPTIONS_KEYS,
+        "limited creature-type handler",
+    )?;
+    if exact_u32(&map["schema_version"], "limited creature-type schema_version")? != 3
+        || map["event"].as_str() != Some("zone.change")
+        || map["designation"].as_str() != Some("creature_type")
     {
-        Some(EntryRule::ChooseColor)
-    } else {
-        None
+        return Err(LoweringError::native(
+            "invalid limited creature-type entry descriptor",
+        ));
     }
+    let options = parse_normalized_string_list(&map["options"], "creature-type options")?;
+    if options.is_empty() {
+        return Err(LoweringError::native(
+            "limited creature-type entry requires at least one option",
+        ));
+    }
+    validate_entry_rule(EntryRule::ChooseCreatureType {
+        options,
+        counter_per_controlled: None,
+    })
+}
+
+fn lower_creature_type_counter(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "counted creature-type entry designation")?;
+    require_capabilities(
+        ability,
+        &[ENTRY_CREATURE_TYPE_COUNTER_CAPABILITY],
+        "counted creature-type entry designation",
+    )?;
+    let map = has_exact_keys(
+        handler,
+        ENTRY_CREATURE_TYPE_COUNTER_KEYS,
+        "counted creature-type handler",
+    )?;
+    if exact_u32(&map["schema_version"], "counted creature-type schema_version")? != 4
+        || map["event"].as_str() != Some("zone.change")
+        || map["designation"].as_str() != Some("creature_type")
+    {
+        return Err(LoweringError::native(
+            "invalid counted creature-type entry descriptor",
+        ));
+    }
+    let counter_name = exact_str(&map["counter_name"], "counted creature-type counter_name")?;
+    let counter = lower_entry_counter_kind(counter_name, ctx.schema_version)?;
+    validate_entry_rule(EntryRule::ChooseCreatureType {
+        options: Vec::new(),
+        counter_per_controlled: Some(counter),
+    })
+}
+
+fn lower_player_choice(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+    expected_version: u32,
+    required_caps: &[&str],
+    rule: EntryRule,
+    label: &str,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, label)?;
+    require_capabilities(ability, required_caps, label)?;
+    let map = has_exact_keys(handler, ENVELOPE_ONLY_KEYS, label)?;
+    if exact_u32(&map["schema_version"], label)? != expected_version
+        || map["event"].as_str() != Some("zone.change")
+    {
+        return Err(LoweringError::native(format!(
+            "invalid {label} version or event"
+        )));
+    }
+    validate_entry_rule(rule)
+}
+
+fn lower_entry_copy(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "entry-copy replacement")?;
+    require_capabilities(ability, &[ENTRY_COPY_CAPABILITY], "entry-copy replacement")?;
+    let map = has_exact_keys(handler, ENTRY_COPY_KEYS, "entry-copy handler")?;
+    if map["event"].as_str() != Some("zone.change") {
+        return Err(LoweringError::native("entry-copy handler must handle zone.change"));
+    }
+    let handler_version = exact_u32(&map["schema_version"], "entry-copy schema_version")?;
+    let copy_map = map["copy"]
+        .as_object()
+        .ok_or_else(|| LoweringError::native("entry-copy descriptor must be an object"))?;
+    let copy_version = exact_u32(
+        copy_map
+            .get("schema_version")
+            .ok_or_else(|| LoweringError::native("entry-copy missing schema_version"))?,
+        "copy.schema_version",
+    )?;
+    if copy_version != handler_version || !(1..=17).contains(&copy_version) {
+        return Err(LoweringError::native(
+            "entry-copy schema_version disagrees with handler envelope",
+        ));
+    }
+    let selection = lower_object_predicate_ext(
+        copy_map
+            .get("selection")
+            .ok_or_else(|| LoweringError::native("entry-copy missing selection"))?,
+        None,
+        None,
+        None,
+        ctx.schema_version,
+        false,
+        false,
+        false,
+    )?;
+    let exception = copy_map.get("exception").and_then(Value::as_object);
+    let remove_legendary = exception
+        .and_then(|e| e.get("remove_legendary"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let add_supertypes = match exception.and_then(|e| e.get("add_supertypes")) {
+        Some(value) if !value.is_null() => {
+            parse_normalized_string_list(value, "copy.exception.add_supertypes")?
+        }
+        _ => Vec::new(),
+    };
+    let add_subtypes = match exception.and_then(|e| e.get("add_subtypes")) {
+        Some(value) if !value.is_null() => {
+            parse_normalized_string_list(value, "copy.exception.add_subtypes")?
+        }
+        _ => Vec::new(),
+    };
+    let add_keywords = match exception.and_then(|e| e.get("add_keywords")) {
+        Some(value) if !value.is_null() => {
+            let items = value
+                .as_array()
+                .ok_or_else(|| LoweringError::native("copy.exception.add_keywords must be an array"))?;
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(exact_str(item, "copy.exception.add_keywords[]")?.to_string());
+            }
+            out
+        }
+        _ => Vec::new(),
+    };
+    let name_override = match exception.and_then(|e| e.get("name")) {
+        Some(value) if !value.is_null() => {
+            Some(exact_str(value, "copy.exception.name")?.to_string())
+        }
+        _ => None,
+    };
+    let optional = optional_bool_field(copy_map, "optional", true, "copy.optional")?;
+    let tapped = optional_bool_field(copy_map, "tapped", false, "copy.tapped")?;
+    let controlled_shield =
+        optional_bool_field(copy_map, "controlled_shield", false, "copy.controlled_shield")?;
+    let announced_x_counter = optional_bool_field(
+        copy_map,
+        "announced_x_counter",
+        false,
+        "copy.announced_x_counter",
+    )?;
+    let type_directed_counters = optional_bool_field(
+        copy_map,
+        "type_directed_counters",
+        false,
+        "copy.type_directed_counters",
+    )?;
+
+    validate_entry_rule(EntryRule::EntersAsCopy {
+        schema_version: copy_version as u8,
+        selection,
+        optional,
+        tapped,
+        remove_legendary,
+        add_supertypes,
+        add_subtypes,
+        add_keywords,
+        name_override,
+        controlled_shield,
+        announced_x_counter,
+        type_directed_counters,
+    })
 }
 
 fn lower_kicked_entry(ability: &AbilityIR, handler: &Value) -> LoweringResult<EntryRule> {
@@ -444,9 +974,16 @@ fn lower_dynamic_self_entry_counter(
                 ));
             }
             let quantity = lower_public_query(&spec_obj["quantity"], ctx.schema_version)?;
-            if quantity.domain != QueryDomain::Battlefield || quantity.predicate.power.is_some() {
+            if !matches!(
+                quantity.domain,
+                QueryDomain::Battlefield
+                    | QueryDomain::ControllerDevotion(_)
+                    | QueryDomain::ControllerHandCount
+                    | QueryDomain::AttachedToSource
+            ) || quantity.predicate.power.is_some()
+            {
                 return Err(LoweringError::native(
-                    "dynamic self-entry public query requires an earlier battlefield count",
+                    "dynamic self-entry public query requires a stable public count",
                 ));
             }
             AmountExpr::PublicQuery {
@@ -461,15 +998,12 @@ fn lower_dynamic_self_entry_counter(
         }
     };
 
-    let rule = EntryRule::DynamicCounters {
+    validate_entry_rule(EntryRule::DynamicCounters {
         counter,
         amount,
         coefficient,
         offset,
-    };
-    rule.validate()
-        .map_err(|err| LoweringError::native(err.to_string()))?;
-    Ok(rule)
+    })
 }
 
 fn lower_opponent_discard_entry(
@@ -509,27 +1043,6 @@ fn lower_opponent_discard_entry(
         )?;
     }
     Ok(EntryRule::OpponentDiscardToBattlefield { entry_counters })
-}
-
-fn parse_mana_vector(value: &Value, label: &str) -> LoweringResult<ManaCost> {
-    let expected = ["GENERIC", "W", "U", "B", "R", "G", "C"];
-    let map = has_exact_keys(value, &expected, label)?;
-    let generic_u32 = exact_u32(&map["GENERIC"], label)?;
-    let generic = u16::try_from(generic_u32)
-        .map_err(|_| LoweringError::native(format!("{label} generic mana exceeds u16 range")))?;
-    let mut colored = [0u16; 6];
-    for &(key, idx) in MANA_KEYS {
-        let count_u32 = exact_u32(&map[key], label)?;
-        colored[idx] = u16::try_from(count_u32).map_err(|_| {
-            LoweringError::native(format!("{label} {key} mana exceeds u16 range"))
-        })?;
-    }
-    if generic == 0 && colored == [0; 6] {
-        return Err(LoweringError::native(format!(
-            "{label} requires a positive mana cost"
-        )));
-    }
-    Ok(ManaCost { generic, colored })
 }
 
 fn lower_madness_discard(
@@ -584,8 +1097,292 @@ fn lower_madness_discard(
             "only ordinary fixed-mana Madness is representable natively",
         ));
     }
-    let mana = parse_mana_vector(mana_val, "madness mana_cost")?;
+    let mana = checked_mana_vector(mana_val, false, "madness mana_cost")?;
     Ok(EntryRule::MadnessDiscard { mana })
+}
+
+fn lower_counter_names_list(value: &Value, schema_version: u16) -> LoweringResult<Vec<CounterKind>> {
+    let raw = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native("counter_names must be an array"))?;
+    let mut out = Vec::with_capacity(raw.len());
+    for item in raw {
+        let name = exact_str(item, "counter_names[]")?;
+        let kind = lower_counter_kind(name, schema_version)?;
+        if out.contains(&kind) {
+            return Err(LoweringError::native(format!(
+                "duplicate counter kind {name:?} in counter replacement"
+            )));
+        }
+        out.push(kind);
+    }
+    Ok(out)
+}
+
+fn lower_counter_quantity_v1(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "counter quantity replacement v1")?;
+    require_capabilities(
+        ability,
+        &[COUNTER_QUANTITY_CAPABILITY],
+        "counter quantity replacement v1",
+    )?;
+    let map = has_exact_keys(handler, COUNTER_REPLACEMENT_KEYS, "counter replacement v1")?;
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("counter.place") {
+        return Err(LoweringError::native(
+            "invalid counter quantity replacement v1 version or event",
+        ));
+    }
+    let cond = has_exact_keys(
+        &map["condition"],
+        COUNTER_COND_V1_KEYS,
+        "counter replacement v1 condition",
+    )?;
+    if !exact_bool(&cond["effect_generated"], "condition.effect_generated")? {
+        return Err(LoweringError::native(
+            "counter replacement v1 requires effect_generated = true",
+        ));
+    }
+    let modif = has_exact_keys(
+        &map["modification"],
+        COUNTER_MOD_KEYS,
+        "counter replacement v1 modification",
+    )?;
+    validate_entry_rule(EntryRule::ModifiesEntryCounters {
+        condition: CounterReplacementCondition {
+            effect_scope: EntryCounterEffectScope::EffectOnly,
+            placing_player_relation: parse_counter_relation(
+                &cond["placing_player_relation"],
+                "condition.placing_player_relation",
+            )?,
+            target_controller_relation: parse_counter_relation(
+                &cond["target_controller_relation"],
+                "condition.target_controller_relation",
+            )?,
+            target_kinds: vec![EntryCounterTargetKind::Permanent],
+            counter_names: lower_counter_names_list(&cond["counter_names"], ctx.schema_version)?,
+            target_types_all: parse_normalized_string_list(
+                &cond["target_types_all"],
+                "condition.target_types_all",
+            )?,
+            target_types_any: Vec::new(),
+            exclude_source: false,
+            only_source: false,
+            instruction_order_version: None,
+        },
+        multiplier: exact_u32(&modif["multiplier"], "modification.multiplier")?,
+        additional: exact_i32(&modif["additional"], "modification.additional")?,
+        halve_round_down: false,
+    })
+}
+
+fn lower_counter_quantity_v2(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "counter quantity replacement v2")?;
+    require_capabilities(
+        ability,
+        &[COUNTER_QUANTITY_CAPABILITY],
+        "counter quantity replacement v2",
+    )?;
+    let map = handler
+        .as_object()
+        .ok_or_else(|| LoweringError::native("counter replacement v2 must be an object"))?;
+    let mut allowed = COUNTER_REPLACEMENT_KEYS.to_vec();
+    for flag in [
+        INSTRUCTION_ORDER_FIELD,
+        EXCLUDE_SOURCE_FIELD,
+        ONLY_SOURCE_FIELD,
+    ] {
+        if map.contains_key(flag) {
+            allowed.push(flag);
+        }
+    }
+    require_keys(handler, &allowed, "counter replacement v2")?;
+    allow_keys(handler, &allowed, "counter replacement v2")?;
+    if exact_u32(&map["schema_version"], "counter replacement v2 schema_version")? != 2
+        || map["event"].as_str() != Some("counter.place")
+    {
+        return Err(LoweringError::native(
+            "invalid counter quantity replacement v2 version or event",
+        ));
+    }
+    let cond = has_exact_keys(
+        &map["condition"],
+        COUNTER_COND_V2_KEYS,
+        "counter replacement v2 condition",
+    )?;
+    let effect_scope = match exact_str(&cond["effect_scope"], "condition.effect_scope")? {
+        "any" => EntryCounterEffectScope::Any,
+        "effect_only" => EntryCounterEffectScope::EffectOnly,
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported counter replacement effect_scope {other:?}"
+            )));
+        }
+    };
+    let raw_kinds = parse_normalized_string_list(&cond["target_kinds"], "condition.target_kinds")?;
+    let mut target_kinds = Vec::with_capacity(raw_kinds.len());
+    for kind in raw_kinds {
+        target_kinds.push(match kind.as_str() {
+            "permanent" => EntryCounterTargetKind::Permanent,
+            "player" => EntryCounterTargetKind::Player,
+            other => {
+                return Err(LoweringError::native(format!(
+                    "unsupported counter replacement target_kind {other:?}"
+                )));
+            }
+        });
+    }
+    let instruction_order_version = map
+        .get(INSTRUCTION_ORDER_FIELD)
+        .map(|val| exact_u32(val, INSTRUCTION_ORDER_FIELD))
+        .transpose()?;
+    let exclude_source = map
+        .get(EXCLUDE_SOURCE_FIELD)
+        .map(|val| exact_bool(val, EXCLUDE_SOURCE_FIELD))
+        .transpose()?
+        .unwrap_or(false);
+    let only_source = map
+        .get(ONLY_SOURCE_FIELD)
+        .map(|val| exact_bool(val, ONLY_SOURCE_FIELD))
+        .transpose()?
+        .unwrap_or(false);
+    let modif = has_exact_keys(
+        &map["modification"],
+        COUNTER_MOD_KEYS,
+        "counter replacement v2 modification",
+    )?;
+    validate_entry_rule(EntryRule::ModifiesEntryCounters {
+        condition: CounterReplacementCondition {
+            effect_scope,
+            placing_player_relation: parse_counter_relation(
+                &cond["placing_player_relation"],
+                "condition.placing_player_relation",
+            )?,
+            target_controller_relation: parse_counter_relation(
+                &cond["target_controller_relation"],
+                "condition.target_controller_relation",
+            )?,
+            target_kinds,
+            counter_names: lower_counter_names_list(&cond["counter_names"], ctx.schema_version)?,
+            target_types_all: parse_normalized_string_list(
+                &cond["target_types_all"],
+                "condition.target_types_all",
+            )?,
+            target_types_any: parse_normalized_string_list(
+                &cond["target_types_any"],
+                "condition.target_types_any",
+            )?,
+            exclude_source,
+            only_source,
+            instruction_order_version,
+        },
+        multiplier: exact_u32(&modif["multiplier"], "modification.multiplier")?,
+        additional: exact_i32(&modif["additional"], "modification.additional")?,
+        halve_round_down: false,
+    })
+}
+
+/// Lower a closed V6 `counter.place` quantity replacement (Hardened Scales, Doubling Season,
+/// Vorinclex, Ozolith-style modifiers) into `AbilityKind::Entry { rule: ModifiesEntryCounters }`.
+pub fn lower_counter_replacement(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ctx.schema_version < 6
+        || ability.event != "counter.place"
+        || ability.active_zone != "battlefield"
+        || !ability.effects.is_empty()
+        || ability.handlers.len() != 1
+    {
+        return Ok(None);
+    }
+    let handler = &ability.handlers[0];
+    let Some(handler_id) = handler.get("handler_id").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let rule = match handler_id {
+        COUNTER_QUANTITY_V1_HANDLER_ID => lower_counter_quantity_v1(ctx, ability, handler)?,
+        COUNTER_QUANTITY_V2_HANDLER_ID => lower_counter_quantity_v2(ctx, ability, handler)?,
+        COUNTER_OPPONENT_HALVING_HANDLER_ID => {
+            require_capabilities(
+                ability,
+                &[COUNTER_QUANTITY_CAPABILITY],
+                "opponent counter halving replacement",
+            )?;
+            let map = has_exact_keys(handler, ENVELOPE_ONLY_KEYS, "opponent counter halving")?;
+            if !is_version_one(&map["schema_version"])
+                || map["event"].as_str() != Some("counter.place")
+            {
+                return Err(LoweringError::native(
+                    "invalid opponent counter halving version or event",
+                ));
+            }
+            validate_entry_rule(EntryRule::ModifiesEntryCounters {
+                condition: CounterReplacementCondition {
+                    effect_scope: EntryCounterEffectScope::Any,
+                    placing_player_relation: EntryCounterRelation::Opponent,
+                    target_controller_relation: EntryCounterRelation::Any,
+                    target_kinds: vec![
+                        EntryCounterTargetKind::Permanent,
+                        EntryCounterTargetKind::Player,
+                    ],
+                    counter_names: Vec::new(),
+                    target_types_all: Vec::new(),
+                    target_types_any: Vec::new(),
+                    exclude_source: false,
+                    only_source: false,
+                    instruction_order_version: None,
+                },
+                multiplier: 1,
+                additional: 0,
+                halve_round_down: true,
+            })?
+        }
+        COUNTER_MIXED_RECIPIENT_HANDLER_ID => {
+            require_capabilities(
+                ability,
+                &[COUNTER_MIXED_RECIPIENT_CAPABILITY],
+                "mixed-recipient counter replacement",
+            )?;
+            let map = has_exact_keys(handler, ENVELOPE_ONLY_KEYS, "mixed-recipient replacement")?;
+            if !is_version_one(&map["schema_version"])
+                || map["event"].as_str() != Some("counter.place")
+            {
+                return Err(LoweringError::native(
+                    "invalid mixed-recipient counter replacement version or event",
+                ));
+            }
+            validate_entry_rule(EntryRule::ModifiesEntryCounters {
+                condition: CounterReplacementCondition {
+                    effect_scope: EntryCounterEffectScope::Any,
+                    placing_player_relation: EntryCounterRelation::SourceController,
+                    target_controller_relation: EntryCounterRelation::SourceController,
+                    target_kinds: vec![
+                        EntryCounterTargetKind::Permanent,
+                        EntryCounterTargetKind::Player,
+                    ],
+                    counter_names: Vec::new(),
+                    target_types_all: Vec::new(),
+                    target_types_any: vec!["creature".into(), "planeswalker".into()],
+                    exclude_source: false,
+                    only_source: false,
+                    instruction_order_version: None,
+                },
+                multiplier: 1,
+                additional: 1,
+                halve_round_down: false,
+            })?
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(AbilityKind::Entry { rule }))
 }
 
 /// Lower a closed V3–V6 `zone.change` self-entry replacement ability into `AbilityKind::Entry`.
@@ -601,14 +1398,83 @@ pub fn lower_entry(
     };
 
     let rule = match handler_id {
-        "replacement.zone.entry-state.v1" => lower_entry_state(handler, ctx.schema_version)?,
+        ENTRY_STATE_HANDLER_ID => lower_entry_state(handler, ctx.schema_version)?,
         "replacement.zone.self-entry-counter.v1" => {
             lower_fixed_self_entry_counter(handler, ctx.schema_version)?
         }
-        "replacement.zone.entry-designation.v1" => {
-            lower_entry_designation(handler, ctx.schema_version)
-        }
+        ENTRY_DESIGNATION_HANDLER_ID => lower_entry_designation(ctx, ability, handler)?,
         _ if ctx.schema_version < 6 => None,
+        ENTRY_STATE_FIXED_CONDITION_HANDLER_ID => {
+            Some(lower_entry_state_fixed_condition(ctx, ability, handler)?)
+        }
+        ENTRY_REVEAL_HAND_HANDLER_ID => Some(lower_entry_reveal_hand(ctx, ability, handler)?),
+        ENTRY_CREATURE_TYPE_OPTIONS_HANDLER_ID => {
+            Some(lower_creature_type_options(ctx, ability, handler)?)
+        }
+        ENTRY_CREATURE_TYPE_COUNTER_HANDLER_ID => {
+            Some(lower_creature_type_counter(ctx, ability, handler)?)
+        }
+        ENTRY_PLAYER_HANDLER_ID => Some(lower_player_choice(
+            ctx,
+            ability,
+            handler,
+            2,
+            &[ENTRY_DESIGNATION_CAPABILITY],
+            EntryRule::ChoosePlayer { count: 1 },
+            "linked player entry choice",
+        )?),
+        ENTRY_PAIR_HANDLER_ID => Some(lower_player_choice(
+            ctx,
+            ability,
+            handler,
+            4,
+            &[ENTRY_DESIGNATION_CAPABILITY],
+            EntryRule::ChoosePlayer { count: 2 },
+            "linked player pair entry choice",
+        )?),
+        ENTRY_OPPONENT_HANDLER_ID => Some(lower_player_choice(
+            ctx,
+            ability,
+            handler,
+            1,
+            &[ENTRY_DESIGNATION_CAPABILITY],
+            EntryRule::ChooseOpponent {
+                changes_entry_controller: false,
+                counter_per_controlled_creature: None,
+            },
+            "linked opponent entry choice",
+        )?),
+        ENTRY_CONTROL_OPPONENT_HANDLER_ID => Some(lower_player_choice(
+            ctx,
+            ability,
+            handler,
+            3,
+            &[ENTRY_CONTROL_OPPONENT_CAPABILITY],
+            EntryRule::ChooseOpponent {
+                changes_entry_controller: true,
+                counter_per_controlled_creature: None,
+            },
+            "opponent controller entry choice",
+        )?),
+        COUNTED_ENTRY_OPPONENT_HANDLER_ID => Some(lower_player_choice(
+            ctx,
+            ability,
+            handler,
+            1,
+            &[
+                ENTRY_DESIGNATION_CAPABILITY,
+                DYNAMIC_SELF_ENTRY_CAPABILITY_ID,
+                COUNTER_QUANTITY_CAPABILITY,
+            ],
+            EntryRule::ChooseOpponent {
+                changes_entry_controller: false,
+                counter_per_controlled_creature: Some(CounterKind::MinusOneMinusOne),
+            },
+            "counted opponent entry choice",
+        )?),
+        id if id.starts_with("replacement.zone.entry-copy.v") => {
+            Some(lower_entry_copy(ctx, ability, handler)?)
+        }
         KICKED_ENTRY_HANDLER_ID => Some(lower_kicked_entry(ability, handler)?),
         DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID => {
             Some(lower_dynamic_self_entry_counter(ctx, ability, handler)?)
@@ -617,6 +1483,11 @@ pub fn lower_entry(
             Some(lower_opponent_discard_entry(ctx, ability, handler)?)
         }
         MADNESS_REPLACEMENT_HANDLER_ID => Some(lower_madness_discard(ctx, ability, handler)?),
+        id if id.starts_with("replacement.zone.") => {
+            return Err(LoweringError::native(format!(
+                "unsupported zone.change entry handler {id:?}"
+            )));
+        }
         _ => None,
     };
 
@@ -746,7 +1617,292 @@ pub fn lower_intrinsic_entry(
         }
     };
 
-    rule.validate()
-        .map_err(|err| LoweringError::native(err.to_string()))?;
-    Ok(Some(AbilityKind::Entry { rule }))
+    Ok(Some(AbilityKind::Entry {
+        rule: validate_entry_rule(rule)?,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::lowering::input::{CardProgram, CardRecord};
+    use serde_json::json;
+
+    fn zone_ability(handler: Value, caps: &[&str]) -> AbilityIR {
+        AbilityIR {
+            key: "a1".into(),
+            ability_id: "a1".into(),
+            event: "zone.change".into(),
+            active_zone: "all".into(),
+            coverage: vec!["current_ability_fragment_required".into()],
+            capability_dependencies: caps.iter().map(|cap| (*cap).to_string()).collect(),
+            handlers: vec![handler],
+            ..AbilityIR::default()
+        }
+    }
+
+    fn test_ctx<'a>(record: &'a CardRecord, program: &'a CardProgram) -> LoweringContext<'a> {
+        LoweringContext::new(record, program, 6)
+    }
+
+    #[test]
+    fn lowers_fixed_land_count_and_bondland_and_reveal() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        let fastland = zone_ability(
+            json!({
+                "handler_id": ENTRY_STATE_FIXED_CONDITION_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "subject": {"types_all": ["land"]},
+                "condition": {
+                    "metric": "controller_lands",
+                    "minimum": null,
+                    "maximum": 2,
+                    "tapped_when_met": false
+                }
+            }),
+            &[ENTRY_STATE_FIXED_CONDITION_CAPABILITY],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &fastland).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::TappedUnlessControlledLandCount {
+                    metric: LandCountMetric::ControllerLands,
+                    minimum: None,
+                    maximum: Some(2),
+                    tapped_when_met: false,
+                }
+            })
+        );
+
+        let bondland = zone_ability(
+            json!({
+                "handler_id": ENTRY_STATE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "source_relation": "affected_object",
+                "subject": {"types_all": ["land"]},
+                "condition": {"minimum_opponents": 2, "controlled_basic_types_any": []},
+                "instruction": {"tapped": true, "optional_life": 0}
+            }),
+            &["zone.entry.tapped_state"],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &bondland).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::TappedUnlessControlledBasicTypes {
+                    basic_land_types: Vec::new(),
+                    minimum_opponents: Some(2),
+                }
+            })
+        );
+
+        let snarl = zone_ability(
+            json!({
+                "handler_id": ENTRY_REVEAL_HAND_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "spec": {
+                    "schema_version": 1,
+                    "query": {
+                        "zones": ["hand"],
+                        "owner": "$actor",
+                        "known_to_actor": true,
+                        "subtypes_any": ["island", "swamp"],
+                        "types_all": [],
+                        "controller": null
+                    }
+                }
+            }),
+            &[ENTRY_REVEAL_HAND_CAPABILITY],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &snarl).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::TappedUnlessRevealFromHand {
+                    subtypes_any: vec!["island".into(), "swamp".into()],
+                    unless_controls_subtype: false,
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn lowers_designations_copy_and_madness_via_shared_mana_helper() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        let creature_type = zone_ability(
+            json!({
+                "handler_id": ENTRY_DESIGNATION_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "designation": "creature_type"
+            }),
+            &[ENTRY_DESIGNATION_CAPABILITY],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &creature_type).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ChooseCreatureType {
+                    options: Vec::new(),
+                    counter_per_controlled: None,
+                }
+            })
+        );
+
+        let siege = zone_ability(
+            json!({
+                "handler_id": ENTRY_DESIGNATION_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "designation": "khans_dragons_faction"
+            }),
+            &[ENTRY_DESIGNATION_CAPABILITY, ENTRY_FACTION_CAPABILITY],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &siege).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ChooseSiegeMode
+            })
+        );
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        assert!(lower_entry(&ctx_v5, &siege).is_err());
+
+        let unconditional_land = zone_ability(
+            json!({
+                "handler_id": ENTRY_STATE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "source_relation": "affected_object",
+                "subject": {"types_all": ["land"]},
+                "condition": {"minimum_opponents": null, "controlled_basic_types_any": []},
+                "instruction": {"tapped": true, "optional_life": 0}
+            }),
+            &["zone.entry.tapped_state"],
+        );
+        assert_eq!(
+            lower_entry(&ctx_v5, &unconditional_land).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Tapped
+            })
+        );
+
+        let non_bool_copy = zone_ability(
+            json!({
+                "handler_id": "replacement.zone.entry-copy.v1",
+                "schema_version": 1,
+                "event": "zone.change",
+                "copy": {
+                    "schema_version": 1,
+                    "selection": {"zones": ["battlefield"], "types_all": ["creature"]},
+                    "tapped": 1
+                }
+            }),
+            &[ENTRY_COPY_CAPABILITY],
+        );
+        assert!(lower_entry(&ctx, &non_bool_copy).is_err());
+
+        let unsupported_zone_handler = zone_ability(
+            json!({
+                "handler_id": "replacement.zone.riot-entry-choice.v1",
+                "schema_version": 1,
+                "event": "zone.change"
+            }),
+            &[],
+        );
+        assert!(lower_entry(&ctx, &unsupported_zone_handler).is_err());
+
+        let pair = zone_ability(
+            json!({
+                "handler_id": ENTRY_PAIR_HANDLER_ID,
+                "schema_version": 4,
+                "event": "zone.change"
+            }),
+            &[ENTRY_DESIGNATION_CAPABILITY],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &pair).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ChoosePlayer { count: 2 }
+            })
+        );
+
+        let madness = zone_ability(
+            json!({
+                "handler_id": MADNESS_REPLACEMENT_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "requires_complete_card_program": true,
+                "madness": {
+                    "kind": "madness",
+                    "mana_cost": {"GENERIC": 0, "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0},
+                    "additional_costs": []
+                }
+            }),
+            &[
+                MADNESS_CAPABILITY_ID,
+                MADNESS_DISCARD_CAPABILITY_ID,
+                DESTINATION_REPLACEMENT_CAPABILITY,
+            ],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &madness).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::MadnessDiscard {
+                    mana: crate::game::artifacts::ManaCost {
+                        generic: 0,
+                        colored: [0, 0, 0, 1, 0, 0],
+                    }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn lowers_counter_quantity_v2_replacement() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        let ability = AbilityIR {
+            key: "scales".into(),
+            ability_id: "scales".into(),
+            event: "counter.place".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: vec![COUNTER_QUANTITY_CAPABILITY.into()],
+            handlers: vec![json!({
+                "handler_id": COUNTER_QUANTITY_V2_HANDLER_ID,
+                "schema_version": 2,
+                "event": "counter.place",
+                "condition": {
+                    "effect_scope": "any",
+                    "placing_player_relation": "any",
+                    "target_controller_relation": "source_controller",
+                    "target_kinds": ["permanent"],
+                    "counter_names": ["+1/+1"],
+                    "target_types_all": ["creature"],
+                    "target_types_any": []
+                },
+                "modification": {"multiplier": 1, "additional": 1}
+            })],
+            ..AbilityIR::default()
+        };
+        let lowered = lower_counter_replacement(&ctx, &ability).unwrap();
+        assert!(matches!(
+            lowered,
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ModifiesEntryCounters {
+                    multiplier: 1,
+                    additional: 1,
+                    halve_round_down: false,
+                    ..
+                }
+            })
+        ));
+    }
 }

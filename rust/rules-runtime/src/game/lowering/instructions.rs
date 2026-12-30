@@ -19,13 +19,14 @@ use crate::game::artifacts::action_targets::{TargetGroupId, TargetRequirement};
 use crate::game::artifacts::allocated_damage::AllocatedDamage;
 use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::instruction::{
-    EntryCounterOperand, Operation, PublicZoneSelection, RecipientRef,
+    EntryCounterOperand, LinkedReturnDestination, Operation, PublicZoneSelection, RecipientRef,
 };
-use crate::game::artifacts::instruction_path::EffectCondition;
-use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction};
+use crate::game::artifacts::instruction_path::{EffectCondition, MAX_CHILD_DEPTH};
+use crate::game::artifacts::library::{BasicLandDestination, ImpulseDuration, LibraryInstruction};
 use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use crate::game::artifacts::private_selection::{
-    HandSelection, LandPlacement, LandSearch, LandSelector, LibrarySelection,
+    ApnapAction, ApnapSelection, ApnapZone, HandSelection, LandPlacement, LandSearch, LandSelector,
+    LibraryRestDestination, LibrarySelection,
 };
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef, EffectiveStat};
 use crate::game::artifacts::recipient::{
@@ -35,7 +36,7 @@ use crate::game::artifacts::recipient::{
 use crate::game::artifacts::{CardType, Keyword, ManaCost, TokenDefinition};
 use crate::game::combat::creature_damage::CreatureDamageMode;
 use crate::game::layers::Modifier;
-use crate::game::state::Zone;
+use crate::game::state::{ExileLinkLifetime, Zone};
 
 use super::combat_restrictions;
 use super::context::{LoweringContext, LoweringError, LoweringResult, keyword_from_name};
@@ -49,7 +50,10 @@ use super::quantities::{
     lower_paired_stat_aggregate,
 };
 use super::targets::{is_creature_target_list, is_permanent_target_list};
-use super::tokens::{lower_fixed_token, register_token};
+use super::tokens::{
+    extract_token_creation_options, is_token_copy_effect, lower_fixed_token, register_token,
+    validate_token_copy_effect,
+};
 
 type Handler = fn(
     &LoweringContext<'_>,
@@ -84,7 +88,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("exile_public_graveyard_card", lower_exile_public_graveyard_card),
     ("exile_public_graveyard_card_result", lower_exile_public_graveyard_card_result),
     ("reanimate", lower_reanimate),
-    ("reanimate_targets", fail_reanimate_targets),
+    ("reanimate_targets", lower_reanimate_targets),
     ("self_zone_move", lower_self_zone_move),
     ("shuffle_into_library", lower_shuffle_into_library),
     ("target_permanent_shuffle_reveal", lower_target_permanent_shuffle_reveal),
@@ -117,6 +121,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("reveal_controller_library_top_for_placement", lower_reveal_land_or_hand),
     ("choose_cards_apnap", lower_choose_cards_apnap),
     ("put_card_from_hand", lower_put_card_from_hand),
+    ("discard_all", lower_discard_all),
     // Public zone sets / control flow / attachments / stack / turns / resources
     ("move_public_zone_set", lower_move_public_zone_set),
     ("offer_optional_effect", lower_offer_optional_effect),
@@ -126,6 +131,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("offer_soulbond_pair", lower_soulbond_choice),
     ("choose_controlled_attachment_set", lower_controlled_attachment_set),
     ("attach", lower_attach_source),
+    ("unattach", lower_unattach),
     ("counter_stack_target", lower_counter_stack_target),
     ("counter_unless_pay", lower_counter_unless_pay),
     ("echo_upkeep", lower_echo),
@@ -133,12 +139,12 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("schedule_turn_skip", lower_skip_next_turn),
     ("grant_cast_permission", lower_grant_cast_permission),
     ("add_one_mana", lower_add_one_mana),
-    // Explicitly fail-closed opcodes (no silent drop)
-    ("linked_exile_return", fail_linked_exile_return),
-    ("return_linked_exiled_objects", fail_linked_exile_return),
-    ("transform", fail_transform),
-    ("madness_cast_choice", fail_madness_cast_choice),
-    ("offer_optional_mana_payment", fail_optional_mana_payment),
+    // V6 lowered opcodes (fail closed on unsupported sub-shapes)
+    ("linked_exile_return", lower_linked_exile_return),
+    ("return_linked_exiled_objects", lower_linked_exile_return),
+    ("transform", lower_transform),
+    ("madness_cast_choice", lower_madness_cast_choice),
+    ("offer_optional_mana_payment", lower_optional_mana_payment),
 ];
 
 /// Lower a single source-bound effect JSON node into one canonical `Operation`.
@@ -188,16 +194,44 @@ const COLOR_KEYS: [&str; 6] = ["W", "U", "B", "R", "G", "C"];
 const SOURCE_COUNTER_EVENTS: &[(&str, &str)] = &[
     ("activate", "battlefield"),
     ("permanent.enter.self", "battlefield"),
+    ("permanent.enter", "battlefield"),
+    ("creature.enter", "battlefield"),
+    ("artifact.enter", "battlefield"),
+    ("land.enter", "battlefield"),
+    ("creature.dies", "battlefield"),
+    ("creature.dies.self", "battlefield"),
+    ("permanent.leave", "battlefield"),
+    ("permanent.leave.self", "battlefield"),
     ("creature.attacks", "battlefield"),
     ("step.begin", "battlefield"),
+    ("spell.cast", "battlefield"),
+    ("card.drawn", "battlefield"),
+    ("card.second_draw", "battlefield"),
 ];
 
 const TARGET_COUNTER_EVENTS: &[(&str, &str)] = &[
     ("activate", "battlefield"),
     ("permanent.enter.self", "battlefield"),
+    ("permanent.enter", "battlefield"),
+    ("creature.enter", "battlefield"),
+    ("artifact.enter", "battlefield"),
+    ("land.enter", "battlefield"),
+    ("creature.dies", "battlefield"),
+    ("creature.dies.self", "battlefield"),
+    ("permanent.leave", "battlefield"),
+    ("permanent.leave.self", "battlefield"),
     ("creature.attacks", "battlefield"),
     ("step.begin", "battlefield"),
+    ("spell.cast", "battlefield"),
+    ("card.drawn", "battlefield"),
+    ("card.second_draw", "battlefield"),
     ("resolve", "stack"),
+];
+
+const ATTACH_TOKEN_CAPABILITIES: &[&str] = &[
+    "trigger.keyword.living_weapon",
+    "trigger.keyword.for_mirrodin",
+    "trigger.keyword.job_select",
 ];
 
 const LIBRARY_ACTION_EVENTS: &[(&str, &str)] = &[
@@ -380,7 +414,7 @@ fn lower_damage_batch(
         }
         _ => return Err(err("unexpected damage batch opcode")),
     };
-    let amount = lower_batch_amount(ctx, req_field(map, "amount")?)?;
+    let amount = lower_batch_amount(ctx, req_field(map, "amount")?, "amount")?;
     Ok(Operation::DamageBatch {
         batch: DamageBatch { amount, recipients },
     })
@@ -665,7 +699,7 @@ fn lower_lose_life(
             return Err(err("each-opponent lose_life cannot bind additional targets"));
         }
         require_resolving_source(ctx, true, false)?;
-        let amount = lower_batch_amount(ctx, req_field(map, "amount")?)?;
+        let amount = lower_batch_amount(ctx, req_field(map, "amount")?, "amount")?;
         return Ok(Operation::LifeBatch {
             batch: LifeBatch {
                 amount,
@@ -748,7 +782,7 @@ fn lower_life_batch(
         }
         _ => return Err(err("unexpected life batch opcode")),
     };
-    let amount = lower_batch_amount(ctx, req_field(map, "amount")?)?;
+    let amount = lower_batch_amount(ctx, req_field(map, "amount")?, "amount")?;
     Ok(Operation::LifeBatch {
         batch: LifeBatch {
             amount,
@@ -1176,9 +1210,17 @@ fn lower_exile_public_graveyard_card_result(
                 ],
             })
         }
-        Some(2) => Err(err(
-            "graveyard permanent-card result (v2) requires a PriorZonePermanentCard variant on EffectCondition",
-        )),
+        Some(2) => {
+            if !ctx.has_capability("card.exile.public_graveyard") {
+                return Err(err(
+                    "exile_public_graveyard_card_result v2 lacks card.exile.public_graveyard capability",
+                ));
+            }
+            fail_missing_variant(
+                "exile_public_graveyard_card_result v2",
+                "EffectCondition::PriorZonePermanentCard",
+            )
+        }
         _ => Err(err("unsupported exile_public_graveyard_card_result schema version")),
     }
 }
@@ -1384,7 +1426,7 @@ fn lower_place_counters(
     let ab = require_ability(ctx)?;
     let kind = lower_counter_kind(counter_name, ctx.schema_version)?;
     let event_zone = (ab.event.as_str(), ab.active_zone.as_str());
-    if card == "$source.zone_object"
+    if (card == "$source.zone_object" || card == "$source")
         && targets.is_empty()
         && SOURCE_COUNTER_EVENTS.contains(&event_zone)
     {
@@ -1469,7 +1511,45 @@ fn lower_create_token(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    // Target-controller token result (e.g. following destroy on $target.0).
+    // Copy-token creation (V6): {"op": "create_token", "controller": "$controller",
+    // "quantity": <int|expr>, "copy_of": "$target.0", [tapped, attacking, cleanup]}.
+    if is_token_copy_effect(map) {
+        if ctx.schema_version < 6 {
+            return Err(err("copy-token creation requires schema version 6+"));
+        }
+        if targets.len() != 1 {
+            return Err(err("copy-token creation requires exactly one target"));
+        }
+        let mut normalized = map.clone();
+        let (tapped, attacking, cleanup) =
+            extract_token_creation_options(&mut normalized, ctx.schema_version)?;
+        let copy_of = validate_token_copy_effect(&normalized)?;
+        if copy_of != "$target.0" {
+            return Err(err(format!(
+                "copy-token `copy_of` must be `$target.0`, got `{copy_of}`"
+            )));
+        }
+        let qty = req_field(&normalized, "quantity")?;
+        let amount = if qty.is_object() {
+            lower_batch_amount(ctx, qty, "quantity")?
+        } else {
+            let count = qty
+                .as_u64()
+                .and_then(|v| if v > 0 { i32::try_from(v).ok() } else { None })
+                .ok_or_else(|| err("copy-token quantity must be a positive i32"))?;
+            AmountExpr::Fixed(count)
+        };
+        return Ok(Operation::CreateTokenCopy {
+            target: 0,
+            amount,
+            recipient: None,
+            tapped,
+            attacking,
+            cleanup,
+        });
+    }
+
+    // Target-controller token result (e.g. following destroy or V6 exile_permanent on $target.0).
     let recipient = if let Some(ctrl_obj) = map.get("controller").and_then(Value::as_object) {
         if ctx.schema_version < 3
             || !is_target_info_ref(ctrl_obj, "target_controller_information")
@@ -1483,17 +1563,23 @@ fn lower_create_token(
             .current_instruction_index
             .ok_or_else(|| err("target-controller token requires an instruction index"))?;
         if idx == 0 || idx >= ability.effects.len() {
-            return Err(err("target-controller token lacks preceding destruction"));
+            return Err(err("target-controller token lacks preceding removal"));
         }
         let prefix = ability.effects[idx - 1]
             .as_object()
             .ok_or_else(|| err("preceding instruction must be an object"))?;
-        if str_field(prefix, "op") != Some("destroy")
-            || str_field(prefix, "card") != Some("$target.0")
-        {
-            return Err(err("target-controller token lacks preceding destroy on `$target.0`"));
+        let after_destroy = str_field(prefix, "op") == Some("destroy")
+            && str_field(prefix, "card") == Some("$target.0");
+        let after_exile = ctx.schema_version >= 6
+            && is_exile_permanent_target0(&ability.effects[idx - 1]);
+        if !after_destroy && !after_exile {
+            return Err(err(
+                "target-controller token lacks preceding destroy or V6 exile_permanent on `$target.0`",
+            ));
         }
-        let _ = parse_regeneration(prefix)?;
+        if after_destroy {
+            let _ = parse_regeneration(prefix)?;
+        }
         Some(RecipientRef::TargetController { slot: 0 })
     } else {
         if !targets.is_empty() {
@@ -1513,10 +1599,20 @@ fn lower_create_token(
         && (map.contains_key("created_token_attack_this_combat")
             || map.contains_key("created_token_haste_version"))
     {
-        if as_u16(&map["created_token_attack_this_combat"]) != Some(1)
-            || as_u16(&map["created_token_haste_version"]) != Some(1)
-            || as_u16(&map["quantity"]) != Some(1)
+        let ability = require_ability(ctx)?;
+        let condition_ok = ability.event_condition.as_ref().is_none_or(|cond| {
+            cond == &serde_json::json!({
+                "all": [
+                    { "field": "player", "op": "eq", "value": "$source.controller" },
+                    { "field": "step", "op": "eq", "value": "beginning_combat" },
+                ]
+            })
+        });
+        if map.get("created_token_attack_this_combat").and_then(as_u16) != Some(1)
+            || map.get("created_token_haste_version").and_then(as_u16) != Some(1)
+            || map.get("quantity").and_then(as_u16) != Some(1)
             || !is_event_zone(ctx, "step.begin", "battlefield")
+            || !condition_ok
             || !has_all_caps(
                 ctx,
                 &[
@@ -1534,25 +1630,17 @@ fn lower_create_token(
         return Ok(Operation::CreateTokenAttackThisCombat { token });
     }
 
+    // Extract operation-level entry/cleanup options (`tapped`, `attacking`, `cleanup`).
+    let (tapped, attacking, cleanup) =
+        extract_token_creation_options(&mut normalized, ctx.schema_version)?;
+
     // Dynamic quantity token creation (V3+).
     let quantity_val = req_field(map, "quantity")?;
     if quantity_val.is_object() {
         if ctx.schema_version < 3 {
             return Err(err("dynamic token quantity requires schema version 3+"));
         }
-        let amount = lower_batch_amount(ctx, quantity_val)?;
-        if let Some(binding) = amount_binding_id(quantity_val)? {
-            let ability = require_ability(ctx)?;
-            let count_same = ability
-                .effects
-                .iter()
-                .filter_map(|e| e.as_object()?.get("quantity"))
-                .filter(|q| amount_binding_id(q).ok().flatten() == Some(binding))
-                .count();
-            if count_same != 1 {
-                return Err(err("token quantity binding is not unique within ability"));
-            }
-        }
+        let amount = lower_batch_amount(ctx, quantity_val, "quantity")?;
         normalized.insert("quantity".to_owned(), Value::from(1));
         let token_def = lower_fixed_token(ctx, &Value::Object(normalized))?;
         let token = register_token(derivatives, token_def);
@@ -1560,10 +1648,14 @@ fn lower_create_token(
             token,
             amount,
             recipient,
+            tapped,
+            attacking,
+            cleanup,
         });
     }
 
-    // Fixed creature or predefined artifact token (Treasure, Gold, Food, Clue, Map).
+    // Fixed creature, artifact creature (Germ), or predefined ability token
+    // (Treasure, Gold, Food, Clue, Map, Shard).
     let count = quantity_val
         .as_u64()
         .and_then(|v| if v > 0 { u32::try_from(v).ok() } else { None })
@@ -1574,6 +1666,9 @@ fn lower_create_token(
         token,
         count,
         recipient,
+        tapped,
+        attacking,
+        cleanup,
     })
 }
 
@@ -1587,12 +1682,17 @@ fn lower_living_weapon(
         || !targets.is_empty()
         || !is_event_zone(ctx, "permanent.enter.self", "battlefield")
     {
-        return Err(err("Living Weapon requires V6 untargeted self-entry trigger"));
+        return Err(err(
+            "create_token_then_attach_source requires V6 untargeted self-entry trigger",
+        ));
     }
     require_exact_keys(
         map,
         &["op", "schema_version", "source", "controller", "token", "token_mechanics"],
     )?;
+    let has_attach_keyword = ATTACH_TOKEN_CAPABILITIES
+        .iter()
+        .any(|cap| ctx.has_capability(cap));
     if as_u16(&map["schema_version"]) != Some(1)
         || str_field(map, "source") != Some("$source.zone_object")
         || str_field(map, "controller") != Some("$controller")
@@ -1601,11 +1701,13 @@ fn lower_living_weapon(
             &[
                 "attachment.action.fixed_source",
                 "token.creation.fixed_definition",
-                "trigger.keyword.living_weapon",
             ],
         )
+        || !has_attach_keyword
     {
-        return Err(err("Living Weapon lacks its exact source or capabilities"));
+        return Err(err(
+            "Living Weapon / For Mirrodin! / Job Select lacks its exact source or capabilities",
+        ));
     }
     let token_obj = map["token"]
         .as_object()
@@ -1753,6 +1855,18 @@ fn lower_target_or_source_modifier(
     })
 }
 
+fn optional_modifier_keywords(
+    map: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<Vec<Keyword>> {
+    match map.get("keywords") {
+        Some(Value::Null) if schema_version >= 6 => Ok(Vec::new()),
+        Some(value) => lower_modifier_keywords(value, schema_version),
+        None if schema_version >= 6 => Ok(Vec::new()),
+        None => Err(err("modifier requires `keywords` field prior to schema version 6")),
+    }
+}
+
 fn lower_source_modifier(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1766,9 +1880,12 @@ fn lower_source_modifier(
     if ab.active_zone != "battlefield" || ab.event == "resolve" {
         return Err(err("source characteristics modifier requires a battlefield non-resolve ability"));
     }
-    if str_field(map, "card") != Some("$source.zone_object") {
+    let card_ok = str_field(map, "card") == Some("$source.zone_object")
+        || (ctx.schema_version >= 6 && str_field(map, "card") == Some("$source"));
+    if !card_ok {
         return Err(err("source modifier requires `$source.zone_object`"));
     }
+    const REQUIRED_BASE: &[&str] = &["op", "card", "power", "toughness"];
     const UNSET: &[&str] = &[
         "base_power",
         "base_toughness",
@@ -1776,17 +1893,73 @@ fn lower_source_modifier(
         "set_subtypes",
         "set_colors",
     ];
+    if ctx.schema_version < 6 {
+        for key in REQUIRED_BASE {
+            if !map.contains_key(*key) {
+                return Err(err(format!("source modifier missing required field `{key}`")));
+            }
+        }
+    } else if !map.contains_key("op") || !map.contains_key("card") {
+        return Err(err("source modifier missing required `op` or `card` field"));
+    }
+    for key in map.keys() {
+        if !REQUIRED_BASE.contains(&key.as_str())
+            && key != "keywords"
+            && !(ctx.schema_version >= 6 && key == "duration")
+            && !UNSET.contains(&key.as_str())
+        {
+            return Err(err(format!("source modifier has unexpected field `{key}`")));
+        }
+    }
+    if ctx.schema_version >= 6 {
+        if let Some(dur) = map.get("duration") {
+            if !matches!(dur.as_str(), Some("end_of_turn" | "until_end_of_turn")) {
+                return Err(err("source modifier `duration` must be `end_of_turn` or `until_end_of_turn`"));
+            }
+        }
+    }
+    if ctx.schema_version < 6 {
+        if !map.contains_key("keywords") || UNSET.iter().any(|k| !map.contains_key(*k)) {
+            return Err(err("pre-V6 source modifier requires keywords and explicit null overrides"));
+        }
+    }
+    let cap_ok = if ctx.schema_version >= 6 {
+        ctx.has_capability("continuous.resolution.fixed_source_characteristics_until_end_of_turn")
+            || ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+    } else {
+        has_all_caps(
+            ctx,
+            &[
+                "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            ],
+        )
+    };
+    if !cap_ok {
+        return Err(err("source modifier lacks its fixed characteristics capability"));
+    }
     for key in UNSET {
         if map.get(*key).is_some_and(|v| !v.is_null()) {
-            return Err(err(format!("source modifier cannot set `{key}`")));
+            return Err(err(format!(
+                "source modifier field `{key}` requires an extended Modifier override primitive"
+            )));
         }
     }
     if !targets.is_empty() && !source_modifier_follows_human_return(ctx, map) {
         return Err(err("source modifier cannot carry unsupported targets"));
     }
-    let power = req_i32(map, "power")?;
-    let toughness = req_i32(map, "toughness")?;
-    let keywords = lower_modifier_keywords(req_field(map, "keywords")?, ctx.schema_version)?;
+    let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
+    let allow_omitted_stats = ctx.schema_version >= 6 && !keywords.is_empty();
+    let power = match map.get("power") {
+        None | Some(Value::Null) if allow_omitted_stats => 0,
+        Some(v) => as_i32(v).ok_or_else(|| err("field `power` must be an i32 integer"))?,
+        None => return Err(err("missing required field `power`")),
+    };
+    let toughness = match map.get("toughness") {
+        None | Some(Value::Null) if allow_omitted_stats => 0,
+        Some(v) => as_i32(v).ok_or_else(|| err("field `toughness` must be an i32 integer"))?,
+        None => return Err(err("missing required field `toughness`")),
+    };
     Ok(Operation::ModifySource {
         modifier: build_modifier(power, toughness, keywords)?,
     })
@@ -1831,34 +2004,70 @@ fn lower_selection_modifier(
     if !targets.is_empty() {
         return Err(err("selection modifier does not accept targets"));
     }
-    require_exact_keys(map, &["op", "predicate", "power", "toughness", "keywords"])?;
+    let has_keywords = map.contains_key("keywords");
+    if has_keywords || ctx.schema_version < 6 {
+        require_exact_keys(map, &["op", "predicate", "power", "toughness", "keywords"])?;
+    } else {
+        require_exact_keys(map, &["op", "predicate", "power", "toughness"])?;
+    }
 
-    // Dynamic paired +X/+X selection modifier (e.g. Overwhelming Stampede).
+    let allow_v6_pred = ctx.schema_version >= 6;
+
+    // Dynamic paired +X/+X selection modifier (e.g. Overwhelming Stampede, public query, or X).
     if map["power"].is_object() || map["toughness"].is_object() {
-        if ctx.schema_version < 6
-            || !is_spell_source(ctx)
-            || !has_all_caps(
+        let dynamic_source_ok = is_spell_source(ctx)
+            || is_event_zone(ctx, "permanent.enter.self", "battlefield")
+            || is_event_zone(ctx, "creature.attacks", "battlefield")
+            || is_event_zone(ctx, "activate", "battlefield");
+        if ctx.schema_version < 6 || !dynamic_source_ok {
+            return Err(err("dynamic selection modifier requires a V6 resolving spell or admitted battlefield ability"));
+        }
+        let amount = if map["power"]
+            .as_object()
+            .and_then(|o| str_field(o, "origin"))
+            == Some("public_characteristic_aggregate")
+        {
+            if !has_all_caps(
                 ctx,
                 &[
                     "continuous.resolution.fixed_characteristics_until_end_of_turn",
                     "quantity_expression.public_characteristic_aggregate",
                     "quantity_expression.scalar_effect_amount",
                 ],
-            )
-        {
-            return Err(err("dynamic selection modifier lacks resolving spell scope or capabilities"));
-        }
-        let amount = lower_paired_stat_aggregate(&map["power"], &map["toughness"], ctx.schema_version)?;
-        let keywords = lower_modifier_keywords(&map["keywords"], ctx.schema_version)?;
+            ) {
+                return Err(err("dynamic selection modifier lacks aggregate capabilities"));
+            }
+            lower_paired_stat_aggregate(&map["power"], &map["toughness"], ctx.schema_version)?
+        } else if map["power"] == map["toughness"] {
+            if !ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn") {
+                return Err(err("dynamic selection modifier lacks continuous capability"));
+            }
+            let lowered = lower_amount_with_bindings(&map["power"], None, None, ctx.schema_version)?;
+            match &lowered {
+                AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx)?,
+                AmountExpr::SourceStat { .. } | AmountExpr::PublicQuery { .. } => {}
+                _ => {
+                    return Err(err(
+                        "dynamic selection modifier requires aggregate, public query, source stat, or announced X",
+                    ));
+                }
+            }
+            lowered
+        } else {
+            return Err(err(
+                "asymmetric dynamic selection modifier requires separate power/toughness AmountExpr on Operation::ModifySelectionDynamic",
+            ));
+        };
+        let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
         let predicate = lower_object_predicate_ext(
             &map["predicate"],
             Some(&[Zone::Battlefield]),
             None,
             None,
             ctx.schema_version,
-            false,
-            false,
-            false,
+            allow_v6_pred,
+            allow_v6_pred,
+            allow_v6_pred,
         )?;
         return Ok(Operation::ModifySelectionDynamic {
             predicate,
@@ -1869,16 +2078,16 @@ fn lower_selection_modifier(
 
     let power = req_i32(map, "power")?;
     let toughness = req_i32(map, "toughness")?;
-    let keywords = lower_modifier_keywords(&map["keywords"], ctx.schema_version)?;
+    let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
     let predicate = lower_object_predicate_ext(
         &map["predicate"],
         None,
         None,
         None,
         ctx.schema_version,
-        false,
-        false,
-        false,
+        allow_v6_pred,
+        allow_v6_pred,
+        allow_v6_pred,
     )?;
     Ok(Operation::ModifySelection {
         predicate,
@@ -2196,30 +2405,76 @@ fn lower_search(
         });
     }
 
-    // Single Forest or Plains -> battlefield untapped (V5+).
+    // Single subtyped or any land search (V5: Forest/Plains -> battlefield;
+    // V6: Forest/Plains/Island/Swamp/Mountain/AnyLand -> battlefield, tapped, or hand revealed).
     if ctx.schema_version >= 5
         && min == 1
         && max == 1
-        && dest == "battlefield"
-        && exact_keys(map, &["op", "zone", "count", "selector", "destination", "shuffle_after"])
-        && exact_keys(selector, &["types", "subtypes_any"])
-        && is_single_str_array(&selector["types"], "land")
+        && is_single_str_array(selector.get("types").unwrap_or(&Value::Null), "land")
     {
-        let land_selector = match single_str_array(&selector["subtypes_any"]) {
-            Some("forest") => LandSelector::Forest,
-            Some("plains") => LandSelector::Plains,
-            _ => return Err(err("land search subtype selector is outside Forest/Plains")),
+        let land_selector = if exact_keys(selector, &["types", "subtypes_any"]) {
+            match single_str_array(&selector["subtypes_any"]) {
+                Some("forest") => LandSelector::Forest,
+                Some("plains") => LandSelector::Plains,
+                Some("island") if ctx.schema_version >= 6 => LandSelector::Island,
+                Some("swamp") if ctx.schema_version >= 6 => LandSelector::Swamp,
+                Some("mountain") if ctx.schema_version >= 6 => LandSelector::Mountain,
+                _ => return Err(err("land search subtype selector is outside admitted land types")),
+            }
+        } else if ctx.schema_version >= 6 && exact_keys(selector, &["types"]) {
+            LandSelector::AnyLand
+        } else {
+            return Err(err("land search selector is unsupported"));
         };
-        return Ok(Operation::Library {
-            instruction: LibraryInstruction::Selection {
-                selection: LibrarySelection::SearchLand {
-                    search: LandSearch {
-                        selector: land_selector,
-                        placement: LandPlacement::Battlefield,
+
+        let placement = if dest == "battlefield"
+            && exact_keys(map, &["op", "zone", "count", "selector", "destination", "shuffle_after"])
+            && (ctx.schema_version >= 6
+                || matches!(land_selector, LandSelector::Forest | LandSelector::Plains))
+        {
+            Some(LandPlacement::Battlefield)
+        } else if ctx.schema_version >= 6
+            && dest == "battlefield"
+            && exact_keys(
+                map,
+                &[
+                    "op",
+                    "zone",
+                    "count",
+                    "selector",
+                    "destination",
+                    "enters_tapped_override",
+                    "shuffle_after",
+                ],
+            )
+            && map["enters_tapped_override"].as_bool() == Some(true)
+        {
+            Some(LandPlacement::BattlefieldTapped)
+        } else if ctx.schema_version >= 6
+            && dest == "hand"
+            && exact_keys(
+                map,
+                &["op", "zone", "count", "selector", "destination", "reveal", "shuffle_after"],
+            )
+            && map["reveal"].as_bool() == Some(true)
+        {
+            Some(LandPlacement::HandRevealed)
+        } else {
+            None
+        };
+
+        if let Some(placement) = placement {
+            return Ok(Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLand {
+                        search: LandSearch {
+                            selector: land_selector,
+                            placement,
+                        },
                     },
                 },
-            },
-        });
+            });
+        }
     }
 
     // 0..=2 basic lands: first tapped to battlefield, second to hand (V5+).
@@ -2306,30 +2561,44 @@ fn lower_fixed_library_selection(
             "selected_reveal",
         ],
     )?;
-    let look = as_u16(&map["look_count"])
-        .ok_or_else(|| err("fixed_library_selection look_count must be u16"))?;
-    let look_ok = if ctx.schema_version >= 6 {
-        matches!(look, 2 | 3)
-    } else {
-        look == 2
+    let look = as_positive_u16(&map["look_count"])
+        .ok_or_else(|| err("fixed_library_selection look_count must be positive u16"))?;
+    let min = as_positive_u16(&map["minimum"])
+        .ok_or_else(|| err("fixed_library_selection minimum must be positive u16"))?;
+    let max = as_positive_u16(&map["maximum"])
+        .ok_or_else(|| err("fixed_library_selection maximum must be positive u16"))?;
+    let rest = match str_field(map, "remainder_destination") {
+        Some("library_bottom") => LibraryRestDestination::Bottom,
+        Some("graveyard") if ctx.schema_version >= 6 => LibraryRestDestination::Graveyard,
+        _ => return Err(err("fixed_library_selection has unsupported remainder_destination")),
     };
-    if !look_ok
-        || str_field(map, "player") != Some("$controller")
-        || as_u16(&map["minimum"]) != Some(1)
-        || as_u16(&map["maximum"]) != Some(1)
+    if str_field(map, "player") != Some("$controller")
+        || min != max
+        || min > look
         || map["predicate_groups"].as_array().map(Vec::len) != Some(0)
         || str_field(map, "selection_policy") != Some("fixed_any")
-        || str_field(map, "remainder_destination") != Some("library_bottom")
         || str_field(map, "remainder_order") != Some("chosen")
         || map["public_reveal"].as_bool() != Some(false)
         || map["selected_reveal"].as_bool() != Some(false)
     {
         return Err(err("fixed_library_selection lacks exact private top-to-hand policy"));
     }
+    let selection = if rest == LibraryRestDestination::Bottom
+        && min == 1
+        && ((ctx.schema_version >= 6 && matches!(look, 2 | 3)) || look == 2)
+    {
+        LibrarySelection::TopToHand { look }
+    } else if ctx.schema_version >= 6 {
+        LibrarySelection::TopToHandAndRest {
+            look,
+            take: min,
+            rest,
+        }
+    } else {
+        return Err(err("fixed_library_selection TopToHandAndRest requires schema version 6+"));
+    };
     Ok(Operation::Library {
-        instruction: LibraryInstruction::Selection {
-            selection: LibrarySelection::TopToHand { look },
-        },
+        instruction: LibraryInstruction::Selection { selection },
     })
 }
 
@@ -2372,6 +2641,7 @@ fn lower_fixed_impulse_access(
             instruction: LibraryInstruction::ExileTopAndPermit {
                 count: 2,
                 graveyard_free: false,
+                duration: ImpulseDuration::UntilEndOfNextTurn,
             },
         });
     }
@@ -2384,6 +2654,7 @@ fn lower_fixed_impulse_access(
             instruction: LibraryInstruction::ExileTopAndPermit {
                 count: 3,
                 graveyard_free: true,
+                duration: ImpulseDuration::UntilEndOfNextTurn,
             },
         });
     }
@@ -2429,43 +2700,214 @@ fn lower_choose_cards_apnap(
     if map.contains_key("created_token_fights") {
         return lower_created_token_fights(ctx, map, targets, derivatives);
     }
-    if ctx.schema_version < 5 || !targets.is_empty() {
-        return Err(err("choose_cards_apnap discard requires V5+ and no targets"));
+    if ctx.schema_version < 5 {
+        return Err(err("choose_cards_apnap requires schema version 5+"));
     }
-    require_exact_keys(
-        map,
-        &["actor", "count", "hidden", "op", "players", "predicate", "prompt", "then", "zone"],
-    )?;
-    let players = req_array(map, "players")?;
-    let count = as_u16(&map["count"]).ok_or_else(|| err("discard count must be u16"))?;
+
+    // Still-unsupported sub-shapes fail closed with exact missing variant names.
+    match (str_field(map, "zone"), str_field(map, "then")) {
+        (Some("library"), Some("hand" | "battlefield" | "top" | "tutor")) => {
+            return fail_missing_variant(
+                "choose_cards_apnap tutor",
+                "LibrarySelection::TutorPredicate",
+            );
+        }
+        (Some("hand"), Some("reveal" | "inspect" | "view")) => {
+            return fail_missing_variant(
+                "choose_cards_apnap hand inspection",
+                "Operation::InspectHand",
+            );
+        }
+        _ => {}
+    }
+
+    // V6 discard-all shorthand for controller's hand.
+    if ctx.schema_version >= 6
+        && str_field(map, "zone") == Some("hand")
+        && str_field(map, "then") == Some("discard_all")
+    {
+        if !targets.is_empty() {
+            return Err(err("choose_cards_apnap discard_all requires no targets"));
+        }
+        let is_controller = match map.get("players") {
+            Some(Value::String(s)) => s == "$controller",
+            Some(Value::Array(arr)) => arr.len() == 1 && arr[0].as_str() == Some("$controller"),
+            _ => false,
+        };
+        if !is_controller {
+            return Err(err("choose_cards_apnap discard_all requires `$controller`"));
+        }
+        return Ok(Operation::SelectFromHand {
+            instruction: HandSelection::DiscardAll,
+        });
+    }
+
+    // Preserve the V5 closed private one-player controller hand discard fast path.
+    if targets.is_empty()
+        && exact_keys(
+            map,
+            &["actor", "count", "hidden", "op", "players", "predicate", "prompt", "then", "zone"],
+        )
+        && str_field(map, "actor") == Some("$controller")
+        && str_field(map, "zone") == Some("hand")
+        && map["hidden"].as_bool() == Some(true)
+        && str_field(map, "then") == Some("discard")
+        && map["prompt"].is_string()
+        && map["players"]
+            .as_array()
+            .is_some_and(|p| p.len() == 1 && p[0].as_str() == Some("$controller"))
+    {
+        let count = as_u16(&map["count"]).ok_or_else(|| err("discard count must be u16"))?;
+        let predicate = lower_object_predicate_ext(
+            &map["predicate"],
+            None,
+            None,
+            None,
+            ctx.schema_version,
+            false,
+            false,
+            false,
+        )?;
+        let hand_only = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            ..ObjectPredicate::default()
+        };
+        if predicate == hand_only && matches!(count, 1 | 2) {
+            return Ok(Operation::SelectFromHand {
+                instruction: HandSelection::Discard { count },
+            });
+        }
+    }
+
+    // General V6 lowering to Operation::ChooseCardsApnap.
+    if ctx.schema_version < 6 {
+        return Err(err("general choose_cards_apnap requires schema version 6+"));
+    }
+    const ALLOWED_KEYS: &[&str] = &[
+        "op",
+        "actor",
+        "players",
+        "zone",
+        "predicate",
+        "count",
+        "then",
+        "hidden",
+        "prompt",
+        "target",
+    ];
+    for key in map.keys() {
+        if !ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "choose_cards_apnap has unsupported field `{key}`"
+            )));
+        }
+    }
+    if let Some(actor) = map.get("actor") {
+        if actor.as_str() != Some("$controller") {
+            return Err(err("choose_cards_apnap requires `$controller` actor"));
+        }
+    }
+    if let Some(prompt) = map.get("prompt") {
+        if prompt.as_str().is_none_or(|s| s.trim().is_empty()) {
+            return Err(err("choose_cards_apnap `prompt` must be a non-empty string"));
+        }
+    }
+    let zone = match str_field(map, "zone") {
+        Some("hand") => ApnapZone::Hand,
+        Some("battlefield") => ApnapZone::Battlefield,
+        Some("graveyard") => ApnapZone::Graveyard,
+        Some("exile") => ApnapZone::Exile,
+        other => {
+            return Err(err(format!(
+                "choose_cards_apnap has unsupported zone {other:?}"
+            )));
+        }
+    };
+    let action = match str_field(map, "then") {
+        Some("discard") => ApnapAction::Discard,
+        Some("sacrifice") => ApnapAction::Sacrifice,
+        Some("exile") => ApnapAction::Exile,
+        Some("return_to_hand" | "return_owner_hand") => ApnapAction::ReturnToHand,
+        other => {
+            return Err(err(format!(
+                "choose_cards_apnap has unsupported action {other:?}"
+            )));
+        }
+    };
+    let players = match req_field(map, "players")? {
+        Value::String(s) if s == "all" => RecipientRef::AllPlayers,
+        Value::String(s) if s == "opponents" => RecipientRef::Opponents,
+        Value::String(s) if s == "$controller" => RecipientRef::Controller,
+        Value::Array(arr) if arr.len() == 1 => match arr[0].as_str() {
+            Some("all") => RecipientRef::AllPlayers,
+            Some("opponents") => RecipientRef::Opponents,
+            Some("$controller") => RecipientRef::Controller,
+            Some("$target.0") => {
+                if targets.len() != 1 {
+                    return Err(err("targeted choose_cards_apnap requires exactly one target"));
+                }
+                if let Some(t) = map.get("target") {
+                    if t.as_str() != Some("$target.0") {
+                        return Err(err("choose_cards_apnap `target` must match `$target.0`"));
+                    }
+                }
+                RecipientRef::AnnouncedTarget { slot: 0 }
+            }
+            _ => return Err(err("choose_cards_apnap has unsupported player entry")),
+        },
+        _ => return Err(err("choose_cards_apnap has unsupported `players` selector")),
+    };
+    if players != (RecipientRef::AnnouncedTarget { slot: 0 }) && !targets.is_empty() {
+        return Err(err("untargeted choose_cards_apnap does not accept targets"));
+    }
+    let count = as_positive_u16(req_field(map, "count")?)
+        .ok_or_else(|| err("choose_cards_apnap `count` must be a positive u16"))?;
+    let hidden = match map.get("hidden") {
+        None => false,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| err("choose_cards_apnap `hidden` must be a boolean"))?,
+    };
     let predicate = lower_object_predicate_ext(
-        &map["predicate"],
-        None,
+        req_field(map, "predicate")?,
+        Some(&[zone.as_zone()]),
         None,
         None,
         ctx.schema_version,
-        false,
-        false,
-        false,
+        true,
+        true,
+        true,
     )?;
-    let hand_only = ObjectPredicate {
-        zones: vec![Zone::Hand],
-        ..ObjectPredicate::default()
+    let selection = ApnapSelection {
+        players,
+        zone,
+        predicate,
+        count,
+        hidden,
+        action,
     };
-    if str_field(map, "actor") != Some("$controller")
-        || players.len() != 1
-        || players[0].as_str() != Some("$controller")
-        || str_field(map, "zone") != Some("hand")
-        || map["hidden"].as_bool() != Some(true)
-        || str_field(map, "then") != Some("discard")
-        || !map["prompt"].is_string()
-        || !matches!(count, 1 | 2)
-        || predicate != hand_only
-    {
-        return Err(err("discard needs exact private one-player hand selection (count 1 or 2)"));
+    selection
+        .validate()
+        .map_err(|_| err("choose_cards_apnap failed ApnapSelection::validate"))?;
+    Ok(Operation::ChooseCardsApnap { selection })
+}
+
+fn lower_discard_all(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || !targets.is_empty() {
+        return Err(err("discard_all requires V6 and no targets"));
+    }
+    require_event_zone_in(ctx, LIBRARY_SPLIT_EVENTS)?;
+    require_exact_keys(map, &["op", "player"])?;
+    if str_field(map, "player") != Some("$controller") {
+        return Err(err("discard_all requires `$controller`"));
     }
     Ok(Operation::SelectFromHand {
-        instruction: HandSelection::Discard { count },
+        instruction: HandSelection::DiscardAll,
     })
 }
 
@@ -2488,6 +2930,17 @@ fn lower_put_card_from_hand(
         &[("resolve", "stack")][..]
     };
     require_event_zone_in(ctx, allowed)?;
+    if ctx.schema_version >= 6 && str_field(map, "destination") == Some("library_top") {
+        require_exact_keys(map, &["op", "player", "destination", "count"])?;
+        if str_field(map, "player") != Some("$controller") {
+            return Err(err("put_card_from_hand library_top requires `$controller`"));
+        }
+        let count = as_positive_u16(&map["count"])
+            .ok_or_else(|| err("put_card_from_hand library_top count must be positive u16"))?;
+        return Ok(Operation::SelectFromHand {
+            instruction: HandSelection::PutCardToLibraryTop { count },
+        });
+    }
     require_exact_keys(map, &["op", "player", "query", "tapped"])?;
     let tapped = req_bool(map, "tapped")?;
     if tapped && ctx.schema_version < 6 {
@@ -2638,6 +3091,15 @@ fn lower_offer_optional_effect(
         {
             return Err(err("target-controller optional effect lacks exact departed controller"));
         }
+        let ability = require_ability(ctx)?;
+        let idx = ctx
+            .current_instruction_index
+            .ok_or_else(|| err("target-controller optional search requires instruction index"))?;
+        if idx == 0 || !is_exile_permanent_target0(&ability.effects[idx - 1]) {
+            return Err(err(
+                "target-controller optional search requires preceding exile_permanent on `$target.0`",
+            ));
+        }
         let search = children[0]
             .as_object()
             .ok_or_else(|| err("affected search child must be an object"))?;
@@ -2645,9 +3107,19 @@ fn lower_offer_optional_effect(
             .get("searching_player")
             .and_then(Value::as_object)
             .ok_or_else(|| err("affected search requires searching_player"))?;
+        let count_ok = search
+            .get("count")
+            .and_then(Value::as_object)
+            .is_some_and(|c| as_u16(&c["minimum"]) == Some(1) && as_u16(&c["maximum"]) == Some(1));
+        let selector_ok = search
+            .get("selector")
+            .and_then(Value::as_object)
+            .is_some_and(is_basic_land_selector);
         if str_field(search, "op") != Some("search")
             || !is_target_info_ref(sp, "target_controller_information")
             || str_field(search, "zone") != Some("library")
+            || !count_ok
+            || !selector_ok
             || search.get("shuffle_after").and_then(Value::as_bool) != Some(true)
             || str_field(search, "destination") != Some("battlefield")
             || search.get("enters_tapped_override").and_then(Value::as_bool) != Some(true)
@@ -2667,10 +3139,7 @@ fn lower_offer_optional_effect(
     if str_field(map, "player") != Some("$controller") {
         return Err(err("optional instruction requires `$controller` actor"));
     }
-    let mut body = Vec::with_capacity(children.len());
-    for child in children {
-        body.push(lower_instruction_with_derivatives(ctx, child, targets, derivatives)?);
-    }
+    let body = lower_child_ops(ctx, children, targets, derivatives, 1)?;
     Ok(Operation::OptionalControlled {
         optional: OptionalControlled {
             actor: RecipientRef::Controller,
@@ -2707,11 +3176,45 @@ fn lower_offer_draw(
     })
 }
 
-fn lower_sequence(
+fn lower_child_ops(
+    ctx: &LoweringContext<'_>,
+    items: &[Value],
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+    depth: usize,
+) -> LoweringResult<Vec<Operation>> {
+    if depth > MAX_CHILD_DEPTH {
+        return Err(err(format!(
+            "nested instruction body exceeds MAX_CHILD_DEPTH ({MAX_CHILD_DEPTH})"
+        )));
+    }
+    if items.is_empty() {
+        return Err(err("nested instruction body must contain at least one instruction"));
+    }
+    let mut body = Vec::with_capacity(items.len());
+    for item in items {
+        let map = item
+            .as_object()
+            .ok_or_else(|| err("effect instruction must be a JSON object"))?;
+        let op = map
+            .get("op")
+            .and_then(Value::as_str)
+            .ok_or_else(|| err("effect instruction lacks a string `op` field"))?;
+        let lowered = match op {
+            "sequence" => lower_sequence_with_depth(ctx, map, targets, derivatives, depth + 1)?,
+            _ => lower_instruction_with_derivatives(ctx, item, targets, derivatives)?,
+        };
+        body.push(lowered);
+    }
+    Ok(body)
+}
+
+fn lower_sequence_with_depth(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
+    depth: usize,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 4 {
         return Err(err("sequence requires schema version 4+"));
@@ -2727,14 +3230,17 @@ fn lower_sequence(
     } else {
         return Err(err("sequence requires `body` or `effects` array"));
     };
-    if items.is_empty() {
-        return Err(err("sequence must contain at least one instruction"));
-    }
-    let mut body = Vec::with_capacity(items.len());
-    for item in items {
-        body.push(lower_instruction_with_derivatives(ctx, item, targets, derivatives)?);
-    }
+    let body = lower_child_ops(ctx, items, targets, derivatives, depth)?;
     Ok(Operation::Sequence { body })
+}
+
+fn lower_sequence(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    lower_sequence_with_depth(ctx, map, targets, derivatives, 1)
 }
 
 fn lower_conditional(
@@ -2743,8 +3249,23 @@ fn lower_conditional(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if ctx.schema_version < 4 || !is_spell_source(ctx) || targets.len() != 1 {
-        return Err(err("conditional branch requires a V4+ targeted resolving spell"));
+    if ctx.schema_version < 4 || !is_spell_source(ctx) {
+        return Err(err("conditional branch requires a V4+ resolving spell"));
+    }
+    if let Some(kind) = map
+        .get("condition")
+        .and_then(Value::as_object)
+        .and_then(|c| str_field(c, "kind"))
+    {
+        if kind != "kicked_cast" {
+            return fail_missing_variant(
+                format!("apply_if_public_condition ({kind})"),
+                "EffectCondition variant beyond PaidKicker / PriorZoneCardType",
+            );
+        }
+    }
+    if targets.len() != 1 {
+        return Err(err("kicked conditional branch requires one spell target"));
     }
     require_exact_keys(
         map,
@@ -2775,6 +3296,11 @@ fn lower_conditional(
         .current_instruction_index
         .ok_or_else(|| err("conditional branch requires an instruction index"))?;
     let ability = require_ability(ctx)?;
+    let has_kicker = super::costs::lower_spell_cost(ctx, ability)?
+        .is_some_and(|cost| cost.kicker.is_some());
+    if !has_kicker {
+        return Err(err("conditional branch references an undeclared kicker payment"));
+    }
     if idx == 0 || idx >= ability.effects.len() {
         return Err(err("kicked branch requires a preceding return-to-hand instruction"));
     }
@@ -2884,6 +3410,26 @@ fn lower_attach_source(
         return Err(err("attach requires fixed `$source.zone_object` equipment and `$target.0`"));
     }
     Ok(Operation::AttachSource { target: 0 })
+}
+
+fn lower_unattach(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || !targets.is_empty() {
+        return Err(err("unattach requires V6 and no targets"));
+    }
+    let ab = require_ability(ctx)?;
+    if ab.active_zone != "battlefield" || ab.event == "resolve" {
+        return Err(err("unattach requires a battlefield non-resolve ability"));
+    }
+    require_exact_keys(map, &["op", "source"])?;
+    if str_field(map, "source") != Some("$source.zone_object") {
+        return Err(err("unattach requires `$source.zone_object`"));
+    }
+    Ok(Operation::UnattachSource)
 }
 
 fn lower_counter_stack_target(
@@ -3050,55 +3596,383 @@ fn lower_add_one_mana(
 }
 
 // ============================================================================
-// Explicitly fail-closed handlers (no silent drop)
+// Explicitly fail-closed handlers (validated envelope + exact missing variant)
 // ============================================================================
 
-fn fail_reanimate_targets(
-    _ctx: &LoweringContext<'_>,
-    _map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
-) -> LoweringResult<Operation> {
-    Err(err("reanimate_targets requires a dedicated multi-target Operation variant"))
-}
-
-fn fail_linked_exile_return(
-    _ctx: &LoweringContext<'_>,
-    map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
-) -> LoweringResult<Operation> {
+fn fail_missing_variant(opcode: impl std::fmt::Display, variant: &str) -> LoweringResult<Operation> {
     Err(err(format!(
-        "`{}` requires native linked-exile-return execution in rules-runtime",
-        map.get("op").and_then(Value::as_str).unwrap_or("linked_exile_return")
+        "`{opcode}` requires missing native artifact variant `{variant}`"
     )))
 }
 
-fn fail_transform(
-    _ctx: &LoweringContext<'_>,
-    _map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+fn lower_reanimate_targets(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    Err(err("transform requires native double-faced transform execution in rules-runtime"))
+    if ctx.schema_version < 6 || !is_spell_source(ctx) {
+        return Err(err("reanimate_targets requires a V6 resolving spell"));
+    }
+    if map.contains_key("entry_counter") {
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "cards",
+                "maximum_targets",
+                "schema_version",
+                "battlefield_controller",
+                "battlefield_tapped",
+                "entry_counter",
+            ],
+        )?;
+    } else {
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "cards",
+                "maximum_targets",
+                "schema_version",
+                "battlefield_controller",
+                "battlefield_tapped",
+            ],
+        )?;
+    }
+    let max_targets = as_u16(&map["maximum_targets"])
+        .ok_or_else(|| err("reanimate_targets maximum_targets must be u16"))?;
+    let tapped = req_bool(map, "battlefield_tapped")?;
+    if str_field(map, "cards") != Some("$targets")
+        || as_u16(&map["schema_version"]) != Some(1)
+        || !(2..=6).contains(&max_targets)
+        || !ctx.has_capability("zone.reanimate.fixed_target_set")
+        || targets.is_empty()
+        || targets.len() > usize::from(max_targets)
+    {
+        return Err(err(
+            "reanimate_targets lacks its exact resolving spell, targets, or capability",
+        ));
+    }
+    match str_field(map, "battlefield_controller") {
+        Some("actor") => {}
+        Some("owner") => {
+            return Err(err(
+                "reanimate_targets with `battlefield_controller: owner` requires a controller field on Operation::ReanimateTargets",
+            ));
+        }
+        _ => {
+            return Err(err("reanimate_targets has invalid `battlefield_controller`"));
+        }
+    }
+    let entry_counter = match map.get("entry_counter") {
+        None => None,
+        Some(raw) => {
+            let ec = raw
+                .as_object()
+                .ok_or_else(|| err("entry_counter must be an object"))?;
+            require_exact_keys(ec, &["amount", "counter_name", "required_entry_type"])?;
+            let kind = lower_counter_kind(req_str(ec, "counter_name")?, ctx.schema_version)?;
+            let count = req_positive_u32(ec, "amount")?;
+            let required_type = parse_card_type(req_str(ec, "required_entry_type")?)?;
+            Some(EntryCounterOperand {
+                kind,
+                count,
+                required_type,
+            })
+        }
+    };
+    let target_slots = (0..targets.len() as u8).collect();
+    Ok(Operation::ReanimateTargets {
+        targets: target_slots,
+        tapped,
+        entry_counter,
+    })
 }
 
-fn fail_madness_cast_choice(
-    _ctx: &LoweringContext<'_>,
-    _map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+fn lower_linked_exile_return(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    Err(err("madness_cast_choice requires native madness exile-cast execution in rules-runtime"))
+    let op = map
+        .get("op")
+        .and_then(Value::as_str)
+        .unwrap_or("linked_exile_return");
+    if ctx.schema_version < 6 {
+        return Err(err(format!("{op} requires schema version 6+")));
+    }
+    let _ = require_ability(ctx)?;
+    let has_binding = map
+        .get("binding_id")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    let spec = map
+        .get("spec")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err(format!("{op} requires non-empty binding_id and spec object")))?;
+    if !has_binding {
+        return Err(err(format!("{op} requires non-empty binding_id and spec object")));
+    }
+    if op == "linked_exile_return" {
+        match str_field(map, "phase") {
+            Some("return") => {}
+            Some("exile") => {
+                return fail_missing_variant(
+                    "linked_exile_return (phase: exile)",
+                    "Operation::LinkedExileSetup",
+                );
+            }
+            _ => {
+                return fail_missing_variant(
+                    "linked_exile_return",
+                    "Operation::LinkedExileReturn",
+                );
+            }
+        }
+    }
+    if !targets.is_empty() {
+        return Err(err(format!("{op} return does not accept targets")));
+    }
+    let lifetime = match str_field(spec, "timing") {
+        Some("source_departure") => ExileLinkLifetime::ReturnOnSourceDeparture,
+        Some(
+            "linked_ability" | "immediate" | "next_end_step" | "end_step" | "owner_next_end_step",
+        ) => ExileLinkLifetime::LinkedSourceEffect,
+        other => {
+            return Err(err(format!(
+                "{op} has unsupported spec.timing {other:?}"
+            )));
+        }
+    };
+    let tapped = match spec.get("tapped") {
+        None => false,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| err("linked exile return spec.tapped must be a boolean"))?,
+    };
+    let destination = match (str_field(spec, "destination"), str_field(spec, "controller")) {
+        (Some("hand"), _) => LinkedReturnDestination::Hand,
+        (None | Some("battlefield"), Some("actor" | "controller")) => {
+            LinkedReturnDestination::BattlefieldController
+        }
+        (None | Some("battlefield"), None | Some("owner")) => {
+            LinkedReturnDestination::BattlefieldOwner
+        }
+        (dest, ctrl) => {
+            return Err(err(format!(
+                "{op} has unsupported destination/controller ({dest:?}, {ctrl:?})"
+            )));
+        }
+    };
+    if tapped && destination == LinkedReturnDestination::Hand {
+        return Err(err("linked exile returned to hand cannot enter tapped"));
+    }
+    Ok(Operation::ReturnLinkedExiled {
+        lifetime,
+        destination,
+        tapped,
+    })
 }
 
-fn fail_optional_mana_payment(
-    _ctx: &LoweringContext<'_>,
-    _map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+fn lower_transform(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    Err(err("offer_optional_mana_payment requires native optional mana payment execution"))
+    if ctx.schema_version < 6 {
+        return Err(err("transform requires schema version 6+"));
+    }
+    const ALLOWED_KEYS: &[&str] = &["op", "card", "expected_transform_count"];
+    for key in map.keys() {
+        if !ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "transform has unsupported field `{key}`"
+            )));
+        }
+    }
+    match str_field(map, "card") {
+        None | Some("$source.zone_object" | "$source") => {
+            if !targets.is_empty() {
+                return Err(err("source transform does not accept targets"));
+            }
+            if let Some(expected) = map.get("expected_transform_count") {
+                if expected.as_str() != Some("$source.transform_count") {
+                    return Err(err(
+                        "transform `expected_transform_count` must be `$source.transform_count`",
+                    ));
+                }
+            }
+            Ok(Operation::Transform { target: None })
+        }
+        Some("$target.0") => {
+            if targets.len() != 1 {
+                return Err(err("target transform requires exactly one target"));
+            }
+            if map.contains_key("expected_transform_count") {
+                return Err(err(
+                    "target transform does not accept `expected_transform_count`",
+                ));
+            }
+            Ok(Operation::Transform { target: Some(0) })
+        }
+        Some(other) => Err(err(format!("transform has unsupported card binding `{other}`"))),
+    }
+}
+
+fn lower_madness_cast_choice(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || !targets.is_empty() {
+        return Err(err("madness_cast_choice requires V6 and no targets"));
+    }
+    const ALLOWED_KEYS: &[&str] = &["op", "cost", "mana", "player", "schema_version"];
+    for key in map.keys() {
+        if !ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "madness_cast_choice has unsupported field `{key}`"
+            )));
+        }
+    }
+    if let Some(player) = map.get("player") {
+        if player.as_str() != Some("$controller") {
+            return Err(err("madness_cast_choice requires `$controller` player"));
+        }
+    }
+    if let Some(ver) = map.get("schema_version") {
+        if as_u16(ver) != Some(1) {
+            return Err(err("madness_cast_choice requires schema_version 1"));
+        }
+    }
+    let cost_val = match (map.get("cost"), map.get("mana")) {
+        (Some(c), None) => c,
+        (None, Some(m)) => m,
+        _ => {
+            return Err(err(
+                "madness_cast_choice requires exactly one of `cost` or `mana`",
+            ));
+        }
+    };
+    let cost_map = cost_val
+        .as_object()
+        .ok_or_else(|| err("madness_cast_choice mana cost must be an object"))?;
+    let mana = parse_mana_cost_map(cost_map)?;
+    Ok(Operation::MadnessCastChoice { mana })
+}
+
+fn lower_optional_mana_payment(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("offer_optional_mana_payment requires schema version 6+"));
+    }
+    if map.contains_key("payment") {
+        return fail_missing_variant(
+            "offer_optional_mana_payment (non-mana payment)",
+            "Operation::OfferOptionalManaPayment (ManaCost only)",
+        );
+    }
+    const ALLOWED_KEYS: &[&str] = &[
+        "op",
+        "player",
+        "cost",
+        "effects",
+        "then_body",
+        "else_body",
+        "else_effects",
+        "schema_version",
+        "kind",
+        "reason",
+        "role",
+    ];
+    for key in map.keys() {
+        if !ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "offer_optional_mana_payment has unsupported field `{key}`"
+            )));
+        }
+    }
+    if let Some(ver) = map.get("schema_version") {
+        if !matches!(as_u16(ver), Some(1 | 2 | 4)) {
+            return Err(err(
+                "offer_optional_mana_payment has unsupported schema_version",
+            ));
+        }
+    }
+    let payer = match str_field(map, "player") {
+        Some("$controller") => RecipientRef::Controller,
+        Some("$target.current_controller.0") => {
+            if targets.len() != 1 {
+                return Err(err(
+                    "offer_optional_mana_payment target controller requires one target",
+                ));
+            }
+            RecipientRef::TargetController { slot: 0 }
+        }
+        Some("$target.0") => {
+            if targets.len() != 1 {
+                return Err(err(
+                    "offer_optional_mana_payment target payer requires one target",
+                ));
+            }
+            RecipientRef::AnnouncedTarget { slot: 0 }
+        }
+        other => {
+            return Err(err(format!(
+                "offer_optional_mana_payment has unsupported player {other:?}"
+            )));
+        }
+    };
+    let cost_map = req_field(map, "cost")?
+        .as_object()
+        .ok_or_else(|| err("offer_optional_mana_payment `cost` must be an object"))?;
+    let price = parse_mana_cost_map(cost_map)?;
+    if price.generic == 0 && price.colored == [0; 6] {
+        return Err(err("offer_optional_mana_payment cost must be non-zero"));
+    }
+    let then_items = match (map.get("effects"), map.get("then_body")) {
+        (Some(a), None) | (None, Some(a)) => a
+            .as_array()
+            .ok_or_else(|| err("offer_optional_mana_payment body must be an array"))?,
+        _ => {
+            return Err(err(
+                "offer_optional_mana_payment requires exactly one of `effects` or `then_body`",
+            ));
+        }
+    };
+    let then_body = lower_child_ops(ctx, then_items, targets, derivatives, 1)?;
+    let else_body = match (map.get("else_body"), map.get("else_effects")) {
+        (None, None) => Vec::new(),
+        (Some(a), None) | (None, Some(a)) => {
+            let items = a
+                .as_array()
+                .ok_or_else(|| err("offer_optional_mana_payment else body must be an array"))?;
+            if items.is_empty() {
+                Vec::new()
+            } else {
+                lower_child_ops(ctx, items, targets, derivatives, 1)?
+            }
+        }
+        _ => {
+            return Err(err(
+                "offer_optional_mana_payment cannot specify both `else_body` and `else_effects`",
+            ));
+        }
+    };
+    Ok(Operation::OfferOptionalManaPayment {
+        payer,
+        price,
+        then_body,
+        else_body,
+    })
 }
 
 // ============================================================================
@@ -3215,9 +4089,10 @@ fn resolve_addon_slot(ability: &AbilityIR, instance_id: &str) -> LoweringResult<
         let Some(obj) = handler.as_object() else {
             continue;
         };
-        if str_field(obj, "handler_id") == Some("cost.multikicker.fixed-mana.v1") {
+        if str_field(obj, "handler_id") == Some(super::costs::MULTIKICKER_COST_HANDLER) {
             let matches = obj
-                .get("cost")
+                .get("multikicker")
+                .or_else(|| obj.get("cost"))
                 .or_else(|| obj.get("addon"))
                 .and_then(Value::as_object)
                 .and_then(|c| str_field(c, "instance_id"))
@@ -3341,7 +4216,11 @@ fn lower_battlefield_group(
     Ok(RecipientRef::Battlefield { predicate })
 }
 
-fn lower_batch_amount(ctx: &LoweringContext<'_>, val: &Value) -> LoweringResult<AmountExpr> {
+fn lower_batch_amount(
+    ctx: &LoweringContext<'_>,
+    val: &Value,
+    field: &str,
+) -> LoweringResult<AmountExpr> {
     if !val.is_object() {
         let fixed = as_positive_i32_as_u32(val)
             .ok_or_else(|| err("scoped effect requires a positive fixed amount"))?;
@@ -3358,7 +4237,7 @@ fn lower_batch_amount(ctx: &LoweringContext<'_>, val: &Value) -> LoweringResult<
         let count_same = ability
             .effects
             .iter()
-            .filter_map(|e| e.as_object()?.get("amount"))
+            .filter_map(|e| e.as_object()?.get(field))
             .filter(|a| amount_binding_id(a).ok().flatten() == Some(binding))
             .count();
         if count_same != 1 {
@@ -3450,13 +4329,24 @@ fn require_resolving_source(
         "creature.dies.self",
         "land.enter",
     ];
+    const V6_OCCURRENCE_EVENTS: &[&str] = &[
+        "permanent.enter",
+        "artifact.enter",
+        "permanent.leave",
+        "permanent.leave.self",
+        "creature.attacks",
+        "step.begin",
+        "card.drawn",
+        "card.second_draw",
+    ];
     let ab = require_ability(ctx)?;
     if ab.event == "resolve" && ab.active_zone == "stack" {
         return Ok(());
     }
-    if ENTRY_OR_CAST.contains(&ab.event.as_str())
-        && ab.active_zone == "battlefield"
+    if ab.active_zone == "battlefield"
         && ab.has_coverage("current_ability_fragment_required")
+        && (ENTRY_OR_CAST.contains(&ab.event.as_str())
+            || (ctx.schema_version >= 6 && V6_OCCURRENCE_EVENTS.contains(&ab.event.as_str())))
     {
         return Ok(());
     }
@@ -3464,7 +4354,9 @@ fn require_resolving_source(
         && ctx.schema_version >= 4
         && ab.event == "permanent.enter.self"
         && ab.active_zone == "battlefield"
-        && ctx.has_capability("trigger.event.normalized_zone_change")
+        && (ctx.has_capability("trigger.event.normalized_zone_change")
+            || (ctx.schema_version >= 6
+                && ab.has_coverage("current_ability_fragment_required")))
     {
         return Ok(());
     }
@@ -3522,4 +4414,452 @@ fn is_admitted_targeted_damage_source(ctx: &LoweringContext<'_>) -> bool {
 
 fn has_all_caps(ctx: &LoweringContext<'_>, caps: &[&str]) -> bool {
     caps.iter().all(|cap| ctx.has_capability(cap))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::lowering::input::{CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn make_ctx_data(
+        event: &str,
+        zone: &str,
+        mana_cost: Option<&str>,
+        caps: Vec<&str>,
+        effects: Vec<Value>,
+    ) -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            key: format!("card-1:{event}:front:n1"),
+            ability_id: format!("card-1:{event}:front:n1"),
+            face_id: Some("front".to_string()),
+            event: event.to_string(),
+            active_zone: zone.to_string(),
+            destination: (event == "resolve").then(|| "graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: caps.into_iter().map(str::to_string).collect(),
+            coverage: vec!["generated_oracle_ir".to_string()],
+            effects,
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "card-1".to_string(),
+            name: "Test Card".to_string(),
+            layout: "normal".to_string(),
+            type_line: if event == "resolve" { "Sorcery" } else { "Creature" }.to_string(),
+            mana_cost: mana_cost.map(str::to_string),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "card-1".to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: record.type_line.clone(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    #[test]
+    fn dynamic_create_token_checks_quantity_binding_and_registers_derivative() {
+        let effect = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Saproling",
+            "quantity": {
+                "kind": "cast_x_effect_amount",
+                "coefficient": 1,
+                "schema_version": 1,
+            },
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Saproling",
+                "colors": ["G"],
+                "power": "1",
+                "toughness": "1",
+                "literal_token_name_version": 1,
+            }
+        });
+        let (record, program) = make_ctx_data(
+            "resolve",
+            "stack",
+            Some("{X}{G}"),
+            vec!["token.creation.fixed_definition"],
+            vec![effect.clone()],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let mut derivatives = Vec::new();
+        let op = lower_instruction_with_derivatives(&ctx, &effect, &[], &mut derivatives).unwrap();
+        assert!(matches!(op, Operation::CreateTokenAmount { .. }));
+        assert_eq!(derivatives.len(), 1);
+    }
+
+    #[test]
+    fn source_modifier_allows_omitted_keywords_in_v6() {
+        let effect = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$source.zone_object",
+            "power": 2,
+            "toughness": 2,
+        });
+        let (record, program) = make_ctx_data(
+            "activate",
+            "battlefield",
+            Some("{1}{R}"),
+            vec!["continuous.resolution.fixed_source_characteristics_until_end_of_turn"],
+            vec![effect.clone()],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let op = lower_instruction(&ctx, &effect, &[]).unwrap();
+        assert!(matches!(
+            op,
+            Operation::ModifySource { modifier } if modifier.power == 2 && modifier.toughness == 2 && modifier.keywords.is_empty()
+        ));
+    }
+
+    #[test]
+    fn dynamic_selection_modifier_supports_announced_x_with_omitted_keywords() {
+        let effect = json!({
+            "op": "modify_all_matching_permanents_until_end_of_turn",
+            "predicate": { "zones": ["battlefield"], "types_all": ["creature"] },
+            "power": { "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 },
+            "toughness": { "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 },
+        });
+        let (record, program) = make_ctx_data(
+            "resolve",
+            "stack",
+            Some("{X}{W}"),
+            vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+            vec![effect.clone()],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let op = lower_instruction(&ctx, &effect, &[]).unwrap();
+        assert!(matches!(
+            op,
+            Operation::ModifySelectionDynamic {
+                amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                keywords,
+                ..
+            } if keywords.is_empty()
+        ));
+    }
+
+    #[test]
+    fn expanded_source_counter_events_lower_in_v6() {
+        for event in ["creature.enter", "card.drawn", "spell.cast"] {
+            let effect = json!({
+                "op": "place_counters",
+                "card": "$source.zone_object",
+                "counter": "+1/+1",
+                "amount": 1,
+                "source": "$source",
+            });
+            let (record, program) = make_ctx_data(
+                event,
+                "battlefield",
+                Some("{2}{G}"),
+                vec![],
+                vec![effect.clone()],
+            );
+            let base = LoweringContext::new(&record, &program, 6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            assert!(matches!(
+                lower_instruction(&ctx, &effect, &[]).unwrap(),
+                Operation::AddSourceCounters { count: 1, .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn fail_closed_ops_report_exact_missing_variants() {
+        let (record, program) = make_ctx_data("resolve", "stack", Some("{1}"), vec![], vec![]);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+
+        for (payload, expected_fragment) in [
+            (
+                json!({ "op": "choose_cards_apnap", "zone": "library", "then": "tutor" }),
+                "LibrarySelection::TutorPredicate",
+            ),
+            (
+                json!({ "op": "choose_cards_apnap", "zone": "hand", "then": "inspect" }),
+                "Operation::InspectHand",
+            ),
+            (
+                json!({ "op": "offer_optional_mana_payment", "payment": { "kind": "sacrifice" } }),
+                "Operation::OfferOptionalManaPayment",
+            ),
+            (
+                json!({ "op": "linked_exile_return", "phase": "exile", "binding_id": "b1", "spec": {} }),
+                "Operation::LinkedExileSetup",
+            ),
+            (
+                json!({ "op": "transform", "subtype": "dragon" }),
+                "unsupported field",
+            ),
+        ] {
+            let err = lower_instruction(&ctx, &payload, &[]).unwrap_err();
+            assert!(
+                err.message.contains(expected_fragment),
+                "payload {payload} produced unexpected error: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn lowers_v6_new_operation_variants_and_operands() {
+        // CreateToken with tapped/attacking/cleanup + CreateTokenCopy
+        let tok_effect = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Zombie",
+            "quantity": 2,
+            "tapped": true,
+            "attacking": true,
+            "token_cleanup": {
+                "kind": "created_token_cleanup",
+                "schema_version": 1,
+                "action": "exile",
+                "timing": "end_of_combat",
+            },
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Zombie",
+                "colors": ["B"],
+                "power": "2",
+                "toughness": "2",
+                "literal_token_name_version": 1,
+            }
+        });
+        let copy_effect = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "quantity": 1,
+            "copy_of": "$target.0",
+            "tapped": true,
+        });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            Some("{3}{B}"),
+            vec!["token.creation.fixed_definition", "zone.reanimate.fixed_target_set"],
+            vec![tok_effect.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+        assert!(matches!(
+            lower_instruction_with_derivatives(&ctx, &tok_effect, &[], &mut derivs).unwrap(),
+            Operation::CreateToken { count: 2, tapped: true, attacking: true, cleanup: Some(_), .. }
+        ));
+        assert!(matches!(
+            lower_instruction_with_derivatives(&ctx, &copy_effect, &[TargetRequirement::Creature], &mut derivs).unwrap(),
+            Operation::CreateTokenCopy { target: 0, amount: AmountExpr::Fixed(1), tapped: true, .. }
+        ));
+
+        // ChooseCardsApnap
+        let apnap = json!({
+            "op": "choose_cards_apnap",
+            "actor": "$controller",
+            "players": "opponents",
+            "zone": "battlefield",
+            "predicate": { "zones": ["battlefield"], "types_all": ["creature"] },
+            "count": 1,
+            "then": "sacrifice",
+            "prompt": "Sacrifice a creature.",
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &apnap, &[]).unwrap(),
+            Operation::ChooseCardsApnap { .. }
+        ));
+
+        // OfferOptionalManaPayment
+        let opt_pay = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "cost": { "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0, "GENERIC": 1 },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &opt_pay, &[]).unwrap(),
+            Operation::OfferOptionalManaPayment { payer: RecipientRef::Controller, .. }
+        ));
+
+        // ReanimateTargets
+        let reanim = json!({
+            "op": "reanimate_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "schema_version": 1,
+            "battlefield_controller": "actor",
+            "battlefield_tapped": true,
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &reanim, &[TargetRequirement::Creature, TargetRequirement::Creature]).unwrap(),
+            Operation::ReanimateTargets { targets, tapped: true, entry_counter: None } if targets == vec![0, 1]
+        ));
+
+        // ReturnLinkedExiled
+        let ret_exile = json!({
+            "op": "return_linked_exiled_objects",
+            "binding_id": "blink:1",
+            "spec": { "timing": "source_departure", "controller": "owner" },
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &ret_exile, &[]).unwrap(),
+            Operation::ReturnLinkedExiled {
+                lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+                destination: LinkedReturnDestination::BattlefieldOwner,
+                tapped: false,
+            }
+        ));
+
+        // Transform & MadnessCastChoice
+        let xform = json!({
+            "op": "transform",
+            "card": "$source.zone_object",
+            "expected_transform_count": "$source.transform_count",
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &xform, &[]).unwrap(),
+            Operation::Transform { target: None }
+        ));
+        let madness = json!({
+            "op": "madness_cast_choice",
+            "cost": { "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0, "GENERIC": 0 },
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &madness, &[]).unwrap(),
+            Operation::MadnessCastChoice { .. }
+        ));
+
+        // TopToHandAndRest, DiscardAll, PutCardToLibraryTop, LandPlacement::HandRevealed
+        let top_rest = json!({
+            "op": "fixed_library_selection",
+            "player": "$controller",
+            "look_count": 4,
+            "minimum": 2,
+            "maximum": 2,
+            "predicate_groups": [],
+            "selection_policy": "fixed_any",
+            "remainder_destination": "graveyard",
+            "remainder_order": "chosen",
+            "public_reveal": false,
+            "selected_reveal": false,
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &top_rest, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::TopToHandAndRest {
+                        look: 4,
+                        take: 2,
+                        rest: LibraryRestDestination::Graveyard,
+                    }
+                }
+            }
+        ));
+        let discard_all = json!({ "op": "discard_all", "player": "$controller" });
+        assert!(matches!(
+            lower_instruction(&ctx, &discard_all, &[]).unwrap(),
+            Operation::SelectFromHand { instruction: HandSelection::DiscardAll }
+        ));
+        let put_top = json!({
+            "op": "put_card_from_hand",
+            "player": "$controller",
+            "destination": "library_top",
+            "count": 1,
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &put_top, &[]).unwrap(),
+            Operation::SelectFromHand { instruction: HandSelection::PutCardToLibraryTop { count: 1 } }
+        ));
+        let search_land_hand = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "subtypes_any": ["island"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+        });
+        assert!(matches!(
+            lower_instruction(&ctx, &search_land_hand, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLand {
+                        search: LandSearch {
+                            selector: LandSelector::Island,
+                            placement: LandPlacement::HandRevealed,
+                        }
+                    }
+                }
+            }
+        ));
+
+        // UnattachSource on battlefield activation
+        let (bf_rec, bf_prog) = make_ctx_data("activate", "battlefield", Some("{3}"), vec![], vec![]);
+        let bf_base = LoweringContext::new(&bf_rec, &bf_prog, 6);
+        let bf_ctx = bf_base.for_ability(&bf_prog.abilities[0]).unwrap().for_instruction(0);
+        let unattach = json!({ "op": "unattach", "source": "$source.zone_object" });
+        assert!(matches!(
+            lower_instruction(&bf_ctx, &unattach, &[]).unwrap(),
+            Operation::UnattachSource
+        ));
+    }
+
+    #[test]
+    fn resolve_addon_slot_matches_casting_multikicker_handler_id() {
+        let mut ability = AbilityIR::default();
+        ability.handlers = vec![json!({
+            "handler_id": "casting.multikicker.fixed-mana.v1",
+            "multikicker": { "instance_id": "mk-1" },
+        })];
+        assert_eq!(resolve_addon_slot(&ability, "mk-1").unwrap(), 0);
+    }
+
+    #[test]
+    fn require_resolving_source_widens_v6_battlefield_occurrences_only() {
+        for event in ["creature.attacks", "step.begin", "permanent.enter", "permanent.enter.self"] {
+            let (rec, mut prog) = make_ctx_data(event, "battlefield", Some("{2}{B}"), vec![], vec![]);
+            prog.abilities[0]
+                .coverage
+                .push("current_ability_fragment_required".to_string());
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert!(require_resolving_source(&ctx, true, false).is_ok(), "{event}");
+        }
+        // Bogus zone stays rejected.
+        let (rec, mut prog) = make_ctx_data("creature.attacks", "library", Some("{2}{B}"), vec![], vec![]);
+        prog.abilities[0]
+            .coverage
+            .push("current_ability_fragment_required".to_string());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(require_resolving_source(&ctx, true, false).is_err());
+    }
+
+    #[test]
+    fn nested_sequence_enforces_max_child_depth() {
+        let mut node = json!({ "op": "draw", "player": "$controller", "count": 1, "private": true });
+        for _ in 0..=MAX_CHILD_DEPTH {
+            node = json!({ "op": "sequence", "body": [node] });
+        }
+        let (record, program) = make_ctx_data("resolve", "stack", Some("{U}"), vec![], vec![node.clone()]);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let err = lower_instruction(&ctx, &node, &[]).unwrap_err();
+        assert!(err.message.contains("MAX_CHILD_DEPTH"));
+    }
 }

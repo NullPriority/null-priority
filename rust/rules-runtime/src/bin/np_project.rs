@@ -3,39 +3,63 @@
 #[cfg(feature = "python")]
 compile_error!("Build np_project with --no-default-features --features native-game");
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
+use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use _quorune_rules_native::game::{
-    artifacts::CapabilityProfile,
+    artifacts::{CapabilityProfile, Keyword},
     lowering::{
-        CardProgram, CardRecord,
+        CardStatus,
+        context::{is_kindred_type_name, keyword_from_name},
         project::{
-            ProjectionInput, ProjectionOptions, ProjectionSummary, load_capture_jsonl,
-            project_cards_parallel,
+            ProjectedCardRow, ProjectionInput, ProjectionOptions, ProjectionSummary,
+            decode_capture_value, finalize_summary, for_each_capture_jsonl, load_baseline_summary,
+            project_batch_parallel,
         },
         rank::{
-            BehaviorRankEntry, CapabilityDemandEntry, GapRankingReport, RefusalRankEntry,
-            rank_projection, verify_checked_groups,
+            BehaviorRankEntry, CapabilityDemandEntry, GapRankingReport, GroupBreakdown,
+            ProjectionDiff, RefusalRankEntry, TemplateRankEntry, diff_summaries, rank_projection,
+            verify_checked_groups,
         },
     },
 };
-use serde::Serialize;
+use ring::digest::{SHA256, digest};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const HELP: &str = "np_project --input PATH [--input PATH ...] --output DIR [--schema-version 1..=6] [--profile commander_review|commander_duel|traditional] [--threads N] [--check-groups]
+const HELP: &str = "np_project --input PATH [--input PATH ...] --output DIR [--schema-version 1..=6] [--profile commander_review|commander_duel|traditional] [--threads N] [--format json|jsonl] [--diff-baseline PATH] [--check-groups]
   --input PATH            Input .json/.jsonl file or directory of *.jsonl block files (repeatable)
-  --output DIR            Directory to write summary.json, demand.json, and refusal-reasons.json atomically
+  --output DIR            Directory to write summary.json (or results.jsonl + summary.json), demand.json, refusal-reasons.json, and optional diff.json atomically
   --schema-version 1..=6  Target card pack schema version (default: 6)
   --profile NAME          Capability profile: commander_review|commander_duel|traditional (default: commander_review)
   --threads N             Worker thread count (default: available parallelism)
+  --format json|jsonl     Output format: monolithic summary.json (default) or streaming results.jsonl + compact summary.json
+  --diff-baseline PATH    Compare against a prior summary.json, results.jsonl, or output directory and emit diff.json
   --check-groups          Run rank::verify_checked_groups and exit nonzero on invariant violation";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum OutputFormat {
+    Json,
+    Jsonl,
+}
+
+impl OutputFormat {
+    fn parse(raw: &str) -> Result<Self, String> {
+        match raw {
+            "json" => Ok(Self::Json),
+            "jsonl" => Ok(Self::Jsonl),
+            _ => Err("--format must be json or jsonl".to_owned()),
+        }
+    }
+}
 
 struct Options {
     inputs: Vec<PathBuf>,
@@ -43,7 +67,486 @@ struct Options {
     schema_version: u16,
     profile: CapabilityProfile,
     threads: usize,
+    format: OutputFormat,
+    diff_baseline: Option<PathBuf>,
     check_groups: bool,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+struct StatusBreakdown {
+    cards_total: usize,
+    strict_passed: usize,
+    lowered: usize,
+    strict_failed: usize,
+    blocked_native: usize,
+    blocked_native_pre_strict: usize,
+    blocked_upstream: usize,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+struct CoverageBucket {
+    total: usize,
+    strict_passed: usize,
+    lowered: usize,
+    strict_failed: usize,
+    blocked_native: usize,
+    blocked_upstream: usize,
+}
+
+impl CoverageBucket {
+    fn record(&mut self, status: CardStatus, strict_failed: bool) {
+        self.total += 1;
+        if strict_failed {
+            self.strict_failed += 1;
+        }
+        match status {
+            CardStatus::Lowered => {
+                self.lowered += 1;
+                if !strict_failed {
+                    self.strict_passed += 1;
+                }
+            }
+            CardStatus::BlockedNative => self.blocked_native += 1,
+            CardStatus::BlockedUpstream => self.blocked_upstream += 1,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+struct CoverageReport {
+    kindred: CoverageBucket,
+    world: CoverageBucket,
+    saga: CoverageBucket,
+    battle: CoverageBucket,
+    planeswalker: CoverageBucket,
+    s01_any_keyword: CoverageBucket,
+    s01_keywords_seen_of_40: usize,
+    s01_keywords_with_lowered_of_40: usize,
+    s01_keywords: BTreeMap<String, CoverageBucket>,
+    coverage_sha256: String,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+struct StatusDeltas {
+    strict_passed: isize,
+    lowered: isize,
+    strict_failed: isize,
+    blocked_native: isize,
+    blocked_native_pre_strict: isize,
+    blocked_upstream: isize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+struct CoverageBucketDelta {
+    total: isize,
+    lowered: isize,
+    strict_failed: isize,
+    blocked_native: isize,
+    blocked_upstream: isize,
+}
+
+impl CoverageBucketDelta {
+    fn between(base: &CoverageBucket, curr: &CoverageBucket) -> Self {
+        Self {
+            total: curr.total as isize - base.total as isize,
+            lowered: curr.lowered as isize - base.lowered as isize,
+            strict_failed: curr.strict_failed as isize - base.strict_failed as isize,
+            blocked_native: curr.blocked_native as isize - base.blocked_native as isize,
+            blocked_upstream: curr.blocked_upstream as isize - base.blocked_upstream as isize,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+struct CoverageDeltas {
+    kindred: CoverageBucketDelta,
+    world: CoverageBucketDelta,
+    saga: CoverageBucketDelta,
+    battle: CoverageBucketDelta,
+    planeswalker: CoverageBucketDelta,
+    s01_any_keyword: CoverageBucketDelta,
+    s01_keywords_seen_delta: isize,
+    s01_keywords_with_lowered_delta: isize,
+}
+
+#[derive(Clone, Debug, Default)]
+struct CardFeatureFlags {
+    is_kindred: bool,
+    is_world: bool,
+    is_saga: bool,
+    is_battle: bool,
+    is_planeswalker: bool,
+    s01_keywords: BTreeSet<String>,
+}
+
+const ALL_S01_KEYWORDS: [(&str, Keyword); 40] = [
+    ("annihilator", Keyword::Annihilator),
+    ("battle_cry", Keyword::BattleCry),
+    ("cascade", Keyword::Cascade),
+    ("changeling", Keyword::Changeling),
+    ("convoke", Keyword::Convoke),
+    ("decayed", Keyword::Decayed),
+    ("delve", Keyword::Delve),
+    ("dethrone", Keyword::Dethrone),
+    ("devoid", Keyword::Devoid),
+    ("exalted", Keyword::Exalted),
+    ("extort", Keyword::Extort),
+    ("fear", Keyword::Fear),
+    ("flanking", Keyword::Flanking),
+    ("flash", Keyword::Flash),
+    ("forestwalk", Keyword::Forestwalk),
+    ("horsemanship", Keyword::Horsemanship),
+    ("infect", Keyword::Infect),
+    ("intimidate", Keyword::Intimidate),
+    ("islandwalk", Keyword::Islandwalk),
+    ("melee", Keyword::Melee),
+    ("modular", Keyword::Modular),
+    ("mountainwalk", Keyword::Mountainwalk),
+    ("myriad", Keyword::Myriad),
+    ("persist", Keyword::Persist),
+    ("plainswalk", Keyword::Plainswalk),
+    ("protection", Keyword::Protection),
+    ("prowess", Keyword::Prowess),
+    ("rebound", Keyword::Rebound),
+    ("riot", Keyword::Riot),
+    ("shadow", Keyword::Shadow),
+    ("skulk", Keyword::Skulk),
+    ("split_second", Keyword::SplitSecond),
+    ("storm", Keyword::Storm),
+    ("sunburst", Keyword::Sunburst),
+    ("swampwalk", Keyword::Swampwalk),
+    ("toxic", Keyword::Toxic),
+    ("training", Keyword::Training),
+    ("undying", Keyword::Undying),
+    ("ward", Keyword::Ward),
+    ("wither", Keyword::Wither),
+];
+
+fn s01_keyword_canonical_name(raw: &str) -> Option<&'static str> {
+    let keyword = keyword_from_name(raw)?;
+    ALL_S01_KEYWORDS
+        .iter()
+        .find(|(_, candidate)| *candidate == keyword)
+        .map(|(name, _)| *name)
+}
+
+fn scan_type_line(type_line: &str, flags: &mut CardFeatureFlags) {
+    for raw_token in type_line.split(|c: char| !c.is_ascii_alphabetic() && c != '-') {
+        if raw_token.is_empty() {
+            continue;
+        }
+        if is_kindred_type_name(raw_token) {
+            flags.is_kindred = true;
+        } else if raw_token.eq_ignore_ascii_case("world") {
+            flags.is_world = true;
+        } else if raw_token.eq_ignore_ascii_case("saga") {
+            flags.is_saga = true;
+        } else if raw_token.eq_ignore_ascii_case("battle") {
+            flags.is_battle = true;
+        } else if raw_token.eq_ignore_ascii_case("planeswalker") {
+            flags.is_planeswalker = true;
+        }
+    }
+}
+
+fn extract_input_features(input: &ProjectionInput) -> CardFeatureFlags {
+    let mut flags = CardFeatureFlags::default();
+    scan_type_line(&input.record.type_line, &mut flags);
+    for kw in &input.record.keywords {
+        if let Some(name) = s01_keyword_canonical_name(kw) {
+            flags.s01_keywords.insert(name.to_owned());
+        }
+    }
+    for face in input.record.faces.iter().chain(&input.program.faces) {
+        scan_type_line(&face.type_line, &mut flags);
+        for kw in &face.keywords {
+            if let Some(name) = s01_keyword_canonical_name(kw) {
+                flags.s01_keywords.insert(name.to_owned());
+            }
+        }
+    }
+    flags
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(64);
+    for byte in digest(&SHA256, bytes).as_ref() {
+        write!(hex, "{byte:02x}").expect("writing hex bytes into a String succeeds");
+    }
+    hex
+}
+
+fn write_canonical_json(value: &Value, bytes: &mut Vec<u8>) -> serde_json::Result<()> {
+    match value {
+        Value::Object(map) => {
+            bytes.push(b'{');
+            let mut fields: Vec<_> = map.iter().collect();
+            fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+            for (index, (key, entry)) in fields.into_iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                serde_json::to_writer(&mut *bytes, key)?;
+                bytes.push(b':');
+                write_canonical_json(entry, bytes)?;
+            }
+            bytes.push(b'}');
+            Ok(())
+        }
+        Value::Array(items) => {
+            bytes.push(b'[');
+            for (index, item) in items.iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                write_canonical_json(item, bytes)?;
+            }
+            bytes.push(b']');
+            Ok(())
+        }
+        _ => serde_json::to_writer(bytes, value),
+    }
+}
+
+fn canonical_sha256_hex(value: &Value) -> String {
+    let mut canonical = Vec::new();
+    write_canonical_json(value, &mut canonical)
+        .expect("canonical JSON serialization into Vec<u8> succeeds");
+    sha256_hex(&canonical)
+}
+
+fn compute_coverage_sha256(coverage: &CoverageReport) -> String {
+    let mut payload =
+        serde_json::to_value(coverage).expect("CoverageReport serializes cleanly to JSON");
+    if let Some(obj) = payload.as_object_mut() {
+        obj.remove("coverage_sha256");
+    }
+    canonical_sha256_hex(&payload)
+}
+
+fn compute_combined_report_sha256(
+    summary_sha256: &str,
+    report_sha256: &str,
+    coverage_sha256: &str,
+    diff_sha256: Option<&str>,
+) -> String {
+    let mut payload = serde_json::Map::new();
+    payload.insert("summary_sha256".to_owned(), Value::String(summary_sha256.to_owned()));
+    payload.insert("report_sha256".to_owned(), Value::String(report_sha256.to_owned()));
+    payload.insert("coverage_sha256".to_owned(), Value::String(coverage_sha256.to_owned()));
+    if let Some(diff_sha) = diff_sha256 {
+        payload.insert("diff_sha256".to_owned(), Value::String(diff_sha.to_owned()));
+    }
+    canonical_sha256_hex(&Value::Object(payload))
+}
+
+fn compute_status_breakdown(summary: &ProjectionSummary) -> StatusBreakdown {
+    let blocked_native_pre_strict = summary
+        .blocked_native
+        .saturating_sub(summary.strict_validation_failed);
+    StatusBreakdown {
+        cards_total: summary.cards_total,
+        strict_passed: summary.lowered,
+        lowered: summary.lowered,
+        strict_failed: summary.strict_validation_failed,
+        blocked_native: summary.blocked_native,
+        blocked_native_pre_strict,
+        blocked_upstream: summary.blocked_upstream,
+    }
+}
+
+fn build_coverage_report(
+    summary: &ProjectionSummary,
+    feature_map: &mut BTreeMap<String, CardFeatureFlags>,
+) -> CoverageReport {
+    let s01_keywords: BTreeMap<String, CoverageBucket> = ALL_S01_KEYWORDS
+        .iter()
+        .map(|(name, _)| ((*name).to_owned(), CoverageBucket::default()))
+        .collect();
+    let mut report = CoverageReport {
+        s01_keywords,
+        ..CoverageReport::default()
+    };
+    let mut seen = BTreeSet::new();
+
+    for row in &summary.cards {
+        if !seen.insert(row.oracle_id.as_str()) {
+            continue;
+        }
+        let flags = feature_map.entry(row.oracle_id.clone()).or_default();
+        for finding in &row.findings {
+            for kw in &finding.keywords {
+                if let Some(name) = s01_keyword_canonical_name(kw) {
+                    flags.s01_keywords.insert(name.to_owned());
+                }
+            }
+        }
+        let strict_failed = !row.strict_issues.is_empty();
+        if flags.is_kindred {
+            report.kindred.record(row.status, strict_failed);
+        }
+        if flags.is_world {
+            report.world.record(row.status, strict_failed);
+        }
+        if flags.is_saga {
+            report.saga.record(row.status, strict_failed);
+        }
+        if flags.is_battle {
+            report.battle.record(row.status, strict_failed);
+        }
+        if flags.is_planeswalker {
+            report.planeswalker.record(row.status, strict_failed);
+        }
+        if !flags.s01_keywords.is_empty() {
+            report.s01_any_keyword.record(row.status, strict_failed);
+            for kw_name in &flags.s01_keywords {
+                if let Some(bucket) = report.s01_keywords.get_mut(kw_name) {
+                    bucket.record(row.status, strict_failed);
+                }
+            }
+        }
+    }
+
+    report.s01_keywords_seen_of_40 = report
+        .s01_keywords
+        .values()
+        .filter(|bucket| bucket.total > 0)
+        .count();
+    report.s01_keywords_with_lowered_of_40 = report
+        .s01_keywords
+        .values()
+        .filter(|bucket| bucket.lowered > 0)
+        .count();
+    report.coverage_sha256 = compute_coverage_sha256(&report);
+    report
+}
+
+fn verify_coverage_invariants(
+    summary: &ProjectionSummary,
+    status_breakdown: &StatusBreakdown,
+    coverage: &CoverageReport,
+) -> Result<(), String> {
+    if status_breakdown.strict_passed
+        + status_breakdown.strict_failed
+        + status_breakdown.blocked_native_pre_strict
+        + status_breakdown.blocked_upstream
+        != status_breakdown.cards_total
+    {
+        return Err(format!(
+            "status breakdown partition failed: {} + {} + {} + {} != {}",
+            status_breakdown.strict_passed,
+            status_breakdown.strict_failed,
+            status_breakdown.blocked_native_pre_strict,
+            status_breakdown.blocked_upstream,
+            status_breakdown.cards_total
+        ));
+    }
+    if status_breakdown.strict_passed != summary.lowered
+        || status_breakdown.strict_failed != summary.strict_validation_failed
+        || status_breakdown.strict_failed + status_breakdown.blocked_native_pre_strict
+            != summary.blocked_native
+        || status_breakdown.blocked_upstream != summary.blocked_upstream
+    {
+        return Err("status breakdown disagrees with ProjectionSummary counts".to_owned());
+    }
+    if coverage.s01_keywords.len() != 40 {
+        return Err(format!(
+            "expected exactly 40 S01 keyword buckets, got {}",
+            coverage.s01_keywords.len()
+        ));
+    }
+    let check_bucket = |label: &str, bucket: &CoverageBucket| -> Result<(), String> {
+        if bucket.lowered + bucket.blocked_native + bucket.blocked_upstream != bucket.total {
+            return Err(format!(
+                "coverage bucket {label} partition failed: {} + {} + {} != {}",
+                bucket.lowered, bucket.blocked_native, bucket.blocked_upstream, bucket.total
+            ));
+        }
+        if bucket.strict_failed > bucket.blocked_native {
+            return Err(format!(
+                "coverage bucket {label} strict_failed ({}) > blocked_native ({})",
+                bucket.strict_failed, bucket.blocked_native
+            ));
+        }
+        if bucket.strict_passed != bucket.lowered {
+            return Err(format!(
+                "coverage bucket {label} strict_passed ({}) != lowered ({})",
+                bucket.strict_passed, bucket.lowered
+            ));
+        }
+        if bucket.total > summary.cards_total {
+            return Err(format!(
+                "coverage bucket {label} total ({}) > cards_total ({})",
+                bucket.total, summary.cards_total
+            ));
+        }
+        Ok(())
+    };
+    check_bucket("kindred", &coverage.kindred)?;
+    check_bucket("world", &coverage.world)?;
+    check_bucket("saga", &coverage.saga)?;
+    check_bucket("battle", &coverage.battle)?;
+    check_bucket("planeswalker", &coverage.planeswalker)?;
+    check_bucket("s01_any_keyword", &coverage.s01_any_keyword)?;
+    for (kw_name, bucket) in &coverage.s01_keywords {
+        check_bucket(kw_name, bucket)?;
+    }
+    let expected_sha = compute_coverage_sha256(coverage);
+    if coverage.coverage_sha256 != expected_sha {
+        return Err(format!(
+            "coverage sha256 mismatch: expected {expected_sha}, got {}",
+            coverage.coverage_sha256
+        ));
+    }
+    Ok(())
+}
+
+fn load_baseline_coverage(path: &Path) -> Option<CoverageReport> {
+    let summary_path = if path.is_dir() {
+        path.join("summary.json")
+    } else if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
+    {
+        path.parent().unwrap_or_else(|| Path::new(".")).join("summary.json")
+    } else {
+        path.to_path_buf()
+    };
+    let bytes = fs::read(summary_path).ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    let cov = value.get("coverage")?.clone();
+    serde_json::from_value(cov).ok()
+}
+
+#[derive(Serialize)]
+struct EnrichedSummaryArtifact<'a> {
+    #[serde(flatten)]
+    summary: &'a ProjectionSummary,
+    status_breakdown: &'a StatusBreakdown,
+    coverage: &'a CoverageReport,
+    coverage_sha256: &'a str,
+    report_sha256: &'a str,
+    combined_report_sha256: &'a str,
+}
+
+#[derive(Serialize)]
+struct JsonlSummaryMetadata<'a> {
+    format: &'static str,
+    results_file: &'static str,
+    schema_version: u16,
+    profile: &'a str,
+    cards_total: usize,
+    lowered: usize,
+    blocked_native: usize,
+    blocked_upstream: usize,
+    strict_validation_failed: usize,
+    status_breakdown: &'a StatusBreakdown,
+    coverage: &'a CoverageReport,
+    sha256: &'a str,
+    coverage_sha256: &'a str,
+    report_sha256: &'a str,
+    combined_report_sha256: &'a str,
 }
 
 #[derive(Serialize)]
@@ -53,10 +556,18 @@ struct DemandArtifact<'a> {
     lowered: usize,
     blocked_native: usize,
     blocked_upstream: usize,
+    strict_validation_failed: usize,
+    status_breakdown: &'a StatusBreakdown,
+    coverage: &'a CoverageReport,
+    all_cards: &'a GroupBreakdown,
+    commander_legal: &'a GroupBreakdown,
     capabilities: &'a [CapabilityDemandEntry],
     behaviors: &'a [BehaviorRankEntry],
     solo_behaviors: &'a [BehaviorRankEntry],
+    solo_templates: &'a [TemplateRankEntry],
+    coverage_sha256: &'a str,
     report_sha256: &'a str,
+    combined_report_sha256: &'a str,
 }
 
 #[derive(Serialize)]
@@ -66,28 +577,77 @@ struct RefusalReasonsArtifact<'a> {
     lowered: usize,
     blocked_native: usize,
     blocked_upstream: usize,
+    strict_validation_failed: usize,
+    status_breakdown: &'a StatusBreakdown,
+    coverage: &'a CoverageReport,
     single_rejected_ability_cards: usize,
     multi_rejected_ability_cards: usize,
     card_level_only_blocks: usize,
+    all_cards: &'a GroupBreakdown,
+    commander_legal: &'a GroupBreakdown,
     all_reasons: &'a [RefusalRankEntry],
     solo_reasons: &'a [RefusalRankEntry],
+    solo_templates: &'a [TemplateRankEntry],
     only_card_level: &'a [RefusalRankEntry],
+    coverage_sha256: &'a str,
     report_sha256: &'a str,
+    combined_report_sha256: &'a str,
+}
+
+#[derive(Serialize)]
+struct EnrichedDiffArtifact {
+    #[serde(flatten)]
+    diff: ProjectionDiff,
+    status_deltas: StatusDeltas,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coverage_deltas: Option<CoverageDeltas>,
+    diff_sha256: String,
+    combined_report_sha256: String,
 }
 
 #[derive(Serialize)]
 struct Receipt<'a> {
+    format: OutputFormat,
     cards_total: usize,
+    strict_passed: usize,
     lowered: usize,
     blocked_native: usize,
+    blocked_native_pre_strict: usize,
     blocked_upstream: usize,
     strict_validation_failed: usize,
+    kindred_total: usize,
+    kindred_lowered: usize,
+    kindred_blocked_native: usize,
+    kindred_blocked_upstream: usize,
+    world_total: usize,
+    saga_total: usize,
+    battle_total: usize,
+    s01_keywords_seen_of_40: usize,
+    s01_keywords_with_lowered_of_40: usize,
+    s01_keyword_card_total: usize,
+    s01_keyword_card_lowered: usize,
     single_gap_cards: usize,
     multi_gap_cards: usize,
     card_level_only: usize,
+    commander_legal_checked: usize,
+    commander_legal_lowered: usize,
+    solo_templates: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff_net_delta: Option<isize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff_newly_lowered: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff_regressed: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff_still_blocked: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff_sha256: Option<&'a str>,
     elapsed_ms: f64,
     threads: usize,
+    summary_sha256: &'a str,
+    coverage_sha256: &'a str,
     report_sha256: &'a str,
+    combined_report_sha256: &'a str,
 }
 
 fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -112,7 +672,8 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
                 }
                 inputs.push(PathBuf::from(value));
             }
-            "--output" | "--schema-version" | "--profile" | "--threads" => {
+            "--output" | "--schema-version" | "--profile" | "--threads" | "--format"
+            | "--diff-baseline" => {
                 let value = arguments
                     .next()
                     .ok_or_else(|| format!("{flag} requires a value"))?;
@@ -156,6 +717,21 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         None => CapabilityProfile::CommanderReview,
     };
 
+    let format = match fields.remove("--format") {
+        Some(raw) => OutputFormat::parse(&raw)?,
+        None => OutputFormat::Json,
+    };
+
+    let diff_baseline = match fields.remove("--diff-baseline") {
+        Some(raw) => {
+            if raw.trim().is_empty() {
+                return Err("--diff-baseline requires a nonempty path".to_owned());
+            }
+            Some(PathBuf::from(raw))
+        }
+        None => None,
+    };
+
     let threads = match fields.remove("--threads") {
         Some(raw) => {
             let parsed: usize = raw
@@ -181,6 +757,8 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         schema_version,
         profile,
         threads,
+        format,
+        diff_baseline,
         check_groups,
     })
 }
@@ -196,8 +774,37 @@ fn parse_profile(name: &str) -> Result<CapabilityProfile, String> {
     }
 }
 
-fn load_inputs(paths: &[PathBuf]) -> Result<Vec<ProjectionInput>, String> {
-    let mut all_inputs = Vec::new();
+/// Stream inputs in bounded batches so heavy `CardProgram` JSON trees are dropped
+/// immediately after parallel lowering into compact `ProjectedCardRow` values.
+fn project_inputs_bounded(
+    paths: &[PathBuf],
+    projection_options: &ProjectionOptions,
+) -> Result<(ProjectionSummary, BTreeMap<String, CardFeatureFlags>), String> {
+    let batch_limit = projection_options
+        .threads
+        .saturating_mul(64)
+        .clamp(64, 1024);
+    let mut batch: Vec<ProjectionInput> = Vec::with_capacity(batch_limit);
+    let mut rows: Vec<ProjectedCardRow> = Vec::new();
+    let mut features: BTreeMap<String, CardFeatureFlags> = BTreeMap::new();
+
+    let mut flush = |batch: &mut Vec<ProjectionInput>| {
+        if !batch.is_empty() {
+            for input in batch.iter() {
+                let extracted = extract_input_features(input);
+                let entry = features.entry(input.record.oracle_id.clone()).or_default();
+                entry.is_kindred |= extracted.is_kindred;
+                entry.is_world |= extracted.is_world;
+                entry.is_saga |= extracted.is_saga;
+                entry.is_battle |= extracted.is_battle;
+                entry.is_planeswalker |= extracted.is_planeswalker;
+                entry.s01_keywords.extend(extracted.s01_keywords);
+            }
+            rows.extend(project_batch_parallel(batch, projection_options));
+            batch.clear();
+        }
+    };
+
     for path in paths {
         if !path.exists() {
             return Err(format!("input path does not exist: {}", path.display()));
@@ -229,7 +836,13 @@ fn load_inputs(paths: &[PathBuf]) -> Result<Vec<ProjectionInput>, String> {
                 ));
             }
             for file in files {
-                all_inputs.extend(load_capture_jsonl(&file)?);
+                for_each_capture_jsonl(&file, |input| {
+                    batch.push(input);
+                    if batch.len() >= batch_limit {
+                        flush(&mut batch);
+                    }
+                    Ok(())
+                })?;
             }
         } else if path.is_file() {
             let ext = path
@@ -237,8 +850,23 @@ fn load_inputs(paths: &[PathBuf]) -> Result<Vec<ProjectionInput>, String> {
                 .and_then(|ext| ext.to_str())
                 .map(str::to_ascii_lowercase);
             match ext.as_deref() {
-                Some("jsonl") => all_inputs.extend(load_capture_jsonl(path)?),
-                Some("json") => all_inputs.extend(load_capture_json(path)?),
+                Some("jsonl") => {
+                    for_each_capture_jsonl(path, |input| {
+                        batch.push(input);
+                        if batch.len() >= batch_limit {
+                            flush(&mut batch);
+                        }
+                        Ok(())
+                    })?;
+                }
+                Some("json") => {
+                    for input in load_capture_json(path)? {
+                        batch.push(input);
+                        if batch.len() >= batch_limit {
+                            flush(&mut batch);
+                        }
+                    }
+                }
                 _ => {
                     return Err(format!(
                         "unsupported input file extension for {} (expected .json, .jsonl, or directory)",
@@ -253,7 +881,9 @@ fn load_inputs(paths: &[PathBuf]) -> Result<Vec<ProjectionInput>, String> {
             ));
         }
     }
-    Ok(all_inputs)
+
+    flush(&mut batch);
+    Ok((finalize_summary(rows, projection_options), features))
 }
 
 fn load_capture_json(path: &Path) -> Result<Vec<ProjectionInput>, String> {
@@ -277,60 +907,15 @@ fn load_capture_json(path: &Path) -> Result<Vec<ProjectionInput>, String> {
     }
 }
 
-fn decode_capture_value(
-    value: Value,
-    path: &Path,
-    item_number: usize,
-) -> Result<ProjectionInput, String> {
-    let Some(object) = value.as_object() else {
-        return Err(format!(
-            "entry {item_number} of {} must be a JSON object",
-            path.display()
-        ));
-    };
-
-    if object.contains_key("record") && object.contains_key("program") {
-        return serde_json::from_value(value).map_err(|error| {
-            format!(
-                "invalid ProjectionInput at entry {item_number} of {}: {error}",
-                path.display()
-            )
-        });
-    }
-
-    let Some(program_value) = object.get("program").cloned() else {
-        let oracle_id = object
-            .get("oracle_id")
-            .and_then(Value::as_str)
-            .unwrap_or("<unknown>");
-        return Err(format!(
-            "entry {item_number} of {} (oracle_id={oracle_id}) is missing a `program` object",
-            path.display()
-        ));
-    };
-
-    let program: CardProgram = serde_json::from_value(program_value).map_err(|error| {
-        format!(
-            "invalid CardProgram at entry {item_number} of {}: {error}",
-            path.display()
-        )
-    })?;
-    let mut record_map = object.clone();
-    record_map.remove("program");
-    let record: CardRecord = serde_json::from_value(Value::Object(record_map)).map_err(|error| {
-        format!(
-            "invalid CardRecord at entry {item_number} of {}: {error}",
-            path.display()
-        )
-    })?;
-
-    Ok(ProjectionInput { record, program })
-}
-
 fn write_outputs(
     dir: &Path,
+    format: OutputFormat,
     summary: &ProjectionSummary,
+    status_breakdown: &StatusBreakdown,
+    coverage: &CoverageReport,
     report: &GapRankingReport,
+    combined_report_sha256: &str,
+    diff: Option<&EnrichedDiffArtifact>,
 ) -> Result<(), String> {
     fs::create_dir_all(dir)
         .map_err(|error| format!("failed to create output directory {}: {error}", dir.display()))?;
@@ -341,10 +926,18 @@ fn write_outputs(
         lowered: report.lowered,
         blocked_native: report.blocked_native,
         blocked_upstream: report.blocked_upstream,
+        strict_validation_failed: summary.strict_validation_failed,
+        status_breakdown,
+        coverage,
+        all_cards: &report.all_cards,
+        commander_legal: &report.commander_legal,
         capabilities: &report.capabilities,
         behaviors: &report.behaviors,
         solo_behaviors: &report.solo_behaviors,
+        solo_templates: &report.solo_templates,
+        coverage_sha256: &coverage.coverage_sha256,
         report_sha256: &report.report_sha256,
+        combined_report_sha256,
     };
 
     let refusal_reasons = RefusalReasonsArtifact {
@@ -353,18 +946,100 @@ fn write_outputs(
         lowered: report.lowered,
         blocked_native: report.blocked_native,
         blocked_upstream: report.blocked_upstream,
+        strict_validation_failed: summary.strict_validation_failed,
+        status_breakdown,
+        coverage,
         single_rejected_ability_cards: report.single_rejected_ability_cards,
         multi_rejected_ability_cards: report.multi_rejected_ability_cards,
         card_level_only_blocks: report.card_level_only_blocks,
+        all_cards: &report.all_cards,
+        commander_legal: &report.commander_legal,
         all_reasons: &report.all_reasons,
         solo_reasons: &report.solo_reasons,
+        solo_templates: &report.solo_templates,
         only_card_level: &report.only_card_level,
+        coverage_sha256: &coverage.coverage_sha256,
         report_sha256: &report.report_sha256,
+        combined_report_sha256,
     };
 
-    write_json_atomic(dir, "summary.json", summary)?;
+    match format {
+        OutputFormat::Json => {
+            let enriched = EnrichedSummaryArtifact {
+                summary,
+                status_breakdown,
+                coverage,
+                coverage_sha256: &coverage.coverage_sha256,
+                report_sha256: &report.report_sha256,
+                combined_report_sha256,
+            };
+            write_json_atomic(dir, "summary.json", &enriched)?;
+        }
+        OutputFormat::Jsonl => {
+            write_jsonl_atomic(dir, "results.jsonl", &summary.cards)?;
+            let meta = JsonlSummaryMetadata {
+                format: "jsonl",
+                results_file: "results.jsonl",
+                schema_version: summary.schema_version,
+                profile: &summary.profile,
+                cards_total: summary.cards_total,
+                lowered: summary.lowered,
+                blocked_native: summary.blocked_native,
+                blocked_upstream: summary.blocked_upstream,
+                strict_validation_failed: summary.strict_validation_failed,
+                status_breakdown,
+                coverage,
+                sha256: &summary.sha256,
+                coverage_sha256: &coverage.coverage_sha256,
+                report_sha256: &report.report_sha256,
+                combined_report_sha256,
+            };
+            write_json_atomic(dir, "summary.json", &meta)?;
+        }
+    }
+
     write_json_atomic(dir, "demand.json", &demand)?;
     write_json_atomic(dir, "refusal-reasons.json", &refusal_reasons)?;
+    if let Some(diff) = diff {
+        write_json_atomic(dir, "diff.json", diff)?;
+    }
+    Ok(())
+}
+
+fn write_jsonl_atomic(
+    dir: &Path,
+    file_name: &str,
+    rows: &[ProjectedCardRow],
+) -> Result<(), String> {
+    let target = dir.join(file_name);
+    let tmp = dir.join(format!(".{file_name}.tmp.{}", std::process::id()));
+
+    let result = (|| -> io::Result<()> {
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp)?;
+        let mut writer = BufWriter::new(file);
+        for row in rows {
+            serde_json::to_writer(&mut writer, row)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            writer.write_all(b"\n")?;
+        }
+        writer.flush()?;
+        let file = writer
+            .into_inner()
+            .map_err(|error| error.into_error())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, &target)?;
+        Ok(())
+    })();
+
+    if let Err(error) = result {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("failed to write {}: {error}", target.display()));
+    }
     Ok(())
 }
 
@@ -409,34 +1084,148 @@ fn millis(elapsed: Duration) -> f64 {
 
 fn run(options: Options) -> Result<ExitCode, String> {
     let started = Instant::now();
-    let inputs = load_inputs(&options.inputs)?;
     let projection_options = ProjectionOptions {
         schema_version: options.schema_version,
         profile: options.profile,
         threads: options.threads,
     };
-    let summary = project_cards_parallel(&inputs, &projection_options);
+    let (summary, mut features) = project_inputs_bounded(&options.inputs, &projection_options)?;
+    let status_breakdown = compute_status_breakdown(&summary);
+    let coverage = build_coverage_report(&summary, &mut features);
     let report = rank_projection(&summary);
 
     if options.check_groups {
         verify_checked_groups(&summary, &report)
             .map_err(|error| format!("checked-groups invariant violation: {error}"))?;
+        verify_coverage_invariants(&summary, &status_breakdown, &coverage)
+            .map_err(|error| format!("coverage invariant violation: {error}"))?;
     }
 
-    write_outputs(&options.output, &summary, &report)?;
+    let mut diff_sha256_owned: Option<String> = None;
+    let diff = match options.diff_baseline.as_deref() {
+        Some(path) => {
+            let baseline = load_baseline_summary(path)?;
+            let baseline_breakdown = compute_status_breakdown(&baseline);
+            let base_diff = diff_summaries(&baseline, &summary, &report)?;
+            let status_deltas = StatusDeltas {
+                strict_passed: status_breakdown.strict_passed as isize
+                    - baseline_breakdown.strict_passed as isize,
+                lowered: status_breakdown.lowered as isize - baseline_breakdown.lowered as isize,
+                strict_failed: status_breakdown.strict_failed as isize
+                    - baseline_breakdown.strict_failed as isize,
+                blocked_native: status_breakdown.blocked_native as isize
+                    - baseline_breakdown.blocked_native as isize,
+                blocked_native_pre_strict: status_breakdown.blocked_native_pre_strict as isize
+                    - baseline_breakdown.blocked_native_pre_strict as isize,
+                blocked_upstream: status_breakdown.blocked_upstream as isize
+                    - baseline_breakdown.blocked_upstream as isize,
+            };
+            let coverage_deltas = load_baseline_coverage(path).map(|base_cov| CoverageDeltas {
+                kindred: CoverageBucketDelta::between(&base_cov.kindred, &coverage.kindred),
+                world: CoverageBucketDelta::between(&base_cov.world, &coverage.world),
+                saga: CoverageBucketDelta::between(&base_cov.saga, &coverage.saga),
+                battle: CoverageBucketDelta::between(&base_cov.battle, &coverage.battle),
+                planeswalker: CoverageBucketDelta::between(
+                    &base_cov.planeswalker,
+                    &coverage.planeswalker,
+                ),
+                s01_any_keyword: CoverageBucketDelta::between(
+                    &base_cov.s01_any_keyword,
+                    &coverage.s01_any_keyword,
+                ),
+                s01_keywords_seen_delta: coverage.s01_keywords_seen_of_40 as isize
+                    - base_cov.s01_keywords_seen_of_40 as isize,
+                s01_keywords_with_lowered_delta: coverage.s01_keywords_with_lowered_of_40 as isize
+                    - base_cov.s01_keywords_with_lowered_of_40 as isize,
+            });
+            let mut artifact = EnrichedDiffArtifact {
+                diff: base_diff,
+                status_deltas,
+                coverage_deltas,
+                diff_sha256: String::new(),
+                combined_report_sha256: String::new(),
+            };
+            let mut payload =
+                serde_json::to_value(&artifact).map_err(|error| error.to_string())?;
+            if let Some(obj) = payload.as_object_mut() {
+                obj.remove("diff_sha256");
+                obj.remove("combined_report_sha256");
+            }
+            let diff_sha = canonical_sha256_hex(&payload);
+            let combined = compute_combined_report_sha256(
+                &summary.sha256,
+                &report.report_sha256,
+                &coverage.coverage_sha256,
+                Some(&diff_sha),
+            );
+            artifact.diff_sha256 = diff_sha.clone();
+            artifact.combined_report_sha256 = combined;
+            diff_sha256_owned = Some(diff_sha);
+            Some(artifact)
+        }
+        None => None,
+    };
+
+    let combined_report_sha256 = diff
+        .as_ref()
+        .map(|d| d.combined_report_sha256.clone())
+        .unwrap_or_else(|| {
+            compute_combined_report_sha256(
+                &summary.sha256,
+                &report.report_sha256,
+                &coverage.coverage_sha256,
+                None,
+            )
+        });
+
+    write_outputs(
+        &options.output,
+        options.format,
+        &summary,
+        &status_breakdown,
+        &coverage,
+        &report,
+        &combined_report_sha256,
+        diff.as_ref(),
+    )?;
 
     let receipt = Receipt {
+        format: options.format,
         cards_total: summary.cards_total,
+        strict_passed: status_breakdown.strict_passed,
         lowered: summary.lowered,
         blocked_native: summary.blocked_native,
+        blocked_native_pre_strict: status_breakdown.blocked_native_pre_strict,
         blocked_upstream: summary.blocked_upstream,
         strict_validation_failed: summary.strict_validation_failed,
+        kindred_total: coverage.kindred.total,
+        kindred_lowered: coverage.kindred.lowered,
+        kindred_blocked_native: coverage.kindred.blocked_native,
+        kindred_blocked_upstream: coverage.kindred.blocked_upstream,
+        world_total: coverage.world.total,
+        saga_total: coverage.saga.total,
+        battle_total: coverage.battle.total,
+        s01_keywords_seen_of_40: coverage.s01_keywords_seen_of_40,
+        s01_keywords_with_lowered_of_40: coverage.s01_keywords_with_lowered_of_40,
+        s01_keyword_card_total: coverage.s01_any_keyword.total,
+        s01_keyword_card_lowered: coverage.s01_any_keyword.lowered,
         single_gap_cards: report.single_rejected_ability_cards,
         multi_gap_cards: report.multi_rejected_ability_cards,
         card_level_only: report.card_level_only_blocks,
+        commander_legal_checked: report.commander_legal_checked,
+        commander_legal_lowered: report.commander_legal.lowered,
+        solo_templates: report.solo_templates.len(),
+        diff_net_delta: diff.as_ref().map(|d| d.diff.net_delta),
+        diff_newly_lowered: diff.as_ref().map(|d| d.diff.newly_lowered_count),
+        diff_regressed: diff.as_ref().map(|d| d.diff.regressed_count),
+        diff_still_blocked: diff.as_ref().map(|d| d.diff.still_blocked_count),
+        diff_sha256: diff_sha256_owned.as_deref(),
         elapsed_ms: millis(started.elapsed()),
         threads: options.threads,
+        summary_sha256: &summary.sha256,
+        coverage_sha256: &coverage.coverage_sha256,
         report_sha256: &report.report_sha256,
+        combined_report_sha256: &combined_report_sha256,
     };
     write_line(&mut io::stdout().lock(), &receipt)?;
     Ok(ExitCode::SUCCESS)
@@ -488,12 +1277,14 @@ mod argument_tests {
         assert_eq!(options.output, PathBuf::from("out"));
         assert_eq!(options.schema_version, 6);
         assert_eq!(options.profile, CapabilityProfile::CommanderReview);
+        assert_eq!(options.format, OutputFormat::Json);
+        assert!(options.diff_baseline.is_none());
         assert!(options.threads >= 1);
         assert!(options.check_groups);
     }
 
     #[test]
-    fn parses_explicit_profile_schema_and_threads() {
+    fn parses_explicit_profile_schema_threads_format_and_diff_baseline() {
         let options = parse_args(&[
             "--input",
             "cards.json",
@@ -505,11 +1296,20 @@ mod argument_tests {
             "commander_duel",
             "--threads",
             "4",
+            "--format",
+            "jsonl",
+            "--diff-baseline",
+            "prev/summary.json",
         ])
         .unwrap();
         assert_eq!(options.schema_version, 5);
         assert_eq!(options.profile, CapabilityProfile::CommanderDuel);
         assert_eq!(options.threads, 4);
+        assert_eq!(options.format, OutputFormat::Jsonl);
+        assert_eq!(
+            options.diff_baseline,
+            Some(PathBuf::from("prev/summary.json"))
+        );
         assert!(!options.check_groups);
     }
 
@@ -522,6 +1322,18 @@ mod argument_tests {
             &["--input", "cards.json", "--output", "out", "--schema-version", "7"][..],
             &["--input", "cards.json", "--output", "out", "--profile", "bogus"][..],
             &["--input", "cards.json", "--output", "out", "--threads", "0"][..],
+            &["--input", "cards.json", "--output", "out", "--format", "csv"][..],
+            &["--input", "cards.json", "--output", "out", "--diff-baseline", ""][..],
+            &[
+                "--input",
+                "cards.json",
+                "--output",
+                "out",
+                "--diff-baseline",
+                "a.json",
+                "--diff-baseline",
+                "b.json",
+            ][..],
             &["--input", "cards.json", "--output", "out", "--unknown", "1"][..],
             &[
                 "--input",
@@ -534,5 +1346,35 @@ mod argument_tests {
         ] {
             assert!(parse_args(invalid).is_err(), "expected error for {invalid:?}");
         }
+    }
+
+    #[test]
+    fn s01_keyword_table_has_40_unique_entries_and_coverage_hashes_are_deterministic() {
+        assert_eq!(ALL_S01_KEYWORDS.len(), 40);
+        let unique: BTreeSet<&str> = ALL_S01_KEYWORDS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(unique.len(), 40);
+        for (name, expected) in ALL_S01_KEYWORDS {
+            assert_eq!(keyword_from_name(name), Some(expected));
+        }
+
+        let mut flags = CardFeatureFlags::default();
+        scan_type_line("Kindred Enchantment — Saga", &mut flags);
+        assert!(flags.is_kindred);
+        assert!(flags.is_saga);
+        assert!(!flags.is_world);
+        assert!(!flags.is_battle);
+
+        let mut world_flags = CardFeatureFlags::default();
+        scan_type_line("World Enchantment", &mut world_flags);
+        assert!(world_flags.is_world);
+
+        let a = compute_combined_report_sha256("aaa", "bbb", "ccc", None);
+        let b = compute_combined_report_sha256("aaa", "bbb", "ccc", None);
+        let c = compute_combined_report_sha256("aaa", "bbb", "ccc", Some("ddd"));
+        assert_eq!(a, b);
+        assert_ne!(a, c);
     }
 }

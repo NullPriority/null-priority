@@ -26,8 +26,66 @@ pub struct ProjectionOptions {
     pub threads: usize,
 }
 
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
+}
+
+/// Deterministic per-card blocker classification shared by `project.rs` and `rank.rs`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockerClass {
+    #[default]
+    None,
+    SoloNative,
+    SharedNative,
+    CardLevelNative,
+    SoloUpstream,
+    SharedUpstream,
+    MixedNativeUpstream,
+    CardLevelUpstream,
+}
+
+impl BlockerClass {
+    pub const fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+}
+
+/// Classify a projected card row's blocker bucket without silently dropping mixed cards.
+pub fn classify_blocker(
+    status: CardStatus,
+    rejected_native_count: usize,
+    rejected_upstream_count: usize,
+) -> (bool, BlockerClass) {
+    match status {
+        CardStatus::Lowered => (false, BlockerClass::None),
+        CardStatus::BlockedNative => {
+            if rejected_upstream_count > 0 {
+                (false, BlockerClass::MixedNativeUpstream)
+            } else if rejected_native_count == 0 {
+                (true, BlockerClass::CardLevelNative)
+            } else if rejected_native_count == 1 {
+                (false, BlockerClass::SoloNative)
+            } else {
+                (false, BlockerClass::SharedNative)
+            }
+        }
+        CardStatus::BlockedUpstream => {
+            if rejected_native_count > 0 {
+                (false, BlockerClass::MixedNativeUpstream)
+            } else if rejected_upstream_count == 0 {
+                (true, BlockerClass::CardLevelUpstream)
+            } else if rejected_upstream_count == 1 {
+                (false, BlockerClass::SoloUpstream)
+            } else {
+                (false, BlockerClass::SharedUpstream)
+            }
+        }
+    }
+}
+
 /// Projected outcome for a single Oracle card after optional strict validation.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ProjectedCardRow {
     pub oracle_id: String,
     pub name: String,
@@ -38,10 +96,18 @@ pub struct ProjectedCardRow {
     pub strict_issues: Vec<String>,
     pub definition_sha256: Option<String>,
     pub derivative_count: usize,
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub rejected_native_count: usize,
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub rejected_upstream_count: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub card_level_only: bool,
+    #[serde(default, skip_serializing_if = "BlockerClass::is_none")]
+    pub blocker_class: BlockerClass,
 }
 
 /// Canonical, deterministically ordered summary of a projection run.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ProjectionSummary {
     pub schema_version: u16,
     pub profile: String,
@@ -61,8 +127,20 @@ pub fn project_cards_parallel(
     inputs: &[ProjectionInput],
     options: &ProjectionOptions,
 ) -> ProjectionSummary {
+    let cards = project_batch_parallel(inputs, options);
+    finalize_summary(cards, options)
+}
+
+/// Lower a bounded batch of `ProjectionInput` items in parallel using `std::thread::scope`.
+///
+/// Designed for streaming 39k-card JSONL runs where callers discard each batch's heavy
+/// `CardProgram` trees immediately after lowering into compact `ProjectedCardRow` values.
+pub fn project_batch_parallel(
+    inputs: &[ProjectionInput],
+    options: &ProjectionOptions,
+) -> Vec<ProjectedCardRow> {
     let worker_count = options.threads.max(1).min(inputs.len().max(1));
-    let mut cards = if inputs.is_empty() {
+    if inputs.is_empty() {
         Vec::new()
     } else if worker_count == 1 {
         inputs
@@ -90,8 +168,15 @@ pub fn project_cards_parallel(
             }
             out
         })
-    };
+    }
+}
 
+/// Sort projected rows deterministically by `oracle_id`, compute aggregate counts,
+/// and attach the canonical summary SHA-256.
+pub fn finalize_summary(
+    mut cards: Vec<ProjectedCardRow>,
+    options: &ProjectionOptions,
+) -> ProjectionSummary {
     cards.sort_by(|left, right| left.oracle_id.cmp(&right.oracle_id));
 
     let mut lowered = 0usize;
@@ -125,15 +210,140 @@ pub fn project_cards_parallel(
     summary
 }
 
+/// Load a baseline `summary.json` (or JSONL `results.jsonl` + sibling metadata) for regression diffs.
+pub fn load_baseline_summary(path: &Path) -> Result<ProjectionSummary, String> {
+    if path.is_dir() {
+        let meta_path = path.join("summary.json");
+        if meta_path.is_file() {
+            return load_baseline_summary(&meta_path);
+        }
+        let jsonl_path = path.join("results.jsonl");
+        if jsonl_path.is_file() {
+            return load_baseline_jsonl(&jsonl_path, 6, "commander_review");
+        }
+        return Err(format!(
+            "baseline directory {} contains neither summary.json nor results.jsonl",
+            path.display()
+        ));
+    }
+
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
+    {
+        return load_baseline_jsonl(path, 6, "commander_review");
+    }
+
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("failed to read baseline {}: {error}", path.display()))?;
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("invalid baseline JSON in {}: {error}", path.display()))?;
+
+    if value.get("cards").is_some() {
+        let summary: ProjectionSummary = serde_json::from_value(value).map_err(|error| {
+            format!("invalid baseline ProjectionSummary in {}: {error}", path.display())
+        })?;
+        return Ok(summary);
+    }
+
+    if let Some(results_file) = value.get("results_file").and_then(Value::as_str) {
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let results_path = parent.join(results_file);
+        let schema_version = value
+            .get("schema_version")
+            .and_then(Value::as_u64)
+            .and_then(|v| u16::try_from(v).ok())
+            .unwrap_or(6);
+        let profile = value
+            .get("profile")
+            .and_then(Value::as_str)
+            .unwrap_or("commander_review");
+        let mut summary = load_baseline_jsonl(&results_path, schema_version, profile)?;
+        if let Some(expected_sha) = value.get("sha256").and_then(Value::as_str) {
+            if !expected_sha.is_empty() && summary.sha256 != expected_sha {
+                return Err(format!(
+                    "baseline {} sha256 mismatch against {}: expected {expected_sha}, got {}",
+                    path.display(),
+                    results_path.display(),
+                    summary.sha256
+                ));
+            }
+        }
+        return Ok(summary);
+    }
+
+    Err(format!(
+        "baseline {} is missing both `cards` array and `results_file` reference",
+        path.display()
+    ))
+}
+
+fn load_baseline_jsonl(
+    path: &Path,
+    schema_version: u16,
+    profile: &str,
+) -> Result<ProjectionSummary, String> {
+    let file = File::open(path)
+        .map_err(|error| format!("failed to open baseline JSONL {}: {error}", path.display()))?;
+    let reader = BufReader::new(file);
+    let mut cards = Vec::new();
+    for (index, line_result) in reader.lines().enumerate() {
+        let line_number = index + 1;
+        let line = line_result.map_err(|error| {
+            format!(
+                "failed to read line {line_number} of {}: {error}",
+                path.display()
+            )
+        })?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let row: ProjectedCardRow = serde_json::from_str(trimmed).map_err(|error| {
+            format!(
+                "invalid ProjectedCardRow on line {line_number} of {}: {error}",
+                path.display()
+            )
+        })?;
+        cards.push(row);
+    }
+    let parsed_profile = match profile {
+        "traditional" => CapabilityProfile::Traditional,
+        "commander_duel" => CapabilityProfile::CommanderDuel,
+        "commander_review" => CapabilityProfile::CommanderReview,
+        other => return Err(format!("unknown baseline profile {other:?}")),
+    };
+    let options = ProjectionOptions {
+        schema_version,
+        profile: parsed_profile,
+        threads: 1,
+    };
+    Ok(finalize_summary(cards, &options))
+}
+
 /// Stream a JSONL capture file line-by-line into `ProjectionInput` items.
 ///
 /// Accepts either direct `{"record": ..., "program": ...}` lines or captured
 /// corpus lines that carry top-level `CardRecord` fields alongside `program`.
 pub fn load_capture_jsonl(path: &Path) -> Result<Vec<ProjectionInput>, String> {
+    let mut inputs = Vec::new();
+    for_each_capture_jsonl(path, |input| {
+        inputs.push(input);
+        Ok(())
+    })?;
+    Ok(inputs)
+}
+
+/// Stream a JSONL capture file line-by-line, invoking `on_input` without retaining
+/// all decoded `CardProgram` trees in memory.
+pub fn for_each_capture_jsonl(
+    path: &Path,
+    mut on_input: impl FnMut(ProjectionInput) -> Result<(), String>,
+) -> Result<(), String> {
     let file = File::open(path)
         .map_err(|error| format!("failed to open capture JSONL {}: {error}", path.display()))?;
     let reader = BufReader::new(file);
-    let mut inputs = Vec::new();
 
     for (index, line_result) in reader.lines().enumerate() {
         let line_number = index + 1;
@@ -153,14 +363,15 @@ pub fn load_capture_jsonl(path: &Path) -> Result<Vec<ProjectionInput>, String> {
                 path.display()
             )
         })?;
-        let input = decode_capture_line(value, path, line_number)?;
-        inputs.push(input);
+        let input = decode_capture_value(value, path, line_number)?;
+        on_input(input)?;
     }
 
-    Ok(inputs)
+    Ok(())
 }
 
-fn decode_capture_line(
+/// Decode one captured JSON object as either `{record, program}` or flattened `CardRecord + program`.
+pub fn decode_capture_value(
     value: Value,
     path: &Path,
     line_number: usize,
@@ -250,6 +461,19 @@ fn project_one(input: &ProjectionInput, options: &ProjectionOptions) -> Projecte
         }
     }
 
+    let rejected_native_count = projection
+        .findings
+        .iter()
+        .filter(|finding| finding.status == CardStatus::BlockedNative)
+        .count();
+    let rejected_upstream_count = projection
+        .findings
+        .iter()
+        .filter(|finding| finding.status == CardStatus::BlockedUpstream)
+        .count();
+    let (card_level_only, blocker_class) =
+        classify_blocker(status, rejected_native_count, rejected_upstream_count);
+
     ProjectedCardRow {
         oracle_id: input.record.oracle_id.clone(),
         name: input.record.name.clone(),
@@ -260,6 +484,10 @@ fn project_one(input: &ProjectionInput, options: &ProjectionOptions) -> Projecte
         strict_issues,
         definition_sha256,
         derivative_count,
+        rejected_native_count,
+        rejected_upstream_count,
+        card_level_only,
+        blocker_class,
     }
 }
 
