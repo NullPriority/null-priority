@@ -3370,6 +3370,21 @@ mod v6_interaction_witnesses {
         assert_eq!(game.trusted_state().player(B).unwrap().life, 37);
         assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().library_count, 0);
         assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, 2);
+        // Rebound (CR 702.88) exiles the hand-cast spell with ExileDesignationKind::Rebound on resolution.
+        let exiled_bolt = game
+            .trusted_state()
+            .cards()
+            .find(|card| card.definition == SYNTH_RUNE_BOLT && card.zone == Zone::Exile)
+            .expect("Rebound spell must be exiled on resolution");
+        let state_json = serde_json::to_value(game.trusted_state()).unwrap();
+        let id_key = exiled_bolt.id.0.to_string();
+        assert_eq!(
+            state_json["play_permissions"]["exile_designations"][&id_key]["kind"].as_str(),
+            Some("rebound"),
+            "expected Rebound designation for {:?}, got {}",
+            exiled_bolt.id,
+            state_json["play_permissions"]["exile_designations"]
+        );
         assert_privacy_sentinel(&game, None, SYNTH_SENTINEL_NAME);
     }
 

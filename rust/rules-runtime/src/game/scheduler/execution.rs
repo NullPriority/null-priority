@@ -1062,6 +1062,16 @@ fn finish_resolution(
         } else {
             Zone::Graveyard
         };
+        let rebound_exile = resolved
+            && destination == Zone::Graveyard
+            && catalog.schema_version() >= 6
+            && super::placement::pending_stack_placement_hooks(catalog, state, entry)
+                .rebound_on_resolution;
+        let destination = if rebound_exile {
+            Zone::Exile
+        } else {
+            destination
+        };
         let permanent = destination == Zone::Battlefield;
         let controller = permanent.then_some(entry.object.controller);
         let arrival = if permanent && let Some(enchant) = &artifact.aura_enchant {
@@ -1084,7 +1094,24 @@ fn finish_resolution(
                 }
             }
         } else {
-            move_spell_card(catalog, state, entry, destination, controller)?
+            let arrival = move_spell_card(catalog, state, entry, destination, controller)?;
+            if rebound_exile && arrival.destination == Zone::Exile {
+                let mark = state.object(arrival.object).ok().and_then(|card| {
+                    (card.kind == crate::game::state::ObjectKind::Card
+                        && !card.face_down
+                        && state.exile_designation(arrival.object).is_none()
+                        && state.player(card.owner).is_ok_and(|player| player.in_game))
+                    .then_some(card.owner)
+                });
+                if let Some(owner) = mark {
+                    state.mark_exile_designation(
+                        owner,
+                        arrival.object,
+                        crate::game::state::ExileDesignationKind::Rebound,
+                    )?;
+                }
+            }
+            arrival
         };
         Some(arrival)
     } else {
