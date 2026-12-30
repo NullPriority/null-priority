@@ -3095,7 +3095,7 @@ fn lower_offer_optional_effect(
         let idx = ctx
             .current_instruction_index
             .ok_or_else(|| err("target-controller optional search requires instruction index"))?;
-        if idx == 0 || !is_exile_permanent_target0(&ability.effects[idx - 1]) {
+        if idx == 0 || !ability.effects.get(idx - 1).is_some_and(is_exile_permanent_target0) {
             return Err(err(
                 "target-controller optional search requires preceding exile_permanent on `$target.0`",
             ));

@@ -403,6 +403,8 @@ pub fn decode_capture_value(
         ));
     };
 
+    let mut program_value = program_value;
+    normalize_corpus_program_abilities(&mut program_value);
     let program: CardProgram = serde_json::from_value(program_value).map_err(|error| {
         format!(
             "invalid CardProgram on line {line_number} of {}: {error}",
@@ -411,6 +413,13 @@ pub fn decode_capture_value(
     })?;
     let mut record_map = object.clone();
     record_map.remove("program");
+    // corpus/full/block-*.json.gz nests printed metadata (`type_line`, `mana_cost`,
+    // `colors`, `keywords`, `power`, `toughness`, `faces`, ...) under `printed`.
+    if let Some(Value::Object(printed)) = record_map.remove("printed") {
+        for (key, val) in printed {
+            record_map.entry(key).or_insert(val);
+        }
+    }
     let record: CardRecord = serde_json::from_value(Value::Object(record_map)).map_err(|error| {
         format!(
             "invalid CardRecord on line {line_number} of {}: {error}",
@@ -419,6 +428,97 @@ pub fn decode_capture_value(
     })?;
 
     Ok(ProjectionInput { record, program })
+}
+
+/// Losslessly adapt `corpus/full` schema-v2 `CardProgram.abilities[]` envelopes
+/// (which nest `runtime.*`, `timing_permissions.event`, `effect_nodes`,
+/// `active_zones`, `semantic_key`, `targets`, `costs`) into flat `AbilityIR`
+/// fields only when the flat field is absent. Does not invent semantics.
+fn normalize_corpus_program_abilities(program: &mut Value) {
+    let Some(abilities) = program.get_mut("abilities").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for ability in abilities {
+        let Some(map) = ability.as_object_mut() else {
+            continue;
+        };
+        if !map.contains_key("key")
+            && let Some(val) = map.get("semantic_key").cloned()
+        {
+            map.insert("key".to_owned(), val);
+        }
+        if !map.contains_key("active_zone")
+            && let Some(first) = map
+                .get("active_zones")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .cloned()
+        {
+            map.insert("active_zone".to_owned(), first);
+        }
+        if !map.contains_key("effects")
+            && let Some(val) = map.get("effect_nodes").cloned()
+        {
+            map.insert("effects".to_owned(), val);
+        }
+        if !map.contains_key("target_schema")
+            && let Some(val) = map.get("targets").cloned()
+        {
+            map.insert("target_schema".to_owned(), val);
+        }
+        if !map.contains_key("cost_schema")
+            && let Some(val) = map.get("costs").cloned()
+        {
+            map.insert("cost_schema".to_owned(), val);
+        }
+        if !map.contains_key("event") {
+            let ev = map
+                .get("timing_permissions")
+                .and_then(|tp| tp.get("event"))
+                .cloned()
+                .or_else(|| {
+                    map.get("triggers")
+                        .and_then(Value::as_array)
+                        .and_then(|arr| arr.first())
+                        .and_then(|tr| tr.get("event"))
+                        .cloned()
+                });
+            if let Some(ev) = ev {
+                map.insert("event".to_owned(), ev);
+            }
+        }
+        if let Some(runtime) = map.get("runtime").cloned().and_then(|v| match v {
+            Value::Object(obj) => Some(obj),
+            _ => None,
+        }) {
+            for field in [
+                "destination",
+                "trust_level",
+                "requires_arbiter",
+                "coverage",
+                "handlers",
+                "event_condition",
+                "trigger_limit",
+                "provenance",
+            ] {
+                if !map.contains_key(field)
+                    && let Some(val) = runtime.get(field).cloned()
+                {
+                    map.insert(field.to_owned(), val);
+                }
+            }
+        }
+        if !map.contains_key("event_condition")
+            && let Some(cond) = map
+                .get("triggers")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .and_then(|tr| tr.get("condition"))
+                .cloned()
+        {
+            map.insert("event_condition".to_owned(), cond);
+        }
+    }
 }
 
 fn project_one(input: &ProjectionInput, options: &ProjectionOptions) -> ProjectedCardRow {
