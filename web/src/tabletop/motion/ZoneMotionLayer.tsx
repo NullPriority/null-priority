@@ -6,7 +6,7 @@ import { styleLanding, type ArrivalStyle } from "../arrivalAppearance";
 import { meridianCardBackImage } from "../cardBack";
 import { consecutiveMotion, recentPublicEvents, type BoardMotion } from "./planCues";
 import { planZoneCues } from "./planZoneMotion";
-import { continuesHandCast, landContact, releaseDuration, localCastOrigin, spellContact, spellLanding, tableauSpells } from "./cardTravel";
+import { continuesCast, landContact, releaseDuration, localCastOrigin, pileCastOrigin, spellContact, spellLanding, tableauSpells } from "./cardTravel";
 import { sceneryGesture } from "../scene/atlas/sceneryHit";
 import { touchdown } from "./touchdown";
 import { LandingFlights, holdDeparture } from "./landFlights";
@@ -24,7 +24,7 @@ import { planStackCues } from "./planStackMotion";
 import { changedBattlefieldTaps } from "./planTapMotion";
 import styles from "./zoneMotion.module.css";
 import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
-import { battlefieldSlots, captureDeparture, fanFaces, positionSources, pulse, seatPart, type Flight, type Frame, type ZonePrint } from "./zoneMotion/zoneDom.ts";
+import { battlefieldSlots, captureDeparture, commandSource, fanFaces, positionSources, pulse, seatPart, type Flight, type Frame, type ZonePrint } from "./zoneMotion/zoneDom.ts";
 
 export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer, prints, matched, onLands, sleeves, edition, inspectSpell, arrivalStyle = "neutral" }: {
   arrivalStyle?: ArrivalStyle; edition: string; inspectSpell?: (id: string) => void;
@@ -79,7 +79,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
     }
     const depart = () => {
       if (disposed || !active.current.has(flight)) return;
-      const cancel=renderer==="scene"&&flight.target?.mask?sendInbound(root,{
+      const cancel=renderer==="scene"&&flight.target?.mask&&!flight.target.attachment?sendInbound(root,{
         start:origin, angle:origin.angle, finish:target,ref,commander:power.commander,land:power.kind==="land",contact,rebound:releaseDuration,
         fallback:flatFlight,
         present(time,box,_painted,matrix){
@@ -284,10 +284,10 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
         landingQueue.current.queue(layer, { kind: "library", ...entry, hidden, plane: well?.dataset.libraryPlane },
           motion, edition, now, well?.getBoundingClientRect());
       }
-      for (const { ref, stack, seat, fromHand } of directPermanentDrops(previous.motion, motion)) {
-        const source = fromHand ? previous.sources.get(ref) : undefined;
+      for (const { ref, stack, seat, fromHand, fromCommand } of directPermanentDrops(previous.motion, motion)) {
+        const source = fromCommand ? commandSource(root, previous.sources, seat) : fromHand ? previous.sources.get(ref) : undefined;
         const lift = fromHand && previous.hovering?.ref === ref ? previous.hovering : undefined;
-        const cast = fromHand || recentPublicEvents(previous.motion, motion).some(e => {
+        const cast = fromHand || fromCommand || recentPublicEvents(previous.motion, motion).some(e => {
           const receipt = record(e.motion);
           return e.c === "stack.cast" && e.a === seat && receipt.kind === "stack" && receipt.v === 1 && receipt.ref === stack;
         });
@@ -324,7 +324,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       let approach: Approach | undefined = fan ? { kind: "fan", fan } : undefined;
       let origin = source;
       if (cue.kind === "direct") {
-        if (!print.mask || [...active.current].some(f => f.land === cue.ref)) continue;
+        if ((!print.mask && !print.attachment) || [...active.current].some(f => f.land === cue.ref)) continue;
         const field = root.getBoundingClientRect();
         const lift = cue.lift;
         // An active draft already measured the stack before the permanent
@@ -421,15 +421,19 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       }
       awaiting.current = before.current;
       // Retain verified entry positions across intervening priority packets.
-      // Only the public Battle turn needs a prior face. Hand casts keep geometry.
+      // Only the public Battle turn needs a prior face. Other casts keep geometry.
       if (awaiting.current && previous.edition === edition) {
         const casts = new Map<string, PendingCast>();
         for (const spell of spells) {
           const print = matched?.get(spell.ref);
           if ((print?.pending && print.withheld) || held.current.has(spell.ref)) continue;
           const prior = previous.casts?.get(spell.ref);
-          if (prior && continuesHandCast(prior.spell, spell)) casts.set(spell.ref, prior);
-          else if (record(spell.card.trace).origin === "exile") {
+          if (prior && continuesCast(prior.spell, spell)) casts.set(spell.ref, prior);
+          else if (record(spell.card.trace).origin === "command" && cues.some(c => c.kind === "enter" && c.ref === spell.ref)) {
+            const pile = pileCastOrigin(previous.motion, motion, spell);
+            const source = pile && commandSource(root, previous.sources, pile.seat);
+            if (source?.width) casts.set(spell.ref, { spell, source });
+          } else if (record(spell.card.trace).origin === "exile") {
             const siege = prior?.siege ?? (cues.some(c => c.kind === "enter" && c.ref === spell.ref)
               ? siegeDeparture(root, previous, motion, spell) : undefined);
             if (siege) casts.set(spell.ref, prior ?? { spell, siege });

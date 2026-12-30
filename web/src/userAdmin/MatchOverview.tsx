@@ -1,4 +1,6 @@
 import { mediumDateTimeFormat, readableLabel } from "../formatLabel";
+import { difficultyName } from "../LocalAiDifficulty";
+import type { LocalAiLevel } from "../api/types/rooms";
 import type { Match as Lifecycle } from "./types";
 
 export type Match = Lifecycle & {
@@ -7,6 +9,7 @@ export type Match = Lifecycle & {
   kind?: "tutorial" | "practice" | "match"; topic?: string | null; practice?: boolean; online_window_seconds?: number;
   participants?: {
     seat: string; name: string; kind: string; host: boolean; departed?: boolean; online: boolean | null;
+    system_account?: string; local_ai_difficulty?: LocalAiLevel;
   }[];
   can_spectate?: boolean;
   turn_sequence?: number; active_player?: string; phase?: string; step?: string;
@@ -17,8 +20,14 @@ export function MatchTime({ value }: { value?: string }) {
   return <time dateTime={value} title={value}>{mediumDateTimeFormat.format(new Date(value))}</time>;
 }
 
+function seatLabel(player: NonNullable<Match["participants"]>[number]) {
+  const name = player.name || "Seat " + player.seat;
+  return player.kind === "local_ai" && player.local_ai_difficulty
+    ? name + " · " + difficultyName(player.local_ai_difficulty) : name;
+}
+
 export function roster(game: Match) {
-  return game.participants?.map(player => (player.name || "Seat " + player.seat) + (player.departed ? " (departed)" : "")).join(" · ");
+  return game.participants?.map(player => seatLabel(player) + (player.departed ? " (departed)" : "")).join(" · ");
 }
 
 export function MatchKind({ game }: { game: Match }) {
@@ -41,8 +50,10 @@ export function MatchOverview({ game }: { game: Match }) {
       <ul className="match-roster">
         {game.participants.map(player => <li key={player.seat}>
           <span className="match-seat">Seat {player.seat}</span>
-          <span><strong><bdi>{player.name}</bdi></strong>
-            <small>{player.departed && "Departed · "}{player.host && "Host · "}{player.kind === "codex" ? "Codex" : readableLabel(player.kind)}</small></span>
+          <span><strong><bdi>{seatLabel(player)}</bdi></strong>
+            <small>{player.departed && "Departed · "}{player.host && "Host · "}{player.kind === "local_ai"
+              ? <>System user{player.system_account && <> · <bdi>{player.system_account}</bdi></>}</>
+              : player.kind === "codex" ? "Codex" : readableLabel(player.kind)}</small></span>
           {player.online != null && <span className={player.online ? "match-online" : "admin-muted"}>
             {player.online ? "Online" : "Offline"}</span>}
         </li>)}

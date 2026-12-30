@@ -1,3 +1,4 @@
+import { pendingTargetSource } from "./usePendingTargets";
 import { useFightPairs } from "./useFightPairs";
 import { ObjectMap } from "../ChoiceForm";
 import { myriadCopyPlan } from "./enteringAttackPlan";
@@ -98,7 +99,7 @@ export function useBoardChoice(view: ProjectedView | null, enabled: boolean,
       confirm() { if (ready) act(plan.action, executableChoices(plan.form, choices)); },
     };
   }
-  if (!offer || !decision) return;
+  if (!view || !offer || !decision) return;
   const key = JSON.stringify([view.principal, view.timeline, decision.id, decision.actor, decision.cap, offer.refs]);
   const ref = picked?.key === key && offer.refs.includes(picked.ref) ? picked.ref : "";
   const selected = ref ? [ref] : [];
@@ -107,7 +108,7 @@ export function useBoardChoice(view: ProjectedView | null, enabled: boolean,
   const ready = enabled && answer && (!form || !validateChoices(form, answer.choices).length);
   return {
     title: decisionHeading(decision), ref, verb: offer.verb, history: offer.history, ready: Boolean(ready), enabled,
-    source: offer.verb === "Target" && typeof decision.ctx.stack === "string" ? decision.ctx.stack : "",
+    source: offer.verb === "Target" ? pendingTargetSource(view) : "",
     selection: { refs: offer.refs, selected, select(value: string) {
       if (enabled && offer.refs.includes(value)) pick({ key, ref: value === ref ? "" : value });
     } },

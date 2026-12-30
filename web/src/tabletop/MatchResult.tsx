@@ -1,4 +1,5 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
+import { FinalCombat } from "./useFinalCombat";
 import type { GameLifecycle } from "../api";
 import { CampaignMatchup, campaignLossText, useCampaignDuel } from "../gameSession/CampaignDuel";
 import styles from "./finale.module.css";
@@ -40,6 +41,9 @@ export function MatchResult({ lifecycle, details, children }: {
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const duel = useCampaignDuel()?.duel;
+  const finish = useContext(FinalCombat);
+  if (finish) return <button id="match-result" className={"secondary-button " + styles.skip}
+    type="button" onClick={finish.skip}>Skip to result</button>;
   const { winner, draw, seat } = lifecycle;
   const win = !draw && !!winner && winner === (duel ? "A" : seat);
   const title = draw ? "The game ended in a draw." : win

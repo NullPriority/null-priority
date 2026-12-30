@@ -16,7 +16,7 @@ from pydantic import Field, StringConstraints
 from . import discord_invite_sender, discord_invites, discord_presence, discord_social, profile_social
 from .lobby_lifecycle import (
     APPROVAL_REQUIRED, BANNED_MESSAGE, ProxyPolicy, can_request_seat, decide_join_request, is_room_banned,
-    lobby_is_active, lobby_time, record_admitted, save_room_rule_zero,
+    lobby_is_active, lobby_time, note_lobby_action, record_admitted, save_room_rule_zero,
 )
 from .room_codex_backfill import AVAILABLE_SEAT, claim_lobby_seat, has_backfills, seat_for_join
 from .personal_seats import delegated_seat
@@ -166,12 +166,6 @@ class _RuleZero(StrictModel):
     expected_minutes: int | None = Field(default=None, strict=True, ge=1, le=720)
 
 
-async def maintain_lobby_leases(store: ServerStore) -> None:
-    while True:
-        await asyncio.to_thread(store.expire_lobbies)
-        await asyncio.sleep(30)
-
-
 def _presence_targets(store: ServerStore) -> set[str]:
     """Only watch linked friends who allow the additional availability route."""
     with store._connection() as connection:
@@ -254,6 +248,7 @@ def _claim_seat(
             return False
         claim_lobby_seat(connection, room_id, target["seat"], guest_id)
         record_admitted(connection, room_id, guest_id)
+        note_lobby_action(connection, room_id, lobby_time())
     _record_membership(connection, room_id, guest_id, False, now)
     return True
 
@@ -263,7 +258,6 @@ def _record_membership(connection: sqlite3.Connection, room_id: str, guest_id: s
         INSERT INTO room_members (room_id, guest_id, spectator, joined_at) VALUES (?, ?, ?, ?)
         ON CONFLICT(room_id, guest_id) DO UPDATE SET spectator = excluded.spectator
     """, (room_id, guest_id, spectator, now))
-    connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
 
 
 def _join_public(store: ServerStore, room_id: str, guest_id: str, seat: _Seat | None) -> dict:
@@ -546,6 +540,7 @@ def _write_player_invite(
     """, (invite_id, room_id, guest_id, target_id, kind, (current + _INVITE_TTL).isoformat(), preferred_seat,
           offline["friendship_id"] if offline else None, current.isoformat()))
     if written.rowcount == 1:
+        note_lobby_action(connection, room_id, current)
         if offline:
             # The upsert may have cascaded an expired online invitation's pending notice.
             connection.execute("DELETE FROM discord_invite_queue WHERE invite_id = ?", (invite_id,))
@@ -645,6 +640,7 @@ def _review_join_request(store: ServerStore, room_id: str, guest_id: str, reques
             raise HTTPException(409, "This room is no longer accepting join requests.")
         if not _ID.fullmatch(request_id) or not decide_join_request(connection, room_id, request_id, decision):
             raise HTTPException(404, "Room join request not found.")
+        note_lobby_action(connection, room_id, lobby_time())
         if decision == "ban":
             target = connection.execute("SELECT guest_id FROM room_guest_admission WHERE request_id = ?", (request_id,)).fetchone()
             connection.execute("DELETE FROM room_members WHERE room_id = ? AND guest_id = ? AND spectator = 1",
@@ -663,6 +659,7 @@ def _update_room_rule_zero(store: ServerStore, room_id: str, guest_id: str, body
             raise HTTPException(403, "Only the room owner can edit the room rules.")
         if room["status"] != "open" or room["game_id"] is not None or not lobby_is_active(connection, room_id, lobby_time()):
             raise HTTPException(409, "Room rules can be edited while the lobby is open.")
+        note_lobby_action(connection, room_id, lobby_time())
         save_room_rule_zero(connection, room_id, {
             "bracket": body.bracket,
             "proxy_policy": body.proxy_policy,

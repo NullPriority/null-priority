@@ -6,6 +6,7 @@ import { changedBattlefieldTaps, sampleTapPose, tapDuration, tapProgress, type T
 import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type CardPlacement, type Size } from "./boardLayout";
 
 import { placeSlabLabels } from "./slabLabelPose";
+import { refreshHover } from "./refreshHover";
 import { claimShift, positionLabels, projectedShift, type Anchor } from "../motion/useTapLabels";
 import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
@@ -200,14 +201,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     else {
       delete canvas.dataset.turning;
       if (measureTap) delete canvas.dataset.tapMotion;
-      // A stationary pointer can end up over a different card when the
-      // battlefield reflows. Re-hit-test once using the final transforms.
-      const pointer = state.internal.lastEvent.current;
-      if (pointer?.type === "pointermove" && pointer.buttons === 0 &&
-          canvas.ownerDocument.elementFromPoint(pointer.clientX, pointer.clientY) === canvas) {
-        state.scene.updateMatrixWorld();
-        state.events.update?.();
-      }
+      refreshHover(state);
     }
   });
 

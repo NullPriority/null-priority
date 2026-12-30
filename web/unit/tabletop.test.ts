@@ -21,7 +21,7 @@ import { changedBattlefieldTaps, sampleTapPose, tapDuration } from "../src/table
 import { planStackCues } from "../src/tabletop/motion/planStackMotion.ts";
 import { planZoneCues } from "../src/tabletop/motion/planZoneMotion.ts";
 import {landingFor, landingWeight} from "../src/tabletop/motion/landingWeight.ts";
-import { continuesHandCast, localCastOrigin, spellLanding, spellPrintDestination, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
+import { continuesCast, localCastOrigin, spellLanding, spellPrintDestination, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
 import { flightFrames } from "../src/tabletop/motion/flightFrames.ts";
 import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import { styleFor, readEffects } from "../src/tabletop/motion/effectLibrary.ts";
@@ -1757,10 +1757,10 @@ test("a hand cast remains in the tableau until an exact public permanent arrival
   const held = frame(1, [spell]);
   const [shown] = tableauSpells(held);
   assert.equal(localCastOrigin(before, held, shown), "A58");
-  assert.ok(continuesHandCast(shown, { ...shown, depth: 1 }));
+  assert.ok(continuesCast(shown, { ...shown, depth: 1 }));
   for (const other of [{ ...shown, ref: "S2" }, { ...shown, seat: "B" },
     { ...shown, card: { ...spell, face: 1 } }, { ...shown, card: { ...spell, trace: { origin: "ex" } } }]) {
-    assert.equal(continuesHandCast(shown, other), false);
+    assert.equal(continuesCast(shown, other), false);
   }
   assert.equal(localCastOrigin(frame(0, [], [card, { ...card, id: "A51" }]), held, shown), undefined);
   assert.equal(localCastOrigin(before, { ...held, view: { ...held.view, principal: "spectator" } }, shown), undefined);

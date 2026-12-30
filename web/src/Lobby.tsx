@@ -1,4 +1,5 @@
-import { DiscordCommunity, LobbyNavigation, useDiscordMembership } from "./LobbyNavigation";
+import { DiscordCommunity, LobbyNavigation } from "./LobbyNavigation";
+import type { LauncherDrafts } from "./useLocalTable";
 import { LobbyProfile } from "./profile/ProfileHost";
 import { ServiceNotices } from "./ServiceNotices";
 import { lazy, Suspense, type FormEvent, useLayoutEffect, useRef, useState } from "react";
@@ -10,7 +11,7 @@ import type { useAccountTableSettings } from "./useAccountTableSettings";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
 import { SignInMethods, useSignInMethods } from "./DiscordSignIn";
 import { AccountSettings } from "./account/AccountSettings";
-import { accountLabel, linkedMethods } from "./account/auth";
+import { accountLabel } from "./account/auth";
 import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
@@ -83,9 +84,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
   const showingAi = route.kind === "ai-games";
   const showingPlaylists = route.kind === "replay-playlists" || route.kind === "shared-replay-playlist";
   const methods = useSignInMethods();
-  const communityPage = !showingPlaylists && !["watch", "recap", "replay-chapter", "administration", "campaign", "local-ai"].includes(route.kind)
-    && !(route.kind === "tutorials" && route.course);
-  const membership = useDiscordMembership(guest.guest_id, linkedMethods(guest).includes("discord"), communityPage && !signingOut);
+  const botDrafts = useRef<LauncherDrafts>({});
   const browsingDecks = isDeckRoute(route);
   const deckGuard = useRef<LobbyNavigationGuard | null>(null);
   const navigate = useRef((_fragment: string, _replace = false) => {});
@@ -255,14 +254,6 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
         navigationGuard={deckGuard} />
     </Suspense>;
   }
-  if (route.kind === "local-ai") {
-    const Launcher = route.duel ? Duel : LocalAiDemo;
-    return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
-      <Launcher meridian={meridian} key={route.difficulty} initialDifficulty={route.difficulty}
-        guest={guest} onRoom={(next, code) => onRoom(next, code)}
-        onExit={() => navigate.current("", true)} />
-    </Suspense>;
-  }
 
   if (meridian && route.kind === "tutorials" && route.course) {
     return <Suspense fallback={<main className="loading-screen" role="status">Opening tutorial…</main>}>
@@ -356,14 +347,17 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
     {hostPanel}
   </div>);
 
-  const title = route.kind === "inbox" ? "Inbox" : route.kind === "friend-request" ? "Friend request"
+  const solo = route.kind === "local-ai" ? route : undefined;
+  const Launcher = solo?.duel ? Duel : LocalAiDemo;
+  const title = solo ? (solo.duel ? "Play a bot" : "Commander with Local AI")
+            : route.kind === "inbox" ? "Inbox" : route.kind === "friend-request" ? "Friend request"
             : route.kind === "gallery" ? "Artwork template gallery" : invited ? "You’re invited" : browsingDecks ? "Decks"
             : meridian ? meridianPageNames[route.kind] ?? "Find your table" : "Find your table";
-  const community = <DiscordCommunity key={guest.guest_id} status={membership} methods={methods} disabled={opening} />;
+  const community = <DiscordCommunity guest={guest} signingOut={signingOut} />;
   const tools = <>
           <FullscreenToggle />
           <BugReport />
-          <AccountSettings account={accountTable} methods={methods} showDiscordShortcut={membership !== "unlinked"}
+          <AccountSettings account={accountTable} methods={methods}
             returnSlot={returnSlot} dismissReturn={dismissReturn}
             guest={guest} meridian={meridian} disabled={opening} signingOut={signingOut}
             onSignOut={() => {
@@ -372,7 +366,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
             }} />
   </>;
   return (
-    <main className="page-shell lobby-shell" data-meridian-lobby={meridian || undefined}>
+    <main className="page-shell lobby-shell" data-meridian-lobby={meridian || undefined} data-bot-setup={solo && true}>
       {meridian ? <LobbyNavigation community={community} guest={guest} route={route} title={title} showCampaign={showCampaign}
         admin={hasAdministrationAccess(access)} onWarmDecks={warmDeckLibrary}>{tools}</LobbyNavigation> : <>
       <header className="lobby-header">
@@ -398,7 +392,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
         <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
         {artwork && <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>}
-        <a href="#/duel">Duel a bot</a>
+        <a href="#/duel" aria-current={solo ? "page" : undefined}>Duel a bot</a>
         {showCampaign && <a href="#/campaign">Campaign</a>}
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/inbox" aria-current={route.kind === "inbox" ? "page" : undefined}>Inbox</a>
@@ -413,6 +407,11 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
         <CampaignHome showCampaign={showCampaign} />
       </div> : tables && !invited && <LobbyProfile />}
       {meridian && signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
+      {solo && <Suspense fallback={<p role="status">Opening Local AI…</p>}>
+        <Launcher key={solo.difficulty} guest={guest} meridian={meridian} initialDifficulty={solo.difficulty}
+          drafts={botDrafts} navigationGuard={deckGuard} onBusy={setOpening}
+          onRoom={(next, code) => onRoom(next, code)} onExit={() => navigate.current("")} />
+      </Suspense>}
       {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
         <ArtworkPublicGallery embedded />
       </Suspense>}
@@ -444,7 +443,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
         gameId={route.kind === "watch" ? route.gameId : undefined} onGame={onGame} />}
       {tableDirectory ? <ResumeGame onRoom={onRoom} onGame={onGame}
         tableEntry={tableEntry} /> : tableEntry}
-      {opening && <p role="status">Opening table…</p>}
+      {opening && !solo && <p role="status">Opening table…</p>}
       {!meridian && route.kind === "lobby" && <>
         <InvitationInbox />
         <ResumeGame onRoom={onRoom} onGame={onGame} />

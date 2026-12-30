@@ -268,6 +268,27 @@ class LocalAIServerTests(TestCase):
         self.assertEqual(rows[1]["deck"], legacy["deck"])
         self.assertNotIn("codex_speed", legacy)
 
+    def test_admin_local_accounts_are_distinct_inert_and_grouped_by_difficulty(self):
+        game = self.start("BCD", levels={"B": 5, "C": 5, "D": 1}).rsplit("/", 1)[1]
+        store = self.client.app.state.runtime.store
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES ('users','View users','[\"admin.manage_roles\",\"account.read\"]')")
+            db.execute("""INSERT INTO access_grants(guest_id,role_id)
+                SELECT owner_guest_id,'users' FROM rooms WHERE game_id=?""", (game,))
+            players = db.execute("""SELECT u.guest_id,u.display_name,u.is_system_account,u.revoked_at
+                FROM rooms r JOIN room_seats s USING(room_id)
+                JOIN guest_sessions u ON u.guest_id=s.guest_id WHERE r.game_id=? ORDER BY s.seat""", (game,)).fetchall()
+        self.assertEqual(len({row[0] for row in players}), 4)
+        self.assertEqual([row[1] for row in players], ["Host", "local-ai-5", "local-ai-5", "local-ai-1"])
+        self.assertTrue(all(row[2] and row[3] is not None for row in players[1:]))
+        response = self.client.get("/api/v1/admin/dashboard", headers=self.host).json()
+        self.assertEqual([p["name"] for p in response["users"]], ["Host"])
+        self.assertEqual(response["games"][0]["local_ai_seats"], {"B": 5, "C": 5, "D": 1})
+        public = self.client.get("/api/v1/admin/matches/" + game, headers=self.host).json()["game"]
+        bots = public["participants"][1:]
+        self.assertEqual([p["system_account"] for p in bots], ["local-ai-5", "local-ai-5", "local-ai-1"])
+        self.assertTrue(all(p["kind"] == "local_ai" and p["online"] is None and "guest_id" not in p for p in bots))
+
     def test_navigator_uses_separate_local_seats_and_preserves_strategist(self):
         from quorune.local_ai import LocalPilot
         from quorune.local_ai_next import NextPilot

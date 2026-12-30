@@ -448,14 +448,17 @@ def update_game_state(
     if status not in _store.GAME_STATUSES:
         raise ValueError(f"Unknown server game status {status!r}")
     with store._connection(write=True) as connection:
+        # Reopening a saved game reconciles the index. Reads must not buy
+        # another idle interval when neither lifecycle nor position changed.
         updated = connection.execute(
             """
-            UPDATE games SET state_revision = ?, status = ?, updated_at = ?
-            WHERE game_id = ?
+            UPDATE games SET state_revision=:revision, status=:status,
+                updated_at=CASE WHEN state_revision=:revision AND status=:status THEN updated_at ELSE :now END
+            WHERE game_id=:game RETURNING updated_at
             """,
-            (revision, status, _store.utc_now(), game_id),
-        )
-        if updated.rowcount != 1:
+            {"revision": revision, "status": status, "now": _store.utc_now(), "game": game_id},
+        ).fetchone()
+        if updated is None:
             raise StoreNotFound("Game not found")
         if status == "complete" and completed_state is not None:
             from .campaign_store import terminal_result
@@ -467,7 +470,7 @@ def update_game_state(
                 SELECT room_id FROM games WHERE game_id = ?
             )
             """,
-            (status, _store.utc_now(), game_id),
+            (status, updated[0], game_id),
         )
 
 

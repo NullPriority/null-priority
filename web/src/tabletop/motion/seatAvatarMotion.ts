@@ -11,6 +11,8 @@ export type SeatAvatarObservation = {
   receivedAt?: number;
   emotes?: readonly SeatEmote[];
   figures?: Record<string, Figure>;
+  // Local end-of-game gestures never send an emote to other players.
+  pose?: { defeated: readonly string[]; winner?: string };
 };
 
 type SeatAppearance = { id: string; active: boolean; priority: boolean; emote?: SeatEmote };

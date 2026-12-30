@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { TargetDraft } from "./tabletop/usePendingTargets";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
@@ -134,6 +135,7 @@ function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId
 }
 
 type ContextualDecisionProps = {
+  targetDraft?: TargetDraft;
   tutorialSearch?: 1 | 2;
   action: LegalAction;
   view: ProjectedView;
@@ -160,15 +162,17 @@ export function ContextualDecision(props: ContextualDecisionProps) {
 }
 
 function StandardDecision({
-  tutorialSearch, action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation, hidden,
+  targetDraft, tutorialSearch, action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation, hidden,
 }: ContextualDecisionProps) {
   const decision = view.decision!;
   const form = action.form!;
-  const [draft, setValues] = useState(() => {
+  const [localDraft, setLocalDraft] = useState(() => {
     const defaults = initialModalChoices(form);
     if (decision.ctx.entry_creature_types) delete defaults.replacement;
     return defaults;
   });
+  const draft = targetDraft?.values ?? localDraft;
+  const setValues = targetDraft?.update ?? setLocalDraft;
   const [selectionChanged, setSelectionChanged] = useState(false);
   const values = presentation?.docked ? retainAvailableCardChoices(form, decision, draft) : draft;
   const lostSelection = values !== draft;
@@ -178,6 +182,9 @@ function StandardDecision({
     setSelectionChanged(true);
   }, [lostSelection, values]);
   const [errors, setErrors] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    if (targetDraft) setErrors(current => current.length ? [] : current);
+  }, [targetDraft?.values]);
   const [minimized, setMinimized] = useState(false);
   const [remember, setRemember] = useState(false);
   const [reviewLandEntry, setReviewLandEntry] = useState(false);
@@ -185,7 +192,7 @@ function StandardDecision({
   const automated = useRef(false);
   const compatibilityErrors = choiceCompatibilityErrors(form, values);
   const displayedErrors = compatibilityErrors.length ? compatibilityErrors : errors;
-  const commitDisabled = disabled || compatibilityErrors.length > 0
+  const commitDisabled = disabled || compatibilityErrors.length > 0 || targetDraft?.needsTarget
     || (form.fields[0]?.name === "fight_pairs" && validateChoices(form, values).length > 0);
   const context = asRecord(decision.ctx.presentation);
   const isFetch = decision.kind === "search.fetch";
@@ -258,7 +265,9 @@ function StandardDecision({
   const simpleSearch=presentation?.docked && isSearch && field?.name==="search_cards"
     && context.title==="Choose cards from the search" && field.maximum===1;
   const thoctar = optionalCounter && String(trigger.label ?? "").split(" — ")[0] === "Deathbringer Thoctar";
-  const title = thoctar ? "Put a +1/+1 counter on Deathbringer Thoctar?" : checkingLandEntry && land ? `How should ${cardName(land)} enter?`
+  const title = targetDraft?.canAim && presentation?.docked && !context.title
+    ? "Choose a highlighted target or use the list."
+    : thoctar ? "Put a +1/+1 counter on Deathbringer Thoctar?" : checkingLandEntry && land ? `How should ${cardName(land)} enter?`
     : simpleSearch ? (field.minimum===0?"Choose up to one ":"Choose one ") + searchNoun(asRecord(searchSpec.selector))
     : isCombat ? isAttack ? "Declare attackers" : "Select blockers"
       : visibleObjectLabel(String(context.title ?? decisionHeading(decision)), labelFor);

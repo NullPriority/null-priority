@@ -1,6 +1,7 @@
 """Shared admission state. All writes run inside the store's immediate transaction."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import math
 import sqlite3
 from time import time
@@ -10,6 +11,8 @@ from .store_errors import StoreConflict
 
 # The default also seeds existing installations when the column is added.
 MATCH_LIMIT = 20
+DEFAULT_IDLE_MINUTES = 60
+MAX_IDLE_MINUTES = 7 * 24 * 60
 MAX_MATCH_LIMIT = 2_147_483_647
 _OCCUPIED = "FROM games WHERE status IN ('active', 'paused')"
 
@@ -31,6 +34,16 @@ def initialize(db: sqlite3.Connection) -> None:
     db.execute("INSERT OR IGNORE INTO site_controls(singleton) VALUES(1)")
     db.execute("""CREATE TABLE IF NOT EXISTS release_handoff (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), expires_at INTEGER NOT NULL)""")
+    db.execute(f"""CREATE TABLE IF NOT EXISTS idle_policy (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+        activated_at TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0 CHECK(typeof(revision)='integer' AND revision>=0),
+        lobby_idle_minutes INTEGER NOT NULL DEFAULT {DEFAULT_IDLE_MINUTES}
+            CHECK(typeof(lobby_idle_minutes)='integer' AND lobby_idle_minutes BETWEEN 1 AND {MAX_IDLE_MINUTES}),
+        game_idle_minutes INTEGER NOT NULL DEFAULT {DEFAULT_IDLE_MINUTES}
+            CHECK(typeof(game_idle_minutes)='integer' AND game_idle_minutes BETWEEN 1 AND {MAX_IDLE_MINUTES}))""")
+    db.execute("INSERT OR IGNORE INTO idle_policy(singleton, activated_at) VALUES(1, ?)",
+               (datetime.now(timezone.utc).isoformat(),))
     db.execute("CREATE TABLE IF NOT EXISTS creation_events (kind TEXT, owner TEXT, at REAL)")
 
 
@@ -39,8 +52,21 @@ def controls(db: sqlite3.Connection) -> dict[str, bool]:
     return {"closed": bool(closed), "frozen": bool(frozen)}
 
 
+def idle_configuration(db: sqlite3.Connection) -> dict[str, int] | None:
+    # Managed processes cannot migrate the previous release's database on first use.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idle_policy'").fetchone():
+        return None
+    row = db.execute("SELECT lobby_idle_minutes, game_idle_minutes, revision FROM idle_policy WHERE singleton=1")
+    row.row_factory = sqlite3.Row
+    return dict(row.fetchone())
+
+
+def handoff_pending(db: sqlite3.Connection) -> bool:
+    return db.execute("SELECT 1 FROM release_handoff WHERE expires_at > unixepoch()").fetchone() is not None
+
+
 def require_open(db: sqlite3.Connection) -> None:
-    if db.execute("SELECT 1 FROM release_handoff WHERE expires_at > unixepoch()").fetchone():
+    if handoff_pending(db):
         raise StoreConflict("Server update in progress. Your lobby is saved. Start will return automatically.")
     state = controls(db)
     if state["closed"] or state["frozen"]:

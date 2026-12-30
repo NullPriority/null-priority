@@ -225,6 +225,22 @@ On a managed server with the earlier database schema, admission keeps the
 and a limit update returns HTTP 409 until the
 [offline upgrade](../operations/local-app.md#one-time-offline-migration-from-a-legacy-installation).
 
+The same four global permissions are required for both
+`GET /api/v1/admin/configuration` and `PUT /api/v1/admin/configuration`.
+Both return `lobby_idle_minutes`, `game_idle_minutes` and `revision`.
+PUT requires all three integer fields and normal write authentication.
+Each timer defaults to 60 minutes and accepts 1 through 10,080. Pass the
+last observed revision. A successful save increments it atomically.
+A stale edit or a managed store awaiting migration returns HTTP 409.
+Times apply to existing tables on the next server check.
+
+Dashboard games retain the total `ai_seats` and distinguish a count of
+`personal_seats` and a map of `local_ai_seats` from seat to difficulty.
+The account directory and Codex token usage omit local bots. Local
+participants on detailed match rows include their `local_ai_difficulty`
+and a non-login `system_account` label. Private guest identifiers and pilot
+settings stay out of the response.
+
 `GET /api/v1/admin/matches` returns up to 60 recent active and paused games.
 `GET /api/v1/admin/matches/{game_id}` looks up one game and its effective
 moderation controls. Global `admin.manage_roles` and `account.read` together

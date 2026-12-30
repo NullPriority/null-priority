@@ -194,7 +194,13 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
       reset();
       return;
     }
-    if(cue.emote || (preview && emote && !prior)) {
+    const defeated=next.pose?.defeated.includes(seat) && !prior?.pose?.defeated.includes(seat);
+    const celebrating=next.pose?.winner===seat && prior?.pose?.winner!==seat;
+    if(defeated || celebrating){
+      const name=defeated?"defeat":"celebrate";
+      clock.current=beginCue(rig,clock.current,name,now,looking.current||scanning.current||!!release.current);
+      showLabel(name);
+    }else if(cue.emote || (preview && emote && !prior)) {
       const name=emote?.preset??"hello";
       if(!Object.hasOwn(figureDurations,name))return;
       clock.current=beginCue(rig,clock.current,name,now,looking.current||scanning.current||!!release.current);

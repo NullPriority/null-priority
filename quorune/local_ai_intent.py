@@ -7,7 +7,7 @@ from .local_ai_dynamics import body_value
 from .local_ai_forecast import visible_ops
 from .local_ai_exchange import Unit, intercept
 from .local_ai_observation import keywords, number, power
-from .local_ai_scoring import COUNTERS, REMOVAL
+from .local_ai_scoring import COUNTERS, REMOVAL, opposing_aim
 
 
 def facts(card):
@@ -194,8 +194,7 @@ def _attacking(board, ref):
 
 
 def _threats(board, refs):
-    return [board.cards.get(row["id"], {}) for row in board.stack
-            if row.get("ctl") != board.seat and any(r in row.get("targets", ()) for r in refs)]
+    return [board.cards.get(row["id"], {}) for row in opposing_aim(board, refs)]
 
 
 def _interceptors(board, ref):

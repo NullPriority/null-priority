@@ -30,6 +30,38 @@ PROTECTION = {"grant_keyword_until_end_of_turn", "grant_uncounterable_hexproof_f
 FRIENDLY = PROTECTION | {"unblockable", "attach", "place_counters", "modify_stats_until_end_of_turn", "untap",
                          "reanimate", "reanimate_targets", "return_graveyard_card_to_owner_hand"}
 COUNTERS = {"counter_stack", "counter_stack_target", "counter_unless_pay"}
+_TRICKS = PROTECTION | {"modify_stats_until_end_of_turn"}
+
+
+def benefits_target(effects, friendly=FRIENDLY):
+    """A fixed attachment can help or harm a different player than its entry trigger."""
+    if "_hostile_attachment" in effects or "restrict_attached" in effects:
+        return False
+    if "attached_mana" in effects:
+        return True
+    return (not REMOVAL.intersection(effects) and effects.get("modify_stats_until_end_of_turn", 0) >= 0
+            and bool(friendly.intersection(effects)))
+
+
+def opposing_aim(board, refs):
+    """Our spell may also target our own creature as a damage source or beneficiary."""
+    return (row for row in board.stack if row.get("ctl") not in (None, board.seat)
+            and any(ref in row.get("targets", ()) for ref in refs))
+
+
+def _target_window(board, card, targets, effects):
+    if "Aura" in card.get("t", ""):
+        if all(target_score(board, effects, ref) < 0 for ref in targets):
+            return -6, "Wait for a suitable permanent to enchant"
+        if "attached_mana" in effects:
+            ready = any(not board.cards.get(ref, {}).get("tap") for ref in targets)
+            return 12 + max(0, 6 - board.lands) + 4 * ready, "Develop mana on a permanent we control"
+    if ("Instant" in card.get("t", "") and not board.combat.get("atk")
+            and effects and effects.keys() <= _TRICKS and benefits_target(effects)):
+        ours = tuple(ref for ref in targets if board.controller.get(ref, ref) == board.seat)
+        if not any(opposing_aim(board, ours)):
+            return -2, "Save the combat trick for a threat or an attack"
+    return None
 
 
 def mode_effects(effects, mode):
@@ -65,9 +97,7 @@ def target_score(board, effects, ref):
     card = board.cards.get(ref, {})
     owner = board.controller.get(ref, ref)
     own = owner == board.seat
-    helpful = not REMOVAL.intersection(effects) and bool(FRIENDLY.intersection(effects))
-    if effects.get("modify_stats_until_end_of_turn", 0) < 0:
-        helpful = False
+    helpful = benefits_target(effects)
     if "creature_power_damage" in effects and own and ref not in board.players:
         helpful = True
     if board.difficulty == 4 and COUNTERS.intersection(effects) and not own:
@@ -93,6 +123,11 @@ def target_score(board, effects, ref):
             helpful = True
     else:
         weight = 4 + value(card)
+        if helpful and own and "attached_mana" in effects and not card.get("tap"):
+            weight += 4
+        if (board.stack and helpful and own and not board.combat.get("atk")
+                and effects.keys() <= _TRICKS and not any(opposing_aim(board, (ref,)))):
+            return -1
         if board.difficulty >= 2:
             if "destroy" in effects and "indestructible" in keywords(card):
                 return -55
@@ -103,7 +138,8 @@ def target_score(board, effects, ref):
                 weight += 5
                 if own and helpful:
                     weight += pump_value(board, ref, effects.get("modify_stats_until_end_of_turn", 0))
-            if board.stack and ref in board.stack[0].get("targets", ()):
+            if (board.stack and board.stack[0].get("ctl") != board.seat
+                    and ref in board.stack[0].get("targets", ())):
                 weight += 8 if helpful else -4
             if not own:
                 weight += board.pressure(owner) * .3
@@ -176,6 +212,10 @@ class UtilityScorer:
         if choices.get("x") == 0 and "create_token" in effects and not choices.get("targets"):
             return -2, "Wait until a positive token payment is available"
         targets = [r for refs in choices.get("targets", {}).values() for r in refs]
+        if targets and not activated:
+            window = _target_window(board, card, targets, effects)
+            if window is not None:
+                return window
         base = 6 + value(card) * (.1 if activated else .65) + number(choices.get("x"))
         if board.difficulty == 1:
             if activated:
@@ -206,15 +246,14 @@ class UtilityScorer:
             return -5, "Save interaction for a useful target"
         if any(row.get("k") == "sacrifice_one" for row in cost.get("choose_cost", ())):
             paid = [board.cards.get(r, {}) for r in choices.get("cost_cards", ())]
-            threatened = any(c.get("id") in item.get("targets", ()) for c in paid for item in board.stack)
+            threatened = any(opposing_aim(board, tuple(c.get("id") for c in paid)))
             if not threatened and any(not c.get("tok") and value(c) >= 3 for c in paid):
                 return -6, "Preserve valuable permanents"
             base -= sum(value(c) for c in paid)
         if COUNTERS.intersection(effects) and targets:
             return base + 22, "Interrupt an opposing stack action"
         if PROTECTION.intersection(effects) and targets:
-            threatened = any(r in item.get("targets", ()) for r in targets for item in board.stack)
-            if threatened:
+            if any(opposing_aim(board, targets)):
                 return base + 24, "Protect a threatened permanent"
             if not board.combat.get("atk") and "Creature" not in card.get("t", ""):
                 return -2, "Reserve protection for a threat"

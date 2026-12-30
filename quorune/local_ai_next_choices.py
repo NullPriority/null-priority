@@ -12,7 +12,7 @@ from .local_ai_intent import gear_value, mana_source
 from .local_ai_objectives import tutor_priority
 from .local_ai_routes import hand_opportunity, send_to_grave
 from .local_ai_observation import keywords, number, power, value
-from .local_ai_scoring import COUNTERS, REMOVAL, target_score
+from .local_ai_scoring import COUNTERS, REMOVAL, benefits_target, target_score
 from .local_ai_targets import select_targets
 from .local_ai_strategy import goals
 from .local_ai_synergy import payoff_value
@@ -236,10 +236,12 @@ def _counters(card):
     return number(counters.get("+1/+1")) - number(counters.get("-1/-1"))
 
 
+_SUPPORT = {"search", "double_counters_on_targets", "place_counters", "attach", "unblockable",
+            "grant_keyword_until_end_of_turn", "add_counter_selected", "untap", "draw"}
+
+
 def _friendly(ops):
-    return ({"search", "double_counters_on_targets", "place_counters", "attach", "unblockable",
-             "grant_keyword_until_end_of_turn", "add_counter_selected", "untap", "draw"} & ops.keys()
-            and not REMOVAL.intersection(ops))
+    return benefits_target(ops, _SUPPORT)
 
 
 def _aim(board, ops, threats, ref):

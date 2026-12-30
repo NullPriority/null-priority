@@ -563,7 +563,7 @@ export function CardInspector({
   onExpand?: () => void;
   expanded?: boolean;
   previewOnly?: boolean;
-  pinnedPreview?: boolean;
+  pinnedPreview?: ReactNode;
   imageSize?: "large" | "normal";
   boardPrint?: boolean;
   artworkWidth?: 488 | 976;
@@ -653,6 +653,7 @@ export function CardInspector({
       data-testid={pinnedPreview ? "pinned-permanent" : previewOnly ? "hover-card-preview" : expanded ? "card-inspector-expanded" : "card-inspector"}>
       <header>
         <div className="inspector-heading"><strong>{name}</strong>{mana && <ManaText text={mana} className="mana-cost" />}</div>
+        {pinnedPreview}
         {onExpand && (!showCurrentKeywords || !showArt) && <button type="button" className="link-button" onClick={onExpand}>{showCurrentKeywords ? "View card" : "Enlarge"}</button>}
       </header>
       {showArt && <div className="inspector-art" aria-busy={artworkPending || undefined}

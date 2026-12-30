@@ -38,6 +38,7 @@ for (const [size, width, height] of [["desktop", 1536, 960], ["phone", 390, 844]
       observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["inert", "data-field-renderer"] });
     });
     await page.goto("/tabletop#/local-ai");
+    await page.getByLabel("Guest name", { exact: true }).fill("Opening hand");
     const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
     await page.getByTestId("local-ai-start").click();
     await expect(page.locator(".game-shell")).toBeAttached({ timeout: 180_000 });

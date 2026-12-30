@@ -2,7 +2,8 @@ import { visibleCardImageUrl } from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { publicSpellTitle } from "./publicSpellTitle";
-import { continuesHandCast, localCastOrigin, pileCastOrigin, riseDuration, spellContact, spellPrintDestination, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
+import { continuesCast, localCastOrigin, pileCastOrigin, riseDuration, spellContact, spellPrintDestination, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
+import { commandSource } from "./zoneMotion/zoneDom";
 import { revealFromFan, type Fan } from "./fanTravel";
 import { turnPrint } from "./zoneMotion/faceFlight";
 import { flightFrames } from "./flightFrames";
@@ -178,7 +179,7 @@ export function presentSpells(
       width: width + "px", height: width * 1.396 + "px", zIndex: String(7 - depth),
     });
     const pending = previous.casts?.get(ref);
-    const carried = pending && (continuesHandCast(pending.spell, spell) ||
+    const carried = pending && (continuesCast(pending.spell, spell) ||
       pending.siege && pending.spell.seat === seat && pending.spell.card.cid === card.cid &&
       pending.spell.card.face === card.face && pending.spell.card.n === card.n && record(card.trace).origin === "exile")
       ? pending : undefined;
@@ -189,11 +190,12 @@ export function presentSpells(
     const fan = hand && entering && motion.view.principal !== "pilot:" + seat ? carried?.fan ?? previous.fans.get(seat) : undefined;
     const siege = entering && (carried?.siege ?? siegeDeparture(root, previous, motion, spell));
     const pile = entering && pileCastOrigin(previous.motion, motion, spell);
-    const well = pile && root.querySelector("[data-seat='" + CSS.escape(pile.seat) + "'] [data-zone-well='" + pile.zone + "']");
+    const well = pile && (pile.zone === "cmd" ? commandSource(root, previous.sources, pile.seat)
+      : root.querySelector("[data-seat='" + CSS.escape(pile.seat) + "'] [data-zone-well='" + pile.zone + "']")?.getBoundingClientRect());
     const copied = record(record(card.trace).source).ref;
     const copyOrigin = card.kind === "spell_copy" && typeof copied === "string" && slots.get(copied);
     const origin = shifted ? existing : (siege && siege.rect) || fan?.rect || carried?.source || (local && previous.sources.get(local)) ||
-      (well && well.getBoundingClientRect()) || copyOrigin ||
+      well || copyOrigin ||
       (hand ? root.querySelector("[data-seat='" + CSS.escape(seat) + "'] [data-meridian-plinth] small")?.getBoundingClientRect() : undefined);
     if (!origin?.width || !origin.height) continue;
     item.flight?.cancel();

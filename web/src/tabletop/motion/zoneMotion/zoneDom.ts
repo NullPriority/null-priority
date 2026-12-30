@@ -6,7 +6,7 @@ import type { Fan } from "./../fanTravel.ts";
 import type { LiftedFace } from "./../landFlights.ts";
 import type { HandLift, PendingCast } from "./../tableau.ts";
 
-export type ZonePrint = { src: string; slot: string; tapped: boolean; landscape: boolean; mask: boolean };
+export type ZonePrint = { src: string; slot: string; tapped: boolean; landscape: boolean; mask: boolean; attachment?: boolean };
 export type Frame = {
   casts?: Map<string, PendingCast>;
   hovering?: HandLift;
@@ -42,9 +42,15 @@ export function fanFaces(root: HTMLElement) {
 export function positionSources(root: HTMLElement) {
   const result = new Map<string, DOMRect>();
   for (const node of root.querySelectorAll<HTMLElement>("[data-zone-well][data-card-ref]")) {
-    if (node.dataset.cardRef && node.dataset.zoneWell !== "cmd") {
+    if (node.dataset.cardRef) {
       const box = node.getBoundingClientRect();
-      if (box.width && box.height) result.set(node.dataset.cardRef, box);
+      if (!box.width || !box.height) continue;
+      // Partners share a well. Keep its old table position even when the
+      // command-zone representative or the layout changes on commitment.
+      if (node.dataset.zoneWell === "cmd") {
+        const seat = node.closest<HTMLElement>("[data-seat]")?.dataset.seat;
+        if (seat) result.set("cmd:" + seat, box);
+      } else result.set(node.dataset.cardRef, box);
     }
   }
   const bottom = root.getBoundingClientRect().bottom;
@@ -59,6 +65,10 @@ export function positionSources(root: HTMLElement) {
 
 export function seatPart(root: HTMLElement, seat: string, selector: string) {
   return root.querySelector<HTMLElement>("[data-seat='" + CSS.escape(seat) + "'] " + selector);
+}
+
+export function commandSource(root: HTMLElement, sources: Map<string, DOMRect>, seat: string) {
+  return sources.get("cmd:" + seat) ?? seatPart(root, seat, "[data-zone-well='cmd']")?.getBoundingClientRect();
 }
 
 export function battlefieldSlots(root: HTMLElement) {

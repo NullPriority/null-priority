@@ -92,16 +92,17 @@ test("Meridian navigation keeps core actions reachable on a phone and desktop", 
 });
 
 for (const entry of ["/", "/tabletop"]) {
-  test(`Join Discord stays in the lobby header at ${entry}`, async ({ page }) => {
+  test(`Join Discord stays in the lobby header at ${entry}`, async ({ page, context }, info) => {
     const requests: string[] = [];
     const starts: unknown[] = [];
     let status = "unlinked";
     let checks = 0;
     let owner = "1".repeat(32);
     await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
-    await page.route("https://discord.gg/**", route => {
+    // Intercept the new tab too. Never send a request to Discord during tests.
+    await context.route(/^https:\/\/discord\.(gg|com)\//, route => {
       requests.push(route.request().url());
-      return route.abort();
+      return route.fulfill({ contentType: "text/html", body: "<title>Community preview</title>" });
     });
     await page.route("**/api/v1/**", route => {
       switch (new URL(route.request().url()).pathname) {
@@ -125,56 +126,75 @@ for (const entry of ["/", "/tabletop"]) {
     });
     await page.goto(entry);
     const header = page.locator(".lobby-shell > header");
-    const join = header.getByRole("link", { name: "Join Discord", exact: true });
-    const link = header.getByRole("button", { name: "Link Discord", exact: true });
-    const invite = page.locator('a[href^="https://discord.gg/"]');
-    await expect(link).toBeVisible();
-    await expect(invite).toHaveCount(0);
-    await page.setViewportSize({ width: 320, height: 844 });
-    await link.click();
-    const prompt = page.getByRole("dialog", { name: "Link Discord first" });
-    await expect(prompt).toContainText("Link your Discord account");
-    await prompt.getByRole("button", { name: "Link Discord account" }).click();
-    await expect(prompt.getByRole("alert")).toBeVisible();
-    expect(starts).toEqual([{ link_current: true }]);
-    await page.keyboard.press("Escape");
-    status = "not_member";
-    await page.reload();
-    await expect(join).toHaveAttribute("href", "https://discord.gg/kScbZdwK99");
-    await expect(join).toHaveAttribute("target", "_blank");
-    await expect(join).toHaveAttribute("rel", "noopener noreferrer");
-    for (const width of [1280, 961, 781, 480, 390, 320]) {
-      await page.setViewportSize({ width, height: 844 });
-      await expect(join).toBeInViewport({ ratio: 1 });
-      await join.click({ trial: true });
-      expect(await header.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+    const community = header.locator("a.lobby-discord");
+    const invite = "https://discord.gg/kScbZdwK99";
+    const channel = "https://discord.com/channels/1583926700952256674/1584998179823161434";
+    async function destination(member: boolean) {
+      await expect(community).toHaveAttribute("href", member ? channel : invite);
+      await expect(community).toHaveAccessibleName(member ? "Open Discord" : "Join Discord");
+      await expect(community).toHaveAttribute("target", "_blank");
+      await expect(community).toHaveAttribute("rel", "noopener noreferrer");
+      await expect(header.getByRole("button", { name: "Link Discord", exact: true })).toHaveCount(0);
     }
-    for (const next of ["member", "unknown", "failed", "invalid"]) {
+    async function visit() {
+      const [popup] = await Promise.all([page.waitForEvent("popup"), community.click()]);
+      await expect(popup).toHaveTitle("Community preview");
+      expect(await popup.evaluate(() => window.opener === null && document.referrer === "")).toBe(true);
+      await popup.close();
+      await page.bringToFront();
+    }
+    await destination(false);
+    expect(checks).toBe(0);
+    expect(requests).toEqual([]);
+    for (const width of [1440, 1280, 961, 781, 480, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(community).toBeInViewport({ ratio: 1 });
+      await community.click({ trial: true });
+      expect(await header.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+      if (width === 1440 || width === 320) await header.screenshot({ path: info.outputPath("community-" + width + ".png") });
+    }
+    if (entry === "/tabletop") {
+      await page.setViewportSize({ width: 390, height: 660 });
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(50);
+      await expect(community).toBeInViewport({ ratio: 1 });
+    }
+    await visit();
+    expect(requests).toEqual([invite]);
+    expect(starts).toEqual([]);
+    await expect(page.getByRole("dialog", { name: "Link Discord first" })).toHaveCount(0);
+
+    status = "member";
+    await page.reload();
+    await destination(true);
+    await visit();
+    expect(requests).toEqual([invite, channel]);
+    expect(starts).toEqual([]);
+
+    for (const next of ["not_member", "unknown", "failed", "invalid"]) {
       const before = checks;
       const response = page.waitForResponse(r => r.url().endsWith("/api/v1/me/discord-membership"));
       status = next;
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await (await response).finished();
       expect(checks).toBeGreaterThan(before);
-      await expect(invite).toHaveCount(0);
-      await expect(link).toHaveCount(0);
-      status = "not_member";
+      await destination(false);
+      status = "member";
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-      await expect(join).toBeVisible();
+      await destination(true);
     }
     const id = "a".repeat(32);
     for (const path of [`watch/${id}`, `recap/${id}`, `replay/${id}/turn-1`, "replay-playlists", `replay-playlists/shared/${id}`]) {
       await page.goto(entry + "#/" + path);
-      await expect(header).toBeVisible();
-      await expect(invite).toHaveCount(0);
-      await page.goto(entry + "#");
-      await expect(join).toBeVisible();
+      await expect(community).toBeVisible();
+      await destination(true);
     }
     owner = "2".repeat(32);
     status = "unlinked";
+    await page.goto(entry);
     await page.reload();
-    await expect(link).toBeVisible();
-    await expect(invite).toHaveCount(0);
-    expect(requests).toEqual([]);
+    await destination(false);
+    expect(starts).toEqual([]);
+    expect(requests).toEqual([invite, channel]);
   });
 }

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .protocol import apply_json_patch
+from .triggered_mana_model import FIXED_TRIGGERED_MANA_EVENT, fixed_triggered_mana_spec
 from .util import parse_mana_symbols
 from .rules.effect_shape_walkers import nested_effects
 
@@ -33,6 +34,12 @@ def _summarize(values, effects):
 def _abilities(features, program):
     values = features.setdefault(program.ability_id, {})
     _summarize(values, program.effects)
+    if program.event == FIXED_TRIGGERED_MANA_EVENT:
+        # Production happens in the mana transaction, outside ordinary effects.
+        # Its recipient is the controller of the tapped permanent.
+        production = fixed_triggered_mana_spec(program)
+        if production and production.scope == "attached":
+            values["attached_mana"] = 1
     modes = (program.target_schema or {}).get("modes")
     if isinstance(modes, Mapping):
         for mode, spec in modes.items():
@@ -48,17 +55,32 @@ def _abilities(features, program):
         ability = handler.get("ability") or {}
         if handler.get("handler_id") == "activation.catalog.pinned.v1" and ability.get("builtin_semantic_key") == "builtin:equip":
             features.setdefault(ability["ability_id"], {})["attach"] = 1
-        if handler.get("handler_id") == "continuous.attached.fixed-characteristics.v1":
-            modifier = handler.get("modifier") or {}
-            stats = [number(modifier.get(k)) for k in ("power", "toughness", "quantity_power", "quantity_toughness")]
-            if sum(stats) > 0 or modifier.get("add_abilities"):
-                values["attach"] = 1
-            elif sum(stats) < 0:
-                values["modify_stats_until_end_of_turn"] = sum(stats)
-        if handler.get("handler_id") == "ability.static.declaration-restriction-component.v1":
-            fragment = (handler.get("fragment") or {}).get("value") or {}
-            if fragment.get("scope") == "attached" and fragment.get("mode") == "prohibit":
-                values["restrict_attached"] = 1
+        _attachment(values, handler)
+
+
+def _attachment(values, handler):
+    kind = handler.get("handler_id")
+    if kind == "continuous.attached.fixed-characteristics.v1":
+        modifier = handler.get("modifier") or {}
+        stats = sum(number(modifier.get(k)) for k in ("power", "toughness", "quantity_power", "quantity_toughness"))
+        if modifier.get("remove_all_abilities"):
+            values["_hostile_attachment"] = 1
+        elif any(f.get("kind") == "granted_activated" and (f.get("value") or {}).get("mana_ability")
+                 for f in modifier.get("add_ability_fragments", ())):
+            values["attached_mana"] = 1
+        elif stats > 0 or modifier.get("add_abilities"):
+            values["attach"] = 1
+        elif stats < 0:
+            values["modify_stats_until_end_of_turn"] = stats
+    elif kind == "ability.static.declaration-restriction-component.v1":
+        fragment = (handler.get("fragment") or {}).get("value") or {}
+        if fragment.get("scope") == "attached" and fragment.get("mode") == "prohibit":
+            values["restrict_attached"] = 1
+    elif kind == "continuous.control.attached-source.v1" and handler.get("controller") == "source_controller":
+        values["_hostile_attachment"] = 1
+    elif (kind == "continuous.basic_land_type.fixed-setting.v1"
+          and (handler.get("setting") or {}).get("scope") == "attached_land"):
+        values["_hostile_attachment"] = 1
 
 
 def enrich_observation(observation, card_db, semantics):

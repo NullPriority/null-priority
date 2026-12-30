@@ -55,7 +55,7 @@ def _renew_occupied_lobby(store, room_id: str, guest_id: str) -> None:
     # Preserve the ordinary poll policy, including expiry, human membership
     # and observer restrictions. Never hold a write transaction during setup.
     with store._connection(write=True) as db:
-        refresh_lobby_lease(db, room_id, guest_id, lobby_time())
+        refresh_lobby_lease(db, room_id, guest_id, lobby_time(), preparing=True)
 
 
 async def occupied_lobby_request(room_id: str, guest=Depends(_guest), runtime=Depends(_runtime)):

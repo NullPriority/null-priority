@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Guest } from "../api";
 import { PersonalModelSettings } from "../PersonalModels";
-import { DiscordSignIn, SignInMethods, type useSignInMethods } from "../DiscordSignIn";
+import { SignInMethods, type useSignInMethods } from "../DiscordSignIn";
 import { isConflict, linkedMethods } from "./auth";
 import { useProfileEditor } from "../profile/ProfileHost";
 import { AccountAudio } from "../tabletop/audio/AudioControls";
@@ -12,7 +12,6 @@ import { SystemColorSettings, type ColorSettingsAccount } from "./SystemColorSet
 type Props = {
   account: ColorSettingsAccount;
   methods: ReturnType<typeof useSignInMethods>;
-  showDiscordShortcut: boolean;
   guest: Guest;
   returnSlot?: HTMLDivElement | null;
   dismissReturn?: () => void;
@@ -123,7 +122,7 @@ function DiscordInvites({ disabled }: { disabled: boolean }) {
   </>;
 }
 
-export function AccountSettings({ account, methods, showDiscordShortcut, guest, returnSlot, dismissReturn,
+export function AccountSettings({ account, methods, guest, returnSlot, dismissReturn,
   meridian, disabled, signingOut, onSignOut }: Props) {
   const { edit } = useProfileEditor();
   const [open, setOpen] = useState(Boolean(methods.problem));
@@ -159,6 +158,7 @@ export function AccountSettings({ account, methods, showDiscordShortcut, guest, 
   function signOut() {
     if (busy) return;
     if (!linked.length && !warning) {
+      setOpen(true);
       setWarning(true);
       return;
     }
@@ -188,9 +188,8 @@ export function AccountSettings({ account, methods, showDiscordShortcut, guest, 
     {!open && methods.problem && <p role="alert" data-testid={isConflict(methods.problem) ? "account-conflict" : undefined}>{methods.problem}</p>}
     <button type="button" className="secondary-button" ref={opener} data-testid="account-settings"
       aria-haspopup="dialog" disabled={busy} onClick={() => setOpen(true)}>Account settings</button>
-    {!open && showDiscordShortcut && !linked.length && <DiscordSignIn methods={methods} disabled={busy} />}
-    {!open && linked.length > 0 && <button type="button" className="secondary-button"
-      disabled={busy} onClick={signOut}>{signingOut ? "Signing out…" : "Sign out"}</button>}
+    {!open && <button type="button" className="secondary-button" data-testid="menu-sign-out"
+      aria-haspopup={!linked.length ? "dialog" : undefined} disabled={busy} onClick={signOut}>{signingOut ? "Signing out…" : "Sign out"}</button>}
     {open && createPortal(
       <dialog ref={dialog} className="account-panel" data-testid="account-dialog" aria-labelledby="account-title"
         data-meridian-lobby={meridian || undefined} onCancel={event => {
@@ -208,13 +207,23 @@ export function AccountSettings({ account, methods, showDiscordShortcut, guest, 
             onClick={close} aria-label="Close account settings">×</button>
         </header>
         {warning ? <div data-testid="guest-logout-warning" className="account-warning">
-          <p><strong>You have no way to sign back in.</strong> Your decks and settings will stay saved,
-            but your display name can’t recover them. Link a sign-in method before you leave.</p>
-          <button type="button" data-testid="keep-guest" onClick={() => setWarning(false)}>
-            {Object.values(methods.available ?? {}).some(Boolean) ? "Link a sign-in method" : "Review sign-in options"}
+          <p><strong>You won’t be able to sign back in to this guest account.</strong> You’ll lose access to its
+            decks, games and campaign. Your display name can’t restore them.</p>
+          {methods.available?.discord && <>
+            <p>Link Discord to keep this guest. If you already have a different Discord-linked account,
+              sign out and sign in to that account instead.</p>
+            <button type="button" disabled={busy} onClick={() => { setWarning(false); void methods.start("discord", true); }}>
+              Link Discord account
+            </button>
+          </>}
+          <button type="button" className="secondary-button" data-testid="keep-guest" disabled={busy} onClick={() => setWarning(false)}>
+            {methods.available?.discord ? "Review account settings" : canLink ? "Link a sign-in method" : "Review sign-in options"}
           </button>
-          <button type="button" className="quiet-button account-exit" data-testid="confirm-guest-logout"
-            onClick={signOut}>Sign out anyway</button>
+          <div className="account-warning-actions">
+            <button type="button" className="secondary-button" disabled={busy} onClick={close}>Cancel</button>
+            <button type="button" className="quiet-button account-exit" data-testid="confirm-guest-logout"
+              disabled={busy} onClick={signOut}>Sign out anyway</button>
+          </div>
         </div> : <>
           <div className="account-columns">
             <div className="account-summary">

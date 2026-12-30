@@ -10,7 +10,7 @@ import { planStackCues } from "../src/tabletop/motion/planStackMotion.ts";
 import { directPermanentDrops, libraryArrivals, newEntrySlots, planPermanentArrivals, tokenContact } from "../src/tabletop/motion/planPermanentArrivals.ts";
 import { entryPose, spaceDuration } from "../src/tabletop/motion/reflowStarts.ts";
 import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
-import { pileCastOrigin, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
+import { continuesCast, pileCastOrigin, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
 import { flightFrames } from "../src/tabletop/motion/flightFrames.ts";
 
 const scope = "motion";
@@ -74,6 +74,31 @@ test("a public cast starts at the one corroborated pile without consulting a pri
   assert.equal(tableauSpells(b).length, 0);
   assert.deepEqual(planStackCues(a, b), []);
   assert.equal(directPermanentDrops(a, b).length, 1);
+});
+
+test("a commander can finish its public lift across priority or in one cast-and-resolve packet", () => {
+  const [a, b] = cardMotionFrames("cast-command", base).map(view => ({ view, scope }));
+  const [spell] = tableauSpells(b);
+  assert.ok(continuesCast(spell, { ...spell, depth: 1 }));
+  assert.ok(!continuesCast(spell, { ...spell, card: { ...spell.card, trace: { origin: "hand" } } }));
+  const commander = { id: "A18", cid: "e0000018", n: "Captain", cmd: 1, t: "Creature" };
+  const partner = { ...commander, id: "A19", cid: "e0000019", n: "Admiral" };
+  const cast = { id: 1, c: "stack.cast", pub: true, a: "A" };
+  const resolve = { id: 2, c: "stack.resolve", pub: true, a: "A",
+    motion: { v: 1, kind: "stack", ref: "S2" }, entry_cues: { v: 1, cards: [{ seat: "A", ref: commander.id }] } };
+  const before = { scope, view: { ...base, principal: "spectator", state: { players: { A: { cmd: [partner, commander] } } } } };
+  const after = { scope, view: { ...before.view, viewRevision: 2, packetNumber: 2, events: [cast, resolve],
+    state: { players: { A: { cmd: [partner], bf: [commander] } } } } };
+  assert.equal(directPermanentDrops(before, after)[0].fromCommand, true);
+  for (const extra of [{ fd: true }, { phased_out: true }, { id: "A99" }, { face: 1 }, { cid: "mismatch" }]) {
+    const invalid = { ...before, view: { ...before.view, state: { players: { A: { cmd: [{ ...commander, ...extra }] } } } } };
+    assert.ok(!directPermanentDrops(invalid, after)[0].fromCommand);
+  }
+  for (const extra of [{ a: "B" }, { pub: false }, { id: 3 }, { motion: { ref: "S2" } },
+    { motion: { v: 1, kind: "stack", ref: "S3" } }]) {
+    const invalid = { ...after, view: { ...after.view, events: [{ ...cast, ...extra }, resolve] } };
+    assert.ok(!directPermanentDrops(before, invalid)[0].fromCommand);
+  }
 });
 
 test("Battle and tapped permanent flights finish at opposite quarter turns", () => {

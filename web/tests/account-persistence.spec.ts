@@ -1,6 +1,38 @@
 import { chromium, expect, test } from "@playwright/test";
 import { checkOwner, guestJourney, principal } from "./support/accountJourney.ts";
 
+test("@browser-lifecycle Account and tools warns a guest before sign out and offers Discord", async ({ page }) => {
+  await page.route("**/api/v1/auth/providers", route => route.fulfill({ json: { discord: true } }));
+  await page.route("**/api/v1/auth/discord/start", route => route.fulfill({ status: 409, json: {} }));
+  await page.goto("/tabletop");
+  await page.getByTestId("display-name").fill("Table visitor");
+  await page.getByTestId("create-guest").click();
+  const id = await principal(page);
+  const menu = page.getByLabel("Account and tools", { exact: true });
+  async function warn() {
+    if (!await page.getByTestId("menu-sign-out").isVisible()) await menu.click();
+    await page.getByTestId("menu-sign-out").click();
+    await expect(page.getByTestId("guest-logout-warning")).toContainText("won’t be able to sign back in");
+  }
+  await warn();
+  const warning = page.getByTestId("guest-logout-warning");
+  await warning.getByRole("button", { name: "Cancel" }).click();
+  expect(await principal(page)).toBe(id);
+  await warn();
+  const link = page.waitForRequest("**/api/v1/auth/discord/start");
+  await warning.getByRole("button", { name: "Link Discord account" }).click();
+  expect((await link).postDataJSON()).toEqual({ link_current: true });
+  await expect(page.getByTestId("account-conflict")).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await principal(page)).toBe(id);
+  await warn();
+  await page.getByTestId("confirm-guest-logout").click();
+  await expect(page.getByTestId("create-guest")).toBeVisible();
+  await page.goto("/duel");
+  await expect(page.getByLabel("Guest name", { exact: true })).toHaveValue("");
+  await expect(page.getByTestId("local-ai-start")).toBeDisabled();
+});
+
 test("@browser-lifecycle only a returning guest gets a dismissible recovery offer", async ({ context, page, baseURL }) => {
   test.skip(process.env.VITE_GUEST_RETURN !== "1", "Opt-in guest return prototype");
   if (!baseURL || new URL(baseURL).hostname !== "127.0.0.1") throw new Error("Requires isolated loopback");

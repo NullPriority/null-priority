@@ -4,8 +4,8 @@ import type { BoardMotion } from "./planCues";
 import type { ZoneCue } from "./planZoneMotion";
 import type { Fan } from "./fanTravel";
 import type { Launch } from "./flightFrames";
-import type { HandLift, Held } from "./tableau";
-import { spellLanding, tableauSpells } from "./cardTravel";
+import type { HandLift, Held, PendingCast } from "./tableau";
+import { continuesCast, riseDuration, spellLanding, tableauSpells } from "./cardTravel";
 import type { StackCue } from "./planStackMotion";
 import styles from "./zoneMotion.module.css";
 
@@ -19,7 +19,7 @@ type Arrival = Land | { kind: "library"; seat: string; ref: string; land: boolea
 type Waiting = {
   cue: Arrival; identity: string; source?: DOMRect; fan?: Fan; marker: HTMLElement; deadline: number;
 };
-type Origin = {motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan>};
+type Origin = {motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan>; casts?: Map<string, PendingCast>};
 export type LiftedFace = { ref: string; src: string };
 
 function publicIdentity(motion: BoardMotion, cue: Arrival, edition: string) {
@@ -105,8 +105,28 @@ export class LandingFlights {
     // A spell already on the stack at first paint has no held tableau
     // node. Lift above its confirmed destination instead of skipping it.
     const image = held?.node.querySelector("img");
+    const source = held?.node.getBoundingClientRect();
+    const departing = pending && image?.naturalWidth && !held?.node.dataset.fallbackTitle ? image.currentSrc : undefined;
+    if (record(spell.card.trace).origin === "command") {
+      const cast = previous.casts?.get(cue.ref);
+      const delayed = !held && cast && continuesCast(cast.spell, spell) && cast.source;
+      // A fast pass may resolve before the rise ends. Finish the exact
+      // keyframes at their current time instead of dropping from mid-air.
+      const flight = held?.flight, effect = flight?.effect;
+      const elapsed = Number(flight?.currentTime ?? 0);
+      const rising = held && held.node.dataset.flightRef === cue.ref && effect instanceof KeyframeEffect
+        && effect.getTiming().duration === riseDuration && elapsed < riseDuration;
+      if (delayed || rising) {
+        const style = held?.node.style;
+        const lift = rising && style ? { ref: arrival.ref, elapsed, frames: effect.getKeyframes(),
+          left: style.left, top: style.top, width: style.width } : undefined;
+        this.add(layer, {kind:"direct", ref:arrival.ref, seat:arrival.seat, stackRef:cue.ref, cast:true, lift},
+          motion, edition, now, delayed || source, undefined, departing);
+        return;
+      }
+    }
     this.add(layer, {kind:"resolve", ref:arrival.ref, seat:arrival.seat, stackRef:cue.ref}, motion, edition, now,
-      held?.node.getBoundingClientRect(), fan, pending && image?.naturalWidth && !held?.node.dataset.fallbackTitle ? image.currentSrc : undefined);
+      source, fan, departing);
   }
 
   ready(motion: BoardMotion, edition: string, matched: ReadonlyMap<string, BoardPrint> | undefined, now: number) {

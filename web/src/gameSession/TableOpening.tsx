@@ -69,11 +69,12 @@ export function TableOpening({ host, expectHand, principal, reveal }: {
       const offers = [...root.querySelectorAll("#meridian-hand [data-zone-offer='cmd']")];
       const settled = (card: Element) => !card.querySelector("[data-print-pending]") &&
         [...card.querySelectorAll("img")].map(decoded).every(Boolean);
-      const ready = cards.filter(settled).length;
+      // Start every decode before checking readiness, so prints load in parallel.
+      const ready = cards.map(settled).every(Boolean);
       const commander = offers.map(settled).every(Boolean);
-      const hand = (!expectHand || cards.length > 0) && ready === cards.length && commander;
+      const hand = (!expectHand || cards.length > 0) && ready && commander;
       setProgress([board ? "Battlefield ready" : "Preparing the battlefield",
-        cards.length ? ready + " of " + cards.length + " cards ready" : expectHand ? "Dealing your hand" : "",
+        cards.length ? (ready ? "Hand ready" : "Building cache…") : expectHand ? "Dealing your hand" : "",
         commander ? "" : "Loading commander"].filter(Boolean).join(" · "));
 
       if (!board || !hand) {

@@ -14,6 +14,7 @@ function barrier() {
 
 async function covered(page: Page) {
   await expect(page.locator("[data-table-opening]")).toBeVisible();
+  await expect(page.locator("[data-table-opening]")).not.toContainText(/\d+ of \d+ cards/i);
   await expect(page.locator(".game-shell")).toHaveAttribute("inert", "");
   await expect(page.getByTestId("action-keep")).toBeHidden();
   await expect(page.getByTestId("meridian-field")).toBeHidden();
@@ -48,7 +49,7 @@ test("Campaign waits for the rendered map and actual opening hand decode before 
   terrain.release();
   await expect(canvas).toHaveAttribute("data-grain", "full");
   await expect(field).toHaveAttribute("data-field-renderer", "webgl");
-  await expect(page.locator("[data-table-opening]")).toContainText("0 of 7 cards ready");
+  await expect(page.locator("[data-table-opening]")).toContainText("Building cache…");
   await covered(page);
   await page.evaluate(() => window.dispatchEvent(new Event("finish-hand")));
   await expect(page.getByTestId("action-keep")).toBeVisible();
@@ -72,7 +73,7 @@ test("Flat campaign waits for a commander and recovers unreadable hand art with 
     return route.fulfill(print);
   });
   await duel(page, "campaign", { scene: false });
-  await expect(page.locator("[data-table-opening]")).toContainText("7 of 7 cards ready");
+  await expect(page.locator("[data-table-opening]")).toContainText("Hand ready");
   await covered(page);
   commander.release();
   await expect(page.getByTestId("action-keep")).toBeVisible();
@@ -146,7 +147,7 @@ test("Ordinary duel holds the visible commander until decode and ignores play sh
   await duel(page, "ordinary", { scene: false });
   const cover = page.locator("[data-table-opening]");
   await expect(cover).toContainText("Battlefield ready");
-  await expect(cover).toContainText("7 of 7 cards ready");
+  await expect(cover).toContainText("Hand ready");
   await expect(cover).toContainText("Loading commander");
   await page.keyboard.press("Space");
   await page.keyboard.press("Enter");

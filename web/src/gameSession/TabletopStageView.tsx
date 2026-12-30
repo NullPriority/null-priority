@@ -15,7 +15,7 @@ import type { World } from "../tabletop/scene/worlds.ts";
 import type {
   SessionArrivalAppearance,
   SessionBattlefieldAttacks,
-  SessionBoardChoice,
+  SessionFieldChoice,
   SessionBoardInspection,
   SessionBotSleeves,
   SessionDeviceOptions,
@@ -153,7 +153,7 @@ export function TabletopStageView({
   entering: SessionEnteringAttackers;
   meridianCombat: SessionMeridianCombat | SessionEnteringAttackers;
   labelFor: (ref: string) => string;
-  boardChoice: SessionBoardChoice;
+  boardChoice: SessionFieldChoice;
   draftTargets: string[];
   stackTargets: string[];
   payers: string[];

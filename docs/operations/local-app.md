@@ -353,6 +353,16 @@ identity by leaving the override unset. Sign in as that account and use
 [Administration](../product/browser.md#account-and-match-administration) to
 create and grant roles.
 
+**Administration → Configuration** saves the lobby and game idle intervals
+to the `idle_policy` singleton. Local startup initializes it. For a managed
+installation, follow the [offline migration procedure](#one-time-offline-migration-from-a-legacy-installation)
+to initialize the table on the durable store. Until then the new settings
+endpoint returns HTTP 409 and only the existing short presence lease runs.
+After migration, expect both idle settings to start at 60 minutes. The action
+timer for an already open lobby starts at installation. Restarts preserve
+that timestamp and the existing attendance lease still applies. Editing
+the settings does not require a restart.
+
 For optional Codex features, run the server under an operator account with
 access to the signed-in local Codex executable. Configure the pilot file
 settings for seats, deck reviews, or primers. Configure the artwork file

@@ -127,6 +127,10 @@ export function restoreOnBoot() {
     // Only a fresh tab may ask the server to check a remembered notice recipient.
     const route = parseLobbyRoute(window.location.hash);
     if (route.kind === "invitation" || route.kind === "friend-request") return `${route.kind}:${route.id}`;
+    // A direct solo link should use the same remembered sign-in as a cold
+    // launch. The server validates it. Existing/duplicated tabs above remain
+    // isolated, and ordinary table tabs can still sign in as different seats.
+    if (route.kind === "local-ai" || route.kind === "campaign") return true;
     if (views.active) return false;
     return guestReturnEnabled ? reserveOpening() : true;
   })();

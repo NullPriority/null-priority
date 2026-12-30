@@ -6,7 +6,7 @@ import { ease } from "../atlas/ease.ts";
 
 const armBlend = 254;
 
-type Action = Preset | "nod" | "hit";
+type Action = Preset | "nod" | "hit" | "defeat";
 type Request = { name: Preset; received: number };
 export type FigureCue = {
   name: Action;
@@ -122,7 +122,7 @@ const freshMs = 400;
 
 export function beginCue(rig: Rig, current: FigureCue | undefined, name: Action,
                          now: number, moving: boolean, direction = 1): FigureCue {
-  if (current?.name === "hit" && name !== "hit" && name !== "nod"
+  if (current?.name === "hit" && name !== "hit" && name !== "nod" && name !== "defeat"
     && (current.start === undefined || now - current.start < protectMs)) {
     current.pending = { name, received: now };
     return current;
@@ -150,7 +150,7 @@ export function advanceCue(rig: Rig, cue: FigureCue, now: number) {
       elapsed = 0;
     }
   }
-  const duration = cue.name === "nod" ? nodLength : figureDurations[cue.name];
+  const duration = cue.name === "nod" ? nodLength : cue.name === "defeat" ? 1960 : figureDurations[cue.name];
   const progress = elapsed / duration;
   if (progress >= 1) return;
   if (cue.blend && elapsed === 0) {

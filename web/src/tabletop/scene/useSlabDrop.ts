@@ -2,6 +2,7 @@ import { useFrame,useThree } from "@react-three/fiber";
 import { useLayoutEffect,useRef } from "react";
 import { Matrix4, Vector3, type Group, type Camera } from "three";
 import { captionMask } from "./captionMask";
+import { refreshHover } from "./refreshHover";
 import { clamp } from "./atlas/motionMath.ts";
 import { registerInbound, type Inbound } from "../motion/inbound";
 import { type BoardLayout, type Size, type CardPlacement, pitch, perspectiveDistance, screenToWorld,
@@ -75,7 +76,7 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       delete canvas.dataset.physicalDrop;
     };
   },[canvas,owner,invalidate]);
-  useFrame(()=>{
+  useFrame(state=>{
     if(!active.current.size)return;
     const now=owner.performance.now();
     const bounds=canvas.getBoundingClientRect();
@@ -178,6 +179,7 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       }else if(!track.hit)job.present(0,job.finish,true);
       invalidate();
     }
+    if(!active.current.size)refreshHover(state);
   }, -2); // Contact precedes both arrival shader passes on this paint.
   return active;
 }

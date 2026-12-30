@@ -98,6 +98,10 @@
 }
 .table .difficulty p { min-height: 1.35em; }
 .scale {
+  /* The sidebar can be narrow on a wide screen. Size every full name
+     against the actual five-stop track, including wider fallback fonts. */
+  container-type: inline-size;
+  margin-inline: -.45rem;
   --stop-width: calc(100% / var(--steps));
   position: relative;
   display: grid;
@@ -120,9 +124,9 @@
   gap: 4px;
   padding-top: 2px;
   color: var(--muted);
-  font-size: .72rem;
-  letter-spacing: -.012em;
-  font-weight: 550;
+  font-size: clamp(.6rem, 3.4cqi, .76rem);
+  letter-spacing: -.02em;
+  font-weight: 500;
 }
 .scale b {
   display: grid;
@@ -220,7 +224,6 @@
   .table fieldset { padding-top: .55rem; }
 }
 @media (max-width: 24rem) {
-  .scale > span { font-family: Arial, sans-serif; font-size: clamp(.6rem, 3vw, .69rem); letter-spacing: -.025em; }
   .demo header { gap: .5rem; font-size: 1rem; }
   .demo header button { padding: .6rem; font-size: .8rem; }
   .seat { gap: .45rem; }
@@ -233,4 +236,9 @@
   .demo h2 { font-size: 1.1rem; }
   .list { margin: .45rem 0 .65rem; }
   .table { padding: .75rem; }
+}
+
+.demo[data-embedded] { width: 100%; min-width: 0; padding-inline: 0; padding-top: 0; }
+@media (max-width: 780px) {
+  .demo[data-embedded] .launch { bottom: var(--bot-nav-height, 0px); }
 }

@@ -44,8 +44,12 @@ membership-only trial, supply only the guild and the token after approval.
 The lookup reads one verified member via Discord REST. An explicit Unknown
 Member (404, code 10007) proves absence. Other failures remain unknown.
 Membership results are short-lived and scoped to the linked identity and
-server. A confirmed nonmember sees **Join Discord**. An unlinked player can
-choose **Link Discord**.
+server. The lobby header’s **Discord** link opens **#looking-for-game** for
+confirmed members and the public community invite for everyone else. An
+unlinked player can use the invite without a membership check. Keep the
+public invite and channel in `web/src/LobbyNavigation.tsx` pointed at the
+same community as the configured bot. If you rotate the invite, check both
+destinations. Players link an identity separately in **Account settings**.
 
 ## Delivery and access
 

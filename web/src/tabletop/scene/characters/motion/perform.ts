@@ -129,6 +129,17 @@ export function perform(rig: Rig, name: string, t: number, side = 1) {
       twist = .491 * a - .25 * pull; wrist = -1.53 * a + .624 * pull; curl = -1.32 * a + 1.49 * grip;
       break;
     }
+    case "defeat": {
+      // Let the shoulders go first. The head sinks a beat later, with
+      // drooping ears and a slow blink that also reads on helmeted figures.
+      const slump = rise(time, 0, .22, .87, 1);
+      const chin = rise(time, .06, .33, .82, 1);
+      lean = .21 * slump; bob = -.075 * slump; bank = .042 * slump;
+      pitch = .42 * chin; roll = -.14 * chin; yaw = -.08 * chin;
+      blink = .81 * chin + .19 * beat(time, .27, .52); ear = -.58 * chin;
+      both = true; wide = -.09 * slump; wrist = .24 * slump; curl = -.18 * chin;
+      break;
+    }
     case "hit": {
       const hit = beat(time, .002, .338);
       const rebound = beat(time, .23, .728), ripple = beat(time, .53, .959);
@@ -174,7 +185,7 @@ export function perform(rig: Rig, name: string, t: number, side = 1) {
   const release = beat(time, .34, .8);
   const respect = name === "thanks" || name === "good_game";
   const lifted = name === "hello" || name === "celebrate";
-  const expression = name !== "hit" && name !== "idle" && name !== "nod";
+  const expression = name !== "hit" && name !== "idle" && name !== "nod" && name !== "defeat";
   if (expression) switch (id) {
     case "orrery":
     case "golem":

@@ -19,6 +19,11 @@ def local_ai_difficulty(profile: str) -> int:
     return _LOCAL_PROFILES.get(profile, DEFAULT_LOCAL_AI_DIFFICULTY)
 
 
+def local_ai_account(profile: str) -> str:
+    """Stable administration label, never an authentication or seat identifier."""
+    return f"local-ai-{local_ai_difficulty(profile)}"
+
+
 @dataclass(frozen=True, slots=True)
 class CodexSeatConfig:
     model: str

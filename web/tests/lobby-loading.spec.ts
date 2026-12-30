@@ -130,6 +130,7 @@ test("Direct duel starts the selected music before submission and carries full p
     if (!started && url.pathname.startsWith("/api/v1/cards/")) early.add(url.pathname + url.search);
   });
   await page.goto("/tabletop#/duel");
+  await page.getByLabel("Guest name", { exact: true }).fill("Duelist");
   await expect.poll(() => intro.some(path => path.includes("/tide/"))).toBe(true);
   const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
   await expect(page.getByTestId("local-ai-start")).toBeEnabled();

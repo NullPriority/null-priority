@@ -122,7 +122,7 @@ export function directPermanentDrops(previous: BoardMotion, current: BoardMotion
   }));
   const occupied = new Set([previous, current].flatMap(m => list(m.view.state.stack).map(s => record(s).id)));
   const before = battlefield(previous.view), after = battlefield(current.view);
-  const drops: { ref: string; stack: string; seat: string; card: Record<string, JsonValue>; fromHand: boolean }[] = [];
+  const drops: { ref: string; stack: string; seat: string; card: Record<string, JsonValue>; fromHand: boolean; fromCommand?: boolean }[] = [];
   const seen = new Set<string>();
   for (const event of events) {
     const facts = record(event.entry_cues), motion = record(event.motion);
@@ -140,14 +140,23 @@ export function directPermanentDrops(previous: BoardMotion, current: BoardMotion
     if (motion.arrival && (endpoint.seat !== seat || endpoint.ref !== ref || endpoint.zone !== "bf")) continue;
     const def = typeof card.cid === "string" ? current.view.definitions?.[card.cid] : undefined;
     if (/\bLand\b/.test(String(card.t ?? def?.t ?? ""))) continue;
-    const pilot = "pilot:" + seat;
-    const hand = (m: BoardMotion) => list(record(record(m.view.state.players)[seat]).hand).map(record);
-    const fromHand = current.view.principal === pilot && typeof card.cid === "string" &&
-      hand(previous).some(row => row.id === ref && row.cid === card.cid && row.n === card.n
-        && Number(row.face ?? 0) === Number(card.face ?? 0) && !row.fd) &&
-      !hand(current).some(row => row.id === ref);
+    const departed = (zone: "hand" | "cmd") => {
+      const rows = (m: BoardMotion) => list(record(record(m.view.state.players)[seat])[zone]).map(record);
+      return typeof card.cid === "string" && rows(previous).some(row => row.id === ref && row.cid === card.cid
+        && row.n === card.n && Number(row.face ?? 0) === Number(card.face ?? 0) && !row.fd && !row.phased_out)
+        && !rows(current).some(row => row.id === ref);
+    };
+    const fromHand = current.view.principal === "pilot:" + seat && departed("hand");
+    // A same-packet cast loses its stack row before projection and can lack
+    // cast motion. Require the public cast and exact command-to-board identity.
+    const fromCommand = !fromHand && event.a === seat && (card.cmd === true || card.cmd === 1)
+      && departed("cmd") && events.some(e => {
+        const cast = record(e.motion);
+        return e.c === "stack.cast" && e.a === seat && Number(e.id) < Number(event.id)
+          && (e.motion === undefined || cast.v === 1 && cast.kind === "stack" && cast.ref === motion.ref);
+      });
     seen.add(motion.ref);
-    drops.push({ ref, stack: motion.ref, seat, card, fromHand });
+    drops.push({ ref, stack: motion.ref, seat, card, fromHand, ...(fromCommand ? { fromCommand } : {}) });
   }
   return drops.filter(d => drops.filter(other => other.ref === d.ref).length === 1).slice(0, 2);
 }

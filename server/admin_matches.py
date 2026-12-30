@@ -16,7 +16,7 @@ from quorune.runtime import GameActorClosed, GameActorUnavailable
 from quorune.session import CommanderSession
 
 from .admin_dashboard import ONLINE_SECONDS
-from .codex_seat_config import LOCAL_AI_MODEL
+from .codex_seat_config import LOCAL_AI_MODEL, local_ai_account, local_ai_difficulty
 from .guided_practice import COURSES
 from .lesson_positions import RECIPES, TOPICS
 from .permissions import effective_permissions
@@ -46,7 +46,7 @@ def _participants(db, games: dict[str, dict], *, account_details: bool) -> None:
     recent = now - timedelta(seconds=ONLINE_SECONDS)
     rows = db.execute("""
         SELECT g.game_id, s.seat, u.display_name, r.owner_guest_id = s.guest_id AS host, bot.model AS pilot_model,
-               d.guest_id IS NOT NULL AS departed,
+               bot.reasoning_effort AS profile, d.guest_id IS NOT NULL AS departed,
                CASE WHEN bot.seat IS NOT NULL THEN 'codex'
                     WHEN u.is_system_account THEN 'system'
                     WHEN u.revoked_at IS NOT NULL THEN 'deleted'
@@ -84,6 +84,9 @@ def _participants(db, games: dict[str, dict], *, account_details: bool) -> None:
             "seat": row["seat"], "name": name, "kind": kind,
             "host": bool(row["host"]), "departed": bool(row["departed"]),
         }
+        if kind == "local_ai":
+            participant.update(system_account=local_ai_account(row["profile"]),
+                               local_ai_difficulty=local_ai_difficulty(row["profile"]))
         if account_details:
             online = row["online"]
             participant["online"] = bool(online) if kind in {"guest", "player"} and online is not None else None

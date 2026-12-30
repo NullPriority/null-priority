@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useLocalTable, type TableLauncherProps } from "./useLocalTable";
 import type { LocalAiLevel } from "./api/types/rooms";
 import { defaultDifficulty, LocalAiDifficulty } from "./LocalAiDifficulty";
@@ -14,13 +14,18 @@ const modes = {
 } as const;
 type Mode = keyof typeof modes;
 export default function LocalAiDemo(props: TableLauncherProps) {
-  const { guest, onRoom, onExit, initialDifficulty = defaultDifficulty } = props;
+  const { guest, onRoom, onExit, initialDifficulty = defaultDifficulty, drafts } = props;
+  const Shell = drafts ? "section" : "main";
+  const previous = drafts?.current.demo?.initial === initialDifficulty ? drafts.current.demo : undefined;
   const { phase, count, busy, problem, prepared, seconds, cancel, launch } = useLocalTable(props);
-  const [mode, setMode] = useState<Mode>("duel");
-  const [difficulty, setDifficulty] = useState<LocalAiLevel>(initialDifficulty);
-  const [life, setLife] = useState(20);
-  const [name, setName] = useState("Player");
-  const [order, setOrder] = useState([0, 1, 2, 3]);
+  const [mode, setMode] = useState<Mode>(previous?.mode ?? "duel");
+  const [difficulty, setDifficulty] = useState<LocalAiLevel>(previous?.difficulty ?? initialDifficulty);
+  const [life, setLife] = useState(previous?.life ?? 20);
+  const [name, setName] = useState("");
+  const [order, setOrder] = useState(previous?.order ?? [0, 1, 2, 3]);
+  useLayoutEffect(() => {
+    if (drafts) drafts.current.demo = { initial: initialDifficulty, mode, difficulty, life, order };
+  }, [drafts, initialDifficulty, mode, difficulty, life, order]);
   const watch = mode === "watch";
   const { size, start } = modes[mode];
   const lineup = order.slice(0, size).map(index => decks[index]);
@@ -32,17 +37,18 @@ export default function LocalAiDemo(props: TableLauncherProps) {
     setOrder(([mine, ...others]) => [index, ...others.map(value => value === index ? mine : value)]);
   }
 
-  return <main className={styles.demo} data-meridian-lobby="">
-    <header>
+  const home = <button type="button" disabled={busy} className="quiet-button" onClick={onExit}>Back to home</button>;
+  return <Shell className={styles.demo} data-meridian-lobby="" data-embedded={drafts && true}>
+    {!drafts && <header>
       <img src={mark} alt="" />
       <span>Null Priority</span>
-      <button type="button" disabled={busy} className="quiet-button" onClick={onExit}>Back to home</button>
-    </header>
+      {home}
+    </header>}
     <div className={styles.intro}>
-      <div>
+      {drafts ? home : <div>
         <h1>Commander with Local AI</h1>
         <p>Play locally without a model or API key.</p>
-      </div>
+      </div>}
       <div role="group" aria-label="Game mode" className={styles.modes}>
         {(Object.keys(modes) as Mode[]).map(key => <button key={key} type="button" disabled={busy || !!prepared}
           aria-pressed={mode === key} onClick={() => setMode(key)}>{modes[key].label}</button>)}
@@ -74,7 +80,7 @@ export default function LocalAiDemo(props: TableLauncherProps) {
             scope={watch ? "All four seats" : size === 4 ? "All three opponents" : "Your opponent"} />
           <div className={styles.seat}>
             <b>A</b>
-            <div><small>{watch ? "Local AI" : guest?.display_name ?? "You"}</small><strong>{primary.commander}</strong></div>
+            <div><small>{watch ? "Local AI" : drafts ? "You" : guest?.display_name ?? "You"}</small><strong>{primary.commander}</strong></div>
           </div>
           {lineup.slice(1).map((deck, i) => {
             const seat = "BCD"[i];
@@ -97,7 +103,7 @@ export default function LocalAiDemo(props: TableLauncherProps) {
             </select>
           </label>}
           {!guest && <label>Guest name
-            <input autoComplete="nickname" maxLength={40} value={name} onChange={event => setName(event.target.value)} />
+            <input required placeholder="Your name" autoComplete="nickname" maxLength={40} value={name} onChange={event => setName(event.target.value)} />
           </label>}
         </fieldset>
         <div className={styles.launch}>
@@ -120,5 +126,5 @@ export default function LocalAiDemo(props: TableLauncherProps) {
         <p>{watch ? "You’ll see the public board and game log." : "Use Priority stops to choose when to respond."} Pause or resume from the Game menu.</p>
       </aside>
     </div>
-  </main>;
+  </Shell>;
 }

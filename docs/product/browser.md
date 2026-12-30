@@ -156,8 +156,16 @@ lobby in its tab also lets the browser remember it. Null Priority stores its
 own session in an HttpOnly cookie. Discord credentials and access tokens stay
 out of Null Priority browser storage.
 
-Use **Sign out** in the lobby to end the current session and clear its
-remembered sign-in. Another browser or device has its own sign-in. To return
+The **Discord** button in the lobby opens the community invite. If your
+linked account is a confirmed server member, it opens **#looking-for-game**
+directly. This button does not link accounts. To link your guest, open
+**Account settings**.
+
+Choose **Account and tools → Sign out** to end the current session and clear
+its remembered sign-in. Guests see a warning before they lose access.
+**Cancel** keeps the session. **Link Discord account**, when available,
+keeps the guest and its decks. **Sign out anyway** ends it. A display name
+cannot recover an unlinked guest. Another browser or device has its own sign-in. To return
 after signing out or when your session expires, sign in again with the same
 Discord account to reopen your saved decks and seats.
 
@@ -302,8 +310,10 @@ frozen winning deck name and commanders.
 The host can remove a player from an unstarted room. After three consecutive
 removals, that player's next attempt sends a request to the host. In **Join
 requests**, the host can allow the player to join once more or ban them from
-that room. The player can retry joining after approval. Inactive lobbies close
-after two minutes without a seated human or the watching host present. A host who is the only
+that room. The player can retry joining after approval. Lobbies close after
+two minutes without a seated human or the watching host present. Even with
+a connected browser, an open lobby closes after the configured period
+without a seat or setup action. The default is one hour. A host who is the only
 human at the table can also close the lobby from the room header.
 
 Open **Room rules** before starting. The host can set the Commander bracket
@@ -483,7 +493,10 @@ Open **Play a bot** or visit `/duel`. Choose a featured commander, browse
 for a pasted list, text file or supported public link. Mark your commander
 in the list or enter it separately. **Choose bot deck** uses the same choices.
 Imports in this mode stay with the private table. Browsing creates no account
-or game. If you need a guest, **Start duel** creates one using the name shown.
+or game. Fresh solo links check for a remembered sign-in even when a lobby
+is open in another tab. Check **Playing as** before starting. If you’re a new
+guest, type your name to enable **Start duel**. To return to an existing
+account, sign in from the home screen instead of creating another guest.
 
 The featured lists come from the authored starter catalog. The mono-color
 lists were built offline with the commander-only deck builder and reviewed
@@ -497,7 +510,7 @@ That launcher's **1v1 duel** defaults to 20 life and Strategist and also
 offers 40. Both use the app's Commander duel profile and deck checks.
 The separate tournament Duel Commander ban list is outside this preset.
 
-- **Start duel** gives you seat A. Try Isamaru against Goreclaw to compare
+- **Start duel** gives you seat A. Try Sram against Goreclaw to compare
   equipment pressure with large creatures, or Talrand against Torbran to
   practice timing a response.
 - **You + 3 AI** gives you seat A and three independent opponents at 40 life.
@@ -1168,15 +1181,21 @@ and competitive results.
 
 ## Use the table
 
-The opening screen waits for the selected terrain and visible cards. If a
+The opening screen waits for the selected terrain and visible cards.
+**Building cache…** means the browser is preparing card images. If a
 print is slow, choose **Play while artwork loads** after eight seconds.
 A timeout releases the controls after 30 seconds. The rest of your deck can
 continue loading during play.
 
 Open **Cmd** to see each commander with its current tax and available
-actions. At game end the summary appears over the board while recent
-activity stays available on the right. Use **View final table** to inspect
-the board without the summary covering it.
+actions. In Meridian, the commander moves from that well to the stack and
+then to the battlefield when it resolves.
+
+When a visible combat hit ends a game, the blow lands and the figures react
+before the result fades in. Choose **Skip to result** to go straight to the
+summary. Reduced motion, amount-only combat and reopening a completed game
+also go straight to the result. Recent activity stays available on the right.
+Use **View final table** to inspect the board without the summary covering it.
 
 
 In Meridian, open **Chat** and select **Preview** beside **Your figure**.
@@ -1277,15 +1296,20 @@ Click a permanent to pin it in the card viewer. Hover or focus an activated
 ability in its rules text to inspect the cost. Select the row to prepare the
 action in the bottom right. A simple mana activation can resolve immediately.
 If an ability has no matching rules paragraph, look below the text for the
-additional controls. Press Escape or choose **Unpin** to follow previews again.
+additional controls. The **Pinned** marker means the window stays open
+while you move the pointer. Select the marker, click outside the window or
+press Escape to dismiss it.
 The hand uses the space its cards need, up to your hand-width setting. The
 decision dock uses the remaining width above the bottom table controls.
 The decision dock highlights offered targets and payments on the table when
 those objects are visible there. Choose a target and a payment separately, then
 confirm the commitment. Cancel closes the draft.
 
-When choosing targets, hover or focus an eligible player or card to see an
-arrow from the source. If a target is in the graveyard or exile, the highlighted
+An aiming arrow points from the visible source of a spell or ability.
+For a triggered ability, it starts at the permanent if available, otherwise
+at the stack item. Click a highlighted target or use the list in the dock.
+Both edit the same selection. Confirm any outstanding choices in the dock.
+If a target is in the graveyard or exile, the highlighted
 zone opens a picker for its eligible cards. The arrow stays on the selected
 target while you finish the remaining choices. When a spell allows up to
 several optional targets in one group, the draft shows the limit and the
@@ -1399,8 +1423,11 @@ The land lane groups lands by printed mana output where that data is
 available. Matching unmarked lands and tokens can share a stack.
 Choose its count to act on an individual card. **Arrange** lets you
 change a permanent's lane or order for your view. Equipment and Auras
-appear beside their permanent with a connector. Hover or focus any attachment
-to inspect it. Adjust **Battlefield lane sizes** in table settings to give
+appear beside their permanent. Hover over a permanent or its attachment
+pile on desktop to spread multiple cards out beside it. Move to any card
+and select it to inspect or use it. Open the pile by click, tap or keyboard
+to see a gallery named for the permanent. Cards linked in exile stay separate.
+Adjust **Battlefield lane sizes** in table settings to give
 lands, creatures, or other permanents more room. A wide battlefield with a
 few permanents places lands and other permanents beside the taller creature lane.
 
@@ -1709,6 +1736,13 @@ On the administration dashboard, **First sign-in** records when the server
 first issued a usable session. **Unknown** means no timestamp was recorded.
 Accounts created before tracking began keep this value even after a new sign-in.
 
+In **Configuration → Idle timeouts**, set separate whole-minute limits for
+open lobbies and active games. Each defaults to 60 and accepts 1 to 10,080.
+Choose **Save changes**. A shorter interval can affect existing tables
+at the next check. Active games pause without a loss and keep their save
+and slot. Resume from the game menu. A move or resume starts a new interval.
+Opening a tab, watching the match or chatting does not count as a move.
+
 Under **Match controls**, choose **Manage all matches**. Administrators with
 system-wide pause and resume permissions can enter **Maximum simultaneous
 games** and choose **Save limit**. The default is 20. Each active or paused
@@ -1721,6 +1755,9 @@ paused games by player, lesson topic or ID. Select a game to see when it began
 and last changed, its format and visibility, and the host and seats. **Departed**
 means the person left that room. **Online** refers to recent site activity.
 Tutorial and practice labels distinguish these games from regular matches.
+A Local AI entry shows its seat, difficulty and system user label, such as
+`local-ai-5` for Navigator. Each automated seat has independent game state
+and does not count as a signed-in human.
 
 Selecting an eligible game loads a single **Public board** snapshot beside
 the controls. **Refresh snapshot** checks for changes. **Watch live** checks

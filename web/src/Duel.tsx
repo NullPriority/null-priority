@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { LocalAiLevel } from "./api/types/rooms";
-import { activePick, initialSeat, useStarters, type Pick, type Seat, type Selection } from "./duelDecks";
+import { activePick, featured, initialSeat, useStarters, type Pick, type Seat, type Selection } from "./duelDecks";
 import { DuelDeckPicker } from "./DuelDeckPicker";
 import { DeckArt } from "./deckLibrary/DeckArt";
 import { LocalAiDifficulty } from "./LocalAiDifficulty";
@@ -22,20 +22,33 @@ function MatchSeat({ label, pick, active, edit }: {
 }
 
 export default function Duel(props: TableLauncherProps) {
-  const { guest, onExit, onRoom } = props;
-  const [map, setMap] = useState("tide");
+  const { guest, onExit, onRoom, drafts } = props;
+  const Shell = drafts ? "section" : "main";
+  const previous = drafts?.current.duel;
+  const [map, setMap] = useState(previous?.map ?? "tide");
   const { phase, busy, problem, prepared, count, seconds, cancel, launch } = useLocalTable(props, map);
   const catalog = useStarters();
-  const [seat, setSeat] = useState<Seat>("You");
-  const [mine, setMine] = useState(initialSeat);
-  const [theirs, setTheirs] = useState(initialSeat);
-  const [name, setName] = useState("Player");
-  const [difficulty, setDifficulty] = useState<LocalAiLevel>(props.initialDifficulty ?? 5);
-  const [life, setLife] = useState(40);
+  const [seat, setSeat] = useState<Seat>(previous?.seat ?? "You");
+  const [mine, setMine] = useState(() => previous?.mine ?? initialSeat());
+  const [theirs, setTheirs] = useState(() => previous?.theirs ?? initialSeat());
+  const [name, setName] = useState("");
+  const [difficulty, setDifficulty] = useState<LocalAiLevel>(previous?.difficulty ?? props.initialDifficulty ?? 5);
+  const [life, setLife] = useState(previous?.life ?? 40);
+  useLayoutEffect(() => {
+    if (drafts) drafts.current.duel = { seat, mine, theirs, difficulty, life, map };
+  }, [drafts, seat, mine, theirs, difficulty, life, map]);
   const heading = useRef<HTMLHeadingElement>(null);
   const setup = useRef<HTMLElement>(null);
-  const human = activePick(mine, catalog.decks[0]);
-  const opponent = activePick(theirs, catalog.decks[human?.key === catalog.decks[1]?.cid ? 0 : 1]);
+  function resolvePick(selection: Selection, fallback: number) {
+    // A return visit fetches a fresh catalog. Rebind by identity so the
+    // picker has one tile per deck and launches the current list.
+    const prior = selection.source === "Featured" && selection.featured;
+    if (!prior) return activePick(selection, catalog.decks[fallback]);
+    const current = catalog.decks.find(deck => deck.cid === prior.key);
+    return current && featured(current);
+  }
+  const human = resolvePick(mine, 0);
+  const opponent = resolvePick(theirs, human?.key === catalog.decks[1]?.cid ? 0 : 1);
   const yours = seat === "You";
   const selected = yours ? human : opponent;
   const locked = busy || !!prepared;
@@ -54,20 +67,23 @@ export default function Duel(props: TableLauncherProps) {
     : phase === "starting" ? "Preparing the battlefield…"
     : phase === "opening" ? "Opening a private table…" : "Closing table…";
 
-  return <main className={styles.duel} data-meridian-lobby="" data-testid="duel">
+  const otherModes = !busy && <a href="#/local-ai">Four-player &amp; observer modes <span aria-hidden="true">→</span></a>;
+  return <Shell className={styles.duel} data-meridian-lobby="" data-testid="duel" data-embedded={drafts && true}>
     <div className={styles.shell}>
-      <header className={styles.brand}>
+      {!drafts && <header className={styles.brand}>
         <button type="button" disabled={busy} onClick={onExit} aria-label="Back to home">
           <img src={mark} alt="" /> Null Priority
         </button>
-        {!busy && <a href="#/local-ai">Four-player &amp; observer modes <span aria-hidden="true">↗</span></a>}
-      </header>
+        {otherModes}
+      </header>}
       <div className={styles.intro}>
-        <div>
+        {!drafts && <div>
           <small className={styles.eyebrow}>1v1 Commander</small>
           <h1>Play a bot</h1>
-        </div>
-        <p>Try a matchup or bring your own deck. Play at your pace, with a private table and a full game log.</p>
+        </div>}
+        <p>{drafts ? "Bring your own deck or choose a matchup for a private 1v1 Commander duel."
+          : "Try a matchup or bring your own deck. Play at your pace, with a private table and a full game log."}</p>
+        {drafts && otherModes}
       </div>
       <div className={styles.layout}>
         <section className={styles.library} aria-labelledby="choose-deck">
@@ -96,9 +112,9 @@ export default function Duel(props: TableLauncherProps) {
                   <option value={40}>40 life</option><option value={20}>20 life</option>
                 </select>
               </label>
-              {guest ? <div className={styles.account}><span>Playing as</span><b>{guest.display_name}</b></div>
+              {guest ? !drafts && <div className={styles.account}><span>Playing as</span><b>{guest.display_name}</b></div>
                 : <label>Guest name
-                  <input autoComplete="nickname" maxLength={40} value={name} onChange={event => setName(event.target.value)} />
+                  <input required placeholder="Your name" autoComplete="nickname" maxLength={40} value={name} onChange={event => setName(event.target.value)} />
                 </label>}
             </div>
             {props.meridian && <TableMapPicker value={map} busy={locked} choose={setMap} />}
@@ -127,7 +143,7 @@ export default function Duel(props: TableLauncherProps) {
           </div>
         </aside>
       </div>
-      <ServiceNotices entry={!guest} />
+      {!drafts && <ServiceNotices entry={!guest} />}
     </div>
-  </main>;
+  </Shell>;
 }

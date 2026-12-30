@@ -42,12 +42,6 @@ export function useSignInMethods() {
 
 type Methods = ReturnType<typeof useSignInMethods>;
 
-export function DiscordSignIn({ methods, disabled }: { methods: Methods; disabled: boolean }) {
-  if (!methods.available?.discord) return null;
-  return <button type="button" className="quiet-button" disabled={disabled || methods.busy}
-    onClick={() => void methods.start("discord", true)}>Link Discord account</button>;
-}
-
 export function SignInMethods({ methods, guest, disabled = false }: {
   methods: Methods;
   guest?: Guest;

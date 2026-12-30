@@ -210,3 +210,13 @@
   .duel .upload input { font-size: .8rem; }
 }
 @media (max-height: 700px) and (min-width: 821px) { .setup { position: static; } }
+
+.duel[data-embedded] { min-height: 0; min-width: 0; background: none; }
+.duel[data-embedded] .shell { padding-inline: 0; }
+.duel[data-embedded] .intro { margin-top: 0; justify-content: space-between; gap: .75rem; }
+.duel[data-embedded] .intro p { max-width: 65ch; }
+.duel[data-embedded] .intro a { color: var(--gold); font-weight: 650; text-underline-offset: .24em; }
+.duel[data-embedded] .fields { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 780px) {
+  .duel[data-embedded] .launch { bottom: var(--bot-nav-height, 0px); }
+}

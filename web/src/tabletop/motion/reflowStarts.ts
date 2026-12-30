@@ -96,9 +96,12 @@ export function reflowStarts(before: readonly CardPlacement[], after: readonly C
   }
   const starts = new Map<string, Rect>();
   for (const row of after) {
-    if (!row.card || row.zone || row.card.faceDown || turning.has(row.seat)) continue;
+    if (!row.card || row.zone || row.card.faceDown) continue;
     const same = sources.get(reflowId(row)) ?? row.stack?.map(card => sources.get(reflowId({ ...row, card }))).find(Boolean);
     if (!same || row.seat !== same.seat) continue;
+    // A land tapping to pay Equip in this packet suppresses ordinary
+    // same-lane shuffles, but it must not cancel the equipment's flight.
+    if (turning.has(row.seat) && row.relation?.host === same.relation?.host) continue;
     // A second change can arrive halfway across the lane.
     const prior = active?.starts.get(same.key);
     const from = prior && active

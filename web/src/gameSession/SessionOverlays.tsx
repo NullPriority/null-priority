@@ -12,7 +12,7 @@ import type { TableObjectSelection } from "../PublicActionDraft.tsx";
 import type { CombatAim, CombatLink } from "../combatPresentation.ts";
 import type {
   SessionArrowSeats,
-  SessionBoardChoice,
+  SessionFieldChoice,
   SessionChooseAction,
   SessionCompanionLinks,
   SessionControlsFor,
@@ -79,7 +79,6 @@ export function SessionOverlays({
   abilityOrigin,
   boardChoice,
   currentStep,
-  showTargetList,
   draftTargets,
   stackTargets,
   traceOrigin,
@@ -137,9 +136,8 @@ export function SessionOverlays({
   draftSource: string;
   stackSource: string;
   abilityOrigin: unknown;
-  boardChoice: SessionBoardChoice;
+  boardChoice: SessionFieldChoice;
   currentStep: SessionPublicStep | undefined;
-  showTargetList: boolean;
   draftTargets: string[];
   stackTargets: string[];
   traceOrigin: unknown;
@@ -157,7 +155,7 @@ export function SessionOverlays({
         actionDisabled={actionDisabled} allowVisibleOffers={tabletop} onClose={() => setZoneBrowser(null)}
         onIntent={(actions, card) => { setZoneBrowser(null); (tabletop ? chooseCardAction : selectCardActions)(actions, card); }} />}
       {tabletop && !loopPlayback && !pinnedCardRef && !responseQueue.intent && !zoneBrowser &&
-        !showPublicDraft && !meridianCombat && previewCard && previewRef &&
+        !showPublicDraft && !boardChoice?.source && !meridianCombat && previewCard && previewRef &&
         <PinnedPermanent key={previewRef} source={previewRef} card={previewCard} view={view}
           pinned={Boolean(abilityCard)} locked={inspection.locked} hoverAnchor={abilityCard ? undefined : fieldHover?.anchor}
           controls={controlsFor?.(previewCard)} close={permanent.clear} />}
@@ -177,8 +175,9 @@ export function SessionOverlays({
       {links.length > 0 && <CompanionMarkers links={links} other={boardsWindowHost?.ownerDocument.defaultView ?? null} />}
       <TargetArrowLayer links={links} sourceRef={draftSource || stackSource} movingSource={spellTravel.movingRef}
         abilityOrigin={!draftSource && typeof abilityOrigin === "string" ? abilityOrigin : undefined}
-        draftAim={Boolean(boardChoice?.source && !boardChoice.ref || tabletop && currentStep?.group && !showTargetList && currentStep.selected.length < currentStep.maximum)}
-        targets={draftSource ? draftTargets : stackTargets} candidates={currentStep?.group || boardChoice?.source ? publicSelection?.refs ?? [] : []}
+        draftAim={Boolean(boardChoice?.enabled && boardChoice.source && !boardChoice.ref ||
+          tabletop && currentStep?.group && currentStep.selected.length < currentStep.maximum)}
+        targets={draftSource ? draftTargets : stackTargets} candidates={currentStep?.group || boardChoice?.enabled && boardChoice.source ? publicSelection?.refs ?? [] : []}
         traceOrigin={!draftSource && typeof traceOrigin === "string" ? traceOrigin : undefined}
         zones={zones} stackPositions={stackPositions} combatLinks={combatArrows} combatAim={attackAim} seats={arrowSeats} />
     </>

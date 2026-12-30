@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openGameMenu } from "./support/startup";
+import { principal } from "./support/accountJourney";
 
 async function capture(page: Page, file: string) {
   const dir = process.env.MTG_TABLETOP_EVIDENCE_DIR;
@@ -9,7 +11,7 @@ const source = (page: Page, button: string) => page.getByRole("group", { name: "
 async function enter(page: Page) {
   await page.goto("/duel");
   await expect(page.getByRole("heading", { name: "Play a bot" })).toBeVisible();
-  await expect(page.getByTestId("local-ai-start")).toBeEnabled({ timeout: 45000 });
+  await expect(page.getByTestId("local-ai-start")).toBeVisible({ timeout: 45000 });
 }
 
 test("@browser-lifecycle direct bot duel stays guest-first and does not create a table on browse", async ({ page }) => {
@@ -21,6 +23,12 @@ test("@browser-lifecycle direct bot duel stays guest-first and does not create a
   await page.goto("/tabletop");
   await expect(page.locator('a[href="#/campaign"]')).toHaveCount(0);
   await page.getByRole("link", { name: "Play a bot" }).click();
+  const guestName = page.getByLabel("Guest name", { exact: true });
+  await expect(guestName).toHaveValue("");
+  await expect(page.getByTestId("local-ai-start")).toBeDisabled();
+  await guestName.fill("   ");
+  await expect(page.getByTestId("local-ai-start")).toBeDisabled();
+  await guestName.fill("Field guest");
   await expect(page.getByTestId("local-ai-start")).toBeEnabled();
   await expect(page.getByRole("slider", { name: "AI difficulty" })).toHaveValue("5");
   await expect(page.getByLabel("Starting life")).toHaveValue("40");
@@ -76,6 +84,130 @@ test("Direct duel keeps maps, settings and cards in reach at small widths", asyn
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
 });
 
+test("@browser-lifecycle a fresh duel link uses the remembered profile and leaves other seats isolated", async ({ context, page }) => {
+  await page.goto("/tabletop");
+  await page.getByTestId("display-name").fill("Red October");
+  await page.getByTestId("create-guest").click();
+  await expect(page.getByTestId("lobby-profile")).toContainText("Red October");
+  const other = await context.newPage();
+  await other.goto("/tabletop");
+  await expect(other.getByTestId("create-guest")).toBeVisible();
+  await other.close();
+  const duel = await context.newPage();
+  const creations: string[] = [];
+  duel.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/guests")) creations.push(request.url());
+  });
+  await enter(duel);
+  await expect(duel.getByTestId("local-ai-start")).toBeEnabled();
+  const bar = duel.locator(".lobby-shell > header");
+  await expect(bar.getByRole("link", { name: "Duel a bot" })).toHaveAttribute("aria-current", "page");
+  await expect(bar.getByRole("link", { name: "Join Discord" })).toBeVisible();
+  await expect(bar.getByRole("link", { name: "Your profile" })).toContainText("Red October");
+  await expect(duel.getByText("Red October", { exact: true })).toBeVisible();
+  await expect(duel.getByLabel("Guest name", { exact: true })).toHaveCount(0);
+  await duel.reload();
+  await expect(duel.getByText("Red October", { exact: true })).toBeVisible();
+  await duel.goto("/tabletop");
+  await expect(duel.getByTestId("lobby-profile")).toContainText("Red October");
+  await page.reload();
+  await expect(page.getByTestId("lobby-profile")).toContainText("Red October");
+  expect(creations).toEqual([]);
+  await duel.close();
+});
+
+test("@browser-lifecycle signed-in bot navigation keeps the lobby and each matchup", async ({ page }, info) => {
+  await page.goto("/tabletop");
+  await page.getByTestId("display-name").fill("Test pilot");
+  await page.getByTestId("create-guest").click();
+  const nav = page.getByRole("navigation", { name: "Lobby" });
+  const duel = nav.getByRole("link", { name: "Duel a bot" });
+  const start = page.getByTestId("local-ai-start");
+  const writes: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && /^\/api\/v1\/(guests|rooms)$/.test(path)) writes.push(path);
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await duel.click();
+  await expect(duel).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("main")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Play a bot");
+  await expect(start).toBeEnabled();
+  await page.getByLabel("Account and tools", { exact: true }).click();
+  await expect(page.getByTestId("account-settings")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Table map", { exact: true }).selectOption("grove");
+  await page.getByLabel("Starting life").selectOption("20");
+  await page.getByRole("slider", { name: "AI difficulty" }).press("ArrowLeft");
+  await page.getByRole("button", { name: /Talrand.*Drake spells/ }).click();
+  await page.screenshot({ path: info.outputPath("signed-in-duel.png") });
+  async function phone(width: number) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(start).toBeInViewport({ ratio: 1 });
+    await expect(duel).toBeInViewport({ ratio: 1 });
+    const box = (await start.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  for (const width of [768, 320, 390]) await phone(width);
+  await page.screenshot({ path: info.outputPath("signed-in-phone.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("link", { name: /Four-player/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Commander with Local AI");
+  await expect(duel).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Watch 4 AI" }).click();
+  await page.screenshot({ path: info.outputPath("signed-in-pod.png") });
+  await phone(390);
+  await page.screenshot({ path: info.outputPath("signed-in-pod-phone.png") });
+  await duel.click();
+  await expect(page.getByRole("button", { name: /Change your deck.*Talrand/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Talrand.*Drake spells/ })).toHaveCount(1);
+  await expect(page.getByLabel("Starting life")).toHaveValue("20");
+  await expect(page.getByRole("slider", { name: "AI difficulty" })).toHaveValue("4");
+  await expect(page.getByLabel("Table map", { exact: true })).toHaveValue("grove");
+  await page.getByRole("link", { name: /Four-player/ }).click();
+  await expect(page.getByRole("button", { name: "Watch 4 AI" })).toHaveAttribute("aria-pressed", "true");
+  await nav.getByRole("link", { name: "Tables", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
+  await expect(duel).not.toHaveAttribute("aria-current", "page");
+  expect(writes).toEqual([]);
+});
+
+test("@browser-lifecycle lobby navigation waits for bot setup cancellation", async ({ page }) => {
+  await page.goto("/tabletop");
+  await page.getByTestId("display-name").fill("Test pilot");
+  await page.getByTestId("create-guest").click();
+  const nav = page.getByRole("navigation", { name: "Lobby" });
+  await nav.getByRole("link", { name: "Duel a bot" }).click();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const starts: string[] = [];
+  page.on("request", req => { if (req.url().endsWith("/start")) starts.push(req.url()); });
+  await page.route("**/api/v1/rooms/*/deck", route => route.fulfill({ json: {} }));
+  await page.route("**/api/v1/rooms/*/local-ai-seats/B", async route => {
+    await held;
+    await route.fulfill({ json: {} });
+  });
+  const checking = page.waitForRequest(/\/local-ai-seats\/B$/);
+  const left = page.waitForResponse(response => response.url().endsWith("/membership") && response.request().method() === "DELETE");
+  try {
+    await page.getByTestId("local-ai-start").click();
+    await checking;
+    await nav.getByRole("link", { name: "Tables", exact: true }).click();
+    await expect(page).toHaveURL(/#\/duel$/);
+    await expect(page.getByRole("alert")).toContainText("Cancel setup");
+    await page.getByRole("button", { name: "Cancel setup" }).click();
+  } finally {
+    release();
+  }
+  expect((await left).ok()).toBe(true);
+  await expect(page.getByTestId("local-ai-start")).toBeEnabled();
+  await nav.getByRole("link", { name: "Tables", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
+  expect(starts).toEqual([]);
+});
+
 test("A signed-in player can use a saved list against a discovered list", async ({ page }) => {
   test.skip(process.env.MTG_LOCAL_AI_LIVE !== "1", "Requires the pinned card database");
   test.setTimeout(240000);
@@ -83,6 +215,11 @@ test("A signed-in player can use a saved list against a discovered list", async 
   await page.getByTestId("display-name").fill("Field tester");
   await page.getByTestId("create-guest").click();
   await expect(page.getByTestId("lobby-profile")).toBeVisible();
+  const owner = await principal(page);
+  const guestCreates: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().endsWith("/guests")) guestCreates.push(req.url());
+  });
   const ids = await page.evaluate(async () => {
     const module = "/src/api.ts";
     const { api } = await import(module);
@@ -118,6 +255,16 @@ test("A signed-in player can use a saved list against a discovered list", async 
   await page.reload();
   await awaitReady(page);
   expect(await page.evaluate(() => sessionStorage.getItem("commander-room"))).toBe(roomId);
+  await page.getByTestId("action-keep").click();
+  await expect(page.getByTestId("action-keep")).toHaveCount(0);
+  await openGameMenu(page);
+  await page.getByTestId("action-concede").click();
+  await page.getByTestId("choice-dialog").getByTestId("submit-choice").click();
+  await page.getByTestId("game-over-banner").getByRole("button", { name: "Leave room" }).click();
+  await expect(page.getByTestId("lobby-profile")).toContainText("Field tester");
+  expect(await principal(page)).toBe(owner);
+  expect(guestCreates).toEqual([]);
+  await capture(page, "duel-return");
 });
 
 async function awaitReady(page: Page) {
@@ -134,6 +281,7 @@ test("Guest launches a private match with an imported list and Navigator", async
   test.skip(process.env.MTG_LOCAL_AI_LIVE !== "1", "Requires the pinned card database");
   test.setTimeout(220000);
   await enter(page);
+  await page.getByLabel("Guest name", { exact: true }).fill("River guest");
   await source(page, "Import").click();
   await page.getByRole("textbox", { name: "Deck list", exact: true }).fill("Commander:\n1 Talrand, Sky Summoner\n\nMainboard:\n99 Island");
   const writes: string[] = [];

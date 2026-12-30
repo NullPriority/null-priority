@@ -11,10 +11,10 @@ import uuid
 
 from quorune import DeckDefinition
 
-from .codex_seat_config import LOCAL_AI_MODEL, CodexCallReservation, CodexSeatConfig
+from .codex_seat_config import LOCAL_AI_MODEL, CodexCallReservation, CodexSeatConfig, local_ai_account
 from .deck_follows import SharedDeckSource
 from .deck_readiness import has_integrity_blocker
-from .lobby_lifecycle import is_room_banned, lobby_is_active, lobby_time
+from .lobby_lifecycle import is_room_banned, lobby_is_active, lobby_time, note_lobby_action
 from .personal_models import PERSONAL_MODEL, Device, SeatBinding
 from .personal_seats import personal_seats, submission_metadata
 from .room_codex_backfill import has_backfills, place_prepared_codex, restore_codex_backfill
@@ -119,14 +119,17 @@ def _insert_codex_assignment(
 
     # The roster reuses the normal participant foreign key. Codex never
     # has a browser membership or a usable login credential.
-    label = {PERSONAL_MODEL: "Personal pilot", LOCAL_AI_MODEL: "Local AI"}.get(config.model, "Codex")
+    # Seats of the same difficulty share a label, never a guest ID, deck or session.
+    label = local_ai_account(config.reasoning_effort) if config.model == LOCAL_AI_MODEL else (
+        f"Personal pilot {seat}" if config.model == PERSONAL_MODEL else f"Codex {seat}"
+    )
     connection.execute(
         """
         INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at, revoked_at,
                                    is_system_account)
         VALUES (?, ?, ?, ?, ?, ?, 1)
         """,
-        (guest_id, _store.token_hash(secrets.token_urlsafe(32)), f"{label} {seat}", now, now, now),
+        (guest_id, _store.token_hash(secrets.token_urlsafe(32)), label, now, now, now),
     )
     connection.execute(
         """
@@ -350,6 +353,8 @@ def set_codex_speed(
             "UPDATE room_codex_seats SET ultrafast = ? WHERE room_id = ? AND seat = ? RETURNING *",
             (int(ultrafast), room_id, seat),
         ).fetchone()
+        if game_id is None:
+            note_lobby_action(connection, room_id, lobby_time())
         return CodexSeatConfig.from_row(updated)
 
 

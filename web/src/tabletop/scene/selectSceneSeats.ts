@@ -66,6 +66,14 @@ export function createSceneSeatSelector(localAiSeats: readonly string[] = []) {
   };
 }
 
+export function sceneCommanderDamage(value: JsonValue | undefined) {
+  return list(value).map((value, index) => {
+    const damage = record(value);
+    return { ref: String(damage.cid ?? index), name: String(damage.n ?? "Commander"),
+      seat: String(damage.owner ?? ""), amount: Number(damage.amount ?? 0) };
+  }).filter(damage => damage.amount > 0);
+}
+
 function selectSceneSeats(
   view: ProjectedView, displayed: readonly (readonly [string, JsonValue])[], pending: readonly string[],
   attachments: ReturnType<typeof attachedBattlefieldCards>, groups: ReadonlyMap<string, RelatedCardGroup> | undefined,
@@ -167,11 +175,7 @@ function selectSceneSeats(
         `${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`).join(", "),
       active: turn.active === id, priority: turn.priority === id, lanes, zones,
       dungeon: dungeonVisit(row),
-      damage: list(row.cmd_dmg).map((value, index) => {
-        const damage = record(value);
-        return { ref: String(damage.cid ?? index), name: String(damage.n ?? "Commander"),
-          seat: String(damage.owner ?? ""), amount: Number(damage.amount ?? 0) };
-      }).filter(damage => damage.amount > 0),
+      damage: sceneCommanderDamage(row.cmd_dmg),
     };
   });
 

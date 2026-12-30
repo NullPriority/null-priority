@@ -86,6 +86,9 @@ test("@browser-lifecycle Navigator link selects the preview and leaves custom se
   const slider = page.getByRole("slider", { name: "AI difficulty" });
   await expect(slider).toHaveAttribute("aria-valuetext", "5 of 5 · Navigator");
   await expect(slider).toHaveAccessibleDescription(/Preview.*combat.*public board/);
+  await expect(page.getByLabel("Guest name", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Start duel" })).toBeDisabled();
+  await page.getByLabel("Guest name", { exact: true }).fill("Guest pilot");
   await expect(page.getByRole("button", { name: "Start duel" })).toBeEnabled();
   await capture(page, "navigator-link");
   for (const mode of ["Watch 4 AI", "You + 3 AI", "1v1 duel"]) {
@@ -130,6 +133,9 @@ test("@browser-lifecycle Local AI offers a guest duel and accepts a pasted list 
   // The launcher must also work with an offline image cache.
   await page.route("**/api/v1/cards/*/image**", route => route.abort());
   await page.goto("/tabletop#/local-ai");
+  await expect(page.getByLabel("Guest name", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Start duel" })).toBeDisabled();
+  await page.getByLabel("Guest name", { exact: true }).fill("Guest pilot");
   await expect(page.getByRole("button", { name: "Start duel" })).toBeEnabled();
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 840 });
@@ -191,6 +197,7 @@ test("@browser-lifecycle Local AI never starts or takes the host seat after a fa
   const starts: string[] = [];
   page.on("request", request => { if (request.url().endsWith("/start")) starts.push(request.method()); });
   await page.goto("/#/local-ai");
+  await page.getByLabel("Guest name", { exact: true }).fill("Observer");
   await page.getByRole("button", { name: "Watch 4 AI" }).click();
   const left = page.waitForResponse(response => response.url().endsWith("/membership") && response.request().method() === "DELETE");
   await page.getByTestId("local-ai-start").click();
@@ -245,13 +252,14 @@ test("@browser-lifecycle stale seat receipts return the guest to the real room f
   const starts: string[] = [];
   page.on("request", request => { if (request.url().endsWith("/start")) starts.push(request.method()); });
   await page.goto("/tabletop#/local-ai");
+  await page.getByLabel("Guest name", { exact: true }).fill("Table owner");
   await page.getByRole("button", { name: "Watch 4 AI" }).click();
   await page.getByRole("slider", {name: "AI difficulty"}).press("ArrowLeft");
   await page.getByTestId("local-ai-start").click();
   await expect(page.getByRole("alert")).toContainText("needs review");
   expect(assigned).toEqual({ A: 3, B: 3, C: 3, D: 3 });
   await page.getByRole("button", { name: "Open prepared table" }).click();
-  await expect(page.getByTestId("seat-A")).toContainText("Player");
+  await expect(page.getByTestId("seat-A")).toContainText("Table owner");
   await expect(page.getByTestId("seat-B")).toContainText("Open seat");
   expect(starts).toEqual([]);
 });
@@ -285,6 +293,7 @@ for (const [mode, level, life] of [
       if (path.startsWith("/api/") && path.includes("/codex")) codex.push(path);
     });
     await page.goto(difficulty === 5 ? "/tabletop#/local-ai/navigator" : "/tabletop#/local-ai");
+    await page.getByLabel("Guest name", { exact: true }).fill("Field tester");
     await page.getByRole("button", { name: mode }).click();
     const slider = page.getByRole("slider", { name: "AI difficulty" });
     if (difficulty === 1) await slider.press("Home");

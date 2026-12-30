@@ -13,7 +13,7 @@ const games = [
 const cards = { [active]: "Dawnwatch Ranger", [paused]: "River Gate" };
 const secret = "Private hand sentinel";
 
-function match(id: string, rich: boolean, revision = 50) {
+function match(id: string, rich: boolean, revision = 50, localBot = false) {
   const row = games.find(game => game.game_id === id)!;
   const basic = { game_id: row.game_id, status: row.status };
   if (!rich) return basic;
@@ -22,15 +22,18 @@ function match(id: string, rich: boolean, revision = 50) {
     state_revision: revision, visibility: "invite", format_profile: "commander_duel", can_spectate: true,
     participants: row.names.map((name, i) => ({
       seat: i ? "B" : "A", name, kind: "player", host: !i, online: !i,
+      ...(id === paused && i === 1 && localBot ? {
+        name: "Local AI B", kind: "local_ai", local_ai_difficulty: 5, system_account: "local-ai-5", online: null,
+      } : {}),
     })),
   };
 }
 
-function snapshot(id: string, revision = 50, name = cards[id]) {
+function snapshot(id: string, revision = 50, name = cards[id], localBot = false) {
   const turn = { seq: 4, number: 2, active: "A", priority: "B", phase: "precombat_main", step: "main" };
   return {
     snapshot_id: id + revision.toString(16).padStart(32, "0"),
-    game: { ...match(id, true, revision), turn_sequence: 4, active_player: turn.active, phase: turn.phase, step: turn.step },
+    game: { ...match(id, true, revision, localBot), turn_sequence: 4, active_player: turn.active, phase: turn.phase, step: turn.step },
     packet: {
       mode: "full", principal: "spectator", view_revision: revision, decision: null,
       state: {
@@ -51,12 +54,12 @@ const row = (page: Page, id: string) => page.getByRole("button", { name: new Reg
 const details = (page: Page) => page.getByRole("region", { name: "Match details" });
 const board = (page: Page) => page.getByRole("region", { name: "Live match board" });
 
-async function openGames(page: Page, permissions = [...inspect, ...moderate]) {
+async function openGames(page: Page, permissions = [...inspect, ...moderate], localBot = false) {
   const reads: string[] = [];
   const forbidden: string[] = [];
   const fixture = {
     permissions, reads, blocked: new Set<string>(),
-    respond: async (id: string, _since: string | null): Promise<Reply> => ({ json: snapshot(id) }),
+    respond: async (id: string, _since: string | null): Promise<Reply> => ({ json: snapshot(id, 50, cards[id], localBot) }),
     async checkIsolation() {
       expect(forbidden).toEqual([]);
       await expect(page).toHaveURL(/#\/admin\/matches$/);
@@ -98,7 +101,7 @@ async function openGames(page: Page, permissions = [...inspect, ...moderate]) {
     const rich = inspect.every(key => fixture.permissions.includes(key));
     const controls = moderate.filter(key => fixture.permissions.includes(key));
     const summary = (id: string) => rich && fixture.blocked.has(id)
-      ? { ...match(id, true), can_spectate: false } : match(id, rich);
+      ? { ...match(id, true), can_spectate: false } : match(id, rich, 50, localBot);
     switch (path) {
       case "/api/v1/system": return send({ card_data: { ready: true } });
       case "/api/v1/me": return send({ guest });
@@ -122,6 +125,16 @@ async function openGames(page: Page, permissions = [...inspect, ...moderate]) {
   await expect(row(page, active)).toBeVisible();
   return fixture;
 }
+
+test("@browser-lifecycle local opponents have a difficulty and a system account in administration", async ({ page }) => {
+  const fixture = await openGames(page, inspect, true);
+  await expect(row(page, paused)).toContainText("Local AI B · Navigator");
+  await row(page, paused).click();
+  const bot = details(page).getByRole("listitem").filter({ hasText: "Local AI B" });
+  await expect(bot).toContainText("System user · local-ai-5");
+  await expect(bot).not.toContainText(/Online|Offline/);
+  await fixture.checkIsolation();
+});
 
 async function narrowView(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });

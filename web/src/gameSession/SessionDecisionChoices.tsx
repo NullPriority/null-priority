@@ -3,6 +3,7 @@ import type { JsonValue, LegalAction } from "../generated/protocol.ts";
 import type { ProjectedView } from "../protocol.ts";
 import type { ChoiceValues } from "../choices.ts";
 import type { DecisionPresentation } from "../AdaptiveDecisionSurface.tsx";
+import type { TargetDraft } from "../tabletop/usePendingTargets";
 import { ContextualDecision } from "../ContextualDecision.tsx";
 import { SessionStagedChoice } from "../table/session/SessionStagedChoice.tsx";
 import { actionTitle, decisionHeading } from "../tablePresentation.ts";
@@ -14,6 +15,7 @@ export function renderSessionContextualChoice({
   hidden = false,
   contextualSurface,
   contextualScope,
+  targetDraft,
   chapter,
   currentView,
   autoPass,
@@ -32,6 +34,7 @@ export function renderSessionContextualChoice({
   hidden?: boolean;
   contextualSurface: string | undefined;
   contextualScope: readonly unknown[];
+  targetDraft?: TargetDraft;
   chapter: SessionChapter;
   currentView: ProjectedView;
   autoPass: boolean;
@@ -48,7 +51,7 @@ export function renderSessionContextualChoice({
   return <ContextualDecision key={contextualSurface ?? JSON.stringify(contextualScope)}
     tutorialSearch={chapter.active && chapter.topic === "types" && currentView.decision?.kind === "semantic.search"
       ? chapter.step?.source === "Invasion of Zendikar" ? 1 : 2 : undefined}
-    action={action} view={currentView} hidden={hidden}
+    action={action} view={currentView} hidden={hidden} targetDraft={targetDraft}
     autoPass={autoPass} disabled={actionDisabled || hidden || tabletop && dockSuspended}
     submitting={submitting} labelFor={labelFor} presentation={presentation}
     onInspect={inspectChoice} onEndInspection={clearChoicePreview}

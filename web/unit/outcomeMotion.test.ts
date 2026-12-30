@@ -6,6 +6,7 @@ import { combatReadouts, publicClashes, attackerBreak, blockerBreak, clashCleara
 import { contactArrival, contactPress, contactLength } from "../src/tabletop/motion/contactPose.ts";
 import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import type { BoardMotion } from "../src/tabletop/motion/planCues.ts";
+import { finalStrike, finishCursor } from "../src/tabletop/motion/finalCombat.ts";
 
 const card = { id: "A1", n: "Unit", cid: "unit", owner: "A" };
 type Row = Record<string, JsonValue>;
@@ -13,6 +14,29 @@ function frame(n: number, player: Row, events: Row[] = [], principal = "pilot:A"
   return { scope: "table", view: { principal, viewRevision: n, viewHash: String(n), packetNumber: n, definitions: {},
     decision: null, events: events.map((event, i) => ({ id: i + 1, pub: true, ...event })), state: { players: { A: player } } } };
 }
+
+test("a closing strike needs a fresh, visible combat hit and an actual elimination, even with positive life", () => {
+  const before = frame(4, { bf: [card], hand: [{ n: "private" }] }).view;
+  before.state.players = { ...before.state.players as Row, B: { in: 1, life: 18 } };
+  const cursor = finishCursor("one", before);
+  assert.ok(!JSON.stringify(cursor).includes("private"));
+  const damage = { c: "combat.damage", motion: { v: 1, kind: "hits", turn: 15, step: 1, firstStrike: true,
+    hits: [{ amount: 7, source: { kind: "card", ref: "A1" }, recipient: { kind: "seat", ref: "B" } }] } };
+  const after = frame(5, { bf: [card] }, [damage, { c: "player.eliminated", a: "B" }]).view;
+  after.state.turn = { seq: 15 };
+  after.state.players = { ...after.state.players as Row, B: { in: 0, life: 11 } };
+  const plan = finalStrike(cursor, "one", after, "A");
+  assert.deepEqual(plan?.defeated, ["B"]);
+  assert.deepEqual(plan?.keys, ["1/0"]);
+  assert.equal(finalStrike(undefined, "one", after, "A"), undefined);
+  assert.equal(finalStrike(cursor, "different", after, "A"), undefined);
+  assert.equal(finalStrike(cursor, "one", after, "B"), undefined);
+  for (const change of [{ fullSnapshot: true }, { timeline: "rewound" }, { baseViewHash: "other" },
+    { principal: "spectator" }, { events: [after.events[0]] }, { events: [{ ...after.events[0], pub: false }, after.events[1]] },
+    { state: { ...after.state, players: before.state.players } }]) {
+    assert.equal(finalStrike(cursor, "one", { ...after, ...change }, "A"), undefined);
+  }
+});
 
 test("a pile return uses a public departure and only the pilot's exact projected hand", () => {
   const receipt = { c: "zone.move", motion: { v: 1, kind: "pile_move", seat: "A", from: "gy", to: "hand" } };

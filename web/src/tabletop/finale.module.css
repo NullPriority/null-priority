@@ -16,6 +16,14 @@
   --meridian-rail-clearance: 0px;
 }
 
+.skip {
+  position: absolute;
+  z-index: 6;
+  right: calc(var(--meridian-rail, 0px) + 1rem);
+  bottom: 1rem;
+  min-height: 2.75rem;
+}
+:global(.game-shell:has([data-compact-table])) .skip { right: 1rem; }
 .finish {
   --gold: #f1ce90;
   --light: #fff0cb;
@@ -173,13 +181,15 @@
   .crest { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .finish[data-motion]:not([data-compact])::before { animation: shade .5s ease-out both; }
   .finish[data-motion]:not([data-compact]) .result { animation: reveal .45s ease-out both; }
   .finish[data-motion]:not([data-compact]) .crest { animation: glint .9s ease-out both; }
 }
 @keyframes reveal {
-  from { opacity: .2; transform: translateY(.75em) scale(.975); }
+  from { opacity: 0; transform: translateY(.75em) scale(.975); }
   to { opacity: 1; transform: none; }
 }
+@keyframes shade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes glint {
   0% { opacity: .25; transform: scale(.86); }
   55% { opacity: 1; transform: scale(1.045); filter: drop-shadow(0 0 .5em var(--gold)); }

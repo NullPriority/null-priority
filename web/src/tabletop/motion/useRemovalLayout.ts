@@ -6,6 +6,7 @@ import { consecutiveMotion, departedRef, recentPublicEvents } from "./planCues";
 import { changedBattlefieldTaps } from "./planTapMotion";
 import { reducedMotionQuery } from "../../reducedMotion";
 import { equipmentPath, attachmentLifts, type Origin } from "./equipmentPath";
+import { incomingAttachments, separateArrivals } from "./attachmentTransfer";
 import { entryDuration, entryPose, reflowStarts, spaceDuration, tokenOrigins } from "./reflowStarts";
 import { newEntrySlots } from "./planPermanentArrivals";
 import { clashClearance, publicClashes } from "./combatClash";
@@ -15,14 +16,16 @@ import { damageHoldMs, dissolveMs } from "./wipePaths";
 import { resolutionPlan } from "./resolutionPlan";
 
 type Hold = { impacts: Map<string, { hold: number; started?: number }>; target: BoardLayout; starts: Map<string, Origin>; progress: number; until: number;
-  elapsed: number; origins: Map<string, Point>; slots: Set<string> };
+  elapsed: number; origins: Map<string, Point>; slots: Set<string>; arriving: Set<string> };
 const none = new Map<string, number>();
 const noContacts = new Set<string>();
 function sameSlots(before: BoardLayout, after: BoardLayout) {
   return before === after || before.cards.length === after.cards.length && before.cards.every((a, index) => {
     const b = after.cards[index];
     return a.key === b.key && a.card?.id === b.card?.id && a.card?.faceDown === b.card?.faceDown &&
-      a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+      a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height &&
+      (!a.relation || (a.stack?.length === b.stack?.length
+        && !a.stack?.some((member, i) => member.id !== b.stack?.[i]?.id || member.faceDown !== b.stack?.[i]?.faceDown)));
   });
 }
 // All picking, arrows and geometry use the same intermediate placements.
@@ -55,8 +58,10 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
     const timed = carry ? [] : resolutionPlan(old.motion, motion).filter((c) => c.targets.some((t) => t.kind === "card" && t.to));
     // Same-view geometry belongs to resizing, seat exits or attack previews.
     if (!carry && old.motion.view === motion.view) { setHold(undefined); return; }
-    const starts = carry?.starts ?? reflowStarts(old.layout.cards, layout.cards,
-      new Set(recentPublicEvents(old.motion, motion).map(departedRef)),
+    const departed = new Set(recentPublicEvents(old.motion, motion).map(departedRef));
+    const arriving = carry?.arriving ?? incomingAttachments(old.layout.cards, layout.cards, departed);
+    const destinations = separateArrivals(layout.cards, arriving);
+    const starts = carry?.starts ?? reflowStarts(old.layout.cards, destinations, departed,
       changedBattlefieldTaps(old.motion, motion), active);
     const slots = carry?.slots ?? newEntrySlots(old.motion, motion, layout);
     if (!starts.size && !slots.size) { setHold(undefined); return; }
@@ -87,12 +92,12 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
       return wide ? impact + pacing.propagation + 145 : plan.source ? pacing.impact + 448 : 675;
     }));
     let until = carry?.until ?? start + delay;
-    const duration = layout.cards.some(row => {
+    const duration = destinations.some(row => {
       const origin = starts.get(row.key);
       return origin && (row.relation?.placement === "side" || ("sideHost" in origin && origin.sideHost));
     }) ? 840 : spaceDuration;
     const end = slots.size ? Math.max(duration, entryDuration(slots.size - 1)) : duration;
-    const cue = { impacts, target:layout, starts, slots, origins, progress:carry?.progress ?? 0, until, elapsed:carry?.elapsed ?? 0 };
+    const cue = { impacts, target:layout, starts, arriving, slots, origins, progress:carry?.progress ?? 0, until, elapsed:carry?.elapsed ?? 0 };
     current.current = cue;
     setHold(cue);
     let frame = 0, elapsed = cue.elapsed, last = Math.max(start, until);
@@ -153,12 +158,13 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
   }, [layout, motion?.view, motion?.scope, enabled, field, perspective]);
   return useMemo(() => {
     if (!hold || !enabled || !sameSlots(hold.target, layout)) return { layout, spawning: none, landed: noContacts };
-    const lifts = attachmentLifts(layout.cards, hold.starts, hold.progress);
+    const cards = separateArrivals(layout.cards, hold.arriving);
+    const lifts = attachmentLifts(cards, hold.starts, hold.progress);
     const spawning = new Map<string, number>();
     const landed = new Set<string>();
     return { spawning, landed, layout: {
       ...layout,
-      cards: layout.cards.map((row) => {
+      cards: cards.map((row) => {
         if (hold.slots.has(row.key) && row.card) {
           const pose = entryPose(row, hold.elapsed, spawning.size, hold.origins.get(row.key));
           spawning.set(row.key, pose.scale);

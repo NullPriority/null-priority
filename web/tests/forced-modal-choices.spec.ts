@@ -5576,6 +5576,53 @@ test("@browser-rules @T05 carries a dragged land straight from release into its 
   expect(fixture.commands).toHaveLength(1);
 });
 
+test("@browser-lifecycle @T05 rechecks a stationary hover after a land crosses a battlefield card", async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await quietTable(page);
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const land = { id: "A13", cid: "d0110013", n: "Forest", t: "Basic Land" };
+  const leader = { id: "A17", cid: "d0110017", n: "Goreclaw", t: "Legendary Creature", cmd: 1, p: 4, q: 3 };
+  const remaining = [{ id: "A18", cid: "d0110018", n: "Bear", t: "Creature" }];
+  await page.route("**/api/v1/cards/*/image?**", route => route.fulfill({ contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="744" height="1040"><rect width="744" height="1040" fill="#197443"/></svg>' }));
+  await fixture.publish({ id: "land", kind: "priority", actor: "A", sim: 0, allow: ["play_land", "pass"], cap: "land", ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, { id: "play", action: "play_land", card: land.id, from: "hand" }] },
+    "active", [], [leader], undefined, [land, ...remaining]);
+  const field = page.getByTestId("meridian-field");
+  const canvas = field.locator("canvas:not([data-terrain-bridge])");
+  const viewer = page.locator("[data-meridian-viewer]");
+  const slot = page.locator("[data-fan-entry=A13]");
+  await expect(canvas).toHaveAttribute("data-painted-prints", /A17/, { timeout: 30_000 });
+  const card = field.locator("[data-scene-key][data-card-ref=A17]");
+  const target = (await card.boundingBox())!;
+  const hand = (await slot.boundingBox())!;
+  const x = target.x + target.width / 2, y = target.y + target.height / 2;
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await page.mouse.move(hand.x + hand.width / 2, hand.y + hand.height * .8);
+  await page.mouse.down();
+  await page.mouse.move(hand.x + hand.width / 2, y - 50, { steps: 5 });
+  await page.mouse.move(x, y, { steps: 8 });
+  await expect(slot).toHaveAttribute("data-drop-ready", /.+/);
+  await page.mouse.up();
+  await expect(page.locator("[data-hand-departure=A13]")).toBeVisible();
+  await page.mouse.move(600, 260);
+  fixture.showMotionEvents([{ id: 1, c: "land.play", a: "A", pub: true, motion: { v: 1, kind: "land", ref: land.id } }]);
+  await fixture.publish(null, "active", [], [leader, land], undefined, remaining);
+  await expect.poll(async () => {
+    await page.clock.runFor(16);
+    return canvas.getAttribute("data-physical-drop");
+  }).toBe(land.id);
+  await page.mouse.move(x, y);
+  await expect(viewer.getByText(land.n, { exact: true }).first()).toBeVisible();
+  // The pointer stays still while the land falls into its own row.
+  await page.clock.runFor(1000);
+  await expect(canvas).not.toHaveAttribute("data-physical-drop");
+  await expect(viewer.getByText(leader.n, { exact: true }).first()).toBeVisible();
+  expect(fixture.commands.map(command => command.action_id)).toEqual(["play"]);
+});
+
 test("@browser-rules @T05 rejects a stale hand drag and never falls through controls or the rail", async ({ page }, info) => {
   await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -6897,6 +6944,12 @@ test.describe("Meridian touch", () => {
     await fixture.publish(decision,"active",[],[source,...crowded("A"),payer],crowded("B"),hand);
     await expect(field).toHaveAttribute("data-field-renderer","webgl");
     await expect(seat("B")).toHaveAttribute("aria-pressed","true");
+    // In a shallow lane, the first page shows the newest cards. Find the
+    // original source before testing how the draft reveals later payments.
+    if (!await card(source.id).count()) {
+      const sourcePages = picker("A");
+      await sourcePages.selectOption({ index: await sourcePages.locator("option").count() - 1 });
+    }
     // A manually browsed page is restored when the draft is cancelled.
     await picker("B").selectOption("1");
     await activate();
@@ -8596,6 +8649,110 @@ test("@browser-lifecycle @T34 fast cast and resolution share one update and land
   expect(fixture.commands).toHaveLength(0);
 });
 
+for (const mode of ["held", "fast pass", "one packet", "delayed print", "reduced motion"]) {
+  test("@browser-lifecycle @T34 commander travels from its well through the stack · " + mode, async ({ page }) => {
+    await page.clock.install();
+    await page.emulateMedia({ reducedMotion: mode === "reduced motion" ? "reduce" : "no-preference" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await quietTable(page);
+    const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+    const card = { id: "A17", cid: "b7000017", n: "Captain", cmd: 1, t: "Legendary Creature", m: "{W}", p: 2, q: 2 };
+    const spell = { ...card, id: "S2", kind: "spell", ctl: "A", trace: { origin: "command" } };
+    const cast = { id: 1, c: "stack.cast", a: "A", pub: true };
+    const stack = { v: 1, kind: "stack", ref: "S2" };
+    const arrive = { ref: card.id, seat: "A", zone: "bf" };
+    const resolve = { id: 2, c: "stack.resolve", a: "A", pub: true,
+      entry_cues: { v: 1, cards: [arrive] }, motion: { ...stack, arrival: arrive } };
+    await page.route("**/api/v1/cards/*/image?**", route => route.fulfill({ contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="744" height="1040"><rect width="744" height="1040" fill="#ab6c21"/></svg>' }));
+    let waiting = false, release!: () => void;
+    if (mode === "delayed print") {
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      await page.route("**/artwork/status", r => r.fulfill({ json: {
+        active: true, epoch: 1, saved_version: "one", approved_seats: ["A"] } }));
+      await page.route("**/artwork/preload", r => r.fulfill({ json: { version: "one", originals: [], faces: [] } }));
+      await page.route("**/artwork/image?**", async r => {
+        if (new URL(r.request().url()).searchParams.get("reference") === spell.id) { waiting = true; await gate; }
+        await r.fulfill({ json: { missing: true, png: null } });
+      });
+    }
+    fixture.setDefinitions([card]);
+    fixture.setLocalZones({ cmd: [card] });
+    await fixture.publish(null);
+    const field = page.getByTestId("meridian-field");
+    await expect(field).toBeVisible();
+    await expect(field).toHaveAttribute("data-field-renderer", "webgl");
+    const well = (await field.locator("[data-seat=A] [data-zone-well=cmd]").boundingBox())!;
+    // Sample the compositor's actual first and last frames, including the
+    // handoff if the live stack resolves during the command-zone lift.
+    await field.evaluate((root, fast) => {
+      root.addEventListener("meridian-touchdown", event => {
+        root.setAttribute("data-test-contact", (root.getAttribute("data-test-contact") ?? "") + (event as CustomEvent).detail);
+      });
+      new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) {
+          if (!(node instanceof HTMLElement)) continue;
+          const key = node.dataset.tableauRef === "S2" ? "rise" : node.dataset.expressCast === "A17" ? "approach"
+            : node.dataset.slamRef === "S2" ? "drop" : null;
+          if (!key) continue;
+          const animation = node.getAnimations()[0];
+          if (!(animation?.effect instanceof KeyframeEffect) || !node.parentElement) continue;
+          const matrix = new DOMMatrix(String(animation.effect.getKeyframes()[0].transform));
+          const parent = node.parentElement.getBoundingClientRect();
+          const x = parent.left + parseFloat(node.style.left) + parseFloat(node.style.width) / 2;
+          const y = parent.top + parseFloat(node.style.top) + parseFloat(node.style.height) / 2;
+          root.setAttribute("data-test-" + key, JSON.stringify({ x, y, fromX: x + matrix.m41, fromY: y + matrix.m42,
+            progress: animation.effect.getComputedTiming().progress ?? 0 }));
+          if (fast && key === "rise") {
+            animation.pause();
+            animation.currentTime = Number(animation.effect.getTiming().duration) * .4;
+          }
+        }
+      }).observe(root, { childList: true, subtree: true });
+    }, mode === "fast pass");
+    fixture.setLocalZones({ cmd: [] });
+    const onStack = field.locator("[data-tableau-ref=S2]");
+    if (mode === "held" || mode === "fast pass") {
+      fixture.showMotionEvents([{ ...cast, motion: stack }]);
+      await publishOnFreshFrames(page, () => fixture.publish(null, "active", [spell]));
+      await expect(onStack).toBeVisible();
+      await expect(field).toHaveAttribute("data-test-rise", /.+/);
+      if (mode === "held") await expect(onStack).not.toHaveAttribute("data-flight-ref");
+      fixture.showMotionEvents([resolve]);
+    } else if (mode === "delayed print") {
+      fixture.showMotionEvents([{ ...cast, motion: stack }]);
+      await publishOnFreshFrames(page, () => fixture.publish(null, "active", [spell]));
+      await expect.poll(() => waiting).toBeTruthy();
+      fixture.showPriority("B");
+      fixture.showMotionEvents([]);
+      await fixture.publish(null, "active", [spell]);
+      await expect(onStack).toHaveCount(0);
+      fixture.showMotionEvents([resolve]);
+    } else fixture.showMotionEvents([cast, { ...resolve, motion: stack }]);
+    try {
+      await publishOnFreshFrames(page, () => fixture.publish(null, "active", [], [card]));
+    } finally {
+      if (mode === "delayed print") release();
+    }
+    if (mode === "reduced motion") {
+      await expect(field).not.toHaveAttribute("data-test-approach");
+      await expect(field).not.toHaveAttribute("data-test-drop");
+    } else {
+      await expect(field).toHaveAttribute("data-test-contact", card.id, {timeout: 30_000});
+      const lift = JSON.parse((await field.getAttribute(mode === "held" ? "data-test-rise" : "data-test-approach"))!);
+      const drop = JSON.parse((await field.getAttribute("data-test-drop"))!);
+      expect(Math.abs(lift.fromX - well.x - well.width / 2)).toBeLessThan(2);
+      expect(Math.abs(lift.fromY - well.y - well.height / 2)).toBeLessThan(2);
+      expect(Math.hypot(lift.fromX - lift.x, lift.fromY - lift.y)).toBeGreaterThan(60);
+      expect(Math.hypot(drop.fromX - lift.x, drop.fromY - lift.y)).toBeLessThan(3);
+      if (mode === "fast pass") expect(lift.progress).toBeCloseTo(.4, 1);
+    }
+    await expect(field.locator("[data-card-ref=A17][data-scene-key]")).toBeVisible();
+    await expect(field.locator("[data-landing-destination],[data-tableau-ref],[data-express-cast]")).toHaveCount(0);
+    expect(fixture.commands).toHaveLength(0);
+  });
+}
+
 test("@T34 @T35 an approved ordinary spell keeps its cast position through a delayed destination lookup", async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -8732,6 +8889,85 @@ test("@browser-lifecycle @T34 uses the resting mesh for mana-scaled contact and 
   expect(hits[1].shake!).toBeGreaterThan(hits[0].shake!);
   expect(fixture.commands).toHaveLength(0);
 });
+
+for (const mode of ["play", "skip", "reduced"]) {
+  test("@browser-lifecycle @T14 @T29 lethal first strike commander damage before the result · " + mode, async ({ page }) => {
+    test.slow();
+    await page.clock.install();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.emulateMedia({ reducedMotion: mode === "reduced" ? "reduce" : "no-preference" });
+    await quietTable(page);
+    const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+    const attacker = { id: "A17", cid: "b7000017", cmd: 1, n: "Sram, Senior Edificer", t: "Legendary Creature",
+      p: 7, q: 7, tap: 1, k: ["First strike"] };
+    const opponent = (life: number, amount: number) => ({ life, lib_n: 74, gy: [],
+      cmd_dmg: [{ cid: attacker.cid, owner: "A", n: attacker.n, amount }] });
+    await page.route("**/api/v1/cards/*/image?**", route => route.fulfill({ contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="744" height="1040"><rect width="744" height="1040" fill="#a98d59"/></svg>' }));
+    fixture.setDefinitions([attacker]);
+    fixture.showTurn("A", "combat", "combat_damage", 15);
+    await fixture.publish(null, "active", [], [attacker], undefined, [], opponent(18, 18));
+    const field = page.getByTestId("meridian-field");
+    const canvas = field.locator("canvas:not([data-terrain-bridge])");
+    const skip = page.getByRole("button", { name: "Skip to result" });
+    const banner = page.getByTestId("game-over-banner");
+    await expect(canvas).toHaveAttribute("data-painted-prints", /A17/, { timeout: 30_000 });
+    await expect(field.locator("[data-card-ref=A17][data-scene-key]")).toBeVisible();
+    await canvas.evaluate(node => node.addEventListener("meridian-impact-sparks", event => {
+      const { seat, source, key } = (event as CustomEvent).detail;
+      node.setAttribute("data-test-contacts", (node.getAttribute("data-test-contacts") ?? "") + [seat, source, key].join("/"));
+    }));
+    const rail = page.locator("[data-meridian-rail]");
+    const railX = (await rail.boundingBox())!.x;
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+    fixture.setWinner("A");
+    fixture.setOpponentEliminated(true);
+    fixture.showMotionEvents([
+      { id: 20, c: "combat.damage", a: "A", pub: true, motion: { v: 1, kind: "hits", turn: 15, step: 1, firstStrike: true,
+        hits: [{ amount: 7, source: { kind: "card", ref: "A17" }, recipient: { kind: "seat", ref: "B" } }] } },
+      { id: 21, c: "player.eliminated", pub: true, a: "B" }, { id: 22, c: "game.win", pub: true, a: "A" },
+    ]);
+    await fixture.publish(null, "complete", [], [attacker], undefined, [], opponent(11, 25));
+    await page.clock.runFor(64);
+    await expect(field).toHaveAttribute("inert", "");
+    if (mode !== "reduced") {
+      await expect(skip).toBeVisible();
+      await expect(banner).toHaveCount(0);
+      await expect(field.getByTestId("commander-damage-B")).toContainText("18");
+      await expect(field.locator("[data-damage-source=A17][data-first-strike=true]")).toHaveAttribute("data-contact-mode", "flight");
+      if (mode === "skip") await skip.press("Enter");
+      else {
+        const capture = async (name: string) => {
+          if (process.env.MTG_TABLETOP_EVIDENCE_DIR) {
+            await page.screenshot({ path: process.env.MTG_TABLETOP_EVIDENCE_DIR + "/final-" + name + ".png" });
+          }
+        };
+        await page.clock.runFor(300);
+        await capture("advance");
+        await page.clock.runFor(220);
+        await capture("contact");
+        await expect(canvas).toHaveAttribute("data-test-contacts", "B/A17/20/0");
+        await expect(field.getByTestId("commander-damage-B")).toContainText("25");
+        await page.clock.runFor(490);
+        await expect(canvas).toHaveAttribute("data-figure-emote", "defeat");
+        await capture("defeat");
+        await page.clock.runFor(715);
+        await expect(canvas).toHaveAttribute("data-figure-emote", "celebrate");
+        await capture("victory");
+        await expect(banner).toHaveCount(0);
+        await page.clock.fastForward(1250);
+      }
+    }
+    await page.clock.resume();
+    await expect(banner).toContainText("You win!");
+    await expect(skip).toHaveCount(0);
+    if (mode !== "play") await expect(canvas).not.toHaveAttribute("data-test-contacts");
+    await expect(field.locator("[data-meridian-plinth][data-player-ref=B] strong")).toHaveText("11");
+    await expect(field.getByTestId("commander-damage-B")).toContainText("25");
+    expect((await rail.boundingBox())!.x).toBeCloseTo(railX, 0);
+    expect(fixture.commands).toHaveLength(0);
+  });
+}
 
 test("@browser-lifecycle @T14 victory preserves the final opponent board without a playable hand", async ({ page }) => {
   await page.setViewportSize({width: 1440, height: 840});
@@ -10602,6 +10838,117 @@ test("@browser-lifecycle @T22 keeps exact dense counters, damage and negative st
   const folder = process.env.MTG_TABLETOP_EVIDENCE_DIR;
   if (folder) await page.screenshot({ path: folder + "/" + info.project.name + "-dense-counters.png", animations: "disabled" });
   expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-lifecycle @T08 ten attachments stay individually reachable from the host, pile and gallery", async ({ page }) => {
+  await quietTable(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, {}, "A", "/tabletop");
+  const host = { id: "A3", cid: "7e00b0cd", n: "Sram, Senior Edificer", t: "Legendary Creature", p: 9, q: 9 };
+  const attached = [
+    ["354affb3", "Hyena Umbra"], ["088a1f56", "Maul of the Skyclaves"], ["c1624d10", "Goldvein Pick"],
+    ["a02e1ca7", "Fireshrieker"], ["81a51328", "Spirit Mantle"], ["d6b2c998", "Mask of Memory"],
+    ["8b27326f", "Shadowspear"], ["c8b143ad", "Swiftfoot Boots"], ["cde26d69", "Leonin Scimitar"],
+    ["e5e04968", "Angelic Gift"],
+  ].map(([cid, n], i) => ({ id: "A" + (30+i), cid, n, at: host.id,
+    ...(i === 7 && { m: "{2}", o: "Equipped creature has hexproof and haste.\nEquip {1}" }),
+    t: [0,4,9].includes(i) ? "Enchantment — Aura" : "Artifact — Equipment" }));
+  await page.route("**/api/v1/cards/*/image?**", route => {
+    if (process.env.MTG_LOCAL_AI_LIVE === "1") return route.continue();
+    const id = new URL(route.request().url()).pathname.split("/").at(-2);
+    const i = attached.findIndex(card => card.cid === id) + 1;
+    return route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="264" height="369">
+      <rect width="264" height="369" rx="12" fill="#202123"/><rect x="10" y="10" width="244" height="349" rx="11" fill="#d6ccae"/>
+      <rect x="20" y="40" width="224" height="165" rx="4" fill="hsl(${i * 30 + 150},29%,32%)"/>
+      <text x="132" y="156" text-anchor="middle" fill="white" font-size="96">${i + 1}</text></svg>` });
+  });
+  fixture.setDefinitions([host, ...attached]);
+  await fixture.publish(null, "active", [], [host, ...attached]);
+  const field = page.getByTestId("meridian-field");
+  await expect(field).toHaveAttribute("data-field-renderer", "webgl", { timeout: 50000 });
+  const pile = field.locator('[data-attachment-placement="side"]');
+  const fan = field.locator("[data-attachment-fan]");
+  const creature = field.locator('[data-scene-key="A3"]');
+  const point = async (el: typeof pile, fraction = .5, steps = 1) => {
+    const bounds = (await el.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width * fraction, bounds.y + bounds.height / 2, { steps });
+  };
+  await point(creature);
+  await expect(fan).toHaveAccessibleName("Attached to " + host.n);
+  await expect(fan.getByRole("button")).toHaveCount(10);
+  await expect(fan.getByRole("button").last()).toBeInViewport({ratio: .98});
+  const right = (await pile.boundingBox())!.x;
+  const boots = fan.getByRole("button", { name: "Swiftfoot Boots" });
+  expect((await boots.boundingBox())!.x).toBeGreaterThan(right);
+  await point(boots, .5, 12);
+  await expect(fan).toBeVisible();
+  const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
+  await expect.poll(() => fan.locator("img").evaluateAll(images => images.filter(image => (image as HTMLImageElement).naturalWidth).length)).toBe(10);
+  if (evidence) await page.screenshot({ path: evidence + "/attachment-fan.png", animations: "disabled" });
+  await boots.click();
+  const pinned = page.getByTestId("pinned-permanent");
+  await expect(pinned).toContainText("Swiftfoot Boots");
+  await expect(pinned).toContainText("hexproof and haste");
+  await expect(pinned).toContainText("Attached to " + host.n);
+  await expect(pinned.getByRole("button", { name: "Unpin card" })).toContainText("Pinned");
+  await expect(pinned).not.toContainText("×");
+  if (evidence) await page.screenshot({ path: evidence + "/attachment-pin.png", animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(pinned).toHaveCount(0);
+  await point(pile, .82);
+  await expect(fan).toBeVisible();
+  await pile.press("Enter");
+  const panel = page.getByRole("dialog", { name: "Attached to " + host.n });
+  await expect(panel.getByRole("button", { name: "Maul of the Skyclaves" })).toBeVisible();
+  await expect(panel.locator("[data-attachment-select]")).toHaveCount(10);
+  if (evidence) await page.screenshot({ path: evidence + "/attachment-gallery.png", animations: "disabled" });
+  await panel.getByRole("button", { name: "Maul of the Skyclaves" }).click();
+  await expect(pinned).toContainText("Maul of the Skyclaves");
+  await pinned.getByRole("button", { name: "Unpin card" }).click();
+  await expect(pinned).toHaveCount(0);
+  await fixture.publish(null, "active", [], [host, attached[0]]);
+  await expect(fan).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-lifecycle @T08 equipping onto a pile carries the actual print even when a land tapped", async ({ page }) => {
+  await page.clock.install();
+  await quietTable(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, {}, "A", "/tabletop");
+  const host = { id: "A3", n: "Host creature", t: "Creature", p: 2, q: 2 };
+  const still = { id: "A4", n: "Hyena Umbra", t: "Enchantment — Aura", at: "A3" };
+  const moving = { id: "A8", n: "Goldvein Pick", t: "Artifact — Equipment" };
+  const land = { id: "A9", n: "Plains", t: "Basic Land — Plains" };
+  await fixture.publish(null, "active", [], [host, still, moving, land]);
+  const field = page.getByTestId("meridian-field");
+  await expect(field).toHaveAttribute("data-field-renderer", "webgl", { timeout: 50000 });
+  const loose = (await field.locator('[data-card-ref="A8"]').boundingBox())!;
+  const pile = (await field.locator('[data-attachment-placement="side"]').boundingBox())!;
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
+  try {
+    fixture.showMotionEvents([]);
+    const equipped = [host, still, { ...moving, at: "A3" }, { ...land, tap: 1 }];
+    await fixture.publish(null, "active", [], equipped);
+    await page.clock.runFor(340);
+    const inFlight = field.locator('[data-attachment-moving="A8"]');
+    await expect(inFlight).toHaveCount(1);
+    const x = (await inFlight.boundingBox())!.x;
+    expect(x).toBeGreaterThan(Math.min(pile.x, loose.x));
+    expect(x).toBeLessThan(Math.max(pile.x, loose.x));
+    await expect(field.locator('[data-card-ref="A4"]')).toHaveCount(1);
+    fixture.showMotionEvents([]);
+    await fixture.publish(null, "active", [], equipped);
+    await page.clock.runFor(80);
+    await expect(inFlight).toHaveCount(1);
+    await page.clock.runFor(900);
+    await expect(inFlight).toHaveCount(0);
+    await expect(field.locator('[data-attachment-refs~="A8"][data-attachment-refs~="A4"]')).toHaveCount(1);
+  } finally {
+    await page.clock.resume();
+  }
 });
 
 test("@browser-lifecycle @T08 lays out and inspects equipment and linked exile on the Meridian field", async ({ page }) => {

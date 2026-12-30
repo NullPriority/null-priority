@@ -13,6 +13,7 @@ import { type Access, accessPath, accountControls, artworkControl, matchControls
 const ArtworkTemplateManagement = lazy(() => import("./ArtworkTemplateManagement"));
 const AdminAnalytics = lazy(() => import("./AdminAnalytics"));
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
+const ConfigurationPanel = lazy(() => import("./userAdmin/ConfigurationPanel"));
 const GamePerformancePanel = lazy(() => import("./GamePerformance"));
 
 export function hasAdministrationAccess(value: Access | null | undefined): value is Access {
@@ -59,6 +60,7 @@ export function AdministrationPage({ guest, access, section, profile, refreshAcc
     if (access.has_match_roles || matchControls.some(can) || (can("admin.manage_roles") && can("account.read"))) sections.push("matches");
     if (can(artworkControl)) sections.push("artwork");
     if (can("admin.manage_roles") && can("match.performance")) sections.push("performance");
+    if (["admin.manage_roles", "account.read", "match.pause", "match.resume"].every(can)) sections.push("configuration");
   }
   const selected = section ?? sections[0];
   const heading = useRef<HTMLHeadingElement>(null);
@@ -97,7 +99,9 @@ export function AdministrationPage({ guest, access, section, profile, refreshAcc
           </div>}
         {selected && !sections.includes(selected) ? <p className="admin-page-state" role="status">
           You don’t have access to {sectionLabels[selected].toLowerCase()}.
-        </p> : selected === "analytics" ? <Suspense fallback={<p role="status">Loading analytics…</p>}>
+        </p> : selected === "configuration" ? <Suspense fallback={<p role="status">Loading configuration…</p>}>
+          <ConfigurationPanel key={guest.guest_id} refreshAccess={refreshAccess} />
+        </Suspense> : selected === "analytics" ? <Suspense fallback={<p role="status">Loading analytics…</p>}>
           <AdminAnalytics key={guest.guest_id} operator={guest.guest_id} />
         </Suspense> : selected === "dashboard" || selected === "tokens" ? <Suspense fallback={<p role="status">Loading dashboard…</p>}>
           <AdminDashboard playerView={playerView} key={guest.guest_id} tokens={selected === "tokens"} />

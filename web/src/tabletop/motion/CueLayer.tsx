@@ -117,10 +117,11 @@ export default function CueLayer({
       item.node.remove();
       return false;
     });
+    const finale = field.hasAttribute("data-meridian-final");
     if (
       owner.document.visibilityState === "hidden" ||
       !planned.cues.length ||
-      (view.receivedAt !== undefined && owner.performance.now() - view.receivedAt > cueDeadline)
+      (!finale && view.receivedAt !== undefined && owner.performance.now() - view.receivedAt > cueDeadline)
     )
       return;
 
@@ -132,7 +133,7 @@ export default function CueLayer({
     const allowContact =
       combatContactEnabled &&
       animate &&
-      (view.receivedAt === undefined || owner.performance.now() - view.receivedAt <= lateContactLimit);
+      (finale || view.receivedAt === undefined || owner.performance.now() - view.receivedAt <= lateContactLimit);
     const sources = new Set(planned.cues.flatMap((c) => (c.source?.kind === "card" ? [c.source.ref] : [])));
     const singleDestination = sources.size === planned.cues.length;
     const limit = singleDestination || planned.cues.every((c) => c.recipient.kind === "seat") ? 6 : 3;

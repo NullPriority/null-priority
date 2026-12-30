@@ -59,16 +59,34 @@ function portraitAnchor(doc: Document, ref: string, seat?: string): Bounds | nul
   return { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius, portrait: true };
 }
 
+// Use the particular card in an open fan, or its public pile when tucked.
+// Never search by name or use a hidden-zone card as an ability origin.
+function permanentSelectors(id: string) {
+  return [
+    `[data-attachment-select="${id}"]`,
+    `[data-scene-key][data-card-ref="${id}"]:not([data-zone-well])`,
+    `[data-attachment-refs~="${id}"]`,
+  ];
+}
+
+function permanentBounds(document: Document, ref: string) {
+  for (const selector of permanentSelectors(CSS.escape(ref))) {
+    const node = document.querySelector(selector);
+    const box = node && visibleBounds(node);
+    if (box) return box;
+  }
+}
+
 function anchor(document: Document, ref: string, zone?: string, seat?: string, source = false): Bounds | null {
   const portrait = portraitAnchor(document, ref, seat);
   if (portrait) return portrait;
   const id = CSS.escape(ref);
-  const selectors = [`[data-card-ref="${id}"]`, `[data-stack-ref="${id}"]`, `[data-player-ref="${id}"]`];
+  const selectors = [...permanentSelectors(id), `[data-card-ref="${id}"]`, `[data-stack-ref="${id}"]`, `[data-player-ref="${id}"]`];
   if (source) selectors.unshift(
     '[data-flight-ref="' + id + '"]', '[data-tableau-ref="' + id + '"]', '[data-compact-stack-source="' + id + '"]', '[data-fan-face="' + id + '"]',
 `[data-zone-offer][data-card-ref="${id}"].selected-card`);
   if (source) selectors.push(`[data-action-source="${id}"]`);
-  else selectors.unshift(`[data-tableau-ref="${id}"]`, `[data-scene-key][data-card-ref="${id}"]:not([data-zone-well])`);
+  else selectors.unshift(`[data-tableau-ref="${id}"]`);
   if (zone) selectors.push(`[data-target-zone="${CSS.escape(zone)}"]`);
   if (seat) selectors.push(`[data-seat-anchor="${CSS.escape(seat)}"]`);
   for (const selector of selectors) {
@@ -84,7 +102,7 @@ function anchor(document: Document, ref: string, zone?: string, seat?: string, s
         }
         return { ...bounds, floatingSpell:true };
       }
-      if (bounds && node.matches("[data-scene-key]:not([data-zone-well])")) return {...bounds,fieldCard:true};
+      if (bounds && node.matches("[data-attachment-select], [data-scene-key]:not([data-zone-well])")) return {...bounds,fieldCard:true};
       if (bounds) return node.closest("[data-stack-ref]") ? { ...bounds, stackRow: true } : bounds;
     }
   }
@@ -158,6 +176,26 @@ function classicArrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bound
   return true;
 }
 
+function pointedTarget(field: Element, point: Point, eligible: ReadonlySet<string>) {
+  for (const node of field.querySelectorAll("[data-eligible-target][data-card-ref], [data-tableau-ref]")) {
+    const ref = node.getAttribute("data-tableau-ref") ?? node.getAttribute("data-card-ref");
+    if (!ref || !eligible.has(ref)) continue;
+    const bounds = node.getBoundingClientRect();
+    if (point.x >= bounds.left && point.x <= bounds.right &&
+        point.y >= bounds.top && point.y <= bounds.bottom) return ref;
+  }
+}
+
+function aimGuide(source: Bounds, viewport: Window): Bounds {
+  const { x, y } = center(source);
+  const inward = { x: viewport.innerWidth * .46, y: viewport.innerHeight * .45 };
+  const angle = Math.atan2(inward.y - y, inward.x - x);
+  const rim = edge(source, { x: x + Math.cos(angle), y: y + Math.sin(angle) }, 0);
+  const length = Math.min(80, viewport.innerHeight * .08);
+  const tipX = rim.x + length * Math.cos(angle), tipY = rim.y + length * Math.sin(angle);
+  return { left: tipX, right: tipX, top: tipY, bottom: tipY };
+}
+
 export function TargetArrowLayer({
   sourceRef, targets, candidates, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin, abilityOrigin, draftAim, movingSource, links,
 }: {
@@ -203,6 +241,7 @@ export function TargetArrowLayer({
       }
       return palette.get(seat);
     };
+    const eligible = new Set(candidates);
     const candidateZones = new Set(candidates.map((ref) => zones.get(ref)));
     const selectedZones = new Set(targets.map((ref) => zones.get(ref)));
     let frame = 0;
@@ -227,10 +266,7 @@ export function TargetArrowLayer({
       }
       // Keep a targeted ability connected to its public source after payment.
       // If the permanent left play, retain the stack row as the source.
-      const permanent = abilityOrigin && !traceOrigin
-        ? document.querySelector('[data-scene-key][data-card-ref="' + CSS.escape(abilityOrigin) + '"]:not([data-zone-well])')
-        : null;
-      const origin = permanent && visibleBounds(permanent);
+      const origin = abilityOrigin && !traceOrigin ? permanentBounds(document, abilityOrigin) : null;
       const source = origin ? { ...origin, fieldCard: true } : sourceRef ? boundsFor(sourceRef, true) : null;
       const targetBounds = (ref: string) => source?.fieldCard && ref === (origin ? abilityOrigin : sourceRef)
         ? source : boundsFor(ref);
@@ -371,28 +407,36 @@ export function TargetArrowLayer({
         const focused = document.activeElement;
         const hovered = point && document.elementFromPoint(point.x, point.y);
         const pointedAt = hovered ?? focused;
-        const candidate = pointedAt?.closest("[data-card-ref], [data-player-ref], [data-seat-target], [data-meridian-avatar]");
+        const candidate = pointedAt?.closest("[data-attachment-select], [data-card-ref], [data-player-ref], [data-seat-target], [data-meridian-avatar]");
         const pointedSeat = candidate?.getAttribute("data-seat-target") ?? candidate?.getAttribute("data-meridian-avatar")
           ?? candidate?.getAttribute("data-player-ref");
-        const onMeridianField = Boolean(hovered?.closest('[data-testid="meridian-field"]')
-          && !hovered.closest("[data-fan-occluder], [data-fan-entry]"));
-        const sceneTarget = draftAim && point && onMeridianField && candidates.find(ref => {
-          const bounds = boundsFor(ref);
-          return bounds && point.x >= bounds.left && point.x <= bounds.right
-            && point.y >= bounds.top && point.y <= bounds.bottom;
-        });
-        const aimedAt = pointedSeat || sceneTarget || candidate?.getAttribute("data-card-ref") || "";
+        const fieldUnderPointer = hovered && !hovered.closest("[data-fan-occluder], [data-fan-entry]")
+          && hovered.closest('[data-testid="meridian-field"]');
+        // WebGL receives pointer events instead of its DOM anchors. Only test
+        // mounted targets on this page, even if the offer lists a whole zone.
+        const sceneTarget = draftAim && point && fieldUnderPointer && !pointedSeat
+          ? pointedTarget(fieldUnderPointer, point, eligible) : undefined;
+        const aimedAt = pointedSeat || sceneTarget || candidate?.getAttribute("data-attachment-select") || candidate?.getAttribute("data-card-ref") || "";
         const zone = pointedAt?.closest("[data-target-zone]");
         const zoneId = zone?.getAttribute("data-target-zone") ?? "";
-        if (candidates.includes(aimedAt) && !targets.includes(aimedAt)) {
+        if (eligible.has(aimedAt) && !targets.includes(aimedAt)) {
           const bounds = targetBounds(aimedAt);
           if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
         } else if (zone && candidateZones.has(zoneId) && !selectedZones.has(zoneId)) {
           const bounds = visibleBounds(zone);
           if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef))) count++;
-        } else if (draftAim && onMeridianField && point && !targets.includes(aimedAt)) {
-          const aim = { left: point.x, top: point.y, right: point.x, bottom: point.y };
-          if (arrow(context, source, aim, true, false, window.innerWidth, colorFor(sourceRef))) count++;
+        } else if (draftAim && candidates.length && !targets.includes(aimedAt)) {
+          const overSource = point && point.x >= source.left && point.x <= source.right
+            && point.y >= source.top && point.y <= source.bottom;
+          if (fieldUnderPointer && point && !overSource) {
+            const aim = { left: point.x, top: point.y, right: point.x, bottom: point.y };
+            if (arrow(context, source, aim, true, false, window.innerWidth, colorFor(sourceRef))) count++;
+          } else if (meridian && !targets.length) {
+            // Give touch and keyboard users a cue before the first pointer move.
+            // Never imply that an arbitrary option was selected among several.
+            const hint = candidates.length === 1 ? targetBounds(candidates[0]) : aimGuide(source, window);
+            if (hint && arrow(context, source, hint, true, false, window.innerWidth, colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
+          }
         }
       }
       surface.dataset.arrowCount = String(count);
@@ -424,6 +468,7 @@ export function TargetArrowLayer({
     if (candidates.length || combatAim) {
       window.addEventListener("pointermove", move, { passive: true });
       window.addEventListener("focusin", focus);
+      document.documentElement.addEventListener("pointerleave", focus);
     }
     const fanTransitions = ["transitionrun", "transitionend", "transitioncancel"];
     function followSource(event: Event) {
@@ -444,7 +489,7 @@ export function TargetArrowLayer({
       pageChanges.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-hidden", "hidden"] });
       const frame = table.closest("[data-meridian-frame]");
       if (frame) pageChanges.observe(frame, {subtree:true,childList:true,attributes:true,
-        attributeFilter:["hidden","aria-hidden","data-meridian-sheet","data-compact-stack-source","data-tableau-ref","data-tableau-depth"]});
+        attributeFilter:["hidden","aria-hidden","data-meridian-sheet","data-compact-stack-source","data-tableau-ref","data-tableau-depth","data-attachment-refs"]});
       sizes.observe(table);
       for (const node of document.querySelectorAll(".player-board, .table-sidebar, .companion-links")) sizes.observe(node);
       schedule();
@@ -461,6 +506,7 @@ export function TargetArrowLayer({
       sizes.disconnect();
       window.removeEventListener("pointermove", move);
       window.removeEventListener("focusin", focus);
+      document.documentElement.removeEventListener("pointerleave", focus);
       for (const name of fanTransitions) window.removeEventListener(name, followSource);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);

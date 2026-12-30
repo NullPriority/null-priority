@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { ApiError, errorMessage, request } from "./api";
 import "./adminDashboard.css";
+import { difficultyName } from "./LocalAiDifficulty";
+import type { LocalAiLevel } from "./api/types/rooms";
 import { useAdminSnapshot } from "./useAdminSnapshot";
 import { AdminPlayers, type PlayerView, type Player } from "./AdminPlayers";
 import { mediumDateTimeFormat as date } from "./formatLabel";
@@ -27,7 +29,8 @@ type Dashboard = {
   online_window_seconds: number;
   totals: Record<"accounts"|"online"|"active"|"paused"|"lobbies"|"completed_24h"|"aborted_24h", number>;
   users: Player[];
-  games: { id: string; status: string; format: string; seats: number; updated_at: string; revision: number; ai_seats: number }[];
+  games: { id: string; status: string; format: string; seats: number; updated_at: string; revision: number; ai_seats: number;
+    personal_seats?: number; local_ai_seats?: Record<string, LocalAiLevel> }[];
   lobbies: { id: string; host: string; format: string; visibility: string; occupied: number; seats: number; created_at: string }[];
   usage: (Usage & { game_id: string; ended_at: string; turns: number;
     seats: (Usage & Settings & { seat: string; calls: number; threads: number })[] })[];
@@ -49,6 +52,17 @@ function Rows({ title, headers, rows }: { title: string; headers: string[]; rows
 
 function reported(n: number | null) {
   return n == null ? "Unknown" : number(n);
+}
+
+function pilots(game: Dashboard["games"][number]) {
+  const local = Object.entries(game.local_ai_seats ?? {}).sort(([left], [right]) => left.localeCompare(right));
+  const personal = game.personal_seats ?? 0;
+  const codex = game.ai_seats - local.length - personal;
+  return [
+    ...local.map(([seat, level]) => `${seat} · Local AI (${difficultyName(level)})`),
+    ...(personal ? [`Personal ×${personal}`] : []),
+    ...(codex ? [game.local_ai_seats ? `Codex ×${codex}` : `AI ×${codex}`] : []),
+  ].join(" / ") || "—";
 }
 
 function settings(row: Settings) {
@@ -371,8 +385,8 @@ function DashboardSnapshot({tokens, playerView, invalidate, rechecking}: Dashboa
       <AdminPlayers players={data.users} view={playerView} seconds={data.online_window_seconds} />
       <section className="admin-panel">
         <h3>Games in progress</h3>
-        {data.games.length ? <Rows title="Games in progress" headers={["Game","Format","Status","Seats","Codex seats","Revision","Updated"]}
-          rows={data.games.map(g => [<span title={g.id}>{g.id.slice(0,8)}</span>, g.format, g.status, g.seats, g.ai_seats, g.revision, time(g.updated_at)])}/> : <p>No active or paused games.</p>}
+        {data.games.length ? <Rows title="Games in progress" headers={["Game","Format","Status","Seats","Automated seats","Revision","Updated"]}
+          rows={data.games.map(g => [<span title={g.id}>{g.id.slice(0,8)}</span>, g.format, g.status, g.seats, pilots(g), g.revision, time(g.updated_at)])}/> : <p>No active or paused games.</p>}
       </section>
       <section className="admin-panel">
         <h3>Open lobbies</h3>

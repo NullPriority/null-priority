@@ -57,3 +57,27 @@
   .admin-player-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .admin-player-numbers dd { margin: .15rem 0 0; font-size: 1.3rem; font-weight: 700; }
+
+.admin-idle { max-width: 60rem; margin-inline: auto; }
+.admin-page .admin-idle h2 { font-size: 1.35rem; }
+.admin-idle-row, .admin-idle-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
+  border-top: 1px solid var(--admin-border);
+  padding: 1.15rem var(--admin-inset);
+}
+.admin-idle-row > :first-child, .admin-idle-footer > :first-child { flex: 1 1 23rem; }
+.admin-page .admin-idle-row label { font-size: 1rem; color: var(--ink); }
+.admin-idle p:not(.admin-notice) { margin: 0; font-size: .9rem; line-height: 1.5; color: var(--muted); }
+.admin-idle-row p:not(.admin-notice), .admin-idle-footer p + p { padding-top: .25rem; }
+.admin-idle-value { display: flex; gap: .6rem; align-items: center; color: var(--muted); font-size: .9rem; }
+.admin-page .admin-idle-value input[type="number"] {
+  width: 6.75rem; min-height: 2.75rem; font-size: 1rem; font-variant-numeric: tabular-nums;
+}
+.admin-idle input[aria-invalid="true"] { border-color: #ffa79c; }
+.admin-idle-footer [role="alert"]:not(.admin-notice) { color: #ffc1b9; }
+.admin-idle-footer [role="status"]:not(.admin-notice) { color: var(--accent); }
+.admin-page .admin-idle-footer button { min-height: 2.75rem; padding-inline: 1.15rem; }

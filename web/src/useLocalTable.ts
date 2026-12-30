@@ -1,9 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import type { Seat, Selection } from "./duelDecks";
+import type { LobbyNavigationGuard } from "./lobbyRoutes";
 import { api, beginGuestSession, errorMessage, type Guest, type Room, type RoomDeckSource } from "./api";
 import type { LocalAiLevel } from "./api/types/rooms";
 import { useDuelArrival } from "./tabletop/useTableArrival";
 
+// Owned by this signed-in lobby only. Private imports never enter browser
+// storage, another player's lobby or a URL.
+export type LauncherDrafts = {
+  duel?: { seat: Seat; mine: Selection; theirs: Selection; difficulty: LocalAiLevel; life: number; map: string };
+  demo?: { initial: LocalAiLevel; mode: "duel" | "pod" | "watch"; difficulty: LocalAiLevel; life: number; order: number[] };
+};
+
 export type TableLauncherProps = {
+  drafts?: RefObject<LauncherDrafts>;
+  navigationGuard?: RefObject<LobbyNavigationGuard | null>;
+  onBusy?: (busy: boolean) => void;
   initialDifficulty?: LocalAiLevel;
   meridian?: boolean;
   guest: Guest | null;
@@ -62,11 +74,12 @@ function reviewIssue(room: Room, { lineup, watch, difficulty }: Setup) {
 }
 
 /** One ordinary private room per explicit click. No background seat assignment or external pilot. */
-export function useLocalTable({ guest, meridian, onGuest, onRoom }: TableLauncherProps, previewMap?: string) {
+export function useLocalTable({ guest, meridian, onGuest, onRoom, navigationGuard, onBusy }: TableLauncherProps, previewMap?: string) {
   const [phase, setPhase] = useState<Phase>();
   const [count, setCount] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [problem, setProblem] = useState("");
+  const [leaving, setLeaving] = useState(false);
   const [prepared, setPrepared] = useState<Table>();
   const [arrival, setArrival] = useState<{ roomId?: string; guestId?: string; map?: string }>();
   const alive = useRef(true);
@@ -75,6 +88,20 @@ export function useLocalTable({ guest, meridian, onGuest, onRoom }: TableLaunche
   const busy = Boolean(phase);
   useDuelArrival(Boolean(arrival || (meridian && previewMap)), arrival?.guestId ?? guest?.guest_id,
     arrival?.roomId, arrival?.map ?? previewMap, count, Boolean(meridian));
+
+  // The same guard handles header links, browser history and account exits.
+  // Once Start is submitted, stay here until we know which table to open.
+  useLayoutEffect(() => {
+    if (!busy || !navigationGuard) return;
+    const hold = () => setLeaving(true);
+    navigationGuard.current = hold;
+    return () => { if (navigationGuard.current === hold) navigationGuard.current = null; };
+  }, [busy, navigationGuard]);
+  useLayoutEffect(() => {
+    if (!busy || !onBusy) return;
+    onBusy(true);
+    return () => onBusy(false);
+  }, [busy, onBusy]);
 
   useEffect(() => {
     alive.current = true;
@@ -90,6 +117,7 @@ export function useLocalTable({ guest, meridian, onGuest, onRoom }: TableLaunche
   function cancel() {
     if (phase !== "checking" && phase !== "opening") return;
     cancelled.current = true;
+    setLeaving(false);
     setArrival(undefined);
     setPhase("cancelling");
   }
@@ -103,6 +131,7 @@ export function useLocalTable({ guest, meridian, onGuest, onRoom }: TableLaunche
     cancelled.current = false;
     const stopped = () => !alive.current || cancelled.current;
     setProblem("");
+    setLeaving(false);
     setCount(0);
     setSeconds(0);
     setPhase("opening");
@@ -166,5 +195,8 @@ export function useLocalTable({ guest, meridian, onGuest, onRoom }: TableLaunche
     }
   }
 
-  return { phase, busy, problem, prepared, count, seconds, cancel, launch };
+  const leaveHint = leaving && busy && phase !== "cancelling"
+    ? phase === "starting" ? "Wait for the table to open." : "Cancel setup before leaving this page."
+    : "";
+  return { phase, busy, problem: problem || leaveHint, prepared, count, seconds, cancel, launch };
 }

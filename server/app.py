@@ -13,7 +13,7 @@ import secrets
 import sqlite3
 from threading import Lock
 import time
-from typing import TYPE_CHECKING, Any, AsyncIterator, BinaryIO, Callable, Literal, Mapping
+from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, BinaryIO, Callable, Literal, Mapping
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -96,11 +96,11 @@ from .profile_metrics import ProfileMetrics
 from .precon_catalog import PreconCatalog
 from .profile_social import initialize_profile_social, register_profile_social_routes
 from .room_deck_routes import register_room_deck_routes
-from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes, send_discord_invites
+from .room_presence import initialize_room_presence, register_room_presence_routes, send_discord_invites
 from .room_routes import register_room_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
 from .deck_artwork import ArtworkStore
-from . import release_runtime
+from . import idle_policy, release_runtime
 from .deck_artwork_queue import ArtworkRenderQueue
 from .deck_artwork_routes import (
     CodexArtworkPairing, load_reviewed_portrait_proofs, maintain_unused_artwork, register_deck_artwork_routes,
@@ -749,7 +749,9 @@ class ServerRuntime:
             else:
                 self._game_loads[game_id] = lock, users - 1
 
-    async def actor(self, game_id: str) -> GameActor:
+    async def actor(
+        self, game_id: str, *, before_restore: Callable[[GameActor], Awaitable[None]] | None = None,
+    ) -> GameActor:
         if game_id in self.resident_commands:
             raise GameActorUnavailable("The match is assigned to the resident command owner")
         actor = self._game_actor(game_id)
@@ -806,6 +808,10 @@ class ServerRuntime:
                 opening.pop_all()
                 self._recovering_games.pop(game_id, None)
             try:
+                # A pause can open a cold record. Settle it before restoring
+                # automated seats so maintenance never starts a pilot turn.
+                if before_restore is not None:
+                    await before_restore(actor)
                 await self.codex_lobby.restore(game_id, actor, codex_seats)
                 await attach_practice_runner(self, actor)
                 await attach_local_ai_runner(self, actor)
@@ -845,15 +851,22 @@ class ServerRuntime:
     async def pause_game(
         self, game_id: str, reason: str, *, admit: Callable[[GameActor], object],
     ) -> dict[str, Any]:
-        actor = await self.actor(game_id)
+        result = None
 
-        def authorize():
-            admit(actor)
-            self.rewinds.hold(game_id)
+        async def stop(actor: GameActor) -> None:
+            nonlocal result
 
-        result = await actor.pause(reason, admit=authorize)
-        if result["changed"]:
-            self.hub.notify(game_id)
+            def authorize():
+                admit(actor)
+                self.rewinds.hold(game_id)
+
+            result = await actor.pause(reason, admit=authorize)
+            if result["changed"]:
+                self.hub.notify(game_id)
+
+        actor = await self.actor(game_id, before_restore=stop)
+        if result is None:
+            await stop(actor)
         return result
 
     async def resume_game(self, game_id: str, *, admit: Callable[[], object]) -> GameActor:
@@ -1328,7 +1341,7 @@ def _build_lifespan(
                         elif (resolved.static_dir / "index.html").is_file():
                             runtime.spawn(prepare_first_duel(runtime), name="prepare-first-duel")
                         runtime.spawn(send_discord_invites(runtime.store), name="discord-invites")
-                        runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
+                        runtime.spawn(idle_policy.maintain_idle_policy(runtime), name="room-idle-policy")
                         runtime.spawn(runtime.store.personal_models.maintain(), name="personal-model-expiry")
                         runtime.spawn(publish_pending_bug_reports(runtime.store), name="player-bug-reports")
                         runtime.spawn(maintain_unused_artwork(get_artwork_store()), name="artwork-retention")

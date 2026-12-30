@@ -153,6 +153,19 @@ A request with the same principal and command ID and different content returns
 an idempotency conflict. The original receipt remains available and the actor
 can process the next command.
 
+The server checks idle tables every 30 seconds. Open rooms use the last
+seat or setup change in `rooms.updated_at`, separately from the short
+presence lease. Server-side deck checks and game preparation keep a
+participating player's room active. Spectator visits and polling do not.
+Lobby closure and game admission serialize in the store's write transaction.
+
+The game index advances its activity time on revision or lifecycle changes.
+A reload of the same revision and status preserves it. Before an automatic
+pause, the actor rechecks the active game, revision, timestamp and policy
+version. New activity, a rewind, a release handoff or an administrative
+freeze prevents a stale pause. A cold pause runs before restoring pilots.
+The normal administrative stop and resume path preserves pending choices.
+
 The actor measures an uninterrupted server-ready window for an authenticated
 browser player's accepted action. It enqueues a sample after the durable
 command commit. A separate worker writes account-bound timing rows to SQLite
@@ -385,7 +398,9 @@ and [the chapter decision](../adr/0183-commander-campaign.md).
 
 The [controller decision](../adr/0182-local-commander-pilot.md) keeps the
 policy outside the game actor. A local seat uses the existing system
-participant and room roster. `_read_codex_seats` excludes local and personal
+participant and room roster. Each seat gets a distinct non-login identity.
+The stable administration label groups seats by difficulty. It confers no
+access to other seats. `_read_codex_seats` excludes local and personal
 seats. Creation and reload attach one `server.local_ai` coroutine to the
 game. Each principal has a separate projection cursor, cancellation signal,
 pilot and private memory. A worker thread gets a detached projected packet
@@ -400,6 +415,12 @@ independently of execution by preserving the offered field names, completion
 checks and budget contract. The server owns validation and cancellation.
 The default utility scorer needs no model files, subprocess, external
 endpoint or deck preparation plan.
+
+The shared policy reads attached mana production from typed trigger and
+ability descriptors. It favors the controller who will benefit and separates
+harmful restrictions. A friendly spell already targeting a friendly permanent
+is not evidence of a threat. The policy considers opposing targets and
+combat before spending a short-lived protective trick.
 
 The local difficulty is stored with the local seat and restored on reload.
 `LocalPilot(difficulty=1)` starts with basic development. Standard (2)

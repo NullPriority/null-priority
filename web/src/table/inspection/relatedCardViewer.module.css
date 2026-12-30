@@ -32,6 +32,7 @@
 
 .shortcut[aria-current] {
   border-color: #edc88b;
+  color: #ffde9e;
 }
 
 .shortcut:hover:not(:disabled), .shortcut:focus-visible {
@@ -48,6 +49,7 @@
 }
 
 .shortcut:has(.shortcutLabel) {
+  color: #dcebe8;
   flex: 0 0 auto;
   padding: 3px 5px;
   font-size: .72rem;

@@ -12,7 +12,7 @@ from pydantic import Field
 
 from .account_identities import cancel_account_attempts
 from .admin_matches import MATCH_CONTROLS, register_admin_match_routes
-from .site_controls import MATCH_LIMIT, MAX_MATCH_LIMIT, controls, match_limit, occupied_slots
+from .site_controls import MATCH_LIMIT, MAX_IDLE_MINUTES, MAX_MATCH_LIMIT, controls, idle_configuration, match_limit, occupied_slots
 from .deck_artwork import erase_account_artwork
 from .permissions import (
     BASIC_ROLE_ID, PERMISSIONS, PLAYER_PERMISSIONS, basic_permissions, bootstrap_admin,
@@ -41,6 +41,12 @@ class SiteControlEdit(StrictModel):
 
 class MatchLimitEdit(StrictModel):
     match_limit: int = Field(strict=True, ge=1, le=MAX_MATCH_LIMIT)
+
+
+class IdleConfiguration(StrictModel):
+    lobby_idle_minutes: int = Field(strict=True, ge=1, le=MAX_IDLE_MINUTES)
+    game_idle_minutes: int = Field(strict=True, ge=1, le=MAX_IDLE_MINUTES)
+    revision: int = Field(strict=True, ge=0, lt=2**63 - 1)
 
 
 class RoleEdit(StrictModel):
@@ -211,6 +217,36 @@ def admin_analytics(
             if data is None:
                 raise HTTPException(404, "Player not found")
     return private_json(data)
+
+
+def _configuration(request: Request, guest: dict, runtime: RequestRuntime, edit: IdleConfiguration | None):
+    store = runtime.store
+    with store._connection(write=edit is not None) as db:
+        if edit is None:
+            db.execute("BEGIN")
+        _require(db, store, guest["guest_id"], MATCH_LIMIT_PERMISSIONS[0], request, also=MATCH_LIMIT_PERMISSIONS[1:])
+        settings = idle_configuration(db)
+        if settings is None:
+            raise HTTPException(409, "Upgrade the server database before configuring idle timeouts.")
+        if edit is not None:
+            if edit.revision != settings["revision"]:
+                raise HTTPException(409, "The configuration has changed. Reload it before saving.")
+            db.execute("""
+                UPDATE idle_policy SET lobby_idle_minutes=?, game_idle_minutes=?, revision=revision+1
+                WHERE singleton=1
+            """, (edit.lobby_idle_minutes, edit.game_idle_minutes))
+            settings = idle_configuration(db)
+    return private_json(settings)
+
+
+def read_configuration(request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime)):
+    return _configuration(request, guest, runtime, None)
+
+
+def edit_configuration(
+    body: IdleConfiguration, request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+):
+    return _configuration(request, guest, runtime, body)
 
 
 def set_match_limit(
@@ -442,6 +478,8 @@ def register_user_admin_routes(app: FastAPI) -> None:
 
     app.get("/api/v1/me/permissions")(my_permissions)
     router.get("/dashboard")(admin_dashboard)
+    router.get("/configuration")(read_configuration)
+    router.put("/configuration", dependencies=[Depends(_csrf)])(edit_configuration)
     router.get("/analytics")(admin_analytics)
     router.put("/site-controls", dependencies=[Depends(_csrf)])(site_controls)
     router.put("/match-limit", dependencies=[Depends(_csrf)])(set_match_limit)

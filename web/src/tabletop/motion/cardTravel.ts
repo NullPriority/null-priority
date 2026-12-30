@@ -55,11 +55,12 @@ function sameFace(a: Row, b: Row) {
 }
 
 // A priority pass may arrive before the stack print decodes. Carry geometry
-// only while the same public hand cast is still displayed.
-export function continuesHandCast(previous: Spell, live: Spell) {
+// only while the same public cast and its verified origin are still displayed.
+export function continuesCast(previous: Spell, live: Spell) {
+  const origin = record(previous.card.trace).origin;
   return previous.ref === live.ref && previous.seat === live.seat
     && previous.card.kind === "spell" && live.card.kind === "spell"
-    && record(previous.card.trace).origin === "hand" && record(live.card.trace).origin === "hand"
+    && (origin === "hand" || origin === "command") && record(live.card.trace).origin === origin
     && Boolean(previous.card.cid) && sameFace(previous.card, live.card);
 }
 

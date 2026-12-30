@@ -23,6 +23,7 @@ import type { useLoopPlayback } from "../useLoopPlayback";
 import { useSeatReflow } from "./useSeatReflow";
 import { useTapLabels } from "./motion/useTapLabels";
 import { useAttachmentPeek } from "./scene/useAttachmentPeek";
+import { AttachmentCards, AttachmentFan, useAttachmentFan } from "./AttachmentFan";
 import { useRemovalLayout } from "./motion/useRemovalLayout";
 import { meridianCardBackImage } from "./cardBack";
 import { useMeridianAudio } from "./audio/useMeridianAudio";
@@ -257,7 +258,10 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const { layout: stableLayout, spawning, landed } = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview, field, perspective);
   const hiddenFlights = spawning.size ? new Set([...zoneFlights, ...survivors.cards.flatMap(row =>
     row.card && (spawning.get(row.key) ?? 1) * row.width < 6 ? [row.card.id] : [])]) : zoneFlights;
-  const layout = useAttachmentPeek(stableLayout,field,hovered,choiceFocus,cardTargets,motionEnabled && !captured);
+  const spread = useAttachmentFan(stableLayout, hovered, field, !compact && !open && !preview && !captured && !scenePending);
+  const layout = useAttachmentPeek(stableLayout, field, spread.active?.key ?? hovered, choiceFocus, cardTargets, motionEnabled && !captured);
+  const pile = spread.active && layout.cards.find(row => row.key === spread.active!.key);
+  const attachedTo = pile && layout.cards.find(row => row.key === pile.relation?.host);
   useTapLabels(anchors.current, flat || preview ? undefined : animatedMotion, layout, size, perspective);
   useMeridianAudio({ field, board: preview ? undefined : boardMotion, observation: seatObservation, world, effects,
     volley: motionEnabled ? volley : undefined,
@@ -342,12 +346,13 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const printRow = (row: CardPlacement) => prints.size
     ? { ...row, card: usePrint(row.card), partner: usePrint(row.partner) } : row;
   const publicPrints = new Map(layout.cards.flatMap(row => {
-    if ((row.zone && row.zone !== "gy" && row.zone !== "ex" && row.zone !== "cmd") || row.relation || !row.card) return [];
+    if ((row.zone && row.zone !== "gy" && row.zone !== "ex" && row.zone !== "cmd") || row.relation?.placement === "under" || !row.card) return [];
     const members = row.stack?.length ? row.stack : [row.card];
     return members.flatMap(member => {
       const card = !member.faceDown ? usePrint(member) : undefined;
       return card?.art ? [[card.id, {
         src: card.art, slot: row.key, tapped: Boolean(card.tapped), landscape: Boolean(card.landscape), mask: members.length === 1,
+        attachment: row.relation?.placement === "side",
       }]] as const : [];
     });
   }));
@@ -368,9 +373,11 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   }) : layout.cards.find(card => card.key === open?.key);
   const opened = selected && printRow(selected);
   const commandGallery = opened?.zone === "cmd";
+  const equipment = opened?.relation?.placement === "side";
+  const printsFor = (cards: readonly SceneCard[]) => cards.map(card => usePrint(card) ?? card);
   const members = commandGallery ? [opened.card, opened.partner].filter(Boolean) as SceneCard[] : opened?.stack;
   const galleryTitle = commandGallery ? "Command zone" : opened?.relation?.placement === "under"
-    ? "Linked exile cards" : opened?.relation ? "Attached cards"
+    ? "Linked exile cards" : equipment ? "Attached to " + opened.relation.hostName
       : groupHead ? `${groupHead.name} ×${currentMembers.length}` : "Battlefield group";
   const groupAnchor = group && open.anchor;
   const unsupported = useCallback(() => { setSceneReady(false); setFailed(true); }, []);
@@ -704,19 +711,32 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
         renderer={renderer} prints={publicPrints} onLands={setTraveling} arrivalStyle={arrivalStyle} />}
       {!preview && <LibraryShuffleLayer motion={boardMotion} sleeves={sleeves} motionEnabled={motionEnabled} />}
       {!preview && <OutcomeMotionLayer matched={prints} onZoneFlights={setZoneFlights} sleeves={sleeves} prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
+      {pile?.stack && attachedTo && <AttachmentFan size={size} host={cardRect(attachedTo)} pile={cardRect(pile)}
+        row={pile} cards={printsFor(pile.stack)} eligible={navigation?.eligible} animate={motionEnabled}
+        inspect={inspect} pick={card => {
+          spread.dismiss();
+          activate?.(pile, card, true);
+        }} />}
       {opened && members && <div ref={gallery} data-zone-gallery="" className={styles.gallery} data-fan-occluder
         popover="auto" role="dialog" aria-label={galleryTitle}
         data-command-gallery={commandGallery || undefined}
+        data-attachment-gallery={equipment || undefined}
         data-battlefield-group={Boolean(group) || undefined}
-        style={groupAnchor ? {
+        style={equipment ? { "--columns": Math.min(5, members.length) } as CSSProperties : groupAnchor ? {
           left: Math.max(9, Math.min(groupAnchor.right + 9, window.innerWidth - 349)),
           top: Math.max(9, Math.min(groupAnchor.top - 26, window.innerHeight - 235)),
         } : undefined}
         onToggle={event => { if (event.newState === "closed") close(); }}>
         <header><strong>{galleryTitle}</strong>
           {commandGallery && <small>Seat {opened.seat}</small>}
+          {equipment && <small>{members.length} attached</small>}
           <button type="button" onClick={() => gallery.current?.hidePopover()}>Close</button></header>
-        {group ? <MeridianBattlefieldGroup key={open.key} row={opened} mana={groupMana?.(opened) ?? []}
+        {equipment ? <AttachmentCards row={opened} cards={printsFor(members)}
+          eligible={navigation?.eligible} inspect={inspect} pick={card => {
+            gallery.current?.hidePopover();
+            activate?.(opened, card, true);
+            if (compact && !selectingOnBoard && rail) display.showPanel("viewer");
+          }} /> : group ? <MeridianBattlefieldGroup key={open.key} row={opened} mana={groupMana?.(opened) ?? []}
           inspect={inspect} activate={activate} close={() => gallery.current?.hidePopover()} /> : <div data-command-members={commandGallery ? members.length : undefined}>
           {members.map((card, index) => {
             const tax = commandGallery ? opened.taxes?.[index] : undefined;

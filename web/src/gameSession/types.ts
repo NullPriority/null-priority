@@ -84,6 +84,7 @@ export type SessionPermanentViewer = ReturnType<typeof usePermanentViewer>;
 export type SessionControlsFor = ReturnType<SessionPermanentViewer["controls"]>;
 export type SessionInspectionOwner = ReturnType<typeof useInspectionOwner>;
 export type SessionBoardChoice = ReturnType<typeof useBoardChoice>;
+export type SessionFieldChoice = Pick<NonNullable<SessionBoardChoice>, "source" | "ref" | "selection" | "enabled"> | undefined;
 export type SessionEnteringAttackers = ReturnType<typeof useEnteringAttackers>;
 export type SessionMeridianCombat = ReturnType<typeof useMeridianCombat>;
 export type SessionHandChoice = ReturnType<typeof useHandChoice>;

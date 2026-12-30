@@ -1,5 +1,6 @@
 import { ManualChoices } from "./ContextualDecision";
 import { useResultSound } from "./tabletop/audio/useResultSound";
+import { FinalCombat, useFinalCombat } from "./tabletop/useFinalCombat";
 import { lazy, Suspense, useCallback, useLayoutEffect, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api, type GameLifecycle, type PublicGameEvent } from "./api";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
@@ -89,6 +90,7 @@ import { worldFor, worldSetting } from "./tabletop/scene/worlds";
 import { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
 import { MeridianTurnBar, useEnterMeridian } from "./tabletop/MeridianTurnBar";
 import { useHandChoice } from "./tabletop/PriorityButtonCluster";
+import { usePendingTargets } from "./tabletop/usePendingTargets";
 import { useBoardChoice } from "./tabletop/BoardChoice";
 import { useEnteringAttackers } from "./tabletop/EnteringAttackers";
 import { useMeridianCombat } from "./tabletop/MeridianCombat";
@@ -295,7 +297,10 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const loopPlayback = useLoopPlayback(lifecycle?.loop_result, tabletop, deviceOptions.motion,
     detectedLoop.loop, JSON.stringify([gameId, view?.principal, view?.timeline, acceptedStream]), lifecycle?.status === "complete");
   const inspectBoard = useBoardInspection(inspection.channel, Boolean(loopPlayback));
-  useResultSound(gameId, sleeveSeat, connection, lifecycle, Boolean(loopPlayback));
+  const finale = useFinalCombat(activityDialogHost, responseScope, view, lifecycle, Boolean(tabletop && !review
+    && connection === "LIVE" && !rewindPaused && !recoveringRewind && !loopPlayback && deviceOptions.motion
+    && deviceOptions.scene && deviceOptions.combatMotion === "impact"));
+  useResultSound(gameId, sleeveSeat, connection, lifecycle, Boolean(loopPlayback || finale));
   const topbar = useLoopHeader(tabletop && Boolean(view), Boolean(loopPlayback));
   // Hold the initial deal only. Reloading a game in progress, watching
   // another seat and reviewing a lesson must not interrupt an active turn.
@@ -354,6 +359,8 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const combatView = tabletop && !isSpectator ? view : null;
   const entering = useEnteringAttackers(combatView, canStageCombat, act);
   const boardChoice = useBoardChoice(combatView, canStageCombat, act);
+  const pendingTargets = usePendingTargets(boardChoice ? null : combatView, canStageCombat);
+  const fieldChoice = boardChoice ?? pendingTargets?.choice;
   const declarations = useMeridianCombat(combatView, battlefieldAttacks, canStageCombat, act);
   const meridianCombat = entering ?? declarations;
   const choiceMinimized = Boolean(selectedAction && minimizedChoice === view?.decision?.id);
@@ -604,8 +611,8 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const compactPayment = Boolean(tabletop && showStagedForm && selectedAction
     && !minimizeInsteadOfCancel && (isCompactPayment(selectedAction, choiceValues) || (!manualMana && isFacePayment(selectedAction))));
   const showCardActions = tabletop && !actionDisabled && !reviewCurrentChoice && !actionChoices.length;
-  const draftSource = showPublicDraft && selectedAction ? String(selectedAction.card ?? selectedAction.source ?? "") : boardChoice?.source ?? "";
-  const draftTargets = boardChoice?.selection.selected ?? publicSteps.flatMap((step) => step.group ? step.selected : []);
+  const draftSource = showPublicDraft && selectedAction ? String(selectedAction.card ?? selectedAction.source ?? "") : fieldChoice?.source ?? "";
+  const draftTargets = fieldChoice?.selection.selected ?? publicSteps.flatMap((step) => step.group ? step.selected : []);
   const payers = publicSteps.flatMap(step => step.field === "cost_cards" ? step.selected : []);
   const showTargetList = Boolean(tabletop && showPublicDraft && view.decision?.id === targetListDecision);
   const setTargetList = (open: boolean) => setTargetListDecision(open ? view.decision?.id ?? "" : "");
@@ -621,7 +628,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
       stageChoices(next.values);
       if (next.stage) setPublicStage(next.stage);
     },
-  } : boardChoice?.selection ?? null;
+  } : fieldChoice?.selection ?? null;
   const actionsForCard = (ref: string) => zoneOffers.get(ref)?.actions ?? cardActions.filter((action) =>
     String(action.card ?? action.source ?? "") === ref
     && (action.mana_ability !== true || manualMana || requiresManaPaymentChoice(action)),
@@ -810,7 +817,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const clearChoicePreview = () => setChoicePreview(undefined);
   const renderContextualChoice = (action: LegalAction, presentation: DecisionPresentation, hidden = false) =>
     renderSessionContextualChoice({
-      action, presentation, hidden, contextualSurface, contextualScope, chapter, currentView,
+      action, presentation, hidden, contextualSurface, contextualScope, chapter, currentView, targetDraft: pendingTargets?.control,
       autoPass: tablePreferences.autoPass, actionDisabled, tabletop, dockSuspended, submitting,
       labelFor, inspectChoice, clearChoicePreview, setBlockDraft, act,
     });
@@ -858,6 +865,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
     <MatchArtworkProvider offline={Boolean(review)} key={review ? gameId : gameId + ":" + view.principal} gameId={gameId} view={view} tabletop={tabletop}>
       {!review && !opening && <GameCardImageWarmup view={view} includeBoard={!tabletop} />}
       <OpeningTable.Provider value={opening}>
+      <FinalCombat.Provider value={finale}>
       <main
         className={`game-shell${isSpectator ? " spectator-table" : ""} density-${tablePreferences.boardDensity}`}
         ref={activityDialogHost}
@@ -872,6 +880,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
         data-command-count={lifecycle?.commands ?? 0}
         data-event-count={lifecycle?.events ?? 0}
         data-lifecycle-status={lifecycle?.status ?? "loading"}
+        data-final-combat={finale?.phase} data-final-hits={finale?.keys.join(" ")}
         data-phase={String(turn.phase ?? lifecycle?.phase ?? "")}
         data-step={String(turn.step ?? lifecycle?.step ?? "")}
         data-active-player={activeSeat}
@@ -968,7 +977,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
             tableFigures={tableFigures} personalFigure={personalFigure} choiceRef={choiceRef}
             selectedAbilityRef={selectedAbilityRef ?? ""} fieldSelection={fieldSelection} selectedAction={selectedAction}
             currentStep={currentStep} showTargetList={showTargetList} draftSource={draftSource} entering={entering}
-            meridianCombat={meridianCombat} labelFor={labelFor} boardChoice={boardChoice} draftTargets={draftTargets}
+            meridianCombat={meridianCombat} labelFor={labelFor} boardChoice={fieldChoice} draftTargets={draftTargets}
             stackTargets={stackTargets} payers={payers} interactions={interactions} spectatorSeat={spectatorSeat}
             follow={follow} hasStack={hasStack} showRail={showRail} focusedStackItem={focusedStackItem}
             selectedTraceItem={selectedTraceItem} players={players} setZoneBrowser={setZoneBrowser}
@@ -1097,8 +1106,8 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
           setActionChoices={setActionChoices} confirmConcession={confirmConcession} dismissChoice={dismissChoice}
           renderStagedChoice={renderStagedChoice} spellTravel={spellTravel} links={links}
           boardsWindowHost={boardsWindow.host} draftSource={draftSource} stackSource={stackSource}
-          abilityOrigin={abilityOrigin} boardChoice={boardChoice} currentStep={currentStep}
-          showTargetList={showTargetList} draftTargets={draftTargets} stackTargets={stackTargets}
+          abilityOrigin={abilityOrigin} boardChoice={fieldChoice} currentStep={currentStep}
+          draftTargets={draftTargets} stackTargets={stackTargets}
           traceOrigin={traceOrigin} zones={zones} stackPositions={stackPositions} combatArrows={combatArrows}
           attackAim={attackAim} arrowSeats={arrowSeats} />
         {!isSpectator && boardsWindow.host && (
@@ -1119,6 +1128,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
       </main>
       {opening && <TableOpening key={view.principal} host={activityDialogHost} principal={view.principal} reveal={setOpenedFor}
         expectHand={(!handManuallyCollapsed || !!handChoice) && hand.length > 0} />}
+      </FinalCombat.Provider>
       </OpeningTable.Provider>
     </MatchArtworkProvider>
     </CampaignDuelScope>

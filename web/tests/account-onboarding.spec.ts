@@ -84,7 +84,8 @@ test("guest and Discord onboarding preserve the chosen identity and invite", asy
   await expect(page.getByText(deck.name, { exact: true })).toBeVisible();
 
   nextCallback = "linked";
-  await identity.getByRole("button", { name: "Link Discord account", exact: true }).click();
+  await identity.getByTestId("account-settings").click();
+  await page.getByTestId("account-dialog").getByRole("button", { name: "Link Discord account", exact: true }).click();
   await expect(identity.getByText("Discord linked", { exact: true })).toBeVisible();
   await expect(identity.getByRole("button", { name: "Link Discord account", exact: true })).toHaveCount(0);
   await expect(page.getByText(deck.name, { exact: true })).toBeVisible();

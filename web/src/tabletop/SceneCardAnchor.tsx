@@ -208,6 +208,8 @@ export function SceneCardAnchor({ row, sleeve, library, projection, style, tabIn
     data-print-pending={row.card?.artKey === "waiting-for-print" || undefined}
     data-command-partners={Boolean(row.partner) || undefined}
     data-attachment-placement={row.relation?.placement} data-attachment-host={row.relation?.host}
+    data-attachment-refs={row.relation?.placement === "side" ? row.stack?.map(card => card.id).join(" ") : undefined}
+    data-attachment-moving={row.relation && row.transferLift ? row.card?.id : undefined}
     data-scene-key={row.key} data-saved-print={row.card?.artKey?.startsWith("approved:") || undefined} data-zone-well={zone || undefined} data-outcome-grouped={(row.stack?.length ?? 0) > 1 || undefined}
     data-empty={zone && !row.count || undefined} data-playable={playable || undefined} data-stack-source={stackSource || undefined}
     data-eligible-target={candidate || undefined} data-payment={payment}

@@ -208,7 +208,7 @@ def join_room(
             if existing is None:
                 claim_lobby_seat(connection, room_id, seat, guest_id)
                 record_admitted(connection, room_id, guest_id)
-            connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
+                connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
     if not admitted:
         raise RoomJoinNeedsApproval("Room re-entry requires host approval")
     return store.room(room_id, guest_id)
@@ -249,10 +249,6 @@ def join_spectator(
                 spectator = excluded.spectator
             """,
             (room_id, guest_id, 0 if seated is not None else 1, now),
-        )
-        connection.execute(
-            "UPDATE rooms SET updated_at = ? WHERE room_id = ?",
-            (now, room_id),
         )
     return store.room(room_id, guest_id)
 
@@ -373,10 +369,6 @@ def leave_room(store: ServerStore, room_id: str, guest_id: str) -> None:
             connection.execute(
                 "DELETE FROM room_members WHERE room_id = ? AND guest_id = ?",
                 (room_id, guest_id),
-            )
-            connection.execute(
-                "UPDATE rooms SET updated_at = ? WHERE room_id = ?",
-                (_store.utc_now(), room_id),
             )
             return
         if room["owner_guest_id"] == guest_id:

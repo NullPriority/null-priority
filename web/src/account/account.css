@@ -40,6 +40,16 @@
 }
 .account-panel[open] { grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; }
 .account-panel:has(.account-warning) { max-width: 31rem; }
+.account-warning-actions {
+  border-block-start: 1px solid var(--border, #47606a);
+  padding-block-start: .8rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+}
+.account-warning-actions .account-exit { color: #ffbcab; }
 .account-panel :is(.account-warning, .account-columns) {
   overflow-y: auto;
   overscroll-behavior: contain;
