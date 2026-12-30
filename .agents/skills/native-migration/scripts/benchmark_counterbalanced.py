@@ -13,6 +13,8 @@ from time import perf_counter
 
 
 TERMINAL = {"win", "draw"}
+INTERACTION_ROSTER_SHA256 = "d79947e2dff32881865636de0e61c9d252410405999100866042020300f73913"
+STARTS = {"development": 48, "legacy-duel": 12, "legacy-pod": 12, "interaction-v4": 24}
 
 
 def digest(path):
@@ -78,6 +80,16 @@ def variant(args, binary, directory):
             "--seed", seed, "--first", 0, "--life", 40, "--policy", "bounded-aggro-v1.1",
             "--games", 12, "--jobs", 1, "--max-decisions", 8_000, "--max-ms", 30_000,
         ], directory / name, timeout=args.legacy_timeout, receipt_is_stdout=True)
+    if args.interaction is not None:
+        interaction = directory / "interaction-v4"
+        receipted["interaction-v4"] = run_child([
+            sys.executable, "-B", args.benchmark_native, "--binary", binary,
+            "--artifact", args.interaction, "--expect-fingerprint", args.interaction_fingerprint,
+            "--roster", args.interaction_roster, "--suite", "interaction", "--policy", "bounded-context-v4",
+            "--seed", 6_622_000, "--warmups", 1, "--samples", 2,
+            "--max-decisions", 12_000, "--max-ms", 30_000, "--timeout", args.case_timeout,
+            "--output", interaction.with_suffix(".json"),
+        ], interaction)
     return receipted
 
 
@@ -96,6 +108,7 @@ def indexed_attempts(cases, type_of_outcome):
                 "outcome": type_of_outcome(row),
                 "total_ms": row["total_ms"],
                 "execute_ms": row["execute_ms"],
+                "execute_us_per_accepted": 1000 * row["execute_ms"] / row["accepted"] if row["accepted"] else None,
                 "process_cpu_ms": row.get("process_cpu_ms"),
             }
     return measured
@@ -115,7 +128,7 @@ def compare_group(name, before, after, load, runs, outcome, compare_receipts):
     comparison = compare_receipts(name, before, after)
     if not comparison["equivalent_aggregates"]:
         issues.append("paired outcome or workload drift")
-    expected = 48 if name == "development" else 12
+    expected = STARTS[name]
     for cases in (old, new):
         rows = [row for case in cases for _, row in case.rows]
         if len(rows) != expected or any(row["outcome"]["status"] not in TERMINAL for row in rows):
@@ -163,6 +176,14 @@ def summarize(blocks, group_names):
                 "paired_observations": len(samples),
                 "A_total_ms": values_stats([row["A"]["total_ms"] for row in samples]),
                 "B_total_ms": values_stats([row["B"]["total_ms"] for row in samples]),
+                "A_execute_us_per_accepted": values_stats([
+                    row["A"]["execute_us_per_accepted"] for row in samples
+                    if row["A"]["execute_us_per_accepted"] is not None
+                ]),
+                "B_execute_us_per_accepted": values_stats([
+                    row["B"]["execute_us_per_accepted"] for row in samples
+                    if row["B"]["execute_us_per_accepted"] is not None
+                ]),
                 "paired_delta_total_ms": values_stats([row["delta_total_ms"] for row in samples]),
                 "paired_B_over_A_total": values_stats([
                     row["B_over_A_total"] for row in samples if row["B_over_A_total"] is not None
@@ -208,6 +229,9 @@ def main():
     parser.add_argument("--combat", type=Path, required=True)
     parser.add_argument("--combat-sha256", required=True)
     parser.add_argument("--roster", type=Path, required=True)
+    parser.add_argument("--interaction", type=Path)
+    parser.add_argument("--interaction-sha256")
+    parser.add_argument("--interaction-fingerprint")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--case-timeout", type=float, default=120)
     parser.add_argument("--legacy-timeout", type=float, default=390)
@@ -220,11 +244,21 @@ def main():
     sys.path.insert(0, str(skill))
     from compare_benchmarks import compare_receipts, load, outcome, runs
 
+    interaction = (args.interaction, args.interaction_sha256, args.interaction_fingerprint)
+    if any(interaction) and not all(interaction):
+        parser.error("interaction requires exact pack path, checksum, and fingerprint")
+    if args.interaction is not None:
+        args.interaction_roster = skill.parent / "assets" / "interaction-decks.json"
+        if digest(args.interaction_roster) != INTERACTION_ROSTER_SHA256:
+            parser.error("interaction roster differs from the original four-deck scope")
     pinned = {}
-    for field, expected in (
+    inputs = (
         ("before_bin", args.before_sha256), ("after_bin", args.after_sha256),
         ("development", args.development_sha256), ("combat", args.combat_sha256),
-    ):
+    )
+    if args.interaction is not None:
+        inputs += (("interaction", args.interaction_sha256),)
+    for field, expected in inputs:
         path = getattr(args, field).resolve()
         actual = digest(path)
         if actual != expected.lower():
@@ -237,6 +271,8 @@ def main():
     out = args.output_dir.resolve()
     out.mkdir(parents=True)
     groups = ("development", "legacy-duel", "legacy-pod")
+    if args.interaction is not None:
+        groups += ("interaction-v4",)
     blocks = []
     binaries = {"A": args.before_bin, "B": args.after_bin}
     for number, order in enumerate(("AB", "BA"), start=1):
@@ -275,11 +311,15 @@ def main():
         save(directory / "comparison.json", block)
         blocks.append(block)
     summary = summarize(blocks, groups)
-    save(out / "summary.json", {
+    result = {
         "schema": 1, "inputs": pinned, "roster_sha256": digest(args.roster),
         "development_fingerprint": args.development_fingerprint, "paired_blocks": ["AB", "BA"],
         "summary": summary,
-    })
+    }
+    if args.interaction is not None:
+        result["interaction_roster_sha256"] = INTERACTION_ROSTER_SHA256
+        result["interaction_fingerprint"] = args.interaction_fingerprint
+    save(out / "summary.json", result)
     return 0 if all(group["comparable"] for group in summary.values()) else 3
 
 

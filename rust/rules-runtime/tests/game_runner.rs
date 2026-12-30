@@ -1168,3 +1168,116 @@ fn context_v4_bite_requires_an_observed_beneficial_creature_pair() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires the exact V4 witness catalog in NP_NATIVE_GAME_PACK_V4"]
+fn issued_pilot_quotes_match_cold_direct_commit_and_preserve_failed_grants() {
+    use _quorune_rules_native::game::policy::PilotError;
+    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+
+    for pay_kicker in [false, true] {
+        let mut cards = vec![
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Into the Roil", A, Zone::Hand),
+            ("Forest", A, Zone::Library),
+            ("Alpine Grizzly", B, Zone::Battlefield),
+        ];
+        if pay_kicker {
+            cards.push(("Forest", A, Zone::Library));
+        }
+        let mut pilot_game = fixture_game("NP_NATIVE_GAME_PACK_V4", &cards);
+        let mut direct = fixture_game("NP_NATIVE_GAME_PACK_V4", &cards);
+        let mut policy = context_v4(A);
+        let first = pending(&pilot_game);
+        let cast = cast_named(&first, A, "Into the Roil");
+        assert_eq!(first.decision, pending(&pilot_game).decision);
+        assert!(
+            pilot_game
+                .observe(Viewer::Seat(B))
+                .unwrap()
+                .decision
+                .is_none()
+        );
+        assert!(
+            pilot_game
+                .observe(Viewer::Spectator)
+                .unwrap()
+                .decision
+                .is_none()
+        );
+        let snapshot = |game: &Game| serde_json::to_vec(&game.snapshot()).unwrap();
+        let before = snapshot(&pilot_game);
+        let old_memory = serde_json::to_vec(&policy.checkpoint(1)).unwrap();
+        let rejected = pilot_game
+            .submit_pilot_with_command(B, &mut policy)
+            .unwrap_err();
+        assert!(
+            matches!(rejected, PilotError::Authority(error) if error.code == ErrorCode::ForeignPilot)
+        );
+
+        let mut quote = PaymentQuoteRequest {
+            expected_revision: cast.expected_revision,
+            decision_id: cast.decision_id,
+            offer_id: cast.offer_id,
+            prefix: Selection::default(),
+        };
+        assert_eq!(
+            pilot_game
+                .quote_payment(Viewer::Seat(B), &quote)
+                .unwrap_err()
+                .code,
+            ErrorCode::ForeignPilot,
+        );
+        let quote_a = pilot_game.quote_payment(Viewer::Seat(A), &quote).unwrap();
+        assert_eq!(
+            quote_a,
+            pilot_game.quote_payment(Viewer::Seat(A), &quote).unwrap()
+        );
+        quote.prefix.choices.push(ChoiceInput {
+            slot: "target_9".into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Player { seat: B },
+            }],
+        });
+        assert_eq!(
+            pilot_game
+                .quote_payment(Viewer::Seat(A), &quote)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidSelection,
+        );
+        assert_eq!(snapshot(&pilot_game), before);
+        assert_eq!(
+            serde_json::to_vec(&policy.checkpoint(1)).unwrap(),
+            old_memory
+        );
+
+        let (selected, pilot_transition) = pilot_game
+            .submit_pilot_with_command(A, &mut policy)
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected.offer_id, cast.offer_id);
+        assert_eq!(
+            selected.selection.choices.iter().any(|choice| {
+                choice.slot == "kicker"
+                    && choice.values == [ChoiceValue::Option { id: "pay".into() }]
+            }),
+            pay_kicker
+        );
+        let submitted = direct.submit(&selected).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&submitted).unwrap(),
+            serde_json::to_vec(&pilot_transition).unwrap()
+        );
+        let after = snapshot(&pilot_game);
+        assert_eq!(snapshot(&direct), after);
+        assert_eq!(
+            pilot_game.submit(&selected).unwrap_err().code,
+            ErrorCode::StaleRevision
+        );
+        assert_eq!(snapshot(&pilot_game), after);
+    }
+}

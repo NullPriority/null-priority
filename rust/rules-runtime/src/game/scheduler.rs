@@ -268,6 +268,27 @@ pub(crate) fn submit(
     state: &mut State,
     command: &Command,
 ) -> Result<Transition, Error> {
+    submit_at_pending_decision(catalog, state, command, None)
+}
+
+/// Reuses the decision made by Game inside this same exclusive pilot call.
+/// The caller must hold the original issuance across read-only advice and
+/// policy selection and pass it directly into the existing transaction.
+pub(super) fn submit_issued(
+    catalog: &Catalog,
+    state: &mut State,
+    command: &Command,
+    issued: &Decision,
+) -> Result<Transition, Error> {
+    submit_at_pending_decision(catalog, state, command, Some(issued))
+}
+
+fn submit_at_pending_decision(
+    catalog: &Catalog,
+    state: &mut State,
+    command: &Command,
+    issued: Option<&Decision>,
+) -> Result<Transition, Error> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("scheduler.submit");
     let pending = authorize_header(
@@ -276,7 +297,24 @@ pub(crate) fn submit(
         command.expected_revision,
         command.decision_id,
     )?;
-    let issued = decision_for(catalog, state, pending)?;
+    let fresh;
+    let issued = if let Some(issued) = issued {
+        #[cfg(feature = "native-profile")]
+        let _profile = crate::game::profile::scope("scheduler.validate_issued");
+        if issued.id != pending.id
+            || issued.actor != pending.actor
+            || issued.revision != state.revision()
+            || issued.kind != pending.kind.decision_kind()
+        {
+            return Err(invalid_state(
+                "Trusted issuance differs from the pending decision",
+            ));
+        }
+        issued
+    } else {
+        fresh = decision_for(catalog, state, pending)?;
+        &fresh
+    };
     let offer = issued
         .offers
         .iter()

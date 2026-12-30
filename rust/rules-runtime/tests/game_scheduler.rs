@@ -1677,6 +1677,110 @@ fn timeline_fork_keeps_pending_priority_and_retires_transient_controls() {
 }
 
 #[test]
+fn trusted_pilot_reuses_only_the_current_issuance_and_matches_fresh_submit() {
+    use _quorune_rules_native::game::policy::{PilotError, Policy};
+    use _quorune_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView};
+    use _quorune_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let mut game = priority_control_fixture(Vec::new());
+    let original = decision(&game);
+    let edit = PriorityEdit {
+        expected_policy_revision: 0,
+        request_id: "8".repeat(32),
+        holds: PriorityHoldView {
+            preserve_empty: true,
+            steps: vec![HoldStop::Step(PolicyStep::PrecombatMain)],
+            seat_steps: Vec::new(),
+            resume_turn_after: None,
+            concede_on_return: false,
+        },
+    };
+    game.edit_priority(Viewer::Seat(b), &edit).unwrap();
+    game.fork_timeline(88).unwrap();
+    assert_eq!(original, decision(&game));
+
+    let checkpoint = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut direct =
+        Game::restore(catalog(), serde_json::from_slice(&checkpoint).unwrap()).unwrap();
+    let mut policy = Policy::new(a, 5942);
+    assert!(matches!(
+        game.submit_pilot_with_command(b, &mut policy),
+        Err(PilotError::Authority(error)) if error.code == ErrorCode::ForeignPilot
+    ));
+    assert_eq!(checkpoint, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    let select = || game.submit_pilot_with_command(a, &mut policy);
+    #[cfg(feature = "native-profile")]
+    let (selected, pilot_profile) = _quorune_rules_native::game::profile::capture(select).unwrap();
+    #[cfg(not(feature = "native-profile"))]
+    let selected = {
+        let mut select = select;
+        select()
+    };
+    let (accepted, pilot) = selected.unwrap().unwrap();
+    let pass = original
+        .offers
+        .iter()
+        .find(|offer| offer.action == Action::Pass)
+        .unwrap();
+    assert_eq!(pass.id, accepted.offer_id);
+    assert_eq!(original.id, accepted.decision_id);
+    assert_eq!(original.revision, accepted.expected_revision);
+
+    #[cfg(feature = "native-profile")]
+    let (fresh, direct_profile) =
+        _quorune_rules_native::game::profile::capture(|| direct.submit(&accepted)).unwrap();
+    #[cfg(not(feature = "native-profile"))]
+    let fresh = direct.submit(&accepted);
+    let fresh = fresh.unwrap();
+    assert_eq!(fresh.revision, pilot.revision);
+    assert_eq!(fresh.events, pilot.events);
+    assert_eq!(Some(b), game.decision_owner());
+    let settled = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(settled, serde_json::to_vec(&direct.snapshot()).unwrap());
+    assert_eq!(
+        ErrorCode::StaleRevision,
+        game.submit(&accepted).unwrap_err().code
+    );
+    assert_eq!(settled, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    #[cfg(feature = "native-profile")]
+    {
+        use _quorune_rules_native::game::profile::Profile;
+        let calls = |profile: &Profile, suffix: &[&str]| -> u64 {
+            assert_eq!(0, profile.omitted_spans);
+            profile
+                .paths
+                .iter()
+                .filter(|row| row.scopes.ends_with(suffix))
+                .map(|row| row.calls)
+                .sum()
+        };
+        assert_eq!(
+            1,
+            calls(&pilot_profile, &["scheduler.decision", "actions.offers"])
+        );
+        assert_eq!(
+            1,
+            calls(
+                &pilot_profile,
+                &["scheduler.submit", "scheduler.validate_issued"]
+            )
+        );
+        assert_eq!(
+            0,
+            calls(&pilot_profile, &["scheduler.submit", "actions.offers"])
+        );
+        assert_eq!(
+            1,
+            calls(&direct_profile, &["scheduler.submit", "actions.offers"])
+        );
+        assert_eq!(0, calls(&direct_profile, &["scheduler.validate_issued"]));
+    }
+}
+
+#[test]
 #[ignore = "requires the approved NP_NATIVE_GAME_PACK_V4 artifact"]
 fn ordinary_mana_can_be_skipped_but_an_attached_mana_observer_keeps_the_window() {
     use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;

@@ -22,6 +22,7 @@ pub use artifacts::Catalog;
 pub use scheduler::{PriorityEdit, PriorityEditReceipt, PriorityStatus};
 use state::{DeckSetup, Fixture, SeatId, Snapshot, State};
 pub use view::Observation;
+use wire::Decision;
 pub use wire::{Command, Error, ErrorCode, PaymentQuoteRequest, Transition, Viewer};
 
 pub struct Game {
@@ -174,6 +175,14 @@ impl Game {
     }
 
     pub fn submit(&mut self, command: &Command) -> Result<Transition, Error> {
+        self.submit_staged(command, None)
+    }
+
+    fn submit_staged(
+        &mut self,
+        command: &Command,
+        issued: Option<&Decision>,
+    ) -> Result<Transition, Error> {
         #[cfg(feature = "native-profile")]
         let _profile = profile::scope("game.submit");
         scheduler::validate_command_header(&self.state, command)?;
@@ -185,7 +194,10 @@ impl Game {
             self.state.stage_transaction()
         };
         let staged = transaction.state_mut();
-        let transition = scheduler::submit(&self.catalog, staged, command)?;
+        let transition = match issued {
+            Some(issued) => scheduler::submit_issued(&self.catalog, staged, command, issued),
+            None => scheduler::submit(&self.catalog, staged, command),
+        }?;
         if transition.revision != staged.revision() {
             return Err(Error::new(
                 ErrorCode::InvalidState,
@@ -248,7 +260,16 @@ impl Game {
         let Some(pick) = pick else {
             return Ok(None);
         };
-        let transition = self.submit(&pick.command).map_err(PilotError::Authority)?;
+        // This observation was created inside the same exclusive Game borrow.
+        let issued = observation.decision.as_ref().ok_or_else(|| {
+            PilotError::Observation(Error::new(
+                ErrorCode::InvalidState,
+                "Pilot command has no issued decision",
+            ))
+        })?;
+        let transition = self
+            .submit_staged(&pick.command, Some(issued))
+            .map_err(PilotError::Authority)?;
         let command = policy.record(pick);
         Ok(Some((command, transition)))
     }

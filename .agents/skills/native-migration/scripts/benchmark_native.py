@@ -1,4 +1,4 @@
-"""Run the fixed eight-roster development suite on a standalone native binary."""
+"""Run an exact declared native benchmark roster on a standalone binary."""
 
 import argparse
 from collections import Counter
@@ -16,7 +16,9 @@ from measure_native import inputs, invoke
 
 
 COMPLETED = frozenset({"win", "draw"})
-DEFAULT_ROSTER = Path(__file__).resolve().parents[1] / "assets" / "development-decks.json"
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
+DEFAULT_ROSTER = ASSETS / "development-decks.json"
+INTERACTION_ROSTER = ASSETS / "interaction-decks.json"
 
 
 @dataclass(frozen=True)
@@ -45,32 +47,33 @@ def schedule(names, seed, warmups, samples, suite):
             Case("smoke-pod", "pod", (names[1], names[4], names[2], names[5]), seed + 2017, 0, 1),
         ]
     result = []
-    for block in range(4):
+    for block in range(len(names) // 2):
         pair = names[2 * block:2 * block + 2]
         for seat_rotation in range(2):
             result.append(Case(
                 f"duel-{block + 1}-{seat_rotation + 1}", "duel",
                 rotation(pair, seat_rotation), seed + 1 + 16 * block, warmups, samples,
             ))
-    for block in range(2):
-        pod = names[block::2]
+    pods = [names] if suite == "interaction" else [names[::2], names[1::2]]
+    for block, pod in enumerate(pods):
         for seat_rotation in range(4):
+            case_id = f"pod-{seat_rotation + 1}" if suite == "interaction" else f"pod-{block + 1}-{seat_rotation + 1}"
             result.append(Case(
-                f"pod-{block + 1}-{seat_rotation + 1}", "pod",
+                case_id, "pod",
                 rotation(pod, seat_rotation), seed + 1001 + 16 * block, warmups, samples,
             ))
     return result
 
 
-def roster_and_artifact(roster_path, artifact_path, expected_fingerprint):
+def roster_and_artifact(roster_path, artifact_path, expected_fingerprint, *, deck_count=8):
     roster = json.loads(roster_path.read_text(encoding="utf-8"))["decks"]
     artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
     if artifact.get("fingerprint") != expected_fingerprint:
         raise ValueError("artifact fingerprint does not match the explicit development pack")
     names = tuple(deck["name"] for deck in roster)
     parts = {deck["name"]: deck for deck in artifact["decks"]}
-    if len(names) != 8 or len(parts) != 8 or set(names) != set(parts):
-        raise ValueError("artifact must contain the eight exact development rosters")
+    if len(names) != deck_count or len(parts) != deck_count or set(names) != set(parts):
+        raise ValueError(f"artifact must contain all {deck_count} exact benchmark rosters")
     definitions = {card["id"]: card for card in artifact["cards"]}
     manifest = []
     for deck in roster:
@@ -257,12 +260,12 @@ def main():
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--expect-fingerprint", required=True)
-    parser.add_argument("--roster", type=Path, default=DEFAULT_ROSTER)
+    parser.add_argument("--roster", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--reference", type=Path)
-    parser.add_argument("--suite", choices=("controlled", "policy-smoke", "admission"), default="controlled")
-    parser.add_argument("--policy", default="bounded-tactics-v2")
-    parser.add_argument("--seed", type=int, default=6_240_000)
+    parser.add_argument("--suite", choices=("controlled", "policy-smoke", "admission", "interaction"), default="controlled")
+    parser.add_argument("--policy")
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--max-decisions", type=int, default=12_000)
     parser.add_argument("--max-ms", type=int, default=30_000)
     parser.add_argument("--timeout", type=float, default=120)
@@ -270,6 +273,13 @@ def main():
     parser.add_argument("--samples", type=int, default=2)
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
+    interaction = args.suite == "interaction"
+    if args.roster is None:
+        args.roster = INTERACTION_ROSTER if interaction else DEFAULT_ROSTER
+    if args.policy is None:
+        args.policy = "bounded-context-v4" if interaction else "bounded-tactics-v2"
+    if args.seed is None:
+        args.seed = 6_622_000 if interaction else 6_240_000
     if (args.seed < args.warmups or args.seed + args.samples + 3017 >= 2**64
         or min(args.max_decisions, args.max_ms, args.timeout, args.samples) <= 0
         or args.warmups < 0 or args.output.exists()):
@@ -281,7 +291,9 @@ def main():
     args.artifact = args.artifact.resolve()
     if args.binary is not None:
         args.binary = args.binary.resolve()
-    names, manifest = roster_and_artifact(args.roster, args.artifact, args.expect_fingerprint)
+    names, manifest = roster_and_artifact(
+        args.roster, args.artifact, args.expect_fingerprint, deck_count=4 if interaction else 8,
+    )
     cases = schedule(names, args.seed, args.warmups, args.samples, args.suite)
     report = {
         "version": 1,
