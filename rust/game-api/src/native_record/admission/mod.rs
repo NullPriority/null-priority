@@ -377,3 +377,59 @@ pub(crate) mod identities {
     #[cfg(test)]
     mod tests;
 }
+
+pub(crate) mod mana {
+    pub(crate) mod read;
+    pub(crate) mod write;
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) mod casting {
+    pub(crate) mod read;
+    pub(crate) mod write;
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) mod characteristics {
+    pub(crate) mod read;
+    pub(crate) mod write;
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) mod combat {
+    pub(crate) mod read;
+    pub(crate) mod write;
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) mod events {
+    pub(crate) mod read;
+    pub(crate) mod write;
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) mod entry {
+    pub(crate) mod read;
+    pub(crate) mod write;
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) mod abilities {
+    pub(crate) mod read;
+    pub(crate) mod write;
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) mod schedule {
+    pub(crate) mod read;
+    pub(crate) mod write;
+    #[cfg(test)]
+    mod tests;
+}
