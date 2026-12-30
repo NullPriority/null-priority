@@ -1,4 +1,5 @@
 #![cfg(feature = "native-game")]
+#![recursion_limit = "256"]
 
 use std::{fs, io, path::PathBuf, sync::Arc};
 
@@ -1176,5 +1177,629 @@ fn admit_verified_full_record_fails_closed_on_stale_revision_unknown_marker_and_
             .unwrap()
             .kind(),
         io::ErrorKind::InvalidData
+    );
+}
+
+const SYNTHETIC_CMD_A: &str = "11111111-1111-1111-1111-111111111111";
+const SYNTHETIC_CMD_B: &str = "22222222-2222-2222-2222-222222222222";
+
+fn synthetic_catalog() -> Arc<Catalog> {
+    use serde_json::json;
+
+    let pin = "0".repeat(64);
+    let card = |id: &str, name: &str, color: &str, colored: [u16; 6]| {
+        json!({
+            "id": id,
+            "name": name,
+            "card_types": ["creature"],
+            "legendary": true,
+            "basic": false,
+            "token": false,
+            "subtypes": ["human"],
+            "power": 2,
+            "toughness": 2,
+            "keywords": [],
+            "colors": [color],
+            "color_identity": [color],
+            "mana_cost": {"generic": 1, "colored": colored},
+            "abilities": [{
+                "id": format!("{id}:spell"),
+                "kind": {"kind": "spell"},
+                "targets": [],
+                "instructions": [],
+            }],
+            "source": {
+                "oracle_source_hash": pin,
+                "rulings_source_hash": pin,
+                "card_program_fingerprint": pin,
+                "commander_legal": true,
+            },
+        })
+    };
+    let card_a = card(
+        SYNTHETIC_CMD_A,
+        "Synthetic Vanguard A",
+        "red",
+        [0, 0, 0, 1, 0, 0],
+    );
+    let card_b = card(
+        SYNTHETIC_CMD_B,
+        "Synthetic Vanguard B",
+        "blue",
+        [0, 1, 0, 0, 0, 0],
+    );
+    let profile_programs = json!({
+        "profile": "commander_review",
+        "programs": [
+            [SYNTHETIC_CMD_A, pin],
+            [SYNTHETIC_CMD_B, pin],
+        ],
+    });
+    let card_programs_sha256 = sha256_hex(&serde_json::to_vec(&profile_programs).unwrap());
+    let mut pack = json!({
+        "schema_version": 3,
+        "provenance": {
+            "source_revision": "0".repeat(40),
+            "compiler_version": "oracle-ir-v0-synthetic",
+            "card_program_schema_version": 2,
+            "profile": "commander_review",
+            "rules_source_sha256": pin,
+            "oracle_source_sha256": pin,
+            "rulings_source_sha256": pin,
+            "capability_registry_fingerprint": pin,
+            "capability_evidence_fingerprint": pin,
+            "authoring_inputs_sha256": pin,
+            "producer_extension_sha256": pin,
+            "profile_receipt": {
+                "profile": "commander_review",
+                "card_programs_sha256": card_programs_sha256,
+            },
+        },
+        "cards": [card_a, card_b],
+        "decks": [],
+        "token_definitions": [],
+    });
+    let pack_fingerprint = sha256_hex(&serde_json::to_vec(&pack).unwrap());
+    pack["fingerprint"] = json!(pack_fingerprint);
+    Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+}
+
+fn write_synthetic_record(root: &std::path::Path, game_id: &str) -> (GameRecordDirectory, String) {
+    use serde_json::json;
+
+    let default_yield = || {
+        json!({
+            "action_signature": null,
+            "created_action_change_epoch": 0,
+            "created_active_player": null,
+            "created_draw_epoch": 0,
+            "created_event_sequence": 0,
+            "created_land_plays_remaining": null,
+            "created_phase": null,
+            "created_priority_epoch": 0,
+            "created_public_change_epoch": 0,
+            "created_revision": 0,
+            "created_stack_change_epoch": 0,
+            "created_step": null,
+            "created_turn_sequence": 0,
+            "expires_on_battlefield_change": true,
+            "expires_on_hand_change": true,
+            "expires_on_stack_change": true,
+            "expires_turn_sequence": null,
+            "mode": "none",
+            "note": "",
+            "stack_signature": null,
+            "stop_phase": null,
+            "stop_step": null,
+        })
+    };
+    let player = |seat: &str, name: &str, cmd_obj: &str, turns_begun: u64, upkeep: Value, land_plays: u32| {
+        json!({
+            "seat": seat,
+            "name": name,
+            "in_game": true,
+            "kept_hand": true,
+            "life": 40,
+            "poison": 0,
+            "energy": 0,
+            "mana_pool": {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0},
+            "turns_begun": turns_begun,
+            "last_upkeep_timestamp": upkeep,
+            "land_plays_remaining": land_plays,
+            "max_hand_size": 7,
+            "mulligans_taken": 0,
+            "attempted_empty_draw": false,
+            "commander_casts": {},
+            "commander_damage_received": {},
+            "attachments": [],
+            "commander_pairing": null,
+            "counters": {},
+            "counter_timestamps": {},
+            "dungeon_journey": null,
+            "stats": {"decision_optimization": {}, "shuffle_count": 0},
+            "yield_policy": default_yield(),
+            "zones": {
+                "library": [],
+                "hand": [],
+                "battlefield": [],
+                "exile": [],
+                "graveyard": [],
+                "command": [cmd_obj],
+                "outside": [],
+            },
+        })
+    };
+    let commander_card = |obj_id: &str, oracle_id: &str, name: &str, public_ref: &str, owner: &str, printed: &str| {
+        json!({
+            "object_id": obj_id,
+            "oracle_id": oracle_id,
+            "printed_name": name,
+            "ref": public_ref,
+            "owner": owner,
+            "controller": owner,
+            "zone": "command",
+            "zone_change_counter": 0,
+            "zone_timestamp": 1,
+            "acquired_control_turn_count": 0,
+            "acquired_control_timestamp": 0,
+            "entered_battlefield_turn_sequence": 0,
+            "is_commander": true,
+            "commander_designation_id": format!("commander:{owner}:1"),
+            "initial_identity": {"oracle_id": oracle_id, "printed": [printed]},
+            "tapped": false,
+            "marked_damage": 0,
+            "deathtouch_damage": false,
+            "counters": {},
+            "annotations": {},
+            "known_to": ["A", "B"],
+            "revealed_to": ["A", "B"],
+        })
+    };
+    let state = json!({
+        "action_opportunities": [],
+        "active_player": "A",
+        "annotations": {},
+        "capabilities": {},
+        "cards": {
+            "obj-cmd-a": commander_card("obj-cmd-a", SYNTHETIC_CMD_A, "Synthetic Vanguard A", "A1", "A", "R"),
+            "obj-cmd-b": commander_card("obj-cmd-b", SYNTHETIC_CMD_B, "Synthetic Vanguard B", "B1", "B", "U"),
+        },
+        "combat": {},
+        "commander_oracle_ids": {
+            "A": [SYNTHETIC_CMD_A],
+            "B": [SYNTHETIC_CMD_B],
+        },
+        "config": {
+            "format_name": "commander",
+            "review_profile": "commander_review",
+            "auto_pass_empty_priority": false,
+            "strict_mana": true,
+            "strict_timing": true,
+            "seed": 42,
+            "starting_life": 40,
+            "opening_hand_size": 7,
+            "poison_to_lose": 10,
+            "commander_damage_to_lose": 21,
+            "hidden_information_mode": "seat-projected",
+            "trace_level": "standard",
+            "manual_active_main_phase": true,
+            "max_players": 6,
+        },
+        "continuous_effects": [],
+        "control_history_version": 2,
+        "current_turn": {
+            "created_sequence": 1,
+            "extra": false,
+            "player": "A",
+            "skip_steps": [],
+            "source": null,
+            "turn_id": "T1",
+        },
+        "damage_prevention_shields": [],
+        "damage_redirections": [],
+        "deck_names": {"A": "Deck A", "B": "Deck B"},
+        "delayed_triggers": [],
+        "departed_life": {},
+        "draw": null,
+        "eliminated_players": [],
+        "event_sequence": 0,
+        "events": [],
+        "extra_turns": [],
+        "game_id": game_id,
+        "game_over": false,
+        "keyword_counter_timestamp_version": 2,
+        "library_selection_knowledge_version": 1,
+        "opportunity_sequence": 0,
+        "pending_decision": {
+            "decision_id": "D1",
+            "kind": "priority",
+            "role": "pilot",
+            "actors": ["A"],
+            "allowed_actions": [
+                "pass",
+                "play_land",
+                "cast",
+                "activate",
+                "turn_face_up",
+                "suspend",
+                "stage_cast_lifecycle",
+                "undo_mana",
+                "concede",
+            ],
+            "payload_by_actor": {
+                "A": {
+                    "legal": {
+                        "actions": [{"action": "pass", "id": "pass", "label": "Pass priority"}],
+                        "cast": [],
+                        "lands": [],
+                        "abilities": [],
+                        "mana_abilities": [],
+                        "special_actions": [],
+                        "diagnostic": {"unpayable": [], "unresolved_cost_semantics": []},
+                    },
+                    "stack": [],
+                    "yield_modes": [
+                        "none",
+                        "until_public_change",
+                        "until_my_turn",
+                        "auto_if_no_response",
+                    ],
+                },
+            },
+            "simultaneous": false,
+            "responses": {},
+            "continuation": {},
+            "created_revision": 0,
+        },
+        "pending_trigger_batches": [],
+        "permanent_entry_identity_version": 1,
+        "phase": "precombat_main",
+        "phase_index": 3,
+        "players": {
+            "A": player("A", "Player A", "obj-cmd-a", 1, json!(1), 1),
+            "B": player("B", "Player B", "obj-cmd-b", 0, Value::Null, 0),
+        },
+        "priority_epoch": 1,
+        "priority_passes": [],
+        "priority_player": "A",
+        "ref_counters": {"decision": 1, "CD": 0},
+        "registered_identity_version": 1,
+        "revision": 0,
+        "stack": [],
+        "started": true,
+        "state_version": 3,
+        "step": "main",
+        "timestamp_sequence": 2,
+        "turn_history": {
+            "turn_sequence": 1,
+            "first_combat_progress": "pending",
+            "combat_phases_begun": 0,
+            "events": [],
+        },
+        "turn_order": ["A", "B"],
+        "turn_sequence": 1,
+        "winner": null,
+    });
+    let hash = canonical_state_hash(&state);
+    let dir = root.join(game_id);
+    fs::create_dir(&dir).unwrap();
+    let manifest = json!({
+        "schema_version": 3,
+        "game_id": game_id,
+        "final_state_hash": hash,
+        "semantics_fingerprint": "0".repeat(64),
+        "format": {
+            "control_history_version": 2,
+            "library_selection_knowledge_version": 1,
+            "permanent_entry_identity_version": 1,
+            "keyword_counter_timestamp_version": 2,
+            "registered_identity_version": 1,
+        },
+    });
+    let checkpoint = json!({
+        "schema_version": 3,
+        "kind": "authoritative-checkpoint",
+        "state_hash": hash,
+        "active_capabilities": [],
+        "state": state,
+    });
+    fs::write(dir.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fs::write(dir.join("checkpoint.json"), serde_json::to_vec(&checkpoint).unwrap()).unwrap();
+    for journal in ["commands.jsonl", "decisions.jsonl", "opportunities.jsonl"] {
+        fs::write(dir.join(journal), b"").unwrap();
+    }
+    (GameRecordDirectory::open(root, game_id).unwrap(), hash)
+}
+
+fn assert_record_unchanged(
+    directory: &GameRecordDirectory,
+    path: &std::path::Path,
+    expected_hash: &str,
+    manifest_bytes: &[u8],
+    checkpoint_bytes: &[u8],
+) {
+    assert_eq!(
+        directory.read_verified_checkpoint().unwrap().state_hash(),
+        expected_hash
+    );
+    assert_eq!(fs::read(path.join("manifest.json")).unwrap(), manifest_bytes);
+    assert_eq!(
+        fs::read(path.join("checkpoint.json")).unwrap(),
+        checkpoint_bytes
+    );
+}
+
+#[test]
+fn synthetic_native_record_import_act_save_reopen_and_continue() {
+    use _np_rules_native::game::{
+        Game, Viewer,
+        rules_profile::RulesEdition,
+        state::{SeatId, Snapshot},
+        wire::{Action, Command, Selection},
+    };
+    use null_priority_game_api::native_record::{
+        open_verified_stock_priority, restore_verified_stock_priority_snapshot,
+    };
+
+    let catalog = synthetic_catalog();
+    let root = tempfile::tempdir().unwrap();
+    let game_id = "synth-e2e-001";
+    let (mut directory, initial_hash) = write_synthetic_record(root.path(), game_id);
+
+    // Import into stock-anchored native Game, act legally, save snapshot, and cold reopen.
+    let mut game =
+        open_verified_stock_priority(&directory, Arc::clone(&catalog), "A", 0).unwrap();
+    assert_eq!(
+        game.trusted_state().rules_profile().edition(),
+        RulesEdition::VerifiedStockV3
+    );
+    assert!(game.observe(Viewer::Spectator).unwrap().decision.is_none());
+    let decision = game
+        .observe(Viewer::Seat(SeatId(0)))
+        .unwrap()
+        .decision
+        .unwrap();
+    let pass = decision
+        .offers
+        .iter()
+        .find(|offer| offer.action == Action::Pass)
+        .unwrap();
+    game.submit(&Command {
+        pilot: SeatId(0),
+        expected_revision: decision.revision,
+        decision_id: decision.id,
+        offer_id: pass.id,
+        selection: Selection::default(),
+    })
+    .unwrap();
+    assert_eq!(game.decision_owner(), Some(SeatId(1)));
+    let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+    let decode = || serde_json::from_slice::<Snapshot>(&saved).unwrap();
+    assert!(Game::restore(Arc::clone(&catalog), decode()).is_err());
+    let restored =
+        restore_verified_stock_priority_snapshot(&directory, Arc::clone(&catalog), "A", 0, decode())
+            .unwrap();
+    assert_eq!(restored.decision_owner(), Some(SeatId(1)));
+    assert_eq!(serde_json::to_vec(&restored.snapshot()).unwrap(), saved);
+
+    // Durable v3 handoff: import -> pass by A -> save -> cold reopen -> pass by B -> combat.
+    let handoff_1 = submit_priority_pass(&mut directory, Arc::clone(&catalog), "A", 0).unwrap();
+    assert_eq!(handoff_1.revision, 1);
+    assert_eq!(handoff_1.next_priority, "B");
+    assert_eq!(handoff_1.before_hash, initial_hash);
+    assert_ne!(handoff_1.after_hash, initial_hash);
+    drop(directory);
+
+    let mut reopened = GameRecordDirectory::open(root.path(), game_id).unwrap();
+    let verified_1 = reopened.read_verified_checkpoint().unwrap();
+    assert_eq!(verified_1.revision(), 1);
+    assert_eq!(verified_1.state_hash(), handoff_1.after_hash);
+
+    let handoff_2 = submit_priority_pass(&mut reopened, Arc::clone(&catalog), "B", 1).unwrap();
+    assert_eq!(handoff_2.revision, 2);
+    assert_eq!(handoff_2.next_priority, "A");
+    assert_eq!(handoff_2.before_hash, handoff_1.after_hash);
+    assert_ne!(handoff_2.after_hash, handoff_1.after_hash);
+    drop(reopened);
+
+    let final_dir = GameRecordDirectory::open(root.path(), game_id).unwrap();
+    let verified_2 = final_dir.read_verified_checkpoint().unwrap();
+    assert_eq!(verified_2.revision(), 2);
+    assert_eq!(verified_2.state_hash(), handoff_2.after_hash);
+    assert_eq!(
+        serde_json::from_str::<String>(verified_2.state_member("phase").unwrap().get()).unwrap(),
+        "combat"
+    );
+    assert_eq!(
+        serde_json::from_str::<String>(verified_2.state_member("step").unwrap().get()).unwrap(),
+        "beginning_combat"
+    );
+    assert_eq!(
+        serde_json::from_str::<String>(verified_2.state_member("priority_player").unwrap().get())
+            .unwrap(),
+        "A"
+    );
+
+    let dir_path = root.path().join(game_id);
+    let commands: Vec<Value> = fs::read_to_string(dir_path.join("commands.jsonl"))
+        .unwrap()
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0]["command_id"], "C1");
+    assert_eq!(commands[0]["actor"], "A");
+    assert_eq!(commands[1]["command_id"], "C2");
+    assert_eq!(commands[1]["actor"], "B");
+    assert_eq!(
+        fs::read_to_string(dir_path.join("decisions.jsonl"))
+            .unwrap()
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count(),
+        2
+    );
+    assert_eq!(
+        fs::read_to_string(dir_path.join("opportunities.jsonl"))
+            .unwrap()
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn synthetic_native_record_rejects_stale_revision_wrong_actor_and_malformed_markers() {
+    use null_priority_game_api::native_record::open_verified_stock_priority;
+    use serde_json::json;
+
+    let catalog = synthetic_catalog();
+    let root = tempfile::tempdir().unwrap();
+    let game_id = "synth-reject-001";
+    let (mut directory, initial_hash) = write_synthetic_record(root.path(), game_id);
+    let path = root.path().join(game_id);
+    let manifest_0 = fs::read(path.join("manifest.json")).unwrap();
+    let checkpoint_0 = fs::read(path.join("checkpoint.json")).unwrap();
+
+    // Wrong actor and stale revision leave authoritative state hash and bytes unchanged.
+    assert_eq!(
+        open_verified_stock_priority(&directory, Arc::clone(&catalog), "B", 0)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        submit_priority_pass(&mut directory, Arc::clone(&catalog), "B", 0)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        submit_priority_pass(&mut directory, Arc::clone(&catalog), "A", 1)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_record_unchanged(&directory, &path, &initial_hash, &manifest_0, &checkpoint_0);
+
+    // Advance once to revision 1 (priority now on B) and verify stale/foreign rejections after reopen.
+    let handoff = submit_priority_pass(&mut directory, Arc::clone(&catalog), "A", 0).unwrap();
+    drop(directory);
+    let mut reopened = GameRecordDirectory::open(root.path(), game_id).unwrap();
+    let manifest_1 = fs::read(path.join("manifest.json")).unwrap();
+    let checkpoint_1 = fs::read(path.join("checkpoint.json")).unwrap();
+    assert_eq!(
+        submit_priority_pass(&mut reopened, Arc::clone(&catalog), "A", 1)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        submit_priority_pass(&mut reopened, Arc::clone(&catalog), "B", 0)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_record_unchanged(&reopened, &path, &handoff.after_hash, &manifest_1, &checkpoint_1);
+
+    // Unknown *_version marker fails closed without mutating authoritative hash or files.
+    let unk_root = tempfile::tempdir().unwrap();
+    let mut unk_dir = copy_record(&path, unk_root.path(), game_id);
+    let unk_path = unk_root.path().join(game_id);
+    let verified = unk_dir.read_verified_checkpoint().unwrap();
+    let mut draft = verified.draft();
+    draft.set("unknown_future_marker_version", &json!(99)).unwrap();
+    let encoded = draft.encode().unwrap();
+    let mut manifest: Value =
+        serde_json::from_slice(&fs::read(unk_path.join("manifest.json")).unwrap()).unwrap();
+    manifest["final_state_hash"] = json!(encoded.state_hash);
+    let unk_manifest = serde_json::to_vec(&manifest).unwrap();
+    unk_dir
+        .commit(RecordUpdate {
+            previous_state_hash: verified.state_hash(),
+            manifest: &unk_manifest,
+            checkpoint: &encoded.bytes,
+            journals: std::array::from_fn(|_| JournalUpdate::Unchanged),
+        })
+        .unwrap();
+    assert_eq!(
+        submit_priority_pass(&mut unk_dir, Arc::clone(&catalog), "B", 1)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Unsupported
+    );
+    assert_record_unchanged(
+        &unk_dir,
+        &unk_path,
+        &encoded.state_hash,
+        &unk_manifest,
+        &encoded.bytes,
+    );
+
+    // Malformed non-integer marker value fails closed on both ordinary and stock admission.
+    let bad_root = tempfile::tempdir().unwrap();
+    let mut bad_dir = copy_record(&path, bad_root.path(), game_id);
+    let bad_path = bad_root.path().join(game_id);
+    let verified = bad_dir.read_verified_checkpoint().unwrap();
+    let mut draft = verified.draft();
+    draft.set("control_history_version", &json!("2")).unwrap();
+    let encoded = draft.encode().unwrap();
+    let mut manifest: Value =
+        serde_json::from_slice(&fs::read(bad_path.join("manifest.json")).unwrap()).unwrap();
+    manifest["final_state_hash"] = json!(encoded.state_hash);
+    let bad_manifest = serde_json::to_vec(&manifest).unwrap();
+    bad_dir
+        .commit(RecordUpdate {
+            previous_state_hash: verified.state_hash(),
+            manifest: &bad_manifest,
+            checkpoint: &encoded.bytes,
+            journals: std::array::from_fn(|_| JournalUpdate::Unchanged),
+        })
+        .unwrap();
+    assert_eq!(
+        submit_priority_pass(&mut bad_dir, Arc::clone(&catalog), "B", 1)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(
+        open_verified_stock_priority(&bad_dir, Arc::clone(&catalog), "B", 1)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_record_unchanged(
+        &bad_dir,
+        &bad_path,
+        &encoded.state_hash,
+        &bad_manifest,
+        &encoded.bytes,
+    );
+
+    // Misbound manifest.format marker fails closed without mutating authoritative hash or files.
+    let fmt_root = tempfile::tempdir().unwrap();
+    let fmt_dir = copy_record(&path, fmt_root.path(), game_id);
+    let fmt_path = fmt_root.path().join(game_id);
+    let mut fmt_manifest: Value = serde_json::from_slice(&manifest_1).unwrap();
+    fmt_manifest["format"]["control_history_version"] = json!(1);
+    let fmt_manifest_bytes = serde_json::to_vec(&fmt_manifest).unwrap();
+    fs::write(fmt_path.join("manifest.json"), &fmt_manifest_bytes).unwrap();
+    assert_eq!(
+        open_verified_stock_priority(&fmt_dir, catalog, "B", 1)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_record_unchanged(
+        &fmt_dir,
+        &fmt_path,
+        &handoff.after_hash,
+        &fmt_manifest_bytes,
+        &checkpoint_1,
     );
 }

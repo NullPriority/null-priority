@@ -601,3 +601,598 @@ impl WindowHeldExt for PriorityWindowRead {
         self
     }
 }
+
+const LIVE_CONTROL: PriorityControl<'static> = PriorityControl {
+    actor_in_game: true,
+    controller: None,
+};
+
+struct RejectionFixture {
+    tmp: tempfile::TempDir,
+    game: &'static str,
+    cp: null_priority_game_api::VerifiedCheckpoint,
+    decisions: PriorityDecisions,
+    token: String,
+    before_hash: String,
+    before_rev: u64,
+    before_decision_id: String,
+    before_counter: u64,
+    before_players: String,
+    before_manifest: Vec<u8>,
+    before_checkpoint: Vec<u8>,
+    gate: CommandGate,
+}
+
+fn live_players_with_yield() -> Value {
+    json!({
+        "A": {"in_game": true, "yield_policy": {"mode": "none"}},
+        "B": {"in_game": true, "yield_policy": {"mode": "none"}},
+        "C": {"in_game": true, "yield_policy": {"mode": "none"}},
+        "D": {"in_game": true, "yield_policy": {"mode": "none"}}
+    })
+}
+
+fn build_rejection_fixture(control: PriorityControl<'_>, players: Value) -> RejectionFixture {
+    use null_priority_game_api::PriorityIssue;
+
+    let game = "sub-reject-001";
+    let mut decisions = PriorityDecisions::new(0);
+    decisions
+        .issue(PriorityIssue {
+            actor: "A",
+            revision: 5,
+            allowed_actions: vec!["pass".into(), "concede".into()],
+            payload: serde_json::value::to_raw_value(&json!({
+                "stack": [],
+                "legal": {"actions": [
+                    {"id": "pass", "action": "pass"},
+                    {"id": "concede", "action": "concede"}
+                ]},
+                "yield_modes": ["none"]
+            }))
+            .unwrap(),
+            control,
+        })
+        .unwrap();
+    let token_owner = control.controller.unwrap_or("A");
+    let principal = format!("pilot:{token_owner}");
+    let token = decisions
+        .grant_for(&principal, control)
+        .unwrap()
+        .token
+        .to_owned();
+    let (tmp, cp) = standalone_submission_checkpoint(players, json!([]), &decisions, json!([]));
+    let dir = tmp.path().join(game);
+    let before_manifest = fs::read(dir.join("manifest.json")).unwrap();
+    let before_checkpoint = fs::read(dir.join("checkpoint.json")).unwrap();
+    let before_hash = cp.state_hash().to_owned();
+    let before_rev = cp.revision();
+    let before_decision_id = decisions.pending().unwrap().id().to_owned();
+    let before_counter = decisions.counter();
+    let before_players = cp.state_member("players").unwrap().get().to_owned();
+    RejectionFixture {
+        tmp,
+        game,
+        cp,
+        decisions,
+        token,
+        before_hash,
+        before_rev,
+        before_decision_id,
+        before_counter,
+        before_players,
+        before_manifest,
+        before_checkpoint,
+        gate: CommandGate::new(game.into()),
+    }
+}
+
+fn decode_submission(
+    game: &str,
+    command_id: &str,
+    decision_id: &str,
+    action_id: &str,
+    capability: &str,
+    expected_view_revision: u64,
+    choices: Value,
+) -> CommandEnvelope {
+    CommandEnvelope::decode(
+        &serde_json::to_vec(&json!({
+            "protocol_version": "3.0",
+            "game_id": game,
+            "command_id": command_id,
+            "decision_id": decision_id,
+            "action_id": action_id,
+            "capability": capability,
+            "expected_view_revision": expected_view_revision,
+            "choices": choices
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+fn assert_gate_rejected(
+    gate: &CommandGate,
+    principal: &str,
+    env: &CommandEnvelope,
+    view: &null_priority_game_api::CommandView<'_>,
+    expected_code: &str,
+    expected_rev: u64,
+) {
+    let null_priority_game_api::CommandAdmission::Reject { receipt, .. } =
+        gate.admit(principal, env, view)
+    else {
+        panic!("expected CommandGate rejection ({expected_code}) for {principal}");
+    };
+    assert!(!receipt.ok);
+    assert_eq!(receipt.code, expected_code);
+    assert!(!receipt.state_changed);
+    assert_eq!(receipt.state_revision, expected_rev);
+    assert!(receipt.event_ids.is_empty());
+    assert!(!receipt.replayed);
+}
+
+fn assert_fixture_unchanged(
+    fixture: &RejectionFixture,
+    control: PriorityControl<'_>,
+) -> null_priority_game_api::VerifiedCheckpoint {
+    assert_eq!(fixture.cp.state_hash(), fixture.before_hash);
+    assert_eq!(fixture.cp.revision(), fixture.before_rev);
+    assert_eq!(
+        fixture.decisions.pending().unwrap().id(),
+        fixture.before_decision_id
+    );
+    assert_eq!(fixture.decisions.counter(), fixture.before_counter);
+    assert!(fixture.gate.committed_receipts().next().is_none());
+
+    let dir = fixture.tmp.path().join(fixture.game);
+    assert_eq!(
+        fs::read(dir.join("manifest.json")).unwrap(),
+        fixture.before_manifest
+    );
+    assert_eq!(
+        fs::read(dir.join("checkpoint.json")).unwrap(),
+        fixture.before_checkpoint
+    );
+    let reopened = GameRecordDirectory::open(fixture.tmp.path(), fixture.game)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    assert_eq!(reopened.state_hash(), fixture.before_hash);
+    assert_eq!(reopened.revision(), fixture.before_rev);
+    assert_eq!(
+        reopened.state_member("players").unwrap().get(),
+        fixture.before_players
+    );
+    let reopened_decisions = PriorityDecisions::from_checkpoint(&reopened, control).unwrap();
+    assert_eq!(
+        reopened_decisions.pending().unwrap().id(),
+        fixture.before_decision_id
+    );
+    assert_eq!(reopened_decisions.counter(), fixture.before_counter);
+    reopened
+}
+
+#[test]
+fn stale_revision_rejection_leaves_state_hash_and_revision_unchanged() {
+    use null_priority_game_api::{CommandView, DecisionError, GameLifecycle};
+
+    let fixture = build_rejection_fixture(LIVE_CONTROL, live_players_with_yield());
+    let grant = fixture
+        .decisions
+        .grant_for("pilot:A", LIVE_CONTROL)
+        .unwrap();
+    let view = CommandView {
+        revision: fixture.before_rev,
+        lifecycle: GameLifecycle::InProgress,
+        player_in_game: Some(true),
+        pending_decision_id: Some(grant.decision_id),
+        capability: Some(grant.token),
+        legal_action_ids: grant.legal_action_ids.as_slice(),
+    };
+    for (cmd, bad_rev) in [("cmd-stale-old", 4), ("cmd-stale-future", 6)] {
+        let env = decode_submission(
+            fixture.game,
+            cmd,
+            &fixture.before_decision_id,
+            "pass",
+            &fixture.token,
+            bad_rev,
+            json!({}),
+        );
+        assert!(matches!(
+            PreparedPriorityPass::prepare(
+                &fixture.cp,
+                &fixture.decisions,
+                "pilot:A",
+                &env,
+                LIVE_CONTROL
+            ),
+            Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+        ));
+        assert_gate_rejected(
+            &fixture.gate,
+            "pilot:A",
+            &env,
+            &view,
+            "stale_view",
+            fixture.before_rev,
+        );
+    }
+    assert_fixture_unchanged(&fixture, LIVE_CONTROL);
+}
+
+#[test]
+fn foreign_pilot_rejection_leaves_state_hash_and_revision_unchanged() {
+    use null_priority_game_api::{CommandView, DecisionError, GameLifecycle};
+
+    let fixture = build_rejection_fixture(LIVE_CONTROL, live_players_with_yield());
+    assert!(
+        fixture
+            .decisions
+            .grant_for("pilot:B", LIVE_CONTROL)
+            .is_none()
+    );
+    let foreign_env = decode_submission(
+        fixture.game,
+        "cmd-foreign-pilot",
+        &fixture.before_decision_id,
+        "pass",
+        &fixture.token,
+        fixture.before_rev,
+        json!({}),
+    );
+    assert!(matches!(
+        PreparedPriorityPass::prepare(
+            &fixture.cp,
+            &fixture.decisions,
+            "pilot:B",
+            &foreign_env,
+            LIVE_CONTROL
+        ),
+        Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+    ));
+    let foreign_view = CommandView {
+        revision: fixture.before_rev,
+        lifecycle: GameLifecycle::InProgress,
+        player_in_game: Some(true),
+        pending_decision_id: Some(fixture.before_decision_id.as_str()),
+        capability: None,
+        legal_action_ids: &[],
+    };
+    assert_gate_rejected(
+        &fixture.gate,
+        "pilot:B",
+        &foreign_env,
+        &foreign_view,
+        "unauthorized_capability",
+        fixture.before_rev,
+    );
+    assert_fixture_unchanged(&fixture, LIVE_CONTROL);
+
+    let delegated = PriorityControl {
+        actor_in_game: true,
+        controller: Some("B"),
+    };
+    let delegated_fixture = build_rejection_fixture(delegated, live_players_with_yield());
+    let ctrl_grant = delegated_fixture
+        .decisions
+        .grant_for("pilot:B", delegated)
+        .unwrap();
+    let ctrl_view = CommandView {
+        revision: delegated_fixture.before_rev,
+        lifecycle: GameLifecycle::InProgress,
+        player_in_game: Some(true),
+        pending_decision_id: Some(ctrl_grant.decision_id),
+        capability: Some(ctrl_grant.token),
+        legal_action_ids: ctrl_grant.legal_action_ids.as_slice(),
+    };
+    let concede_env = decode_submission(
+        delegated_fixture.game,
+        "cmd-delegated-concede",
+        &delegated_fixture.before_decision_id,
+        "concede",
+        &delegated_fixture.token,
+        delegated_fixture.before_rev,
+        json!({}),
+    );
+    assert!(matches!(
+        PreparedPriorityPass::prepare(
+            &delegated_fixture.cp,
+            &delegated_fixture.decisions,
+            "pilot:B",
+            &concede_env,
+            delegated
+        ),
+        Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+    ));
+    assert_gate_rejected(
+        &delegated_fixture.gate,
+        "pilot:B",
+        &concede_env,
+        &ctrl_view,
+        "stale_action",
+        delegated_fixture.before_rev,
+    );
+    assert_fixture_unchanged(&delegated_fixture, delegated);
+}
+
+#[test]
+fn forged_intent_rejection_leaves_state_hash_and_revision_unchanged() {
+    use null_priority_game_api::DecisionError;
+
+    let fixture = build_rejection_fixture(LIVE_CONTROL, live_players_with_yield());
+    let forged_action = decode_submission(
+        fixture.game,
+        "cmd-forged-action",
+        &fixture.before_decision_id,
+        "pass",
+        &fixture.token,
+        fixture.before_rev,
+        json!({"action": "concede"}),
+    );
+    assert!(matches!(
+        PreparedPriorityPass::prepare(
+            &fixture.cp,
+            &fixture.decisions,
+            "pilot:A",
+            &forged_action,
+            LIVE_CONTROL
+        ),
+        Err(PrioritySubmissionError::InvalidChoices(keys)) if keys == ["action"]
+    ));
+    let forged_actor = decode_submission(
+        fixture.game,
+        "cmd-forged-actor",
+        &fixture.before_decision_id,
+        "pass",
+        &fixture.token,
+        fixture.before_rev,
+        json!({"actor": "B"}),
+    );
+    assert!(matches!(
+        PreparedPriorityPass::prepare(
+            &fixture.cp,
+            &fixture.decisions,
+            "pilot:A",
+            &forged_actor,
+            LIVE_CONTROL
+        ),
+        Err(PrioritySubmissionError::InvalidChoices(keys)) if keys == ["actor"]
+    ));
+    let forged_turn = decode_submission(
+        fixture.game,
+        "cmd-forged-turn",
+        &fixture.before_decision_id,
+        "pass",
+        &fixture.token,
+        fixture.before_rev,
+        json!({"pass_turn_sequence": 1}),
+    );
+    assert!(matches!(
+        PreparedPriorityPass::prepare(
+            &fixture.cp,
+            &fixture.decisions,
+            "pilot:A",
+            &forged_turn,
+            LIVE_CONTROL
+        ),
+        Err(PrioritySubmissionError::StaleTurn)
+    ));
+    let forged_stop = decode_submission(
+        fixture.game,
+        "cmd-forged-stop",
+        &fixture.before_decision_id,
+        "pass",
+        &fixture.token,
+        fixture.before_rev,
+        json!({"pass_turn_sequence": 2, "ignored_activation_ids": ["forged-stop"]}),
+    );
+    assert!(matches!(
+        PreparedPriorityPass::prepare(
+            &fixture.cp,
+            &fixture.decisions,
+            "pilot:A",
+            &forged_stop,
+            LIVE_CONTROL
+        ),
+        Err(PrioritySubmissionError::StaleActivationStop)
+    ));
+
+    let mut forged_decisions = fixture.decisions.clone();
+    let forged_payload = serde_json::value::to_raw_value(&json!({"action": "concede"})).unwrap();
+    assert_eq!(
+        forged_decisions
+            .respond_and_close(
+                "pilot:A",
+                &fixture.token,
+                "pass",
+                &forged_payload,
+                LIVE_CONTROL
+            )
+            .err(),
+        Some(DecisionError::InvalidResponse)
+    );
+    assert_eq!(
+        forged_decisions.pending().unwrap().id(),
+        fixture.before_decision_id
+    );
+    assert_fixture_unchanged(&fixture, LIVE_CONTROL);
+}
+
+#[test]
+fn wrong_offer_id_rejection_leaves_state_hash_and_revision_unchanged() {
+    use null_priority_game_api::{CommandView, DecisionError, GameLifecycle};
+
+    let fixture = build_rejection_fixture(LIVE_CONTROL, live_players_with_yield());
+    let grant = fixture
+        .decisions
+        .grant_for("pilot:A", LIVE_CONTROL)
+        .unwrap();
+    let view = CommandView {
+        revision: fixture.before_rev,
+        lifecycle: GameLifecycle::InProgress,
+        player_in_game: Some(true),
+        pending_decision_id: Some(grant.decision_id),
+        capability: Some(grant.token),
+        legal_action_ids: grant.legal_action_ids.as_slice(),
+    };
+    for (cmd, wrong_offer) in [
+        ("cmd-wrong-offer-1", "pass_wrong_offer"),
+        ("cmd-wrong-offer-2", "offer-999"),
+    ] {
+        let env = decode_submission(
+            fixture.game,
+            cmd,
+            &fixture.before_decision_id,
+            wrong_offer,
+            &fixture.token,
+            fixture.before_rev,
+            json!({}),
+        );
+        assert!(matches!(
+            PreparedPriorityPass::prepare(
+                &fixture.cp,
+                &fixture.decisions,
+                "pilot:A",
+                &env,
+                LIVE_CONTROL
+            ),
+            Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+        ));
+        assert_gate_rejected(
+            &fixture.gate,
+            "pilot:A",
+            &env,
+            &view,
+            "stale_action",
+            fixture.before_rev,
+        );
+    }
+    assert_fixture_unchanged(&fixture, LIVE_CONTROL);
+}
+
+#[test]
+fn unauthorized_yield_edit_rejection_leaves_state_hash_and_revision_unchanged() {
+    use null_priority_game_api::{CommandView, DecisionError, GameLifecycle};
+
+    let fixture = build_rejection_fixture(LIVE_CONTROL, live_players_with_yield());
+    for (cmd, mode) in [
+        ("cmd-yield-public", "until_public_change"),
+        ("cmd-yield-turn", "until_my_turn"),
+        ("cmd-yield-auto", "auto_if_no_response"),
+    ] {
+        let env = decode_submission(
+            fixture.game,
+            cmd,
+            &fixture.before_decision_id,
+            "pass",
+            &fixture.token,
+            fixture.before_rev,
+            json!({"yield": mode}),
+        );
+        assert!(matches!(
+            PreparedPriorityPass::prepare(
+                &fixture.cp,
+                &fixture.decisions,
+                "pilot:A",
+                &env,
+                LIVE_CONTROL
+            ),
+            Err(PrioritySubmissionError::YieldContinuation)
+        ));
+    }
+    for (cmd, bad_yield) in [
+        ("cmd-yield-invalid", json!("always_yield")),
+        ("cmd-yield-obj", json!({"mode": "until_my_turn"})),
+    ] {
+        let env = decode_submission(
+            fixture.game,
+            cmd,
+            &fixture.before_decision_id,
+            "pass",
+            &fixture.token,
+            fixture.before_rev,
+            json!({"yield": bad_yield}),
+        );
+        assert!(matches!(
+            PreparedPriorityPass::prepare(
+                &fixture.cp,
+                &fixture.decisions,
+                "pilot:A",
+                &env,
+                LIVE_CONTROL
+            ),
+            Err(PrioritySubmissionError::InvalidYield)
+        ));
+    }
+    let foreign_yield = decode_submission(
+        fixture.game,
+        "cmd-foreign-yield",
+        &fixture.before_decision_id,
+        "pass",
+        &fixture.token,
+        fixture.before_rev,
+        json!({"yield": "until_my_turn"}),
+    );
+    assert!(matches!(
+        PreparedPriorityPass::prepare(
+            &fixture.cp,
+            &fixture.decisions,
+            "pilot:B",
+            &foreign_yield,
+            LIVE_CONTROL
+        ),
+        Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+    ));
+    let foreign_view = CommandView {
+        revision: fixture.before_rev,
+        lifecycle: GameLifecycle::InProgress,
+        player_in_game: Some(true),
+        pending_decision_id: Some(fixture.before_decision_id.as_str()),
+        capability: None,
+        legal_action_ids: &[],
+    };
+    assert_gate_rejected(
+        &fixture.gate,
+        "pilot:B",
+        &foreign_yield,
+        &foreign_view,
+        "unauthorized_capability",
+        fixture.before_rev,
+    );
+    let reopened = assert_fixture_unchanged(&fixture, LIVE_CONTROL);
+    let reopened_players: Value =
+        serde_json::from_str(reopened.state_member("players").unwrap().get()).unwrap();
+    assert_eq!(reopened_players["A"]["yield_policy"], json!({"mode": "none"}));
+
+    let delegated = PriorityControl {
+        actor_in_game: true,
+        controller: Some("B"),
+    };
+    let delegated_fixture = build_rejection_fixture(delegated, live_players_with_yield());
+    let delegated_yield = decode_submission(
+        delegated_fixture.game,
+        "cmd-delegated-yield",
+        &delegated_fixture.before_decision_id,
+        "pass",
+        &delegated_fixture.token,
+        delegated_fixture.before_rev,
+        json!({"yield": "until_my_turn"}),
+    );
+    assert!(matches!(
+        PreparedPriorityPass::prepare(
+            &delegated_fixture.cp,
+            &delegated_fixture.decisions,
+            "pilot:B",
+            &delegated_yield,
+            delegated
+        ),
+        Err(PrioritySubmissionError::YieldContinuation)
+    ));
+    let delegated_reopened = assert_fixture_unchanged(&delegated_fixture, delegated);
+    let delegated_players: Value =
+        serde_json::from_str(delegated_reopened.state_member("players").unwrap().get()).unwrap();
+    assert_eq!(delegated_players["A"]["yield_policy"], json!({"mode": "none"}));
+}

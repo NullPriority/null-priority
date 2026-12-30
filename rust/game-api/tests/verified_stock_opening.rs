@@ -1,4 +1,24 @@
 #![cfg(feature = "native-game")]
+//! Authentic Sram vs. Goreclaw stock duel replay and admission harness.
+//!
+//! Reference sealed capsule: `waves/sram-duel/replay-capsule-01/`
+//! - `opening_input_sha256`: `ee176341129d43a647d79f39ca159d549c5c8465c3adef5eab5f30c893a5375f`
+//! - `action_tape_sha256`: `645ed56e0d90a5a884714f696464cd76f7d26b1d103bea1caf4273b68f6c627c`
+//! - Incomplete Catalog negative probe: `sram-probe-03/pack.json` (91/125 cards)
+//!
+//! Required environment variables for `#[ignore]` sealed-capsule tests:
+//! - `NP_STOCK_DUEL_CAPSULE`: directory containing `opening-inputs.json`,
+//!   `action-tape.json`, and `stock/`
+//! - `NP_STOCK_DUEL_OPENING_SHA256`: approved lowercase SHA-256 hex for `opening-inputs.json`
+//! - `NP_STOCK_DUEL_TAPE_SHA256`: approved lowercase SHA-256 hex for `action-tape.json`
+//! - `NP_STOCK_DUEL_PACK`: path to strictly admitted Catalog JSON (exact two-deck
+//!   pack for `stock_duel_opening_and_replay`, or incomplete pack such as
+//!   `sram-probe-03/pack.json` for `stock_duel_missing_exact_registration_is_denied`)
+//! - `NP_STOCK_DUEL_PACK_SHA256`: approved lowercase SHA-256 hex for `NP_STOCK_DUEL_PACK`
+//!
+//! Optional environment variables:
+//! - `NP_STOCK_DUEL_EXPECT_PREFIX`: prefix length to replay (`2..=169`, default `169`)
+//! - `NP_STOCK_DUEL_REPLAY_RECEIPT`: output path for pretty-printed `ReplayReport` JSON
 
 use std::{collections::BTreeMap, fs, path::PathBuf, sync::Arc};
 
@@ -21,6 +41,14 @@ use null_priority_game_api::{
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+const EXPECTED_TRACE_LEN: usize = 169;
+const EXPECTED_LATER_SHUFFLES: usize = 4;
+const EXPECTED_FINAL_TURN: u64 = 18;
+const PINNED_OPENING_INPUT_SHA256: &str =
+    "ee176341129d43a647d79f39ca159d549c5c8465c3adef5eab5f30c893a5375f";
+const PINNED_ACTION_TAPE_SHA256: &str =
+    "645ed56e0d90a5a884714f696464cd76f7d26b1d103bea1caf4273b68f6c627c";
 
 #[derive(Deserialize)]
 struct ReplayTape {
@@ -67,38 +95,87 @@ struct Source {
     tape: ReplayTape,
 }
 
+fn wrong_digest(expected: &str) -> String {
+    if expected.starts_with('0') {
+        "1".repeat(64)
+    } else {
+        "0".repeat(64)
+    }
+}
+
+fn verify_opening_bundle(
+    bytes: &[u8],
+    approved_sha256: &str,
+) -> Result<(VerifiedStockOpeningInputs, Value), String> {
+    let opening = VerifiedStockOpeningInputs::verify(bytes, approved_sha256)
+        .map_err(|error| error.to_string())?;
+    let bundle: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    Ok((opening, bundle))
+}
+
+fn verify_action_tape(
+    bytes: &[u8],
+    approved_tape_sha256: &str,
+    approved_opening_sha256: &str,
+) -> Result<ReplayTape, String> {
+    if hex_digest(bytes) != approved_tape_sha256 {
+        return Err("action tape sha256 mismatch".to_owned());
+    }
+    let tape: ReplayTape = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    if tape.schema != 1 {
+        return Err(format!("unexpected action tape schema {}", tape.schema));
+    }
+    if tape.opening_input_sha256 != approved_opening_sha256 {
+        return Err("action tape opening_input_sha256 mismatch".to_owned());
+    }
+    if tape.trace.len() != EXPECTED_TRACE_LEN {
+        return Err(format!(
+            "expected {EXPECTED_TRACE_LEN} action tape commands, found {}",
+            tape.trace.len()
+        ));
+    }
+    Ok(tape)
+}
+
+fn verify_pack_bytes(bytes: &[u8], approved_pack_sha256: &str) -> Result<Arc<Catalog>, String> {
+    if hex_digest(bytes) != approved_pack_sha256 {
+        return Err("pack sha256 mismatch".to_owned());
+    }
+    Catalog::from_json(bytes)
+        .map(Arc::new)
+        .map_err(|error| error.to_string())
+}
+
 impl Source {
     fn read() -> Self {
         let capsule = PathBuf::from(
-            std::env::var_os("NP_STOCK_DUEL_CAPSULE").expect("private capsule directory"),
+            std::env::var_os("NP_STOCK_DUEL_CAPSULE")
+                .expect("NP_STOCK_DUEL_CAPSULE private capsule directory"),
         );
         let opening_digest = std::env::var("NP_STOCK_DUEL_OPENING_SHA256")
-            .expect("independently approved opening hash");
+            .expect("NP_STOCK_DUEL_OPENING_SHA256 independently approved opening hash");
         let tape_digest = std::env::var("NP_STOCK_DUEL_TAPE_SHA256")
-            .expect("independently approved action tape hash");
-        let bundle = fs::read(capsule.join("opening-inputs.json")).unwrap();
-        let opening = VerifiedStockOpeningInputs::verify(&bundle, &opening_digest).unwrap();
-        let mut corrupted = bundle.clone();
+            .expect("NP_STOCK_DUEL_TAPE_SHA256 independently approved action tape hash");
+        let bundle_bytes = fs::read(capsule.join("opening-inputs.json")).unwrap();
+        let (opening, bundle) = verify_opening_bundle(&bundle_bytes, &opening_digest).unwrap();
+        let mut corrupted = bundle_bytes.clone();
         corrupted.push(b'\n');
-        assert!(VerifiedStockOpeningInputs::verify(&corrupted, &opening_digest).is_err());
-        let bundle: Value = serde_json::from_slice(&bundle).unwrap();
+        assert!(verify_opening_bundle(&corrupted, &opening_digest).is_err());
         let directory =
             GameRecordDirectory::open(&capsule.join("stock"), bundle["game_id"].as_str().unwrap())
                 .unwrap();
         let tape_bytes = fs::read(capsule.join("action-tape.json")).unwrap();
-        assert_eq!(hex_digest(&tape_bytes), tape_digest);
-        let tape: ReplayTape = serde_json::from_slice(&tape_bytes).unwrap();
-        assert_eq!(tape.schema, 1);
-        assert_eq!(tape.opening_input_sha256, opening_digest);
-        assert_eq!(tape.trace.len(), 169);
-        let pack =
-            std::env::var_os("NP_STOCK_DUEL_PACK").expect("strictly admitted exact two-deck pack");
-        let pack_bytes = fs::read(pack).unwrap();
-        assert_eq!(
-            hex_digest(&pack_bytes),
-            std::env::var("NP_STOCK_DUEL_PACK_SHA256").unwrap()
+        assert!(
+            verify_action_tape(&tape_bytes, &wrong_digest(&tape_digest), &opening_digest).is_err()
         );
-        let catalog = Arc::new(Catalog::from_json(&pack_bytes).unwrap());
+        let tape = verify_action_tape(&tape_bytes, &tape_digest, &opening_digest).unwrap();
+        let pack = std::env::var_os("NP_STOCK_DUEL_PACK")
+            .expect("NP_STOCK_DUEL_PACK strictly admitted catalog pack");
+        let pack_digest = std::env::var("NP_STOCK_DUEL_PACK_SHA256")
+            .expect("NP_STOCK_DUEL_PACK_SHA256 independently approved pack hash");
+        let pack_bytes = fs::read(pack).unwrap();
+        assert!(verify_pack_bytes(&pack_bytes, &wrong_digest(&pack_digest)).is_err());
+        let catalog = verify_pack_bytes(&pack_bytes, &pack_digest).unwrap();
         let mut other_source = bundle;
         other_source["final_state_hash"] = json!("0".repeat(64));
         let other_source = serde_json::to_vec(&other_source).unwrap();
@@ -126,7 +203,7 @@ fn stock_duel_opening_and_replay() {
     let expected: usize = std::env::var("NP_STOCK_DUEL_EXPECT_PREFIX")
         .ok()
         .map(|value| value.parse().expect("expected prefix length"))
-        .unwrap_or(169);
+        .unwrap_or(EXPECTED_TRACE_LEN);
     let mut report = ReplayReport::default();
     let outcome = run(&source, expected, &mut report);
     report.first_divergence = outcome.err();
@@ -134,9 +211,12 @@ fn stock_duel_opening_and_replay() {
         fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     }
     println!(
-        "accepted {}, offer signature mismatches {}, terminal {:?}",
+        "accepted {}, offer signature mismatches {}, later shuffles {}/{}, privacy checks {}, terminal {:?}",
         report.accepted.len(),
         report.offer_signature_mismatch_revisions.len(),
+        report.verified_later_shuffles.len(),
+        report.expected_later_shuffles,
+        report.privacy_checks,
         report.terminal
     );
     assert!(
@@ -145,10 +225,18 @@ fn stock_duel_opening_and_replay() {
         report.first_divergence
     );
     assert_eq!(report.accepted.len(), expected);
+    assert_eq!(report.privacy_checks, expected);
+    if expected == EXPECTED_TRACE_LEN {
+        assert_eq!(report.expected_later_shuffles, EXPECTED_LATER_SHUFFLES);
+        assert_eq!(
+            report.verified_later_shuffles.len(),
+            EXPECTED_LATER_SHUFFLES
+        );
+    }
 }
 
 #[test]
-#[ignore = "requires the verified stock archive and a strictly loaded incomplete Catalog"]
+#[ignore = "requires the verified stock archive and a strictly loaded incomplete Catalog (e.g. sram-probe-03/pack.json 91/125)"]
 fn stock_duel_missing_exact_registration_is_denied() {
     let source = Source::read();
     let error = source
@@ -157,16 +245,167 @@ fn stock_duel_missing_exact_registration_is_denied() {
         .expect("a Catalog with missing physical definitions cannot start the original duel");
     assert!(
         error.contains("ordered physical deck has no exact registration"),
-        "genuine opening must reach exact registration admission: {error}"
+        "genuine opening (e.g. sram-probe-03/pack.json 91/125) must reach exact registration admission: {error}"
     );
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+struct ShuffleBoundary {
+    seat: SeatId,
+    revision: u64,
+    turn: u64,
+    occurrence: u64,
 }
 
 #[derive(Default, Serialize)]
 struct ReplayReport {
     accepted: Vec<Command>,
     offer_signature_mismatch_revisions: Vec<u64>,
+    expected_later_shuffles: usize,
+    verified_later_shuffles: Vec<ShuffleBoundary>,
+    privacy_checks: usize,
     first_divergence: Option<String>,
     terminal: Option<GameResult>,
+}
+
+fn later_shuffles(snapshot: &Value) -> Result<Vec<ShuffleBoundary>, String> {
+    let rows = snapshot["state"]["rng"]["stock_opening"]["proof"]["searches"]
+        .as_array()
+        .ok_or_else(|| "missing stock_opening search shuffle proof array".to_owned())?;
+    rows.iter()
+        .map(|row| {
+            let seat: SeatId = serde_json::from_value(row["seat"].clone())
+                .map_err(|error| format!("invalid search shuffle seat: {error}"))?;
+            let revision = row["revision"]
+                .as_u64()
+                .ok_or_else(|| "missing search shuffle revision".to_owned())?;
+            let turn = row["turn"]
+                .as_u64()
+                .ok_or_else(|| "missing search shuffle turn".to_owned())?;
+            let occurrence = row["occurrence"]
+                .as_u64()
+                .ok_or_else(|| "missing search shuffle occurrence".to_owned())?;
+            Ok(ShuffleBoundary {
+                seat,
+                revision,
+                turn,
+                occurrence,
+            })
+        })
+        .collect()
+}
+
+fn shuffle_counts(snapshot: &Value) -> Result<[u64; 2], String> {
+    let players = snapshot["state"]["players"]
+        .as_array()
+        .ok_or_else(|| "missing snapshot players array".to_owned())?;
+    if players.len() != 2 {
+        return Err(format!(
+            "expected 2 players in snapshot, found {}",
+            players.len()
+        ));
+    }
+    let seat0 = players[0]["shuffle_count"]
+        .as_u64()
+        .ok_or_else(|| "missing seat 0 shuffle_count".to_owned())?;
+    let seat1 = players[1]["shuffle_count"]
+        .as_u64()
+        .ok_or_else(|| "missing seat 1 shuffle_count".to_owned())?;
+    Ok([seat0, seat1])
+}
+
+fn expected_shuffle_counts_at(
+    shuffles: &[ShuffleBoundary],
+    revision: u64,
+) -> Result<[u64; 2], String> {
+    let mut counts = [0u64; 2];
+    for row in shuffles.iter().take_while(|row| row.revision <= revision) {
+        let index = usize::from(row.seat.0);
+        let slot = counts
+            .get_mut(index)
+            .ok_or_else(|| format!("search shuffle names invalid seat {}", row.seat.0))?;
+        *slot = row.occurrence;
+    }
+    Ok(counts)
+}
+
+fn check_privacy_sentinels(game: &Game, actor: SeatId, revision: u64) -> Result<(), String> {
+    let state = game.trusted_state();
+    let is_publicly_revealed = |reference: ObjectRef| -> Result<bool, String> {
+        let card = state.object(reference).map_err(|error| error.to_string())?;
+        Ok(!state.players().is_empty()
+            && state
+                .players()
+                .iter()
+                .all(|player| card.revealed_to.contains(&player.id)))
+    };
+    let spectator = game
+        .observe(Viewer::Spectator)
+        .map_err(|error| error.to_string())?;
+    if spectator.decision.is_some() {
+        return Err(format!(
+            "revision {revision}: spectator received a live decision"
+        ));
+    }
+    for player in &spectator.players {
+        if revision == 0 && (!player.hand.is_empty() || !player.known_library_top.is_empty()) {
+            return Err(format!(
+                "revision 0: spectator saw hidden opening cards for seat {}",
+                player.seat.0
+            ));
+        }
+        for card_view in &player.hand {
+            if !is_publicly_revealed(card_view.reference)? {
+                return Err(format!(
+                    "revision {revision}: spectator saw unrevealed hand card for seat {}",
+                    player.seat.0
+                ));
+            }
+        }
+    }
+    let other = match actor {
+        SeatId(0) => SeatId(1),
+        SeatId(1) => SeatId(0),
+        _ => {
+            return Err(format!(
+                "revision {revision}: unexpected actor seat {}",
+                actor.0
+            ));
+        }
+    };
+    let opponent = game
+        .observe(Viewer::Seat(other))
+        .map_err(|error| error.to_string())?;
+    if opponent.decision.is_some() {
+        return Err(format!(
+            "revision {revision}: non-acting seat {} received a live decision",
+            other.0
+        ));
+    }
+    let actor_view = opponent
+        .player(actor)
+        .ok_or_else(|| format!("revision {revision}: missing actor view for opponent"))?;
+    if revision == 0 && (!actor_view.hand.is_empty() || !actor_view.known_library_top.is_empty()) {
+        return Err(format!(
+            "revision 0: seat {} saw hidden opening cards for seat {}",
+            other.0, actor.0
+        ));
+    }
+    for card_view in &actor_view.hand {
+        let card = state
+            .object(card_view.reference)
+            .map_err(|error| error.to_string())?;
+        if !card.revealed_to.contains(&other)
+            && !card.known_to.contains(&other)
+            && !is_publicly_revealed(card_view.reference)?
+        {
+            return Err(format!(
+                "revision {revision}: seat {} saw unrevealed hand card for seat {}",
+                other.0, actor.0
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn run(source: &Source, count: usize, report: &mut ReplayReport) -> Result<(), String> {
@@ -174,6 +413,21 @@ fn run(source: &Source, count: usize, report: &mut ReplayReport) -> Result<(), S
         return Err("replay range must contain both Keeps".to_owned());
     }
     let mut game = source.open()?;
+    let opening_snapshot = serde_json::to_value(game.snapshot()).map_err(|error| error.to_string())?;
+    let expected_shuffles = later_shuffles(&opening_snapshot)?;
+    report.expected_later_shuffles = expected_shuffles.len();
+    if count == source.tape.trace.len() && expected_shuffles.len() != EXPECTED_LATER_SHUFFLES {
+        return Err(format!(
+            "expected {EXPECTED_LATER_SHUFFLES} later search shuffles in proof, found {}",
+            expected_shuffles.len()
+        ));
+    }
+    let mut prev_expected_counts = shuffle_counts(&opening_snapshot)?;
+    if prev_expected_counts != [0, 0] {
+        return Err(format!(
+            "expected zero opening search shuffle counts, found {prev_expected_counts:?}"
+        ));
+    }
     for stock in source.tape.trace.iter().take(count) {
         let result = issue(&game, stock, &source.tape.physical_references);
         let (command, offers_match) =
@@ -183,15 +437,10 @@ fn run(source: &Source, count: usize, report: &mut ReplayReport) -> Result<(), S
                 .offer_signature_mismatch_revisions
                 .push(stock.revision);
         }
+        check_privacy_sentinels(&game, command.pilot, stock.revision)?;
+        report.privacy_checks += 1;
         if stock.revision == 0 {
             let before = serde_json::to_vec(&game.snapshot()).unwrap();
-            assert!(game.observe(Viewer::Spectator).unwrap().decision.is_none());
-            assert!(
-                game.observe(Viewer::Seat(SeatId(1)))
-                    .unwrap()
-                    .decision
-                    .is_none()
-            );
             let mut foreign = command.clone();
             foreign.pilot = SeatId(1);
             assert!(game.submit(&foreign).is_err());
@@ -208,6 +457,25 @@ fn run(source: &Source, count: usize, report: &mut ReplayReport) -> Result<(), S
                 "revision {}: wrong revision after command",
                 stock.revision
             ));
+        }
+        let next_expected_counts =
+            expected_shuffle_counts_at(&expected_shuffles, transition.revision)?;
+        if next_expected_counts != prev_expected_counts || transition.revision == count as u64 {
+            let snap = serde_json::to_value(game.snapshot()).map_err(|error| error.to_string())?;
+            let actual_counts = shuffle_counts(&snap)?;
+            if actual_counts != next_expected_counts {
+                return Err(format!(
+                    "revision {}: shuffle counts {actual_counts:?} differ from expected {next_expected_counts:?}",
+                    transition.revision
+                ));
+            }
+            for row in expected_shuffles
+                .iter()
+                .filter(|row| row.revision > stock.revision && row.revision <= transition.revision)
+            {
+                report.verified_later_shuffles.push(row.clone());
+            }
+            prev_expected_counts = next_expected_counts;
         }
         report.accepted.push(command);
         if stock.revision == 0 {
@@ -275,11 +543,19 @@ fn run(source: &Source, count: usize, report: &mut ReplayReport) -> Result<(), S
         }
     }
     report.terminal = game.trusted_state().result();
-    if count == source.tape.trace.len()
-        && (report.terminal != Some(GameResult::Winner(SeatId(1)))
-            || scheduler::turn(game.trusted_state()).number != 18)
-    {
-        return Err("terminal winner or turn differs from the stock record".to_owned());
+    if count == source.tape.trace.len() {
+        if report.terminal != Some(GameResult::Winner(SeatId(1)))
+            || scheduler::turn(game.trusted_state()).number != EXPECTED_FINAL_TURN
+        {
+            return Err("terminal winner or turn differs from the stock record".to_owned());
+        }
+        if report.verified_later_shuffles != expected_shuffles {
+            return Err(format!(
+                "verified {} of {} later search shuffles",
+                report.verified_later_shuffles.len(),
+                expected_shuffles.len()
+            ));
+        }
     }
     Ok(())
 }
@@ -813,4 +1089,132 @@ fn initial_hand_privacy_across_seats_and_spectator() {
     for seat in ["A", "B", "C", "D"] {
         assert!(view_elim["packet"]["state"]["players"][seat].get("hand").is_none());
     }
+}
+
+#[test]
+fn replay_harness_rejects_corrupted_bundle_wrong_tape_hash_and_wrong_pack_hash() {
+    for pinned in [PINNED_OPENING_INPUT_SHA256, PINNED_ACTION_TAPE_SHA256] {
+        assert_eq!(pinned.len(), 64);
+        assert!(
+            pinned
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        );
+    }
+
+    // Corrupted opening bundle (trailing byte, malformed JSON, wrong hash, bad schema).
+    let raw_bundle = serde_json::to_vec(&json!({
+        "schema": 1,
+        "source_commit": "b".repeat(40),
+        "source_tree": "c".repeat(40),
+        "capture_sha256": "a".repeat(64),
+        "game_id": "stock-opening-001",
+        "initial_state_hash": "a".repeat(64),
+        "initial_checkpoint": "{}",
+        "final_state_hash": "a".repeat(64),
+        "semantics_fingerprint": "a".repeat(64),
+        "record_sha256": {
+            "initial-checkpoint.json.gz": "a".repeat(64),
+            "manifest.json": "a".repeat(64),
+            "commands.jsonl": "a".repeat(64),
+            "events.jsonl": "a".repeat(64),
+        },
+        "seats": [
+            {"key": "A", "label": "A", "entries": [], "objects": []},
+            {"key": "B", "label": "B", "entries": [], "objects": []}
+        ],
+        "chance": {}
+    }))
+    .unwrap();
+    let bundle_digest = hex_digest(&raw_bundle);
+    let mut corrupted_bundle = raw_bundle.clone();
+    corrupted_bundle.push(b'\n');
+    assert!(verify_opening_bundle(&corrupted_bundle, &bundle_digest).is_err());
+    assert!(verify_opening_bundle(&raw_bundle, PINNED_OPENING_INPUT_SHA256).is_err());
+    let bad_json = b"{truncated";
+    assert!(verify_opening_bundle(bad_json, &hex_digest(bad_json)).is_err());
+
+    // Wrong tape hash, wrong schema, wrong opening digest, and wrong trace length.
+    let tape_bytes = serde_json::to_vec(&json!({
+        "schema": 1,
+        "opening_input_sha256": PINNED_OPENING_INPUT_SHA256,
+        "physical_references": {},
+        "trace": []
+    }))
+    .unwrap();
+    let tape_digest = hex_digest(&tape_bytes);
+    assert!(
+        verify_action_tape(&tape_bytes, PINNED_ACTION_TAPE_SHA256, PINNED_OPENING_INPUT_SHA256)
+            .err()
+            .unwrap()
+            .contains("action tape sha256 mismatch")
+    );
+    assert!(
+        verify_action_tape(&tape_bytes, &tape_digest, &wrong_digest(PINNED_OPENING_INPUT_SHA256))
+            .err()
+            .unwrap()
+            .contains("opening_input_sha256 mismatch")
+    );
+    assert!(
+        verify_action_tape(&tape_bytes, &tape_digest, PINNED_OPENING_INPUT_SHA256)
+            .err()
+            .unwrap()
+            .contains("169")
+    );
+    let bad_schema_tape = serde_json::to_vec(&json!({
+        "schema": 2,
+        "opening_input_sha256": PINNED_OPENING_INPUT_SHA256,
+        "physical_references": {},
+        "trace": []
+    }))
+    .unwrap();
+    assert!(
+        verify_action_tape(
+            &bad_schema_tape,
+            &hex_digest(&bad_schema_tape),
+            PINNED_OPENING_INPUT_SHA256
+        )
+        .err()
+        .unwrap()
+        .contains("schema 2")
+    );
+
+    // Wrong pack hash and invalid pack JSON.
+    let fake_pack = b"{}";
+    assert!(
+        verify_pack_bytes(fake_pack, PINNED_OPENING_INPUT_SHA256)
+            .err()
+            .unwrap()
+            .contains("pack sha256 mismatch")
+    );
+    assert!(verify_pack_bytes(fake_pack, &hex_digest(fake_pack)).is_err());
+
+    // Later search shuffle proof extraction and cumulative counts.
+    let snap = json!({
+        "state": {
+            "players": [{"shuffle_count": 1}, {"shuffle_count": 0}],
+            "rng": {
+                "stock_opening": {
+                    "proof": {
+                        "searches": [
+                            {"seat": 0, "revision": 20, "turn": 3, "occurrence": 1},
+                            {"seat": 1, "revision": 55, "turn": 7, "occurrence": 1},
+                            {"seat": 0, "revision": 90, "turn": 11, "occurrence": 2},
+                            {"seat": 1, "revision": 130, "turn": 15, "occurrence": 2}
+                        ]
+                    }
+                }
+            }
+        }
+    });
+    let shuffles = later_shuffles(&snap).unwrap();
+    assert_eq!(shuffles.len(), EXPECTED_LATER_SHUFFLES);
+    assert_eq!(shuffle_counts(&snap).unwrap(), [1, 0]);
+    assert_eq!(expected_shuffle_counts_at(&shuffles, 19).unwrap(), [0, 0]);
+    assert_eq!(expected_shuffle_counts_at(&shuffles, 20).unwrap(), [1, 0]);
+    assert_eq!(expected_shuffle_counts_at(&shuffles, 55).unwrap(), [1, 1]);
+    assert_eq!(expected_shuffle_counts_at(&shuffles, 90).unwrap(), [2, 1]);
+    assert_eq!(expected_shuffle_counts_at(&shuffles, 130).unwrap(), [2, 2]);
+    assert!(later_shuffles(&json!({"state": {}})).is_err());
+    assert!(shuffle_counts(&json!({"state": {"players": []}})).is_err());
 }

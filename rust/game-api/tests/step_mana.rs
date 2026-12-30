@@ -1,6 +1,7 @@
 use null_priority_game_api::{
-    CommandEnvelope, GameRecordDirectory, PreparedPriorityPass, PriorityControl, PriorityDecisions,
-    PriorityIssue, ScheduledStepEntry, StepManaBoundary, prepare_step_mana,
+    CommandEnvelope, GameRecordDirectory, JournalUpdate, PreparedPriorityPass, PriorityControl,
+    PriorityDecisions, PriorityIssue, RecordUpdate, ScheduledStepEntry, StepManaBoundary,
+    prepare_step_mana,
 };
 use null_priority_game_api::{StepEntryPreparation, prepare_step_entry};
 use serde::Deserialize;
@@ -594,4 +595,710 @@ fn native_attached_land_riders_and_mana_self_damage_validation() {
         ..ActivationRequirements::default()
     };
     assert!(attach_with_damage.validate().is_err());
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn unchanged_journals<'a>() -> [JournalUpdate<'a>; 4] {
+    [
+        JournalUpdate::Unchanged,
+        JournalUpdate::Unchanged,
+        JournalUpdate::Unchanged,
+        JournalUpdate::Unchanged,
+    ]
+}
+
+#[test]
+fn restricted_mana_spending_retention_legacy_and_rejections() {
+    let scry_rule = r#"mana-cast-commander-scry-v1|["A","B","C"]"#;
+    let counter_rule = r#"mana-cast-commander-entry-counters-v1|["A","B","C"]"#;
+    let monocolor_rule = "mana-spend-rule-v2|chosen_monocolored_spell|R";
+    let dragon_rule = "mana-spend-rule-v2|chosen_creature|dragon";
+    let fixed_rule = "mana-spend-rule-v2|creature_entry_counter";
+
+    // Bound rules, fixed rules, and commander source bindings drain cleanly
+    // when unretained and keep matching compatibility summaries when retained.
+    let players = vec![(
+        "A".into(),
+        json!({
+            "mana_pool": {"R": 2, "G": 1, "U": 1, "W": 1},
+            "stats": {
+                "mana_provenance_v1": [
+                    {"bundle": {"R": 1}, "snow": false, "restriction": monocolor_rule},
+                    {"bundle": {"R": 1}, "snow": false, "restriction": dragon_rule},
+                    {"bundle": {"G": 1}, "snow": false, "restriction": fixed_rule},
+                    {"bundle": {"U": 1}, "snow": false, "restriction": scry_rule},
+                    {"bundle": {"W": 1}, "snow": false, "restriction": counter_rule}
+                ],
+                "restricted_mana": {
+                    monocolor_rule: {"R": 1},
+                    dragon_rule: {"R": 1},
+                    fixed_rule: {"G": 1},
+                    scry_rule: {"U": 1},
+                    counter_rule: {"W": 1}
+                }
+            }
+        }),
+    )];
+    let drained = prepare_step_mana(
+        &boundary("precombat_main", "main", 2, &["A"]),
+        &players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        drained.players[0].1["mana_pool"],
+        json!({"W":0,"U":0,"B":0,"R":0,"G":0,"C":0})
+    );
+    assert!(drained.players[0].1["stats"].get("mana_provenance_v1").is_none());
+    assert!(drained.players[0].1["stats"].get("restricted_mana").is_none());
+
+    let retain_r_u = BTreeMap::from([("A".to_owned(), vec!["R".to_owned(), "U".to_owned()])]);
+    let retained = prepare_step_mana(
+        &boundary("precombat_main", "main", 2, &["A"]),
+        &players,
+        &retain_r_u,
+    )
+    .unwrap();
+    assert_eq!(
+        retained.players[0].1["mana_pool"],
+        json!({"W":0,"U":1,"B":0,"R":2,"G":0,"C":0})
+    );
+    assert_eq!(
+        retained.players[0].1["stats"]["restricted_mana"],
+        json!({
+            dragon_rule: {"R": 1},
+            monocolor_rule: {"R": 1},
+            scry_rule: {"U": 1}
+        })
+    );
+    assert_eq!(
+        retained.players[0].1["stats"]["mana_provenance_v1"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    // Legacy restricted_mana without mana_provenance_v1 drains when unretained
+    // and synthesizes provenance when retained.
+    let legacy = vec![(
+        "A".into(),
+        json!({
+            "mana_pool": {"R": 1, "B": 1},
+            "stats": {
+                "restricted_mana": {
+                    dragon_rule: {"R": 1}
+                }
+            }
+        }),
+    )];
+    let legacy_drained = prepare_step_mana(
+        &boundary("precombat_main", "main", 2, &["A"]),
+        &legacy,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert!(legacy_drained.players[0].1["stats"].get("restricted_mana").is_none());
+    assert!(legacy_drained.players[0].1["stats"].get("mana_provenance_v1").is_none());
+    let legacy_kept = prepare_step_mana(
+        &boundary("precombat_main", "main", 2, &["A"]),
+        &legacy,
+        &BTreeMap::from([("A".to_owned(), vec!["R".to_owned()])]),
+    )
+    .unwrap();
+    assert_eq!(
+        legacy_kept.players[0].1["mana_pool"],
+        json!({"W":0,"U":0,"B":0,"R":1,"G":0,"C":0})
+    );
+    assert_eq!(
+        legacy_kept.players[0].1["stats"]["restricted_mana"],
+        json!({dragon_rule: {"R": 1}})
+    );
+    assert_eq!(
+        legacy_kept.players[0].1["stats"]["mana_provenance_v1"],
+        json!([{"bundle": {"R": 1}, "snow": false, "restriction": dragon_rule}])
+    );
+
+    // Reject stale summaries, malformed restrictions, and overspent pools without mutation.
+    let valid_b = boundary("precombat_main", "main", 2, &["A"]);
+    let invalid_cases = vec![
+        // Stale restricted_mana compatibility summary.
+        vec![(
+            "A".into(),
+            json!({
+                "mana_pool": {"R": 2},
+                "stats": {
+                    "mana_provenance_v1": [
+                        {"bundle": {"R": 1}, "snow": false, "restriction": dragon_rule}
+                    ],
+                    "restricted_mana": {dragon_rule: {"R": 2}}
+                }
+            }),
+        )],
+        // Bound rule missing choice.
+        vec![(
+            "A".into(),
+            json!({
+                "mana_pool": {"R": 1},
+                "stats": {"restricted_mana": {"mana-spend-rule-v2|chosen_creature": {"R": 1}}}
+            }),
+        )],
+        // Fixed rule carrying an unexpected choice.
+        vec![(
+            "A".into(),
+            json!({
+                "mana_pool": {"R": 1},
+                "stats": {"restricted_mana": {"mana-spend-rule-v2|dragon_cast_life_gain|dragon": {"R": 1}}}
+            }),
+        )],
+        // Colorless is invalid for chosen_monocolored_spell.
+        vec![(
+            "A".into(),
+            json!({
+                "mana_pool": {"C": 1},
+                "stats": {"restricted_mana": {"mana-spend-rule-v2|chosen_monocolored_spell|C": {"C": 1}}}
+            }),
+        )],
+        // Non-canonical JSON whitespace in commander source binding.
+        vec![(
+            "A".into(),
+            json!({
+                "mana_pool": {"U": 1},
+                "stats": {"restricted_mana": {r#"mana-cast-commander-scry-v1|["A", "B", "C"]"#: {"U": 1}}}
+            }),
+        )],
+        // Empty field in commander source binding.
+        vec![(
+            "A".into(),
+            json!({
+                "mana_pool": {"U": 1},
+                "stats": {"restricted_mana": {r#"mana-cast-commander-scry-v1|["","B","C"]"#: {"U": 1}}}
+            }),
+        )],
+        // Leading whitespace in commander source binding.
+        vec![(
+            "A".into(),
+            json!({
+                "mana_pool": {"U": 1},
+                "stats": {"restricted_mana": {r#"mana-cast-commander-scry-v1|[" A","B","C"]"#: {"U": 1}}}
+            }),
+        )],
+        // Restricted mana exceeds authoritative pool.
+        vec![(
+            "A".into(),
+            json!({
+                "mana_pool": {"R": 1},
+                "stats": {"restricted_mana": {dragon_rule: {"R": 2}}}
+            }),
+        )],
+    ];
+    for case in invalid_cases {
+        let before = case.clone();
+        assert!(prepare_step_mana(&valid_b, &case, &BTreeMap::new()).is_err());
+        assert_eq!(case, before);
+    }
+}
+
+#[test]
+fn snow_mana_funding_and_source_selection() {
+    use _np_rules_native::mana_search::{
+        Demand, Mode, Source, select_mana_sources, unrestricted_snow_payment,
+    };
+
+    // After fixed G=1, surplus is W=1, U=1, G=1, C=1; snow allocation picks C=1 then U=1.
+    assert_eq!(
+        unrestricted_snow_payment(
+            [1, 1, 0, 0, 2, 1],
+            [0, 1, 0, 0, 1, 1],
+            [0, 0, 0, 0, 1, 0],
+            [0; 6],
+            1,
+            2,
+        ),
+        Some([0, 1, 0, 0, 0, 1])
+    );
+    // Fixed cost consuming the only snowy mana leaves no valid snow payment.
+    assert_eq!(
+        unrestricted_snow_payment(
+            [1, 0, 0, 0, 1, 0],
+            [0, 0, 0, 0, 1, 0],
+            [0, 0, 0, 0, 1, 0],
+            [0; 6],
+            0,
+            1,
+        ),
+        None
+    );
+    // Reserve locking the only snowy mana leaves no valid snow payment.
+    assert_eq!(
+        unrestricted_snow_payment(
+            [0, 0, 0, 0, 1, 1],
+            [0, 0, 0, 0, 0, 1],
+            [0; 6],
+            [0, 0, 0, 0, 0, 1],
+            0,
+            1,
+        ),
+        None
+    );
+    assert_eq!(
+        unrestricted_snow_payment([0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 1], [0; 6], [0; 6], -1, 1),
+        None
+    );
+    assert_eq!(
+        unrestricted_snow_payment([0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 1], [0; 6], [0; 6], 0, -1),
+        None
+    );
+
+    let simple_mode = |base| Mode {
+        base,
+        multipliers: vec![],
+        bonuses: vec![],
+        base_fundable: true,
+        conditional: false,
+        consumed: false,
+        life: 0,
+    };
+    let demand = Demand {
+        fixed: [0; 6],
+        reserve: [0; 6],
+        generic: 1,
+        snow: 1,
+    };
+    let snow_sources = [
+        Source {
+            index: 0,
+            snow: false,
+            modes: vec![simple_mode([0, 0, 0, 0, 1, 0])],
+        },
+        Source {
+            index: 1,
+            snow: true,
+            modes: vec![simple_mode([0, 0, 0, 0, 0, 1])],
+        },
+    ];
+    let (ok, choices, _) =
+        select_mana_sources(&snow_sources, [0; 6], [0; 6], &demand, false).unwrap();
+    assert!(ok);
+    assert_eq!(choices, vec![(0, 0), (1, 0)]);
+
+    let non_snow_sources = [
+        Source {
+            index: 0,
+            snow: false,
+            modes: vec![simple_mode([0, 0, 0, 0, 1, 0])],
+        },
+        Source {
+            index: 1,
+            snow: false,
+            modes: vec![simple_mode([0, 0, 0, 0, 0, 1])],
+        },
+    ];
+    let (ok_non_snow, choices_non_snow, _) =
+        select_mana_sources(&non_snow_sources, [0; 6], [0; 6], &demand, false).unwrap();
+    assert!(!ok_non_snow);
+    assert!(choices_non_snow.is_empty());
+
+    // Snow provenance survives only for retained colors across step boundaries.
+    let players = vec![(
+        "A".into(),
+        json!({
+            "mana_pool": {"U": 2, "G": 1},
+            "stats": {
+                "mana_provenance_v1": [
+                    {"bundle": {"U": 1}, "snow": true, "restriction": null}
+                ]
+            }
+        }),
+    )];
+    let retained_u = prepare_step_mana(
+        &boundary("precombat_main", "main", 2, &["A"]),
+        &players,
+        &BTreeMap::from([("A".to_owned(), vec!["U".to_owned()])]),
+    )
+    .unwrap();
+    assert_eq!(
+        retained_u.players[0].1["mana_pool"],
+        json!({"W":0,"U":2,"B":0,"R":0,"G":0,"C":0})
+    );
+    assert_eq!(
+        retained_u.players[0].1["stats"]["mana_provenance_v1"],
+        json!([{"bundle": {"U": 1}, "snow": true, "restriction": null}])
+    );
+}
+
+#[test]
+fn step_mana_pool_clearing_and_rollback_across_cold_save_reopen() {
+    let root = tempfile::tempdir().unwrap();
+    let game_id = "game-mana-rollback";
+    let directory = root.path().join(game_id);
+    fs::create_dir(&directory).unwrap();
+    let state = json!({
+        "game_id": game_id,
+        "revision": 7,
+        "event_sequence": 9,
+        "turn_sequence": 3,
+        "active_player": "A",
+        "phase_index": 3,
+        "phase": "precombat_main",
+        "step": "main",
+        "turn_order": ["A", "B"],
+        "priority_player": "A",
+        "priority_passes": [],
+        "players": {
+            "A": {
+                "in_game": true,
+                "mana_pool": {"R": 2, "U": 1, "C": 1},
+                "stats": {
+                    "retain_red_through_turn": 3,
+                    "mana_provenance_v1": [
+                        {"bundle": {"U": 1}, "snow": true, "restriction": null}
+                    ],
+                    "reversible_mana_activations": [{}]
+                }
+            },
+            "B": {
+                "in_game": true,
+                "mana_pool": {"G": 1},
+                "stats": {}
+            }
+        },
+        "cards": {},
+        "combat": {"attackers": {}, "blockers": {}, "defending_players": []},
+        "stack": [],
+        "events": [],
+        "capabilities": {},
+        "pending_decision": null,
+        "ref_counters": {"decision": 0}
+    });
+    let initial_hash = sha256_hex(&serde_json::to_vec(&state).unwrap());
+    let initial_manifest = json!({
+        "schema_version": 3,
+        "game_id": game_id,
+        "final_state_hash": initial_hash
+    })
+    .to_string()
+    .into_bytes();
+    let initial_checkpoint = json!({
+        "schema_version": 3,
+        "kind": "authoritative-checkpoint",
+        "state_hash": initial_hash,
+        "state": state
+    })
+    .to_string()
+    .into_bytes();
+    let initial_commands = b"{\"sequence\":1}\n";
+    fs::write(directory.join("manifest.json"), &initial_manifest).unwrap();
+    fs::write(directory.join("checkpoint.json"), &initial_checkpoint).unwrap();
+    fs::write(directory.join("commands.jsonl"), initial_commands).unwrap();
+    fs::write(directory.join("opportunities.jsonl"), b"").unwrap();
+
+    let mut owner = GameRecordDirectory::open(root.path(), game_id).unwrap();
+    let before = owner.read_verified_checkpoint().unwrap();
+    assert_eq!(before.revision(), 7);
+    assert_eq!(before.state_hash(), initial_hash);
+
+    let players: Vec<(String, Value)> =
+        serde_json::from_str::<BTreeMap<String, Value>>(before.state_member("players").unwrap().get())
+            .unwrap()
+            .into_iter()
+            .collect();
+
+    // Invalid mana record fails prior to staging and leaves disk untouched.
+    let mut bad_players = players.clone();
+    bad_players[0].1["stats"]["restricted_mana"] =
+        json!({"mana-spend-rule-v2|chosen_creature|dragon": {"R": 1}});
+    let bad_snapshot = bad_players.clone();
+    assert!(
+        prepare_step_mana(
+            &boundary("precombat_main", "main", 3, &["A", "B"]),
+            &bad_players,
+            &BTreeMap::new(),
+        )
+        .is_err()
+    );
+    assert_eq!(bad_players, bad_snapshot);
+    assert_eq!(fs::read(directory.join("checkpoint.json")).unwrap(), initial_checkpoint);
+
+    // Prepare and encode a valid step-mana clearing checkpoint (rev 8).
+    let cleared = prepare_step_mana(
+        &boundary("precombat_main", "main", 3, &["A", "B"]),
+        &players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let players_map: BTreeMap<String, Value> = cleared.players.into_iter().collect();
+    let mut draft = before.draft();
+    draft.set("players", &players_map).unwrap();
+    draft.set("revision", &8u64).unwrap();
+    draft.set("event_sequence", &cleared.event_sequence).unwrap();
+    let encoded = draft.encode().unwrap();
+    let next_manifest = json!({
+        "schema_version": 3,
+        "game_id": game_id,
+        "final_state_hash": encoded.state_hash
+    })
+    .to_string()
+    .into_bytes();
+
+    // Rollback 1: tampered mana pool bytes with unchanged state_hash fail verification
+    // after write_update and roll back atomically.
+    let mut tampered_value: Value = serde_json::from_slice(&encoded.bytes).unwrap();
+    tampered_value["state"]["players"]["A"]["mana_pool"]["R"] = json!(9);
+    let tampered_checkpoint = serde_json::to_vec(&tampered_value).unwrap();
+    let err = owner
+        .commit(RecordUpdate {
+            previous_state_hash: &initial_hash,
+            manifest: &next_manifest,
+            checkpoint: &tampered_checkpoint,
+            journals: unchanged_journals(),
+        })
+        .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(!directory.join(".record-save-pending").exists());
+    assert_eq!(fs::read(directory.join("manifest.json")).unwrap(), initial_manifest);
+    assert_eq!(fs::read(directory.join("checkpoint.json")).unwrap(), initial_checkpoint);
+    assert_eq!(fs::read(directory.join("commands.jsonl")).unwrap(), initial_commands);
+    let reopened = GameRecordDirectory::open(root.path(), game_id)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    assert_eq!(reopened.revision(), 7);
+    assert_eq!(reopened.state_hash(), initial_hash);
+    let reopened_players: BTreeMap<String, Value> =
+        serde_json::from_str(reopened.state_member("players").unwrap().get()).unwrap();
+    assert_eq!(reopened_players["A"]["mana_pool"], json!({"R": 2, "U": 1, "C": 1}));
+    assert_eq!(
+        reopened_players["A"]["stats"]["mana_provenance_v1"],
+        json!([{"bundle": {"U": 1}, "snow": true, "restriction": null}])
+    );
+
+    // Rollback 2: late journal prefix mismatch after writing the new checkpoint rolls back.
+    let err = owner
+        .commit(RecordUpdate {
+            previous_state_hash: &initial_hash,
+            manifest: &next_manifest,
+            checkpoint: &encoded.bytes,
+            journals: [
+                JournalUpdate::Append {
+                    previous_bytes: initial_commands.len() as u64 + 1,
+                    suffix: b"{\"sequence\":2}\n",
+                },
+                JournalUpdate::Unchanged,
+                JournalUpdate::Unchanged,
+                JournalUpdate::Unchanged,
+            ],
+        })
+        .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(!directory.join(".record-save-pending").exists());
+    assert_eq!(fs::read(directory.join("checkpoint.json")).unwrap(), initial_checkpoint);
+    assert_eq!(
+        GameRecordDirectory::open(root.path(), game_id)
+            .unwrap()
+            .read_verified_checkpoint()
+            .unwrap()
+            .state_hash(),
+        initial_hash
+    );
+
+    // Valid commit persists atomically and cold-reopens with cleared pools.
+    owner
+        .commit(RecordUpdate {
+            previous_state_hash: &initial_hash,
+            manifest: &next_manifest,
+            checkpoint: &encoded.bytes,
+            journals: [
+                JournalUpdate::Append {
+                    previous_bytes: initial_commands.len() as u64,
+                    suffix: b"{\"sequence\":2}\n",
+                },
+                JournalUpdate::Unchanged,
+                JournalUpdate::Unchanged,
+                JournalUpdate::Unchanged,
+            ],
+        })
+        .unwrap();
+    assert!(!directory.join(".record-save-pending").exists());
+    let final_checkpoint = GameRecordDirectory::open(root.path(), game_id)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    assert_eq!(final_checkpoint.revision(), 8);
+    assert_eq!(final_checkpoint.state_hash(), encoded.state_hash);
+    let final_players: BTreeMap<String, Value> =
+        serde_json::from_str(final_checkpoint.state_member("players").unwrap().get()).unwrap();
+    assert_eq!(
+        final_players["A"]["mana_pool"],
+        json!({"W":0,"U":0,"B":0,"R":2,"G":0,"C":0})
+    );
+    assert_eq!(
+        final_players["B"]["mana_pool"],
+        json!({"W":0,"U":0,"B":0,"R":0,"G":0,"C":0})
+    );
+    assert!(final_players["A"]["stats"].get("mana_provenance_v1").is_none());
+    assert!(
+        final_players["A"]["stats"]
+            .get("reversible_mana_activations")
+            .is_none()
+    );
+    assert_eq!(
+        fs::read(directory.join("commands.jsonl")).unwrap(),
+        b"{\"sequence\":1}\n{\"sequence\":2}\n"
+    );
+}
+
+#[cfg(feature = "native-game")]
+#[test]
+fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
+    use _np_rules_native::game::artifacts::{
+        ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult,
+        ActivationSpec, ActivationTiming, ManaColor, ManaColorDomain, ManaCost, ManaOutput,
+        ManaSpendRestriction,
+        activation_requirements::{ActivationUseLimit, AttachmentActivation},
+    };
+
+    let base_cost = ActivationCost {
+        mana: ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        },
+        tap_source: true,
+        sacrifice_source: false,
+        life_payment: 0,
+        loyalty_delta: None,
+        crew_power: None,
+    };
+    let green_mana = ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0]);
+    let v5_tap_mana = ActivationSpec {
+        access: ActivationAccess::BattlefieldController,
+        timing: ActivationTiming::Priority,
+        cost: base_cost,
+        result: ActivationResult::Mana(green_mana.clone()),
+        spend_restriction: None,
+        requirements: ActivationRequirements::default(),
+    };
+    assert!(!v5_tap_mana.requires_v6());
+    assert!(v5_tap_mana.requirements.is_empty());
+    assert!(!v5_tap_mana.is_mana_self_damage());
+    assert!(v5_tap_mana.validate(None).is_ok());
+
+    let v6_pain_mana = ActivationSpec {
+        requirements: ActivationRequirements {
+            mana_self_damage: Some(1),
+            ..ActivationRequirements::default()
+        },
+        ..v5_tap_mana.clone()
+    };
+    assert!(v6_pain_mana.requires_v6());
+    assert!(!v6_pain_mana.requirements.is_empty());
+    assert!(v6_pain_mana.requirements.has_only_mana_self_damage());
+    assert!(v6_pain_mana.is_mana_self_damage());
+    assert!(v6_pain_mana.validate(None).is_ok());
+    assert!(v6_pain_mana.validate_mana_result(&green_mana).is_ok());
+
+    let five_color_domain =
+        ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()));
+    let valid_restricted = ActivationSpec {
+        spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+        result: ActivationResult::Mana(five_color_domain.clone()),
+        ..v5_tap_mana.clone()
+    };
+    assert!(valid_restricted.validate(None).is_ok());
+
+    let invalid_specs = [
+        ActivationSpec {
+            requirements: ActivationRequirements {
+                mana_self_damage: Some(0),
+                ..ActivationRequirements::default()
+            },
+            ..v5_tap_mana.clone()
+        },
+        ActivationSpec {
+            requirements: ActivationRequirements {
+                mana_self_damage: Some((i32::MAX as u32) + 1),
+                ..ActivationRequirements::default()
+            },
+            ..v5_tap_mana.clone()
+        },
+        ActivationSpec {
+            result: ActivationResult::Stack,
+            ..v6_pain_mana.clone()
+        },
+        ActivationSpec {
+            cost: ActivationCost {
+                sacrifice_source: true,
+                ..base_cost
+            },
+            ..v6_pain_mana.clone()
+        },
+        ActivationSpec {
+            cost: ActivationCost {
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                ..base_cost
+            },
+            ..v6_pain_mana.clone()
+        },
+        ActivationSpec {
+            cost: ActivationCost {
+                life_payment: 1,
+                ..base_cost
+            },
+            ..v6_pain_mana.clone()
+        },
+        ActivationSpec {
+            requirements: ActivationRequirements {
+                mana_self_damage: Some(1),
+                limit: Some(ActivationUseLimit::OncePerTurn),
+                ..ActivationRequirements::default()
+            },
+            ..v5_tap_mana.clone()
+        },
+        ActivationSpec {
+            requirements: ActivationRequirements {
+                mana_self_damage: Some(1),
+                attachment: Some(AttachmentActivation::Equip),
+                ..ActivationRequirements::default()
+            },
+            ..v5_tap_mana.clone()
+        },
+        ActivationSpec {
+            access: ActivationAccess::OwnGraveyard,
+            ..v6_pain_mana.clone()
+        },
+        ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+            result: ActivationResult::Mana(five_color_domain.clone()),
+            ..v6_pain_mana.clone()
+        },
+        ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+            ..v5_tap_mana.clone()
+        },
+        ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+            cost: ActivationCost {
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                ..base_cost
+            },
+            result: ActivationResult::Mana(five_color_domain),
+            ..v5_tap_mana
+        },
+    ];
+    for spec in invalid_specs {
+        assert!(spec.validate(None).is_err());
+    }
 }

@@ -1468,3 +1468,1273 @@ fn priority_handoff_save_reopen_eliminates_seat_and_rejects_stale_or_replayed_co
         "[\"A\",\"B\",\"C\"]"
     );
 }
+
+fn synthetic_sha256_hex(bytes: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn write_synthetic_game(
+    root: &std::path::Path,
+    game_id: &str,
+    state: &Value,
+    status: &str,
+) {
+    let dir = root.join(game_id);
+    fs::create_dir_all(&dir).unwrap();
+    let hash = synthetic_sha256_hex(&serde_json::to_vec(state).unwrap());
+    let manifest = serde_json::json!({
+        "schema_version": 3,
+        "game_id": game_id,
+        "final_state_hash": hash,
+        "status": status,
+        "semantics_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    });
+    let checkpoint = serde_json::json!({
+        "schema_version": 3,
+        "kind": "authoritative-checkpoint",
+        "state_hash": hash,
+        "state": state,
+    });
+    fs::write(dir.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fs::write(
+        dir.join("checkpoint.json"),
+        serde_json::to_vec(&checkpoint).unwrap(),
+    )
+    .unwrap();
+    for journal in [
+        "commands.jsonl",
+        "events.jsonl",
+        "decisions.jsonl",
+        "opportunities.jsonl",
+    ] {
+        let path = dir.join(journal);
+        if !path.exists() {
+            fs::write(path, b"").unwrap();
+        }
+    }
+}
+
+fn synthetic_frame(
+    seat: &str,
+    revision: u64,
+    event_sequence: u64,
+    opportunity_sequence: u64,
+    turn_sequence: u64,
+    held: bool,
+    auto_pass_empty: bool,
+    stack: Value,
+    yield_policy: Value,
+) -> null_priority_game_api::PriorityFrame {
+    serde_json::from_value(serde_json::json!({
+        "seat": seat,
+        "revision": revision,
+        "event_sequence": event_sequence,
+        "opportunity_sequence": opportunity_sequence,
+        "turn_sequence": turn_sequence,
+        "step_occurrence": 3,
+        "priority_epoch": 1,
+        "active_player": "A",
+        "phase": "precombat_main",
+        "step": "main",
+        "held": held,
+        "auto_pass_empty": auto_pass_empty,
+        "manual_main": false,
+        "special_actions": false,
+        "shared_rooms": false,
+        "land_plays_remaining": 0,
+        "epochs": {"stack": 0, "draw": 0, "action": 0, "public": 0},
+        "stack": stack,
+        "yield_policy": yield_policy,
+        "optimization": {},
+    }))
+    .unwrap()
+}
+
+#[test]
+fn priority_window_execution_covers_pending_holds_manual_main_and_group_decision() {
+    use _np_rules_native::priority::window::{
+        ActivationWaiver, Disposition, HoldSettings, HoldStop, IssueReason, ManualMain, NextTurn,
+        OfferFact, OfferMeaning, PassTurn, RequestError, WindowBoundary, WindowError, WindowFacts,
+        WindowPolicies, WindowRules, YieldInput, plan_window,
+    };
+    use _np_rules_native::priority::yield_policy::{
+        ChangeEpochs, ControlScope, OpenGrant, Step, TurnClock, WindowTime, YieldWindow,
+    };
+
+    let scope = |seat: &'static str| ControlScope {
+        seat,
+        actor: seat,
+        timeline_generation: 1,
+        occupant_generation: 1,
+        control_generation: 1,
+    };
+    let time_at = |rev: u64, ev: u64, turn_sequence: u64, step: Step| WindowTime {
+        revision: rev,
+        event_sequence: ev,
+        opportunity_sequence: 1,
+        turn: TurnClock {
+            turn_sequence,
+            step_occurrence: 1,
+            step,
+        },
+        priority_epoch: 1,
+    };
+    let position_for = |seat: &'static str, active: &'static str, time: WindowTime| YieldWindow {
+        scope: scope(seat),
+        time,
+        active_player: Some(active),
+        holder_on_active_turn: seat == active,
+        epochs: ChangeEpochs::default(),
+        land_plays_remaining: 0,
+        action_signature: &0u8,
+        stack_signature: &0u8,
+    };
+    let pass_only: [OfferFact<&str, &str>; 1] = [OfferFact {
+        id: "pass",
+        meaning: OfferMeaning::Pass,
+    }];
+
+    // Pending decision is kept intact rather than consumed by auto-pass.
+    let grant = OpenGrant {
+        scope: scope("A"),
+        decision: 77u64,
+        active_player: Some("A"),
+        issued_at: time_at(2, 4, 1, Step::PrecombatMain),
+    };
+    let kept = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::Pending(&grant),
+            position: position_for("A", "A", time_at(2, 5, 1, Step::PrecombatMain)),
+            active_turn_members: &["A"],
+            next_turn: NextTurn::Known(&["B"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules {
+                auto_pass_empty: true,
+                manual_main: ManualMain::Disabled,
+            },
+            holds: None,
+            yielded: YieldInput::None,
+        },
+    )
+    .unwrap();
+    assert_eq!(kept.outcome, Disposition::KeepDecision(77));
+    assert_eq!(kept.yield_invalidation, None);
+    assert!(!kept.matched_hold);
+
+    // Pending grant rejects a mismatched seat and a grant from a future event.
+    let foreign_err = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::Pending(&grant),
+            position: position_for("B", "A", time_at(2, 5, 1, Step::PrecombatMain)),
+            active_turn_members: &["A"],
+            next_turn: NextTurn::Known(&["B"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules::default(),
+            holds: None,
+            yielded: YieldInput::None,
+        },
+    )
+    .err();
+    assert_eq!(
+        foreign_err,
+        Some(WindowError::StaleGrant(RequestError::ForeignPilot))
+    );
+    let future_err = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::Pending(&grant),
+            position: position_for("A", "A", time_at(2, 3, 1, Step::PrecombatMain)),
+            active_turn_members: &["A"],
+            next_turn: NextTurn::Known(&["B"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules::default(),
+            holds: None,
+            yielded: YieldInput::None,
+        },
+    )
+    .err();
+    assert_eq!(
+        future_err,
+        Some(WindowError::StaleGrant(RequestError::StaleWindow))
+    );
+
+    // Multi-member group decisions cannot be waived by scalar policies.
+    let group = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::<&str, ()>::Ready {
+                members: &["A", "B"],
+            },
+            position: position_for("A", "A", time_at(2, 4, 1, Step::PrecombatMain)),
+            active_turn_members: &["A", "B"],
+            next_turn: NextTurn::Known(&["C"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules {
+                auto_pass_empty: true,
+                manual_main: ManualMain::Hold,
+            },
+            holds: None,
+            yielded: YieldInput::None,
+        },
+    )
+    .unwrap();
+    assert_eq!(group.outcome, Disposition::Issue(IssueReason::GroupDecision));
+    assert!(group.manual_active_main);
+
+    // Explicit step hold and BeforeOwnTurn override auto-pass.
+    let combat_hold = HoldSettings {
+        scope: scope("B"),
+        preserve_empty: false,
+        stops: vec![HoldStop::Step(Step::BeginningCombat), HoldStop::BeforeOwnTurn],
+        seat_stops: Vec::new(),
+        pass_turn: None,
+    };
+    let held_combat = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::<&str, ()>::Ready { members: &["B"] },
+            position: position_for("B", "A", time_at(3, 6, 1, Step::BeginningCombat)),
+            active_turn_members: &["A"],
+            next_turn: NextTurn::Known(&["C"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules {
+                auto_pass_empty: true,
+                manual_main: ManualMain::Disabled,
+            },
+            holds: Some(&combat_hold),
+            yielded: YieldInput::None,
+        },
+    )
+    .unwrap();
+    assert_eq!(held_combat.outcome, Disposition::Issue(IssueReason::HeldStop));
+    assert!(held_combat.matched_hold);
+
+    let held_end = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::<&str, ()>::Ready { members: &["B"] },
+            position: position_for("B", "A", time_at(3, 7, 1, Step::End)),
+            active_turn_members: &["A"],
+            next_turn: NextTurn::Known(&["B"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules {
+                auto_pass_empty: true,
+                manual_main: ManualMain::Disabled,
+            },
+            holds: Some(&combat_hold),
+            yielded: YieldInput::None,
+        },
+    )
+    .unwrap();
+    assert_eq!(held_end.outcome, Disposition::Issue(IssueReason::HeldStop));
+    assert!(held_end.matched_hold);
+
+    // Manual main, unknown offer, meaningful offer, and explicit pass.
+    let manual_main = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::<&str, ()>::Ready { members: &["A"] },
+            position: position_for("A", "A", time_at(4, 8, 1, Step::PrecombatMain)),
+            active_turn_members: &["A"],
+            next_turn: NextTurn::Known(&["B"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules {
+                auto_pass_empty: true,
+                manual_main: ManualMain::Hold,
+            },
+            holds: None,
+            yielded: YieldInput::None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        manual_main.outcome,
+        Disposition::Issue(IssueReason::ManualMain)
+    );
+    assert!(manual_main.manual_active_main);
+
+    let unknown_offers: [OfferFact<&str, &str>; 2] = [
+        OfferFact {
+            id: "pass",
+            meaning: OfferMeaning::Pass,
+        },
+        OfferFact {
+            id: "special:?",
+            meaning: OfferMeaning::Unknown,
+        },
+    ];
+    assert_eq!(
+        plan_window(
+            &WindowFacts {
+                boundary: WindowBoundary::<&str, ()>::Ready { members: &["B"] },
+                position: position_for("B", "A", time_at(4, 8, 1, Step::Upkeep)),
+                active_turn_members: &["A"],
+                next_turn: NextTurn::Known(&["B"]),
+                stack_waiting: false,
+                offers: &unknown_offers,
+            },
+            WindowPolicies {
+                rules: WindowRules {
+                    auto_pass_empty: true,
+                    manual_main: ManualMain::Disabled,
+                },
+                holds: None,
+                yielded: YieldInput::None,
+            },
+        )
+        .unwrap()
+        .outcome,
+        Disposition::Issue(IssueReason::UnknownOffer)
+    );
+
+    let meaningful_offers: [OfferFact<&str, &str>; 2] = [
+        OfferFact {
+            id: "pass",
+            meaning: OfferMeaning::Pass,
+        },
+        OfferFact {
+            id: "cast:bolt",
+            meaning: OfferMeaning::Meaningful,
+        },
+    ];
+    assert_eq!(
+        plan_window(
+            &WindowFacts {
+                boundary: WindowBoundary::<&str, ()>::Ready { members: &["B"] },
+                position: position_for("B", "A", time_at(4, 8, 1, Step::Upkeep)),
+                active_turn_members: &["A"],
+                next_turn: NextTurn::Known(&["B"]),
+                stack_waiting: false,
+                offers: &meaningful_offers,
+            },
+            WindowPolicies {
+                rules: WindowRules {
+                    auto_pass_empty: true,
+                    manual_main: ManualMain::Disabled,
+                },
+                holds: None,
+                yielded: YieldInput::None,
+            },
+        )
+        .unwrap()
+        .outcome,
+        Disposition::Issue(IssueReason::MeaningfulOffer)
+    );
+
+    assert_eq!(
+        plan_window(
+            &WindowFacts {
+                boundary: WindowBoundary::<&str, ()>::Ready { members: &["B"] },
+                position: position_for("B", "A", time_at(4, 8, 1, Step::Upkeep)),
+                active_turn_members: &["A"],
+                next_turn: NextTurn::Known(&["B"]),
+                stack_waiting: false,
+                offers: &pass_only,
+            },
+            WindowPolicies {
+                rules: WindowRules {
+                    auto_pass_empty: false,
+                    manual_main: ManualMain::Disabled,
+                },
+                holds: None,
+                yielded: YieldInput::None,
+            },
+        )
+        .unwrap()
+        .outcome,
+        Disposition::Issue(_np_rules_native::priority::window::IssueReason::ExplicitPass)
+    );
+
+    // Waived activation skips the window; confirmed return concedes on own turn.
+    let waived_offers: [OfferFact<&str, &str>; 2] = [
+        OfferFact {
+            id: "pass",
+            meaning: OfferMeaning::Pass,
+        },
+        OfferFact {
+            id: "act:1",
+            meaning: OfferMeaning::WaivableActivation("act:1"),
+        },
+    ];
+    let waived_holds = HoldSettings {
+        scope: scope("B"),
+        preserve_empty: false,
+        stops: Vec::new(),
+        seat_stops: Vec::new(),
+        pass_turn: Some(PassTurn {
+            resume_after_turn: 1,
+            concede_on_return: true,
+            activation_waiver: Some(ActivationWaiver {
+                turn_sequence: 1,
+                offers: vec!["act:1"],
+            }),
+        }),
+    };
+    assert_eq!(
+        plan_window(
+            &WindowFacts {
+                boundary: WindowBoundary::<&str, ()>::Ready { members: &["B"] },
+                position: position_for("B", "A", time_at(5, 9, 1, Step::Upkeep)),
+                active_turn_members: &["A"],
+                next_turn: NextTurn::Known(&["B"]),
+                stack_waiting: false,
+                offers: &waived_offers,
+            },
+            WindowPolicies {
+                rules: WindowRules {
+                    auto_pass_empty: false,
+                    manual_main: ManualMain::Disabled,
+                },
+                holds: Some(&waived_holds),
+                yielded: YieldInput::None,
+            },
+        )
+        .unwrap()
+        .outcome,
+        Disposition::WaivedActivations
+    );
+    assert_eq!(
+        plan_window(
+            &WindowFacts {
+                boundary: WindowBoundary::<&str, ()>::Ready { members: &["B"] },
+                position: position_for("B", "B", time_at(6, 12, 2, Step::Upkeep)),
+                active_turn_members: &["B"],
+                next_turn: NextTurn::Known(&["C"]),
+                stack_waiting: false,
+                offers: &pass_only,
+            },
+            WindowPolicies {
+                rules: WindowRules::default(),
+                holds: Some(&waived_holds),
+                yielded: YieldInput::None,
+            },
+        )
+        .unwrap()
+        .outcome,
+        Disposition::DeferredConcession
+    );
+}
+
+#[test]
+fn priority_auto_pass_skips_pass_only_seats_and_stops_at_meaningful_or_held_seat() {
+    use null_priority_game_api::{
+        CommandEnvelope, GameRecordDirectory, PreparedPriorityPass, PriorityControl,
+        PriorityDecisions, PriorityIssue, PriorityJournalContext, PriorityWindowRead,
+        WindowOutcome, plan_priority_window,
+    };
+    use serde_json::{json, value::to_raw_value};
+    use std::collections::BTreeMap;
+
+    const GAME: &str = "autopass-4p-001";
+    const FP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const LIVE: PriorityControl<'static> = PriorityControl {
+        actor_in_game: true,
+        controller: None,
+    };
+
+    // Direct planner check: pass + ordinary mana auto-passes; non-mana ability stops.
+    let mana_only_offers = to_raw_value(&json!({
+        "actions": [
+            {"id": "pass", "action": "pass"},
+            {"id": "activate:m1:tap", "action": "activate", "kind": "mana", "source": "m1", "ability": "tap"}
+        ],
+        "mana_abilities": [{"s": "m1", "a": "tap"}]
+    }))
+    .unwrap();
+    let ability_offers = to_raw_value(&json!({
+        "actions": [
+            {"id": "pass", "action": "pass"},
+            {"id": "activate:e1:ping", "action": "activate", "kind": "activate", "source": "e1", "ability": "ping"}
+        ],
+        "abilities": [{"s": "e1", "a": "ping"}]
+    }))
+    .unwrap();
+    let empty_decisions = PriorityDecisions::new(0);
+    let base_frame = synthetic_frame("B", 1, 2, 0, 1, false, true, json!([]), json!({"mode": "none"}));
+    assert_eq!(
+        plan_priority_window(&base_frame, &mana_only_offers, LIVE, &empty_decisions)
+            .unwrap()
+            .outcome,
+        WindowOutcome::PassOnlyAutoPass
+    );
+    assert_eq!(
+        plan_priority_window(&base_frame, &ability_offers, LIVE, &empty_decisions)
+            .unwrap()
+            .outcome,
+        WindowOutcome::PilotTaskIssued
+    );
+
+    // Full 4-player durable handoff: A passes, B auto-passes (pass-only), C stops (cast offer).
+    let temp = tempfile::tempdir().unwrap();
+    let mut decisions = PriorityDecisions::new(0);
+    decisions
+        .issue(PriorityIssue {
+            actor: "A",
+            revision: 0,
+            allowed_actions: vec!["pass".into()],
+            payload: to_raw_value(&json!({
+                "stack": [],
+                "legal": {"actions": [{"id": "pass", "action": "pass"}]},
+                "yield_modes": ["none"]
+            }))
+            .unwrap(),
+            control: LIVE,
+        })
+        .unwrap();
+    let state = json!({
+        "game_id": GAME, "revision": 0, "priority_player": "A", "priority_passes": [],
+        "turn_order": ["A", "B", "C", "D"],
+        "players": {
+            "A": {"in_game": true}, "B": {"in_game": true},
+            "C": {"in_game": true}, "D": {"in_game": true}
+        },
+        "event_sequence": 0, "turn_sequence": 1, "active_player": "A",
+        "phase": "precombat_main", "step": "main", "phase_index": 3, "priority_epoch": 1,
+        "combat": {}, "stack": [], "events": [], "capabilities": {},
+        "pending_decision": decisions.pending(), "ref_counters": {"decision": decisions.counter()},
+        "opportunity_sequence": 0, "action_opportunities": [],
+    });
+    write_synthetic_game(temp.path(), GAME, &state, "created");
+    let mut record = GameRecordDirectory::open(temp.path(), GAME).unwrap();
+    let before = record.read_verified_checkpoint().unwrap();
+    let token_a = decisions.grant_for("pilot:A", LIVE).unwrap().token.to_owned();
+    let env_a = CommandEnvelope::decode(
+        &serde_json::to_vec(&json!({
+            "protocol_version": "3.0", "game_id": GAME, "command_id": "cmd-auto-a-1",
+            "decision_id": "D1", "action_id": "pass", "capability": token_a,
+            "expected_view_revision": 0, "choices": {}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let prepared = PreparedPriorityPass::prepare(&before, &decisions, "pilot:A", &env_a, LIVE).unwrap();
+    let cont = prepared
+        .continue_round(0, |cursor| {
+            let offers = if cursor.seat == "C" {
+                to_raw_value(&json!({
+                    "actions": [
+                        {"id": "pass", "action": "pass"},
+                        {"id": "cast:c1", "action": "cast", "kind": "cast"}
+                    ],
+                    "cast": ["c1"]
+                }))
+                .unwrap()
+            } else {
+                mana_only_offers.clone()
+            };
+            Ok(PriorityWindowRead {
+                frame: synthetic_frame(
+                    cursor.seat,
+                    cursor.revision,
+                    cursor.event_sequence,
+                    cursor.opportunity_sequence,
+                    1,
+                    false,
+                    true,
+                    json!([]),
+                    json!({"mode": "none"}),
+                ),
+                offers,
+                controller: None,
+            })
+        })
+        .unwrap();
+    assert_eq!(cont.windows.len(), 2);
+    assert_eq!(cont.windows[0].seat, "B");
+    assert_eq!(cont.windows[0].outcome, WindowOutcome::PassOnlyAutoPass);
+    assert!(cont.windows[0].opportunity.get("decision_id").is_none());
+    assert_eq!(cont.windows[1].seat, "C");
+    assert_eq!(cont.windows[1].outcome, WindowOutcome::PilotTaskIssued);
+    assert_eq!(cont.windows[1].opportunity["decision_id"], "D2");
+    assert_eq!(cont.passes, ["A", "B"]);
+
+    let staged = prepared.stage_priority_handoff(&before, &cont).unwrap();
+    let journals = prepared
+        .stage_priority_journals(
+            &before,
+            &staged,
+            &PriorityJournalContext {
+                prior_commands: 0,
+                prior_decisions: 0,
+                semantics_fingerprint: FP.into(),
+                priority_window_holds: BTreeMap::new(),
+                rejected_attempts: 0,
+                observation: Default::default(),
+            },
+        )
+        .unwrap();
+    let manifest = serde_json::to_vec(&json!({
+        "schema_version": 3, "game_id": GAME,
+        "final_state_hash": staged.checkpoint.state_hash,
+        "status": "in_progress", "semantics_fingerprint": FP,
+    }))
+    .unwrap();
+    record
+        .commit_priority_handoff(&staged, &journals, &manifest)
+        .unwrap();
+    drop(record);
+
+    let reopened = GameRecordDirectory::open(temp.path(), GAME)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    assert_eq!(reopened.revision(), 1);
+    assert_eq!(reopened.state_member("priority_player").unwrap().get(), "\"C\"");
+    assert_eq!(
+        reopened.state_member("priority_passes").unwrap().get(),
+        "[\"A\",\"B\"]"
+    );
+    assert_eq!(
+        reopened.state_member("opportunity_sequence").unwrap().get(),
+        "2"
+    );
+    let reopened_decisions = PriorityDecisions::from_checkpoint(&reopened, LIVE).unwrap();
+    assert_eq!(
+        reopened_decisions.grant_for("pilot:C", LIVE).unwrap().decision_id,
+        "D2"
+    );
+    assert!(reopened_decisions.grant_for("pilot:B", LIVE).is_none());
+}
+
+#[test]
+fn active_yield_lifetime_expiry_across_cold_restore() {
+    use _np_rules_native::priority::window::{
+        Disposition, ManualMain, NextTurn, OfferFact, OfferMeaning, WindowBoundary, WindowFacts,
+        WindowPolicies, WindowRules, YieldInput, plan_window,
+    };
+    use _np_rules_native::priority::yield_policy::{
+        ChangeEpochs, ControlScope, OpenGrant, Phase, Step, TurnClock, WindowTime, YieldConsent,
+        YieldError, YieldInvalidation, YieldMode, YieldPolicy, YieldStop, YieldStopStep,
+        YieldWindow,
+    };
+    use null_priority_game_api::{
+        GameRecordDirectory, PriorityControl, PriorityDecisions, PriorityWindowPlanError,
+        WindowOutcome, plan_priority_window,
+    };
+    use serde_json::{json, value::to_raw_value};
+
+    const GAME: &str = "yield-cold-restore-001";
+    const LIVE: PriorityControl<'static> = PriorityControl {
+        actor_in_game: true,
+        controller: None,
+    };
+
+    let scope = ControlScope {
+        seat: "B",
+        actor: "B",
+        timeline_generation: 1,
+        occupant_generation: 1,
+        control_generation: 1,
+    };
+    let issued_at = WindowTime {
+        revision: 1,
+        event_sequence: 2,
+        opportunity_sequence: 1,
+        turn: TurnClock {
+            turn_sequence: 1,
+            step_occurrence: 3,
+            step: Step::PrecombatMain,
+        },
+        priority_epoch: 1,
+    };
+    let installed_at = WindowTime {
+        revision: 2,
+        event_sequence: 2,
+        opportunity_sequence: 1,
+        turn: issued_at.turn,
+        priority_epoch: 1,
+    };
+    let issuer = OpenGrant {
+        scope,
+        decision: 1u64,
+        active_player: Some("A"),
+        issued_at,
+    };
+    let action_sig = [0x11u8; 32];
+    let stack_sig = [0x22u8; 32];
+    let install_window = YieldWindow {
+        scope,
+        time: installed_at,
+        active_player: Some("A"),
+        holder_on_active_turn: false,
+        epochs: ChangeEpochs::default(),
+        land_plays_remaining: 0,
+        action_signature: &action_sig,
+        stack_signature: &stack_sig,
+    };
+    let issued = YieldConsent::issue(
+        issuer,
+        &install_window,
+        YieldMode::UntilPublicChange,
+        Some(YieldStop {
+            phase: Phase::Combat,
+            step: Some(YieldStopStep::EitherCombatDamage),
+        }),
+        "until-turn-3".into(),
+    )
+    .unwrap();
+    let mut persisted_policy = issued.policy().clone();
+    persisted_policy.expires_turn_sequence = Some(3);
+    // Validate lifetime policy immediately before cold persistence.
+    let active_consent =
+        YieldConsent::from_restored(issuer, installed_at, persisted_policy, &install_window)
+            .unwrap();
+    assert_eq!(
+        active_consent.policy().expires_turn_sequence,
+        Some(3)
+    );
+    drop(active_consent);
+
+    // Persist checkpoint with both typed consent stamps and legacy wire policy, then cold-reopen.
+    let temp = tempfile::tempdir().unwrap();
+    let empty_stack_hash = synthetic_sha256_hex(b"[]");
+    let empty_actions_hash =
+        synthetic_sha256_hex(br#"{"actions":[],"algorithm":"meaningful-action-signature/v1"}"#);
+    let legacy_policy = json!({
+        "mode": "until_public_change",
+        "stack_signature": empty_stack_hash,
+        "action_signature": empty_actions_hash,
+        "created_land_plays_remaining": 0,
+        "expires_turn_sequence": 3,
+    });
+    let state = json!({
+        "game_id": GAME, "revision": 2, "event_sequence": 2,
+        "turn_sequence": 2, "active_player": "A",
+        "phase": "precombat_main", "step": "main", "phase_index": 3, "priority_epoch": 1,
+        "turn_order": ["A", "B", "C", "D"], "priority_player": "B", "priority_passes": ["A"],
+        "players": {
+            "A": {"in_game": true, "yield_policy": {"mode": "none"}},
+            "B": {"in_game": true, "yield_policy": legacy_policy},
+            "C": {"in_game": true, "yield_policy": {"mode": "none"}},
+            "D": {"in_game": true, "yield_policy": {"mode": "none"}}
+        },
+        "yield_stamp": {
+            "created_revision": 2,
+            "created_event_sequence": 2,
+            "created_opportunity_sequence": 1,
+            "created_turn_sequence": 1,
+            "created_step_occurrence": 3,
+            "created_priority_epoch": 1,
+            "expires_turn_sequence": 3,
+            "stop_phase": "combat",
+            "stop_step": "either_combat_damage",
+            "note": "until-turn-3"
+        },
+        "stack": [], "events": [], "capabilities": {}, "action_opportunities": [],
+    });
+    write_synthetic_game(temp.path(), GAME, &state, "in_progress");
+    drop(issued);
+
+    // Cold restore from disk.
+    let reopened = GameRecordDirectory::open(temp.path(), GAME)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    let stamp: Value = serde_json::from_str(reopened.state_member("yield_stamp").unwrap().get()).unwrap();
+    let restored_policy = YieldPolicy {
+        mode: YieldMode::UntilPublicChange,
+        created_revision: stamp["created_revision"].as_u64().unwrap(),
+        created_event_sequence: stamp["created_event_sequence"].as_u64().unwrap(),
+        created_turn_sequence: stamp["created_turn_sequence"].as_u64().unwrap(),
+        created_priority_epoch: stamp["created_priority_epoch"].as_u64().unwrap(),
+        created_active_player: Some("A"),
+        created_phase: Some(Phase::PrecombatMain),
+        created_step: Some(Step::PrecombatMain),
+        created_land_plays_remaining: Some(0),
+        action_signature: Some(action_sig),
+        stack_signature: Some(stack_sig),
+        expires_turn_sequence: stamp["expires_turn_sequence"].as_u64(),
+        stop_phase: Some(Phase::Combat),
+        stop_step: Some(YieldStopStep::EitherCombatDamage),
+        note: stamp["note"].as_str().unwrap().into(),
+        ..YieldPolicy::default()
+    };
+    let restored =
+        YieldConsent::from_restored(issuer, installed_at, restored_policy.clone(), &install_window)
+            .unwrap();
+
+    let pass_only: [OfferFact<&str, &str>; 1] = [OfferFact {
+        id: "pass",
+        meaning: OfferMeaning::Pass,
+    }];
+    let window_at = |turn_seq: u64, occ: u64, step: Step, rev: u64, ev: u64| YieldWindow {
+        scope,
+        time: WindowTime {
+            revision: rev,
+            event_sequence: ev,
+            opportunity_sequence: 3,
+            turn: TurnClock {
+                turn_sequence: turn_seq,
+                step_occurrence: occ,
+                step,
+            },
+            priority_epoch: 2,
+        },
+        active_player: Some("A"),
+        holder_on_active_turn: false,
+        epochs: ChangeEpochs::default(),
+        land_plays_remaining: 0,
+        action_signature: &action_sig,
+        stack_signature: &stack_sig,
+    };
+
+    // Before expiry and before stop: consented yield holds after cold restore.
+    let before_expiry = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::Ready { members: &["B"] },
+            position: window_at(2, 1, Step::DeclareBlockers, 4, 6),
+            active_turn_members: &["A"],
+            next_turn: NextTurn::Known(&["B"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules::default(),
+            holds: None,
+            yielded: YieldInput::Current(&restored),
+        },
+    )
+    .unwrap();
+    assert_eq!(before_expiry.outcome, Disposition::ConsentedYield);
+    assert_eq!(before_expiry.yield_invalidation, None);
+
+    // EitherCombatDamage stop fires on both first_strike_damage and combat_damage.
+    for (occ, step) in [(2, Step::FirstStrikeDamage), (3, Step::CombatDamage)] {
+        let stop_plan = plan_window(
+            &WindowFacts {
+                boundary: WindowBoundary::Ready { members: &["B"] },
+                position: window_at(2, occ, step, 5, 7),
+                active_turn_members: &["A"],
+                next_turn: NextTurn::Known(&["B"]),
+                stack_waiting: false,
+                offers: &pass_only,
+            },
+            WindowPolicies {
+                rules: WindowRules::default(),
+                holds: None,
+                yielded: YieldInput::Current(&restored),
+            },
+        )
+        .unwrap();
+        assert_eq!(stop_plan.yield_invalidation, Some(YieldInvalidation::Phase));
+    }
+
+    // At turn 3, explicit lifetime expiry triggers TurnExpired and stops auto-yielding.
+    let expired_plan = plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::Ready { members: &["B"] },
+            position: window_at(3, 1, Step::Upkeep, 6, 10),
+            active_turn_members: &["A"],
+            next_turn: NextTurn::Known(&["B"]),
+            stack_waiting: false,
+            offers: &pass_only,
+        },
+        WindowPolicies {
+            rules: WindowRules {
+                auto_pass_empty: false,
+                manual_main: ManualMain::Disabled,
+            },
+            holds: None,
+            yielded: YieldInput::Current(&restored),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        expired_plan.yield_invalidation,
+        Some(YieldInvalidation::TurnExpired)
+    );
+    assert_eq!(
+        expired_plan.outcome,
+        Disposition::Issue(_np_rules_native::priority::window::IssueReason::ExplicitPass)
+    );
+
+    // Tampered non-future expiry and backwards step occurrence fail restore validation.
+    let mut non_future = restored_policy;
+    non_future.expires_turn_sequence = Some(1);
+    assert_eq!(
+        YieldConsent::from_restored(issuer, installed_at, non_future, &install_window).err(),
+        Some(YieldError::BadStop)
+    );
+    assert_eq!(
+        restored.validate_restored(&window_at(1, 2, Step::PrecombatMain, 2, 2)).err(),
+        Some(YieldError::StaleClock)
+    );
+
+    // Legacy planner also refuses to silently ignore expired turn_sequence after cold reopen.
+    let players: Value = serde_json::from_str(reopened.state_member("players").unwrap().get()).unwrap();
+    let pass_offers = to_raw_value(&json!({"actions": [{"id": "pass", "action": "pass"}]})).unwrap();
+    let decisions = PriorityDecisions::new(0);
+    let mut frame = synthetic_frame(
+        "B",
+        2,
+        2,
+        0,
+        2,
+        false,
+        false,
+        json!([]),
+        players["B"]["yield_policy"].clone(),
+    );
+    assert_eq!(
+        plan_priority_window(&frame, &pass_offers, LIVE, &decisions)
+            .unwrap()
+            .outcome,
+        WindowOutcome::SafeYield
+    );
+    frame.turn_sequence = 3;
+    assert!(matches!(
+        plan_priority_window(&frame, &pass_offers, LIVE, &decisions),
+        Err(PriorityWindowPlanError::InvalidPolicy)
+    ));
+    frame.turn_sequence = 2;
+    frame.epochs.public = 1;
+    let cleared = plan_priority_window(&frame, &pass_offers, LIVE, &decisions).unwrap();
+    assert_eq!(cleared.yield_invalidation, Some("public_change"));
+    assert_eq!(
+        serde_json::from_str::<Value>(cleared.yield_policy.get()).unwrap()["mode"],
+        "none"
+    );
+}
+
+#[test]
+fn post_resolution_priority_retention_and_stack_round_handoff() {
+    use null_priority_game_api::{
+        CommandEnvelope, DecisionError, GameRecordDirectory, PreparedPriorityPass,
+        PriorityControl, PriorityDecisions, PriorityIssue, PriorityWindow, PriorityWindowRead,
+    };
+    use serde_json::{json, value::to_raw_value};
+
+    const GAME: &str = "post-res-4p-001";
+    const LIVE: PriorityControl<'static> = PriorityControl {
+        actor_in_game: true,
+        controller: None,
+    };
+
+    let stack_item = json!({
+        "ref": "S1",
+        "kind": "spell",
+        "controller": "C",
+        "label": "Shock",
+        "source_object_id": "O1",
+        "card_object_id": "C1",
+        "semantic_key": "shock",
+        "targets": [],
+        "modes": [],
+        "x_value": null,
+    });
+    let stack_cp = four_player_checkpoint(
+        Some("C"),
+        &[],
+        None,
+        json!({"A": {"in_game": true}, "B": {"in_game": true}, "C": {"in_game": true}, "D": {"in_game": true}}),
+        json!([stack_item]),
+        None,
+    );
+    let mut stack_window = PriorityWindow::from_checkpoint(&stack_cp).unwrap();
+    for (actor, next) in [("C", "D"), ("D", "A"), ("A", "B")] {
+        assert_eq!(
+            stack_window.pass(actor, false).unwrap().followup,
+            PriorityFollowup::GivePriority(next.into())
+        );
+    }
+    assert_eq!(
+        stack_window.pass("B", false).unwrap().followup,
+        PriorityFollowup::ResolveStack
+    );
+    assert_eq!(stack_window.round().seat(), None);
+    assert!(stack_window.round().passes().is_empty());
+
+    // Terminal ResolveStack pass cannot be committed through ordinary priority handoff.
+    let temp = tempfile::tempdir().unwrap();
+    let mut term_decisions = PriorityDecisions::new(0);
+    let hints = to_raw_value(&json!({
+        "stack": [{"id": "S1", "label": "Shock", "controller": "C"}],
+        "legal": {"actions": [{"id": "pass", "action": "pass"}]},
+        "yield_modes": ["none"]
+    }))
+    .unwrap();
+    term_decisions
+        .issue(PriorityIssue {
+            actor: "B",
+            revision: 0,
+            allowed_actions: vec!["pass".into()],
+            payload: hints,
+            control: LIVE,
+        })
+        .unwrap();
+    let term_state = json!({
+        "game_id": GAME, "revision": 0, "priority_player": "B",
+        "priority_passes": ["C", "D", "A"],
+        "turn_order": ["A", "B", "C", "D"],
+        "players": {"A": {"in_game": true}, "B": {"in_game": true}, "C": {"in_game": true}, "D": {"in_game": true}},
+        "event_sequence": 0, "turn_sequence": 1, "active_player": "A",
+        "phase": "precombat_main", "step": "main", "phase_index": 3, "priority_epoch": 1,
+        "combat": {}, "stack": [stack_item], "events": [], "capabilities": {},
+        "pending_decision": term_decisions.pending(), "ref_counters": {"decision": term_decisions.counter()},
+        "opportunity_sequence": 0, "action_opportunities": [],
+    });
+    write_synthetic_game(temp.path(), GAME, &term_state, "in_progress");
+    let term_cp = GameRecordDirectory::open(temp.path(), GAME)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    let tok_b = term_decisions.grant_for("pilot:B", LIVE).unwrap().token.to_owned();
+    let env_b = CommandEnvelope::decode(
+        &serde_json::to_vec(&json!({
+            "protocol_version": "3.0", "game_id": GAME, "command_id": "cmd-resolve-b",
+            "decision_id": "D1", "action_id": "pass", "capability": tok_b,
+            "expected_view_revision": 0, "choices": {}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let prepared_b =
+        PreparedPriorityPass::prepare(&term_cp, &term_decisions, "pilot:B", &env_b, LIVE).unwrap();
+    assert_eq!(prepared_b.followup, PriorityFollowup::ResolveStack);
+    let cont_b = prepared_b
+        .continue_round(0, |_| -> std::io::Result<PriorityWindowRead> {
+            panic!("ResolveStack must not open an ordinary seat window");
+        })
+        .unwrap();
+    assert_eq!(cont_b.stop, PriorityFollowup::ResolveStack);
+    assert!(prepared_b.stage_priority_handoff(&term_cp, &cont_b).is_err());
+
+    // After stack resolution settles, active player A retains post-resolution priority across cold reopen.
+    let mut retained_decisions = PriorityDecisions::new(4);
+    retained_decisions
+        .issue(PriorityIssue {
+            actor: "A",
+            revision: 5,
+            allowed_actions: vec!["pass".into(), "concede".into()],
+            payload: to_raw_value(&json!({
+                "stack": [],
+                "legal": {"actions": [{"id": "pass", "action": "pass"}, {"id": "concede", "action": "concede"}]},
+                "yield_modes": ["none"]
+            }))
+            .unwrap(),
+            control: LIVE,
+        })
+        .unwrap();
+    let retained_state = json!({
+        "game_id": "post-res-retained-001", "revision": 5, "priority_player": "A", "priority_passes": [],
+        "post_resolution_priority_version": 1, "post_resolution_priority_seat": "A",
+        "turn_order": ["A", "B", "C", "D"],
+        "players": {"A": {"in_game": true}, "B": {"in_game": true}, "C": {"in_game": true}, "D": {"in_game": true}},
+        "event_sequence": 12, "turn_sequence": 1, "active_player": "A",
+        "phase": "precombat_main", "step": "main", "phase_index": 3, "priority_epoch": 2,
+        "combat": {}, "stack": [], "events": [], "capabilities": {},
+        "pending_decision": retained_decisions.pending(), "ref_counters": {"decision": retained_decisions.counter()},
+        "opportunity_sequence": 4, "action_opportunities": [],
+    });
+    write_synthetic_game(temp.path(), "post-res-retained-001", &retained_state, "in_progress");
+    let retained_cp = GameRecordDirectory::open(temp.path(), "post-res-retained-001")
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    assert_eq!(
+        retained_cp
+            .state_member("post_resolution_priority_version")
+            .unwrap()
+            .get(),
+        "1"
+    );
+    assert_eq!(
+        retained_cp
+            .state_member("post_resolution_priority_seat")
+            .unwrap()
+            .get(),
+        "\"A\""
+    );
+    let mut restored_decisions = PriorityDecisions::from_checkpoint(&retained_cp, LIVE).unwrap();
+    for other in ["pilot:B", "pilot:C", "pilot:D", "spectator"] {
+        assert!(restored_decisions.grant_for(other, LIVE).is_none());
+    }
+    let grant_a_token = restored_decisions
+        .grant_for("pilot:A", LIVE)
+        .unwrap()
+        .token
+        .to_owned();
+    let empty_payload = to_raw_value(&json!({})).unwrap();
+    assert_eq!(
+        restored_decisions
+            .respond_and_close("pilot:B", &grant_a_token, "pass", &empty_payload, LIVE)
+            .err(),
+        Some(DecisionError::Unauthorized)
+    );
+    let mut retained_window = PriorityWindow::from_checkpoint(&retained_cp).unwrap();
+    assert_eq!(retained_window.round().seat(), Some("A"));
+    assert_eq!(
+        retained_window.pass("A", false).unwrap().followup,
+        PriorityFollowup::GivePriority("B".into())
+    );
+    assert_eq!(
+        restored_decisions
+            .respond_and_close("pilot:A", &grant_a_token, "pass", &empty_payload, LIVE)
+            .unwrap()
+            .id(),
+        "D5"
+    );
+}
+
+#[test]
+fn concession_and_elimination_resume_in_four_player_pod() {
+    use _np_rules_native::priority::PriorityPassError;
+    use null_priority_game_api::{
+        DecisionError, GameRecordDirectory, PriorityControl, PriorityDecisions, PriorityIssue,
+        PriorityWindow,
+    };
+    use serde_json::{json, value::to_raw_value};
+
+    let temp = tempfile::tempdir().unwrap();
+
+    // Seat B conceded mid-round after A passed; priority resumes at C with B excluded.
+    let mut resume_decisions = PriorityDecisions::new(2);
+    let live_ctrl = PriorityControl {
+        actor_in_game: true,
+        controller: None,
+    };
+    resume_decisions
+        .issue(PriorityIssue {
+            actor: "C",
+            revision: 4,
+            allowed_actions: vec!["pass".into(), "concede".into()],
+            payload: to_raw_value(&json!({
+                "stack": [],
+                "legal": {"actions": [{"id": "pass", "action": "pass"}, {"id": "concede", "action": "concede"}]},
+                "yield_modes": ["none"]
+            }))
+            .unwrap(),
+            control: live_ctrl,
+        })
+        .unwrap();
+    let single_elim_state = json!({
+        "game_id": "concede-resume-4p-001", "revision": 4,
+        "priority_player": "C", "priority_passes": ["A", "B"],
+        "priority_concession_resume_from": "B",
+        "eliminated_players": ["B"],
+        "turn_order": ["A", "B", "C", "D"],
+        "players": {
+            "A": {"in_game": true},
+            "B": {"in_game": false},
+            "C": {"in_game": true},
+            "D": {"in_game": true}
+        },
+        "event_sequence": 9, "turn_sequence": 1, "active_player": "A",
+        "phase": "precombat_main", "step": "main", "phase_index": 3, "priority_epoch": 2,
+        "combat": {}, "stack": [], "events": [], "capabilities": {},
+        "pending_decision": resume_decisions.pending(), "ref_counters": {"decision": resume_decisions.counter()},
+        "opportunity_sequence": 3, "action_opportunities": [],
+    });
+    write_synthetic_game(temp.path(), "concede-resume-4p-001", &single_elim_state, "in_progress");
+    let cp = GameRecordDirectory::open(temp.path(), "concede-resume-4p-001")
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    assert_eq!(
+        cp.state_member("priority_concession_resume_from")
+            .unwrap()
+            .get(),
+        "\"B\""
+    );
+    let mut window = PriorityWindow::from_checkpoint(&cp).unwrap();
+    assert_eq!(window.active_seats(), &["A", "C", "D"]);
+    assert_eq!(window.next_live_after("A"), Some("C"));
+    assert_eq!(window.round().passes(), &["A"]);
+    assert_eq!(window.pass("B", false), Err(PriorityPassError::InvalidSeat));
+    assert_eq!(
+        window.pass("C", false).unwrap().followup,
+        PriorityFollowup::GivePriority("D".into())
+    );
+    assert_eq!(
+        window.pass("D", false).unwrap().followup,
+        PriorityFollowup::AdvanceStep
+    );
+
+    // Eliminated seat B cannot obtain a grant or respond even on a decision referencing B.
+    let mut dead_decisions = PriorityDecisions::new(0);
+    dead_decisions
+        .issue(PriorityIssue {
+            actor: "B",
+            revision: 4,
+            allowed_actions: vec!["pass".into(), "concede".into()],
+            payload: to_raw_value(&json!({
+                "stack": [],
+                "legal": {"actions": [{"id": "pass", "action": "pass"}, {"id": "concede", "action": "concede"}]},
+                "yield_modes": ["none"]
+            }))
+            .unwrap(),
+            control: live_ctrl,
+        })
+        .unwrap();
+    let live_tok = dead_decisions.grant_for("pilot:B", live_ctrl).unwrap().token.to_owned();
+    let dead_ctrl = PriorityControl {
+        actor_in_game: false,
+        controller: None,
+    };
+    assert!(dead_decisions.grant_for("pilot:B", dead_ctrl).is_none());
+    let empty_payload = to_raw_value(&json!({})).unwrap();
+    assert_eq!(
+        dead_decisions
+            .respond_and_close("pilot:B", &live_tok, "concede", &empty_payload, dead_ctrl)
+            .err(),
+        Some(DecisionError::Unauthorized)
+    );
+    assert_eq!(
+        dead_decisions
+            .respond_and_close("pilot:B", &live_tok, "pass", &empty_payload, dead_ctrl)
+            .err(),
+        Some(DecisionError::Unauthorized)
+    );
+
+    // Double elimination mid-round (B and D eliminated) closes cleanly after surviving seat C passes.
+    for (waiting, expected) in [
+        (false, PriorityFollowup::AdvanceStep),
+        (true, PriorityFollowup::ResolveStack),
+    ] {
+        let double_elim_state = json!({
+            "game_id": "concede-double-4p", "revision": 5,
+            "priority_player": "C", "priority_passes": ["A", "B", "D"],
+            "eliminated_players": ["B", "D"],
+            "turn_order": ["A", "B", "C", "D"],
+            "players": {
+                "A": {"in_game": true},
+                "B": {"in_game": false},
+                "C": {"in_game": true},
+                "D": {"in_game": false}
+            },
+            "stack": if waiting { json!([{"ref": "S1"}]) } else { json!([]) },
+            "events": [], "capabilities": {}, "action_opportunities": [],
+        });
+        write_synthetic_game(temp.path(), "concede-double-4p", &double_elim_state, "in_progress");
+        let double_cp = GameRecordDirectory::open(temp.path(), "concede-double-4p")
+            .unwrap()
+            .read_verified_checkpoint()
+            .unwrap();
+        let mut double_window = PriorityWindow::from_checkpoint(&double_cp).unwrap();
+        assert_eq!(double_window.active_seats(), &["A", "C"]);
+        assert_eq!(double_window.round().passes(), &["A"]);
+        assert_eq!(double_window.pass("C", false).unwrap().followup, expected);
+        assert_eq!(double_window.round().seat(), None);
+        assert!(double_window.round().passes().is_empty());
+    }
+}
