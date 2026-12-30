@@ -65,6 +65,7 @@ pub(crate) struct LegacyTurnEntry {
     pub(crate) source: Option<String>,
     pub(crate) created_sequence: u64,
     pub(crate) skip_steps: Vec<String>,
+    pub(crate) extra: Option<bool>,
 }
 
 /// Closed schema for `GameState.additional_beginning_phases`.
@@ -571,7 +572,14 @@ fn read_turn_entry(
     let map = read_unique_raw_map(raw, path)?;
     validate_closed_keys(
         &map,
-        &["turn_id", "player", "source", "created_sequence", "skip_steps"],
+        &[
+            "turn_id",
+            "player",
+            "source",
+            "created_sequence",
+            "skip_steps",
+            "extra",
+        ],
         path,
     )?;
     let turn_id = read_required_string(map.get("turn_id").map(Box::as_ref), path)?;
@@ -622,12 +630,23 @@ fn read_turn_entry(
             out
         }
     };
+    let extra = match map.get("extra").map(Box::as_ref) {
+        None => None,
+        Some(eraw) => Some(parse_exact_bool(eraw, path)?),
+    };
+    if is_extra && extra == Some(false) {
+        return Err(malformed(path));
+    }
+    if !is_extra && extra == Some(true) && source.is_none() {
+        return Err(malformed(path));
+    }
     Ok(LegacyTurnEntry {
         turn_id,
         player,
         source,
         created_sequence,
         skip_steps,
+        extra,
     })
 }
 

@@ -360,12 +360,29 @@ fn mandatory_linked_loop_neutral_vs_active_and_malformed() {
 }
 
 #[test]
+fn accepts_stock_trusted_only_semantic_policy() {
+    let mut state = neutral_state();
+    state["config"]["semantic_policy"] = json!("trusted_only");
+    state["config"]["manual_active_main_phase"] = json!(true);
+    let fields = read_priority_fields(
+        &verified_from_value(&state),
+        &default_seats(),
+        &all_live_players(),
+    )
+    .expect("trusted_only semantic_policy must read");
+    assert_eq!(fields.config_flags.semantic_policy, "trusted_only");
+    let applied = apply_priority_fields(&fields)
+        .expect("trusted_only semantic_policy must be accepted alongside arbitrate_or_pause");
+    assert!(applied.manual_active_main_phase);
+}
+
+#[test]
 fn unsupported_config_policy_flags_return_unsupported() {
     let cases: [(&str, Value); 4] = [
         ("auto_pass_empty_priority", json!(true)),
         ("priority_optimization", json!("aggressive-yield")),
         ("auto_resolve_registered_semantics", json!(false)),
-        ("semantic_policy", json!("trusted_only")),
+        ("semantic_policy", json!("untrusted_custom")),
     ];
     for (key, value) in cases {
         let mut state = neutral_state();

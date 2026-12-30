@@ -20,16 +20,13 @@ pub fn serve_command_request<A: GameCommandAuthority>(
             .url()
             .split_once('?')
             .map_or(request.url(), |(path, _)| path);
-        let path = percent_decode_str(path).decode_utf8_lossy();
-        let game_id = game_path_id(&path).ok_or_else(|| HttpFailure {
-            status: 404,
-            detail: "Not Found".into(),
-        })?;
+        let path = percent_decode_str(path).decode_utf8().ok();
+        let game_id = path
+            .as_deref()
+            .and_then(game_path_id)
+            .ok_or_else(|| http_failure(404, "Not Found"))?;
         if request.method() != &Method::Post {
-            return Err(HttpFailure {
-                status: 405,
-                detail: "Method Not Allowed".into(),
-            });
+            return Err(http_failure(405, "Method Not Allowed"));
         }
         let game_id = game_id.to_owned();
         let identity = authenticate(&request)?;
@@ -38,10 +35,7 @@ pub fn serve_command_request<A: GameCommandAuthority>(
             request
                 .as_reader()
                 .read_to_end(&mut body)
-                .map_err(|_| HttpFailure {
-                    status: 400,
-                    detail: "Could not read command body".into(),
-                })?;
+                .map_err(|_| http_failure(400, "Could not read command body"))?;
             CommandEnvelope::decode(&body).map_err(invalid_envelope)
         })
     })();
@@ -63,10 +57,20 @@ pub fn serve_command_request<A: GameCommandAuthority>(
     }
 }
 
+pub(crate) fn http_failure(status: u16, detail: impl Into<String>) -> HttpFailure {
+    HttpFailure {
+        status,
+        detail: detail.into(),
+    }
+}
+
 fn game_path_id(path: &str) -> Option<&str> {
     let (prefix, suffix) = GAME_COMMAND_PATH.split_once("{game_id}")?;
     let game_id = path.strip_prefix(prefix)?.strip_suffix(suffix)?;
-    (!game_id.is_empty() && !game_id.contains('/')).then_some(game_id)
+    (!game_id.is_empty()
+        && !matches!(game_id, "." | "..")
+        && !game_id.contains(['/', '\\', '\0']))
+    .then_some(game_id)
 }
 
 fn respond_json(request: Request, status: u16, payload: &impl Serialize) -> io::Result<()> {

@@ -14,10 +14,13 @@ use _quorune_rules_native::game::{
     wire::{Action, ChoiceValue, Command, Decision, DecisionKind, Selection, Viewer},
 };
 use serde::Serialize;
-use serde_json::{Value, json, value::to_raw_value};
+use serde_json::{Value, json};
 
 use super::{decode, malformed, money_map, raw_member, unsupported};
-use crate::{GameRecordDirectory, VerifiedCheckpoint, prepared_rules::PreparedCardPrograms};
+use crate::{
+    GameRecordDirectory, VerifiedCheckpoint,
+    native_record_state::{PLAYER_ZONES, logical_object_id, player_label},
+};
 
 pub struct LegacyScryForkRequest<'a> {
     pub ready_hash: &'a str,
@@ -137,7 +140,10 @@ pub fn fork_verified_scry(
         ));
     }
     let (mut candidate, _, _) = decode(&ready_cp, &catalog)?;
-    if !candidate.stack.spells.is_empty() || candidate.players.len() != 2 {
+    if !candidate.stack.spells.is_empty()
+        || candidate.players.len() != 2
+        || !candidate.players.iter().all(|player| player.in_game)
+    {
         return Err(unsupported(
             "native Scry fork requires the verified empty ready stack and two live pilots",
         ));
@@ -365,13 +371,7 @@ fn current(game: &Game, actor: &str) -> io::Result<Decision> {
     let seat = game
         .decision_owner()
         .ok_or_else(|| malformed("native fork needs the next authentic actor"))?;
-    if game
-        .trusted_state()
-        .player(seat)
-        .map_err(io::Error::other)?
-        .label
-        != actor
-    {
+    if player_label(game.trusted_state(), seat)? != actor {
         return Err(malformed(
             "native fork stock actor differs from current native decision",
         ));
@@ -453,13 +453,9 @@ fn verify_ability(
             "native fork recipe only covers a verified fixed one-card Scry then one card draw",
         ));
     }
-    let registry = manifest["semantics_fingerprint"]
-        .as_str()
-        .ok_or_else(|| malformed("native fork source registry"))?;
-    let bytes = ready.read_semantics()?;
-    let pins = to_raw_value(&manifest["card_programs"]).map_err(io::Error::other)?;
-    let prepared = PreparedCardPrograms::prepare(&bytes, registry, &pins)?;
-    let stock = prepared
+    let semantics = super::provenance::load_verified_semantics(ready, manifest)?;
+    let stock = semantics
+        .prepared
         .ability(key)
         .ok_or_else(|| malformed("pinned stock does not own the native fork program"))?;
     let actual: Vec<Value> = stock
@@ -468,12 +464,11 @@ fn verify_ability(
         .map(|effect| serde_json::from_str(effect.descriptor().get()))
         .collect::<Result<_, _>>()
         .map_err(io::Error::other)?;
-    let source: Value = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-    let compiled = &source["card_programs"][&card.definition];
+    let compiled = &semantics.source["card_programs"][&card.definition];
     if actual != stock_effects()
         || compiled["oracle_source_hash"] != definition.source.oracle_source_hash
         || compiled["rulings_source_hash"] != definition.source.rulings_source_hash
-        || source["programs"][key]["oracle_id"] != card.definition
+        || semantics.source["programs"][key]["oracle_id"] != card.definition
     {
         return Err(unsupported(
             "stock and native Scry fork have different source semantics",
@@ -605,7 +600,7 @@ fn verify_held(
         || paid.announced_source != source.object
         || paid.payer != actor
         || used["object_id"] != source.object_id
-        || used["logical_object_id"] != format!("{}@{}", source.object_id, object.incarnation)
+        || used["logical_object_id"] != logical_object_id(&source.object_id, object.incarnation)
         || used["amounts"] != json!(money_map(paid.mana_spent, true))
     {
         return Err(malformed(
@@ -620,7 +615,7 @@ fn verify_held(
     let identity = inspected_card
         .legacy_identity()
         .ok_or_else(|| malformed("native fork exact inspected identity"))?;
-    let logical = format!("{}@{}", identity.object_id, inspected.incarnation);
+    let logical = logical_object_id(&identity.object_id, inspected.incarnation);
     if chosen.as_str() != Some(identity.public_ref.as_str())
         || effect["_looked_incarnations"] != json!([[identity.object_id, logical]])
         || stock_cards[&identity.object_id]["known_to"] != json!([actor_name])
@@ -681,7 +676,7 @@ fn verify_held(
         .players()
         .iter()
         .find(|player| player.id != actor)
-        .expect("verified duel")
+        .ok_or_else(|| malformed("native fork missing opponent"))?
         .id;
     for viewer in [Viewer::Seat(other), Viewer::Spectator] {
         let hidden = game.observe(viewer).map_err(io::Error::other)?;
@@ -813,7 +808,7 @@ fn verify_native_material_state(
     let turn = scheduler::turn(state);
     if turn.step != scheduler::Step::PrecombatMain
         || stock_turn != state.turn_sequence()
-        || stock_active != state.player(turn.active).map_err(io::Error::other)?.label
+        || stock_active != player_label(state, turn.active)?
         || state.revision() != held.revision()
         || players.len() != state.players().len()
         || stock_cards.len() != state.cards().count()
@@ -841,15 +836,7 @@ fn verify_native_material_state(
                 "native and stock fork participant balances or clocks differ",
             ));
         }
-        for (zone, label) in [
-            (Zone::Library, "library"),
-            (Zone::Hand, "hand"),
-            (Zone::Battlefield, "battlefield"),
-            (Zone::Exile, "exile"),
-            (Zone::Graveyard, "graveyard"),
-            (Zone::Command, "command"),
-            (Zone::Outside, "outside"),
-        ] {
+        for &(zone, label) in PLAYER_ZONES {
             let actual = state
                 .objects_in(seat.id, zone)
                 .iter()
@@ -877,15 +864,12 @@ fn verify_native_material_state(
         let row = stock_cards
             .get(&identity.object_id)
             .ok_or_else(|| malformed("native fork physical source missing from held stock"))?;
-        let owner = &state.player(card.owner).map_err(io::Error::other)?.label;
-        let controller = &state
-            .player(card.controller)
-            .map_err(io::Error::other)?
-            .label;
+        let owner = player_label(state, card.owner)?;
+        let controller = player_label(state, card.controller)?;
         if row["oracle_id"] != card.definition
             || row["ref"] != identity.public_ref
-            || row["owner"] != *owner
-            || row["controller"] != *controller
+            || row["owner"] != owner
+            || row["controller"] != controller
             || row["zone"] != json!(card.zone)
             || row["tapped"] != card.tapped
             || row["zone_change_counter"].as_u64() != Some(u64::from(card.incarnation))

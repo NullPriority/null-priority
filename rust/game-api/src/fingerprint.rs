@@ -6,7 +6,7 @@ use _quorune_rules_native::canonical_wire::write_string;
 use ring::digest::{Context, SHA256};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
-use std::fmt::{self, Write};
+use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RequestFingerprint([u8; 32]);

@@ -450,6 +450,89 @@ fn malformed_duplicate_keys_missing_fields_and_stale_targets() {
     );
 }
 
+#[test]
+fn card_incarnation_validated_against_mana_spent_counts_from_frame_and_state_cards() {
+    let s = seats();
+
+    // Real stock cast shape: incarnation lives on state.cards[id].zone_change_counter.
+    let stock_item = r#"{
+        "stack_id": "44444444-4444-5444-8444-444444444444",
+        "ref": "S1",
+        "kind": "spell",
+        "controller": "p1",
+        "label": "Lightning Bolt",
+        "card_object_id": "5cea29dab7894f0bbe78f16d24ada646",
+        "targets": ["p2"],
+        "modes": [],
+        "x_value": null,
+        "chosen_face": null,
+        "notes": "",
+        "default_destination": "graveyard",
+        "visibility": ["p1", "p2"],
+        "context": {
+            "mana_spent_total": 1,
+            "target_groups": {"target_0": ["p2"]},
+            "target_snapshots": {
+                "p2": {
+                    "ref": "p2",
+                    "category": "player",
+                    "controller": "p2",
+                    "owner": "p2",
+                    "colors": [],
+                    "mana_value": 0,
+                    "type_line": "Player"
+                }
+            },
+            "cost_option": "normal",
+            "kicked": false
+        },
+        "mana_colors_spent": ["R"],
+        "mana_spent_counts": {
+            "schema_version": 1,
+            "object_id": "5cea29dab7894f0bbe78f16d24ada646",
+            "logical_object_id": "5cea29dab7894f0bbe78f16d24ada646@2",
+            "amounts": {"W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0}
+        }
+    }"#;
+    let cards_ok = r#","cards":{"5cea29dab7894f0bbe78f16d24ada646":{"zone":"stack","zone_change_counter":2}}"#;
+    let cp_ok = test_verified_from_json(&checkpoint_json(&format!("[{stock_item}]"), cards_ok));
+    let input = read_stack_continuation(&cp_ok, &s)
+        .expect("stock cast matching state.cards zone_change_counter must admit");
+    assert_eq!(input.entries[0].card_incarnation, Some(2));
+
+    // Wrong zone_change_counter on state.cards must fail logical_object_id validation.
+    let cards_bad = r#","cards":{"5cea29dab7894f0bbe78f16d24ada646":{"zone":"stack","zone_change_counter":3}}"#;
+    let cp_bad = test_verified_from_json(&checkpoint_json(&format!("[{stock_item}]"), cards_bad));
+    assert_eq!(
+        read_stack_continuation(&cp_bad, &s).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Explicit card_incarnation directly on frame is also passed and enforced.
+    let frame_ok = ordinary_spell_item_json(r#","card_incarnation":1"#);
+    let cp_frame_ok = test_verified_from_json(&checkpoint_json(&format!("[{frame_ok}]"), ""));
+    let frame_input = read_stack_continuation(&cp_frame_ok, &s)
+        .expect("matching frame card_incarnation must admit");
+    assert_eq!(frame_input.entries[0].card_incarnation, Some(1));
+
+    let frame_bad = ordinary_spell_item_json(r#","card_incarnation":2"#);
+    let cp_frame_bad = test_verified_from_json(&checkpoint_json(&format!("[{frame_bad}]"), ""));
+    assert_eq!(
+        read_stack_continuation(&cp_frame_bad, &s).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Disagreement between frame card_incarnation and state.cards zone_change_counter fails.
+    let frame_conflict = ordinary_spell_item_json(r#","card_incarnation":1"#);
+    let cards_conflict = r#","cards":{"obj_1":{"zone":"stack","zone_change_counter":2}}"#;
+    let cp_conflict =
+        test_verified_from_json(&checkpoint_json(&format!("[{frame_conflict}]"), cards_conflict));
+    assert_eq!(
+        read_stack_continuation(&cp_conflict, &s).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+}
+
 trait BaselineHashExt {
     fn encode_baseline_hash_for_test(&self) -> String;
 }

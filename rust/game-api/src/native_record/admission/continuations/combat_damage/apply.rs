@@ -21,6 +21,28 @@ use super::read::{
     read_combat_damage_continuation, validate_damage_step_invariants,
 };
 
+fn is_stock_cd_sequence_id(seq_id: &str) -> bool {
+    let Some(digits) = seq_id.strip_prefix("CD") else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && !(digits.len() > 1 && digits.starts_with('0'))
+        && digits.parse::<u64>().is_ok_and(|n| n > 0)
+}
+
+fn expected_native_damage_step(input: &CombatDamageContinuationInput) -> io::Result<(u8, bool)> {
+    if !input.damage_step_initialized {
+        return Ok((0, false));
+    }
+    match (input.damage_step_index, input.first_strike_step) {
+        (0, false) => Ok((1, false)),
+        (0, true) => Ok((1, true)),
+        (1, true) => Ok((2, false)),
+        _ => Err(malformed("state.combat")),
+    }
+}
+
 /// Reject fields that lack a direct `rules-runtime::game::combat` owner.
 pub(crate) fn check_runtime_support(input: &CombatDamageContinuationInput) -> io::Result<()> {
     if !input.no_combat_damage_attackers.is_empty() {
@@ -41,7 +63,9 @@ pub(crate) fn check_runtime_support(input: &CombatDamageContinuationInput) -> io
     if !input.required_attackers.is_empty() {
         return Err(unsupported("state.combat.required_attackers"));
     }
-    if input.damage_sequence_id.is_some() {
+    if let Some(seq_id) = input.damage_sequence_id.as_deref()
+        && !is_stock_cd_sequence_id(seq_id)
+    {
         return Err(unsupported("state.combat.damage_sequence_id"));
     }
     if !input.damage_assignments.is_empty() {
@@ -63,11 +87,10 @@ pub(crate) fn apply_combat_damage_continuation(
     validate_damage_step_invariants(input)?;
     check_runtime_support(input)?;
 
+    let (expected_step, expected_first_strike) = expected_native_damage_step(input)?;
     let (live_step, live_first_strike) = public_damage_step(state);
     debug_assert_eq!(live_first_strike, in_first_strike_step(state));
-    if u64::from(live_step) != input.damage_step_index
-        || live_first_strike != input.first_strike_step
-    {
+    if live_step != expected_step || live_first_strike != expected_first_strike {
         return Err(malformed("state.combat"));
     }
     Ok(())

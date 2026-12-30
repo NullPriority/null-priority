@@ -1,5 +1,6 @@
 //! The authoritative portion of a manual pass through the next rule boundary.
 
+use crate::checkpoint_io::{read_member, read_optional_member};
 use crate::decision::PriorityJournalDecision;
 use crate::{
     CommandEnvelope, CommandReceipt, DecisionError, GameEvent, PriorityControl, PriorityDecision,
@@ -172,14 +173,28 @@ impl PreparedPriorityPass {
             &response_event, advance(starting_event_id, 2, "event_sequence")?, visibility, pass,
         );
 
-        let players: BTreeMap<String, &RawValue> = checkpoint
-            .state_member("players")
-            .and_then(|value| serde_json::from_str(value.get()).ok())
-            .ok_or(PrioritySubmissionError::Checkpoint("players"))?;
+        let players: BTreeMap<String, Box<RawValue>> = field(checkpoint, "players")?;
+        let eliminated: BTreeSet<String> = read_optional_member(checkpoint, "eliminated_players")
+            .map_err(|_| PrioritySubmissionError::Checkpoint("eliminated_players"))?
+            .unwrap_or_default();
+        if eliminated.contains(&actor) {
+            return Err(PrioritySubmissionError::Decision(
+                DecisionError::Unauthorized,
+            ));
+        }
         let mut actor_state: PlayerFields = players
             .get(&actor)
             .and_then(|value| serde_json::from_str(value.get()).ok())
             .ok_or(PrioritySubmissionError::Checkpoint("active player state"))?;
+        if let Some(raw_in_game) = actor_state.get("in_game") {
+            let in_game: bool = serde_json::from_str(raw_in_game.get())
+                .map_err(|_| PrioritySubmissionError::Checkpoint("active player in_game"))?;
+            if !in_game {
+                return Err(PrioritySubmissionError::Decision(
+                    DecisionError::Unauthorized,
+                ));
+            }
+        }
         let mut stats: PlayerFields = actor_state
             .get("stats")
             .map(|value| serde_json::from_str(value.get()))
@@ -342,10 +357,7 @@ fn field<T: DeserializeOwned>(
     checkpoint: &VerifiedCheckpoint,
     name: &'static str,
 ) -> Result<T, PrioritySubmissionError> {
-    checkpoint
-        .state_member(name)
-        .and_then(|value| serde_json::from_str(value.get()).ok())
-        .ok_or(PrioritySubmissionError::Checkpoint(name))
+    read_member(checkpoint, name, name).map_err(|_| PrioritySubmissionError::Checkpoint(name))
 }
 
 fn advance(value: u64, offset: u64, name: &'static str) -> Result<u64, PrioritySubmissionError> {

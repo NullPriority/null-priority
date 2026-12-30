@@ -16,7 +16,13 @@ use _quorune_rules_native::game::{
 use super::{
     cast::cast_types, malformed, mana_symbol, provenance::ResolvedProgram, raw_member, unsupported,
 };
-use crate::{CheckpointDraft, VerifiedCheckpoint};
+use crate::{
+    CheckpointDraft, VerifiedCheckpoint,
+    native_record_state::{
+        EVENT_OBSERVERS, bump_u64, logical_object_id, phase_step, player_label, player_labels,
+        require_empty_mana_pool,
+    },
+};
 
 pub(super) struct PassAnchor {
     turn: TurnState,
@@ -259,16 +265,10 @@ pub(super) fn encode_resolution(
         ));
     }
     let types = cast_types(&definition.card_types)?;
-    let actor = &state
-        .player(actual.controller)
-        .map_err(io::Error::other)?
-        .label;
+    let actor = player_label(state, actual.controller)?;
     let target_player = state.player(actual.target).map_err(io::Error::other)?;
-    let target = &target_player.label;
-    let active = &state
-        .player(state.active_player())
-        .map_err(io::Error::other)?
-        .label;
+    let target = target_player.label.as_str();
+    let active = player_label(state, state.active_player())?;
     let mut stack = prior_stack.to_vec();
     let stack_ref = format!("S{}", actual.stack.0);
     let popped = stack
@@ -276,14 +276,14 @@ pub(super) fn encode_resolution(
         .ok_or_else(|| malformed("legacy committed stack removal"))?;
     if popped["ref"] != stack_ref
         || popped["card_object_id"] != legacy.object_id
-        || popped["controller"] != *actor
+        || popped["controller"] != actor
     {
         return Err(malformed(
             "legacy resolution no longer binds its pre-action top",
         ));
     }
-    let previous_logical = format!("{}@{}", legacy.object_id, actual.spell.incarnation);
-    let arrival_logical = format!("{}@{}", legacy.object_id, actual.arrival.incarnation);
+    let previous_logical = logical_object_id(&legacy.object_id, actual.spell.incarnation);
+    let arrival_logical = logical_object_id(&legacy.object_id, actual.arrival.incarnation);
     let mut cards: Map<String, Value> = raw_member(verified, "cards")?;
     let row = cards
         .get_mut(&legacy.object_id)
@@ -295,11 +295,7 @@ pub(super) fn encode_resolution(
             "legacy resolution card is no longer in the verified stack occurrence",
         ));
     }
-    let audience = state
-        .players()
-        .iter()
-        .map(|player| player.label.as_str())
-        .collect::<Vec<_>>();
+    let audience = player_labels(state);
     row["known_to"] = json!(audience);
     row["revealed_to"] = json!(audience);
     row["zone"] = json!("graveyard");
@@ -322,11 +318,7 @@ pub(super) fn encode_resolution(
     let work = u64::try_from(actual.candidate_count).map_err(io::Error::other)?;
     diagnostic.insert(
         "target_candidates_generated".into(),
-        json!(
-            before
-                .checked_add(work)
-                .ok_or_else(|| malformed("resolved target work exhausted"))?
-        ),
+        json!(bump_u64(before, work, "resolved target work exhausted")?),
     );
     owner["zones"]["graveyard"]
         .as_array_mut()
@@ -347,7 +339,7 @@ pub(super) fn encode_resolution(
         .as_object_mut()
         .ok_or_else(|| malformed("resolved spell name history"))?;
     let names = names
-        .entry(actor.clone())
+        .entry(actor.to_owned())
         .or_insert_with(|| json!([]))
         .as_array_mut()
         .ok_or_else(|| malformed("resolved spell names for controller"))?;
@@ -358,10 +350,9 @@ pub(super) fn encode_resolution(
         names.push(json!(definition.name));
         names.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
     }
-    let phase: String = raw_member(verified, "phase")?;
-    let step: String = raw_member(verified, "step")?;
+    let (phase, step) = phase_step(verified)?;
     let mut visibility = audience;
-    visibility.extend(["arbiter", "analyst", "spectator"]);
+    visibility.extend(EVENT_OBSERVERS);
     let colors = ManaColor::ALL
         .into_iter()
         .filter(|color| actual.damage_source.colors.contains(*color))
@@ -455,12 +446,13 @@ pub(super) fn encode_combat_entry(
     verified: &VerifiedCheckpoint,
     state: &State,
 ) -> io::Result<CombatProjection> {
-    let old_players: Value = raw_member(verified, "players")?;
+    let old_players: Map<String, Value> = raw_member(verified, "players")?;
     for player in state.players() {
+        let row = old_players
+            .get(&player.label)
+            .ok_or_else(|| malformed("combat entry player"))?;
         if player.mana != [0; 6]
-            || old_players[&player.label]["mana_pool"]
-                .as_object()
-                .is_none_or(|pool| pool.values().any(|amount| amount.as_u64() != Some(0)))
+            || require_empty_mana_pool(&row["mana_pool"], "combat entry mana pool").is_err()
         {
             return Err(unsupported(
                 "legacy combat entry with an unconverted mana expiry",
@@ -468,22 +460,16 @@ pub(super) fn encode_combat_entry(
         }
     }
     let refs: std::collections::BTreeMap<String, u64> = raw_member(verified, "ref_counters")?;
-    let sequence = refs
-        .get("CD")
-        .copied()
-        .unwrap_or_default()
-        .checked_add(1)
-        .ok_or_else(|| malformed("combat sequence exhausted"))?;
+    let sequence = bump_u64(
+        refs.get("CD").copied().unwrap_or_default(),
+        1,
+        "combat sequence exhausted",
+    )?;
     let mut combat: Value = raw_member(verified, "combat")?;
     let defenders = scheduler::apnap_order(state)
         .into_iter()
         .filter(|seat| *seat != state.active_player())
-        .map(|seat| {
-            state
-                .player(seat)
-                .map(|player| player.label.as_str())
-                .map_err(io::Error::other)
-        })
+        .map(|seat| player_label(state, seat))
         .collect::<io::Result<Vec<_>>>()?;
     combat["damage_sequence_id"] = json!(format!("CD{sequence}"));
     combat["defending_players"] = json!(defenders);

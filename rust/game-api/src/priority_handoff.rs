@@ -93,19 +93,10 @@ impl PreparedPriorityPass {
         );
         draft.set("ref_counters", &counters)?;
 
-        #[derive(Deserialize)]
-        struct Configuration {
-            trace_level: Option<TraceLevel>,
-        }
-        let trace = optional_member::<Configuration>(before, "config")?
+        let trace = optional_member::<TraceConfig>(before, "config")?
             .and_then(|config| config.trace_level)
             .unwrap_or(TraceLevel::Standard);
-        let mut event_suffix = Vec::new();
-        for event in self.round_events(continued) {
-            if let Some(row) = event.trace_row(trace) {
-                append_jsonl(&mut event_suffix, &row)?;
-            }
-        }
+        let event_suffix = encode_trace_events(self.round_events(continued), trace)?;
         let checkpoint =
             draft.encode_with_capabilities(&continued.decisions.checkpoint_capabilities())?;
         let receipt = self
@@ -159,6 +150,24 @@ impl PreparedPriorityPass {
         }
         Ok(updated)
     }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TraceConfig {
+    pub(crate) trace_level: Option<TraceLevel>,
+}
+
+pub(crate) fn encode_trace_events<'a>(
+    events: impl IntoIterator<Item = &'a crate::GameEvent>,
+    trace: TraceLevel,
+) -> io::Result<Vec<u8>> {
+    let mut event_suffix = Vec::new();
+    for event in events {
+        if let Some(row) = event.trace_row(trace) {
+            append_jsonl(&mut event_suffix, &row)?;
+        }
+    }
+    Ok(event_suffix)
 }
 
 pub(crate) fn append_jsonl(output: &mut Vec<u8>, row: &impl serde::Serialize) -> io::Result<()> {

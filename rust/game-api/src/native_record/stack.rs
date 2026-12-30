@@ -21,6 +21,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Number, value::RawValue};
 
 use super::dialect::OrdinaryCastDialect;
+use crate::{
+    checkpoint_io::{invalid, unsupported},
+    native_record_state::{logical_object_id, mana_total, player_labels, seat_id},
+};
 
 const COLORS: [char; 6] = ['W', 'U', 'B', 'R', 'G', 'C'];
 const URL_NAMESPACE: [u8; 16] = [
@@ -186,7 +190,7 @@ pub(crate) fn read_stack(
         if stack_id != row.stack_id || !sources.insert(row.card_object_id.clone()) {
             return Err(invalid("stack physical membership or legacy identifier"));
         }
-        let controller = seat_id(seats, &row.controller)?;
+        let controller = seat_id(seats, &row.controller, "stack.controller")?;
         let source = live_sources
             .get(row.card_object_id.as_str())
             .ok_or_else(|| invalid("stack physical object is absent"))?;
@@ -228,7 +232,7 @@ pub(crate) fn read_stack(
             incarnation: source.incarnation,
         };
         let mana = row.mana_spent_counts.checked(&source_identity)?;
-        if row.context.mana_spent_total != mana.iter().map(|&n| u64::from(n)).sum::<u64>()
+        if row.context.mana_spent_total != mana_total(mana)
             || row.mana_colors_spent != colors_spent(mana)
         {
             return Err(invalid("legacy spell payment projections disagree"));
@@ -277,7 +281,7 @@ impl WireSpent {
     fn checked(&self, source: &HistoricalObjectOccurrence) -> io::Result<ManaPool> {
         if self.schema_version != 1
             || self.object_id != source.id
-            || self.logical_object_id != format!("{}@{}", source.id, source.incarnation)
+            || self.logical_object_id != logical_object_id(&source.id, source.incarnation)
             || self.amounts.len() != COLORS.len()
         {
             return Err(invalid("legacy mana receipt is unbound or incomplete"));
@@ -296,7 +300,7 @@ impl WireSpent {
         Self {
             schema_version: 1,
             object_id: source.id.clone(),
-            logical_object_id: format!("{}@{}", source.id, source.incarnation),
+            logical_object_id: logical_object_id(&source.id, source.incarnation),
             amounts: COLORS.into_iter().zip(spent).collect(),
         }
     }
@@ -330,7 +334,7 @@ impl WireTargetSnapshot {
                     && self.mana_value.as_u64() == Some(0)
                     && self.type_line == "Player" =>
             {
-                seat_id(seats, target).map(LegacyStackTarget::Player)
+                seat_id(seats, target, "stack.target").map(LegacyStackTarget::Player)
             }
             WireTargetCategory::Permanent
                 if self.stack_id.is_none() && self.zone == Some(Zone::Battlefield) =>
@@ -599,12 +603,18 @@ pub(crate) fn project_committed_damage_spell(
                 .player(seat)
                 .map(|row| row.label.clone())
                 .map_err(io::Error::other),
-            Target::Object { object } => state
-                .object(object)
-                .map_err(io::Error::other)?
-                .legacy_identity()
-                .map(|id| id.public_ref.clone())
-                .ok_or_else(|| unsupported("target candidate lacks a historical reference")),
+            Target::Object { object } => {
+                let target_card = state.object(object).map_err(io::Error::other)?;
+                if target_card.zone != Zone::Battlefield {
+                    return Err(unsupported(
+                        "damageable target candidate is outside the battlefield",
+                    ));
+                }
+                target_card
+                    .legacy_identity()
+                    .map(|id| id.public_ref.clone())
+                    .ok_or_else(|| unsupported("target candidate lacks a historical reference"))
+            }
             Target::Stack { .. } => Err(unsupported("stack targets in ordinary damageable offer")),
         })
         .collect::<io::Result<Vec<_>>>()?;
@@ -627,14 +637,13 @@ pub(crate) fn project_committed_damage_spell(
         chosen_face: None,
         notes: String::new(),
         default_destination: Zone::Graveyard,
-        visibility: state
-            .players()
-            .iter()
-            .map(|player| player.label.clone())
+        visibility: player_labels(state)
+            .into_iter()
+            .map(str::to_owned)
             .collect(),
         context: WireOrdinaryCastContext {
             cast_origin: Zone::Hand,
-            mana_spent_total: spent.iter().map(|&amount| u64::from(amount)).sum(),
+            mana_spent_total: mana_total(spent),
             target_groups: BTreeMap::from([("target_0".to_owned(), targets)]),
             target_snapshots: BTreeMap::from([(
                 target.label.clone(),
@@ -692,23 +701,6 @@ fn counter_id(value: &str, prefix: char) -> io::Result<u64> {
         return Err(invalid("noncanonical legacy counter reference"));
     }
     Ok(number)
-}
-
-fn seat_id(labels: &[String], label: &str) -> io::Result<SeatId> {
-    labels
-        .iter()
-        .position(|entry| entry == label)
-        .and_then(|index| u16::try_from(index).ok())
-        .map(SeatId)
-        .ok_or_else(|| invalid("unregistered historical seat"))
-}
-
-fn invalid(reason: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, reason)
-}
-
-fn unsupported(reason: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, reason)
 }
 
 #[derive(Deserialize)]
@@ -848,8 +840,8 @@ pub(crate) fn read_priority_authority(
         LegacyPriorityAuthority {
             decision: DecisionId(ordinal),
             revision: boundary.revision,
-            actor: seat_id(seats, boundary.priority)?,
-            active: seat_id(seats, boundary.active)?,
+            actor: seat_id(seats, boundary.priority, "pending_decision.actors")?,
+            active: seat_id(seats, boundary.active, "active_player")?,
             turn: boundary.turn,
             step: boundary.step,
             step_occurrence: boundary.step_occurrence,
@@ -857,7 +849,7 @@ pub(crate) fn read_priority_authority(
             passes: boundary
                 .passes
                 .iter()
-                .map(|seat| seat_id(seats, seat))
+                .map(|seat| seat_id(seats, seat, "priority_passes"))
                 .collect::<io::Result<_>>()?,
         },
         LegacyPriorityEnvelope {

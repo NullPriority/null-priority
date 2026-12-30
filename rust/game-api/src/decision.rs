@@ -1,7 +1,7 @@
 //! Rust-owned priority decisions and ephemeral, principal-bound capabilities.
 
 use crate::VerifiedCheckpoint;
-use crate::checkpoint_io::sha256_hex;
+use crate::checkpoint_io::{pilot_matches, pilot_principal, read_optional_member, sha256_hex};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -127,18 +127,13 @@ impl PriorityDecisions {
             #[serde(default)]
             decision: u64,
         }
-        let counters: RefCounters = checkpoint
-            .state_member("ref_counters")
-            .map(|value| serde_json::from_str(value.get()))
-            .transpose()
+        let counters: RefCounters = read_optional_member(checkpoint, "ref_counters")
             .map_err(|_| DecisionError::InvalidCounter)?
             .unwrap_or_default();
-        let pending: Option<PriorityDecision> = checkpoint
-            .state_member("pending_decision")
-            .map(|value| serde_json::from_str(value.get()))
-            .transpose()
-            .map_err(|_| DecisionError::UnsupportedDecision)?
-            .flatten();
+        let pending: Option<PriorityDecision> =
+            read_optional_member(checkpoint, "pending_decision")
+                .map_err(|_| DecisionError::UnsupportedDecision)?
+                .flatten();
         let mut owner = Self::new(counters.decision);
         if let Some(decision) = pending {
             if decision.kind != "priority"
@@ -245,6 +240,14 @@ impl PriorityDecisions {
                 .as_array_mut()
                 .ok_or(DecisionError::InvalidCatalog)?
                 .retain(|action| action["action"] != "concede");
+            if let Some(legacy_actions) = context.get_mut("legal_actions")
+                && !legacy_actions.is_null()
+            {
+                legacy_actions
+                    .as_array_mut()
+                    .ok_or(DecisionError::InvalidCatalog)?
+                    .retain(|action| action["action"] != "concede");
+            }
         }
         let alternatives = context
             .get("legal")
@@ -403,7 +406,7 @@ impl PriorityDecisions {
         if control.actor_in_game && !decision.responses.contains_key(actor) {
             let controlling_seat = control
                 .controller
-                .filter(|seat| *seat != actor)
+                .filter(|seat| !seat.is_empty() && *seat != actor)
                 .unwrap_or(actor);
             let delegated = controlling_seat != actor
                 && decision
@@ -436,7 +439,7 @@ impl PriorityDecisions {
             || !(pilot_matches(principal, actor)
                 || control
                     .controller
-                    .is_some_and(|seat| pilot_matches(principal, seat)))
+                    .is_some_and(|seat| !seat.is_empty() && pilot_matches(principal, seat)))
         {
             return None;
         }
@@ -464,10 +467,6 @@ fn capability_id(token: &str) -> String {
     sha256_hex(token.as_bytes())
 }
 
-fn pilot_matches(principal: &str, seat: &str) -> bool {
-    principal.strip_prefix("pilot:") == Some(seat)
-}
-
 fn mint(seat: &str, actions: Vec<String>, occupied: &[Grant]) -> Result<Grant, DecisionError> {
     let rng = SystemRandom::new();
     loop {
@@ -477,7 +476,7 @@ fn mint(seat: &str, actions: Vec<String>, occupied: &[Grant]) -> Result<Grant, D
         let token = format!("c_{}", URL_SAFE_NO_PAD.encode(bytes));
         if occupied.iter().all(|grant| grant.token != token) {
             return Ok(Grant {
-                principal: format!("pilot:{seat}"),
+                principal: pilot_principal(seat),
                 token,
                 actions,
             });

@@ -28,6 +28,7 @@ use super::read::{
 
 pub(crate) const DEFAULT_PRIORITY_OPTIMIZATION: &str = "conservative-yield";
 pub(crate) const DEFAULT_SEMANTIC_POLICY: &str = "arbitrate_or_pause";
+pub(crate) const TRUSTED_ONLY_SEMANTIC_POLICY: &str = "trusted_only";
 
 /// Runtime-admitted priority parameters derived from `AdmittedPriorityFields`
 /// after gating unimplemented core features.
@@ -73,7 +74,10 @@ pub(crate) fn apply_priority_fields(
     if !fields.config_flags.auto_resolve_registered_semantics {
         return Err(unsupported("config.auto_resolve_registered_semantics"));
     }
-    if fields.config_flags.semantic_policy != DEFAULT_SEMANTIC_POLICY {
+    if !matches!(
+        fields.config_flags.semantic_policy.as_str(),
+        DEFAULT_SEMANTIC_POLICY | TRUSTED_ONLY_SEMANTIC_POLICY
+    ) {
         return Err(unsupported("config.semantic_policy"));
     }
 

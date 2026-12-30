@@ -203,10 +203,7 @@ impl<R: NativePriorityRules> NativePriorityGame<R> {
 
     /// Used by the principal-scoped observation route after authentication.
     pub fn priority_grant(&self, principal: &str) -> Option<PriorityGrant<'_>> {
-        if !matches!(
-            self.lifecycle(),
-            GameLifecycle::Created | GameLifecycle::InProgress
-        ) {
+        if !self.is_active() {
             return None;
         }
         let control = self
@@ -440,13 +437,15 @@ fn rejected_pass(
     })
 }
 
+pub(super) fn utc_timestamp() -> String {
+    DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Micros, false)
+}
+
 fn next_manifest(before: &Value, hash: &str) -> Value {
     let mut manifest = before.clone();
     manifest["final_state_hash"] = json!(hash);
     manifest["status"] = json!("in_progress");
-    manifest["updated_at"] = json!(
-        DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Micros, false)
-    );
+    manifest["updated_at"] = json!(utc_timestamp());
     if let Some(replay) = manifest["replay"].as_object_mut() {
         replay.insert("verification".into(), json!("not_run"));
         for name in [
@@ -473,20 +472,11 @@ struct JournalPosition {
 impl JournalPosition {
     fn read(record: &GameRecordDirectory) -> io::Result<Self> {
         let mut position = Self::default();
-        if let Some(file) = record.open_journal("events.jsonl")? {
-            for line in file.lines() {
-                if !line?.trim().is_empty() {
-                    position.events += 1;
-                }
-            }
-        }
-        if let Some(file) = record.open_journal("commands.jsonl")? {
-            for line in file.lines() {
-                if !line?.trim().is_empty() {
-                    position.commands += 1;
-                }
-            }
-        }
+        position.events = usize::try_from(count_nonempty_lines(
+            record.open_journal("events.jsonl")?,
+        )?)
+        .map_err(|_| invalid("Event journal line count overflow"))?;
+        position.commands = count_nonempty_lines(record.open_journal("commands.jsonl")?)?;
         if let Some(file) = record.open_journal("decisions.jsonl")? {
             #[derive(Deserialize)]
             struct Decision {
@@ -520,6 +510,18 @@ impl JournalPosition {
             .copied()
             .unwrap_or_default()
     }
+}
+
+fn count_nonempty_lines(file: Option<BufReader<File>>) -> io::Result<u64> {
+    let mut count = 0_u64;
+    if let Some(file) = file {
+        for line in file.lines() {
+            if !line?.trim().is_empty() {
+                count += 1;
+            }
+        }
+    }
+    Ok(count)
 }
 
 pub(crate) struct TurnControls {

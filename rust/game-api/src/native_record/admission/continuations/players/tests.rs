@@ -452,3 +452,98 @@ fn players_private_review_and_draw_history_do_not_leak_across_seats() {
     assert!(public_view.rules_seen.is_empty());
     assert!(public_view.draw_history_raw.is_empty());
 }
+
+#[test]
+fn players_accept_stock_opening_draw_history_and_terminal_stats() {
+    let opening_draws = |prefix: &str, card: &str| -> Value {
+        let rows: Vec<Value> = (1..=7)
+            .map(|i| {
+                json!({
+                    "card": card,
+                    "object": format!("{prefix}{i}"),
+                    "reason": "opening hand",
+                    "turn_sequence": 0
+                })
+            })
+            .collect();
+        Value::Array(rows)
+    };
+
+    let state = json!({
+        "game_id": GAME_ID,
+        "revision": 0,
+        "events": [],
+        "capabilities": {},
+        "timestamp_sequence": 0,
+        "keyword_counter_timestamp_version": 2,
+        "commander_damage_identity_version": 2,
+        "players": {
+            "A": {
+                "seat": "A",
+                "in_game": true,
+                "poison": 0,
+                "energy": 0,
+                "draw_history": opening_draws("A", "Plains"),
+                "stats": {
+                    "cards_drawn_by_turn": { "0": 7 },
+                    "cards_drawn_in_draw_step_by_turn": {},
+                    "last_active_turn_actions": {
+                        "first_equip_activation": 1,
+                        "spell_cast": 1
+                    },
+                    "tokens_created_by_turn": { "9": 1 }
+                }
+            },
+            "B": {
+                "seat": "B",
+                "in_game": true,
+                "poison": 0,
+                "energy": 0,
+                "draw_history": opening_draws("B", "Forest"),
+                "stats": {
+                    "cards_drawn_by_turn": { "0": 7 },
+                    "cards_drawn_in_draw_step_by_turn": {},
+                    "last_active_turn_actions": {
+                        "creature_attacked": 2,
+                        "spell_cast": 3
+                    },
+                    "tokens_created_by_turn": { "11": 2, "16": 0 }
+                }
+            }
+        }
+    });
+
+    let verified = verified_from_value(&state);
+    let admitted =
+        read_players_state(&verified).expect("stock opening draws and terminal stats must admit");
+    assert_eq!(admitted.players["A"].draw_history_count, 7);
+    assert_eq!(admitted.players["B"].draw_history_count, 7);
+    assert!(admitted.players["A"].stats.raw_entries.contains_key("last_active_turn_actions"));
+    assert!(admitted.players["A"].stats.raw_entries.contains_key("tokens_created_by_turn"));
+    assert!(admitted.players["B"].stats.raw_entries.contains_key("last_active_turn_actions"));
+    assert!(admitted.players["B"].stats.raw_entries.contains_key("tokens_created_by_turn"));
+
+    ensure_live_runtime_supported(&admitted)
+        .expect("populated stock opening draw_history must be accepted without Unsupported");
+
+    // Reject malformed values for the newly added stock stats keys.
+    let mut bad_action = state.clone();
+    bad_action["players"]["A"]["stats"]["last_active_turn_actions"] =
+        json!({ "spell_cast": -1 });
+    assert_eq!(
+        read_players_state(&verified_from_value(&bad_action))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut bad_tokens = state;
+    bad_tokens["players"]["B"]["stats"]["tokens_created_by_turn"] =
+        json!({ "turn_9": 1 });
+    assert_eq!(
+        read_players_state(&verified_from_value(&bad_tokens))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}

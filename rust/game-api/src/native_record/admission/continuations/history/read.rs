@@ -145,15 +145,20 @@ pub(crate) fn validate_event_receipt(
     for player in &event.changed_players {
         validate_seat_label(player, seats, "state.events.changed_players")?;
     }
+    let is_private = PRIVATE_EVENT_CODES.contains(&event.code.as_str());
     for audience in &event.visibility {
         if audience.is_empty() || audience.trim() != audience {
             return Err(malformed("state.events.visibility"));
         }
-        if audience != "spectator" {
+        if audience == "spectator" {
+            if is_private {
+                return Err(malformed("state.events.visibility"));
+            }
+        } else {
             validate_seat_label(audience, seats, "state.events.visibility")?;
         }
     }
-    if PRIVATE_EVENT_CODES.contains(&event.code.as_str()) && event.visibility.is_empty() {
+    if is_private && event.visibility.is_empty() {
         return Err(malformed("state.events.visibility"));
     }
     Ok(())
@@ -184,8 +189,16 @@ pub(crate) fn validate_event_receipt_sequence(
 
 /// Audience check for a `GameEvent`. Empty `visibility` is public (visible to
 /// every viewer); non-empty `visibility` restricts delivery strictly to listed
-/// seat labels (or `"spectator"` for spectator view).
+/// seat labels (or `"spectator"` for spectator view). Private event codes in
+/// `PRIVATE_EVENT_CODES` are never delivered to `"spectator"` or with empty
+/// visibility.
 pub(crate) fn visible_to(event: &GameEvent, viewer: &str) -> bool {
+    if PRIVATE_EVENT_CODES.contains(&event.code.as_str()) {
+        if viewer == "spectator" || event.visibility.is_empty() {
+            return false;
+        }
+        return event.visibility.iter().any(|entry| entry == viewer);
+    }
     if event.visibility.is_empty() {
         return true;
     }
@@ -236,10 +249,11 @@ pub(crate) fn ensure_native_event_metadata_supported(
 }
 
 /// Read and strictly validate all 15 `history` fields from a
-/// `VerifiedCheckpoint`. Rejects `trace_level != "standard"` with `Unsupported`.
+/// `VerifiedCheckpoint`. Accepts all stock `trace_level` values (`"minimal"`,
+/// `"standard"`, `"debug"`); live-projector callers that only support
+/// `"standard"` should invoke `require_standard_trace_level` explicitly.
 pub(crate) fn read_history(verified: &VerifiedCheckpoint) -> io::Result<HistoryAdmissionInput> {
     let trace_level = read_config_trace_level(verified)?;
-    require_standard_trace_level(trace_level, "config.trace_level")?;
     let seats = read_known_seats(verified)?;
     let seat_refs: Vec<&str> = seats.iter().map(String::as_str).collect();
     let events = read_events_array(verified, &seat_refs)?;

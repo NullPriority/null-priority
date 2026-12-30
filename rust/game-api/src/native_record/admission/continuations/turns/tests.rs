@@ -245,8 +245,79 @@ fn rejects_malformed_wire_invariants() {
     ]);
     assert_eq!(read_turns(&verified_from_value(&bad)).unwrap_err().kind(), ErrorKind::InvalidData);
 
+    // extra_turns[*] with extra: false is contradictory and malformed.
+    let mut bad = base_state();
+    bad["extra_turns"][0]["extra"] = json!(false);
+    assert_eq!(read_turns(&verified_from_value(&bad)).unwrap_err().kind(), ErrorKind::InvalidData);
+
+    // current_turn with extra: true and no source is malformed.
+    let mut bad = base_state();
+    bad["current_turn"]["extra"] = json!(true);
+    assert_eq!(read_turns(&verified_from_value(&bad)).unwrap_err().kind(), ErrorKind::InvalidData);
+
     // turn_direction reversals: 0
     let mut bad = base_state();
     bad["turn_direction"] = json!({ "version": 1, "reversals": 0 });
     assert_eq!(read_turns(&verified_from_value(&bad)).unwrap_err().kind(), ErrorKind::InvalidData);
+}
+
+#[test]
+fn accepts_real_stock_current_turn_extra_false_and_upkeep_completed_false() {
+    let stock_state = json!({
+        "game_id": GAME_ID,
+        "revision": 5,
+        "events": [],
+        "capabilities": {},
+        "turn_order": ["A", "B"],
+        "active_player": "A",
+        "turn_sequence": 1,
+        "phase": "precombat_main",
+        "step": "main",
+        "phase_index": 1,
+        "current_turn": {
+            "created_sequence": 0,
+            "extra": false,
+            "player": "A",
+            "skip_steps": [],
+            "source": null,
+            "turn_id": "N1"
+        },
+        "last_normal_turn_player": "A",
+        "extra_turns": [],
+        "upkeep_completed": false,
+        "turn_history": {
+            "schema_version": 1,
+            "turn_sequence": 1
+        },
+        "players": {
+            "A": { "in_game": true, "life": 40 },
+            "B": { "in_game": true, "life": 40 }
+        }
+    });
+
+    let cp = verified_from_value(&stock_state);
+    let input = read_turns(&cp).expect("stock baseline turn state must admit");
+    assert_eq!(input.upkeep_completed, Some(false));
+    let cur = input.current_turn.as_ref().expect("current_turn present");
+    assert_eq!(cur.extra, Some(false));
+    assert_eq!(cur.turn_id, "N1");
+    check_core_support(&input)
+        .expect("upkeep_completed: false must pass core support gate");
+
+    // Round-trip preserves extra: false and upkeep_completed: false verbatim.
+    let mut draft = cp.draft();
+    draft.remove("current_turn").expect("drop current_turn");
+    draft.remove("upkeep_completed").expect("drop upkeep_completed");
+    apply_to_draft(&input, &mut draft).expect("apply_to_draft restores stock turn fields");
+    let encoded = draft.encode().expect("encode restored stock draft");
+    let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("cold reopen succeeds");
+    verify_round_trip(&input, &reopened).expect("stock turn round-trip matches");
+
+    // Active extra turn on current_turn with extra: true and source is also accepted.
+    let mut extra_cur = stock_state;
+    extra_cur["current_turn"]["extra"] = json!(true);
+    extra_cur["current_turn"]["source"] = json!("stack:10/obj:2");
+    let extra_input = read_ok(&extra_cur);
+    assert_eq!(extra_input.current_turn.as_ref().unwrap().extra, Some(true));
+    check_core_support(&extra_input).expect("active extra turn with false upkeep passes gate");
 }

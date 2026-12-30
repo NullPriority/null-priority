@@ -195,6 +195,70 @@ fn read_revision(verified: &VerifiedCheckpoint) -> io::Result<u64> {
     parse_exact_u64(raw, REVISION_KEY)
 }
 
+const MULLIGAN_DECLARE_CONTINUATION_KEYS: &[&str] = &["actors", "index", "mulliganers", "round"];
+
+fn validate_mulligan_declare_continuation(
+    continuation: &BTreeMap<String, Box<RawValue>>,
+    seats: &[String],
+    only_actor: &str,
+    allowed_actions: &[String],
+) -> io::Result<()> {
+    if !allowed_actions
+        .iter()
+        .all(|action| matches!(action.as_str(), "keep" | "mulligan"))
+    {
+        return Err(malformed("pending_decision.allowed_actions"));
+    }
+    if continuation.len() != MULLIGAN_DECLARE_CONTINUATION_KEYS.len() {
+        return Err(malformed("pending_decision.continuation"));
+    }
+    for key in continuation.keys() {
+        if !MULLIGAN_DECLARE_CONTINUATION_KEYS.contains(&key.as_str()) {
+            return Err(malformed(&format!("pending_decision.continuation.{key}")));
+        }
+    }
+    let cont_actors = parse_string_vec(
+        &continuation["actors"],
+        "pending_decision.continuation.actors",
+    )?;
+    if cont_actors.is_empty() {
+        return Err(malformed("pending_decision.continuation.actors"));
+    }
+    let mut seen_cont_actors = BTreeSet::new();
+    for actor in &cont_actors {
+        if !seats.contains(actor) || !seen_cont_actors.insert(actor.as_str()) {
+            return Err(malformed("pending_decision.continuation.actors"));
+        }
+    }
+    let index = parse_exact_u64(
+        &continuation["index"],
+        "pending_decision.continuation.index",
+    )?;
+    let index_usize = usize::try_from(index)
+        .map_err(|_| malformed("pending_decision.continuation.index"))?;
+    if cont_actors.get(index_usize).map(String::as_str) != Some(only_actor) {
+        return Err(malformed("pending_decision.continuation.index"));
+    }
+    let mulliganers = parse_string_vec(
+        &continuation["mulliganers"],
+        "pending_decision.continuation.mulliganers",
+    )?;
+    let mut seen_mulliganers = BTreeSet::new();
+    for seat in &mulliganers {
+        if !seen_cont_actors.contains(seat.as_str()) || !seen_mulliganers.insert(seat.as_str()) {
+            return Err(malformed("pending_decision.continuation.mulliganers"));
+        }
+    }
+    let round = parse_exact_u64(
+        &continuation["round"],
+        "pending_decision.continuation.round",
+    )?;
+    if round == 0 {
+        return Err(malformed("pending_decision.continuation.round"));
+    }
+    Ok(())
+}
+
 /// Strictly decode `pending_decision` and reject malformed shapes (`InvalidData`)
 /// and unsupported continuation variants (`Unsupported`).
 pub(crate) fn read_pending_decision(
@@ -327,7 +391,7 @@ pub(crate) fn read_pending_decision(
     }
 
     // Explicit Unsupported rejections for continuation variants without native core support.
-    if kind != "priority" {
+    if kind != "priority" && kind != "mulligan.declare" {
         return Err(unsupported("pending_decision.kind"));
     }
     if role != "pilot" {
@@ -342,10 +406,14 @@ pub(crate) fn read_pending_decision(
     if !responses.is_empty() {
         return Err(unsupported("pending_decision.responses"));
     }
-    if !continuation.is_empty() {
-        return Err(unsupported("pending_decision.continuation"));
-    }
     let only_actor = &actors[0];
+    if kind == "priority" {
+        if !continuation.is_empty() {
+            return Err(unsupported("pending_decision.continuation"));
+        }
+    } else {
+        validate_mulligan_declare_continuation(&continuation, seats, only_actor, &allowed_actions)?;
+    }
     if payload_by_actor.keys().any(|seat| seat != only_actor) {
         return Err(unsupported("pending_decision.payload_by_actor"));
     }

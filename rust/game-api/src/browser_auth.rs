@@ -1,6 +1,7 @@
 //! Authenticate browser commands against the existing control-plane store.
 
-use crate::checkpoint_io::sha256_hex;
+use crate::checkpoint_io::{pilot_principal, sha256_hex};
+use crate::http::http_failure;
 use crate::{
     CommandEnvelope, CommandReceipt, GameCommandAuthority, HttpFailure, serve_command_request,
 };
@@ -77,7 +78,7 @@ impl BrowserCommandAuth {
             if !matches!((csrf_cookie, csrf_header), (Some(cookie), Some(header)) if
                 !cookie.is_empty() && bool::from(cookie.as_bytes().ct_eq(header.as_bytes())))
             {
-                return Err(failure(403, "CSRF token mismatch"));
+                return Err(http_failure(403, "CSRF token mismatch"));
             }
             let tab = header("X-Commander-Tab")
                 .filter(|tab| tab.len() == 32 && tab.bytes().all(|byte| byte.is_ascii_hexdigit()));
@@ -86,9 +87,9 @@ impl BrowserCommandAuth {
             cookie(cookies, tab_cookie.as_deref().unwrap_or(&self.guest_cookie)).unwrap_or_default()
         };
         if token.is_empty() {
-            return Err(failure(401, "Missing guest session"));
+            return Err(http_failure(401, "Missing guest session"));
         }
-        Ok(credential_digest(&token))
+        Ok(sha256_hex(token.as_bytes()))
     }
 
     /// Authenticate the session token that a transport has already extracted
@@ -99,22 +100,22 @@ impl BrowserCommandAuth {
         token: &str,
     ) -> Result<BrowserCommandIdentity, HttpFailure> {
         if token.is_empty() {
-            return Err(failure(401, "Missing guest session"));
+            return Err(http_failure(401, "Missing guest session"));
         }
-        self.authorize(game_id, &credential_digest(token))
+        self.authorize(game_id, &sha256_hex(token.as_bytes()))
     }
 
     /// Recheck a transport-authenticated credential for a public projection.
     /// The transport still checks membership, visibility, and spectator delay.
     pub fn authenticate_guest_token(&self, token: &str) -> Result<String, HttpFailure> {
         if token.is_empty() {
-            return Err(failure(401, "Missing guest session"));
+            return Err(http_failure(401, "Missing guest session"));
         }
         let snapshot = self
             .store
             .unchecked_transaction()
             .map_err(store_unavailable)?;
-        let guest = session_guest(&snapshot, &credential_digest(token))?;
+        let guest = session_guest(&snapshot, &sha256_hex(token.as_bytes()))?;
         snapshot.commit().map_err(store_unavailable)?;
         Ok(guest)
     }
@@ -135,11 +136,11 @@ impl BrowserCommandAuth {
             .query_row([game_id, &guest_id], |row| row.get("seat"))
             .optional()
             .map_err(store_unavailable)?
-            .ok_or_else(|| failure(403, "Guest cannot access this game"))?;
+            .ok_or_else(|| http_failure(403, "Guest cannot access this game"))?;
         snapshot.commit().map_err(store_unavailable)?;
         Ok(BrowserCommandIdentity {
             guest_id,
-            principal: format!("pilot:{seat}"),
+            principal: pilot_principal(&seat),
             seat,
         })
     }
@@ -163,18 +164,14 @@ fn session_guest(snapshot: &Transaction<'_>, credential: &str) -> Result<String,
         None => session(queries::EXTRA_SESSION).map_err(store_unavailable)?,
     };
     let Some((guest_id, expiry, None)) = session else {
-        return Err(failure(401, "Invalid guest session"));
+        return Err(http_failure(401, "Invalid guest session"));
     };
     let expiry = DateTime::parse_from_rfc3339(&expiry)
-        .map_err(|_| failure(503, "Guest session store is unavailable"))?;
+        .map_err(|_| http_failure(503, "Guest session store is unavailable"))?;
     if expiry <= DateTime::<Utc>::from(SystemTime::now()) {
-        return Err(failure(401, "Guest session expired"));
+        return Err(http_failure(401, "Guest session expired"));
     }
     Ok(guest_id)
-}
-
-fn credential_digest(token: &str) -> String {
-    sha256_hex(token.as_bytes())
 }
 
 /// Serve the normal browser command route using its real session store. Call
@@ -236,16 +233,16 @@ impl<A: GameCommandAuthority<AuthenticatedRequest = BrowserCommandIdentity>> Gam
             .authorize(&admission.game_id, &admission.credential)
             .map_err(|error| {
                 if error.status == 401 {
-                    failure(403, &error.detail)
+                    http_failure(403, error.detail)
                 } else {
                     error
                 }
             })?;
         if current.guest_id != admission.identity.guest_id {
-            return Err(failure(403, "The guest session is no longer available"));
+            return Err(http_failure(403, "The guest session is no longer available"));
         }
         if current.seat != admission.identity.seat {
-            return Err(failure(403, "The game seat changed"));
+            return Err(http_failure(403, "The game seat changed"));
         }
         self.owner.submit_durable(admission.inner, envelope)
     }
@@ -292,12 +289,5 @@ fn cookie(header: &str, name: &str) -> Option<String> {
 }
 
 fn store_unavailable(_: rusqlite::Error) -> HttpFailure {
-    failure(503, "Guest session store is unavailable")
-}
-
-fn failure(status: u16, detail: &str) -> HttpFailure {
-    HttpFailure {
-        status,
-        detail: detail.to_owned(),
-    }
+    http_failure(503, "Guest session store is unavailable")
 }

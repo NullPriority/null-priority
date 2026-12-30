@@ -93,7 +93,7 @@ fn base_state() -> Value {
                 "printed_name": "Test Commander",
                 "face_down": false,
                 "phased_out": false,
-                "commander_zone_choice_logical_id": "cmdr-logical-1",
+                "commander_zone_choice_logical_id": "10000000-0000-5000-8000-000000000004@1",
                 "attached_to": null,
                 "attachments": [],
                 "acquired_control_turn_count": 0,
@@ -122,7 +122,7 @@ fn battlefield_round_trips_links_privacy_control_and_commander_choice() {
     assert_eq!(admitted.control_since.get(HIDDEN_ID).copied(), Some(4));
     assert_eq!(
         admitted.commander_zone_pending.get(CMDR_ID).map(String::as_str),
-        Some("cmdr-logical-1")
+        Some("10000000-0000-5000-8000-000000000004@1")
     );
 
     assert!(admitted.is_face_down_concealed(HIDDEN_ID));

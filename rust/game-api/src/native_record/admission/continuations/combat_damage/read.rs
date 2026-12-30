@@ -192,7 +192,7 @@ pub(crate) fn validate_damage_step_invariants(
         return Err(malformed("state.combat.damage_sequence_id"));
     }
 
-    if input.damage_step_index > 2 {
+    if input.damage_step_index > 1 {
         return Err(malformed("state.combat.damage_step_index"));
     }
 
@@ -210,11 +210,18 @@ pub(crate) fn validate_damage_step_invariants(
             return Err(malformed("state.combat.ordinary_second_damage_combatants"));
         }
     } else {
-        if input.damage_step_index == 0 {
-            return Err(malformed("state.combat.damage_step_index"));
-        }
-        if input.first_strike_step && input.damage_step_index != 1 {
-            return Err(malformed("state.combat.first_strike_step"));
+        // Real stock Python `(damage_step_index, first_strike_step)` pairs:
+        // - `(0, false)`: initialized ordinary-only step
+        // - `(0, true)`: first-strike damage step
+        // - `(1, true)`: ordinary damage step following first strike
+        match (input.damage_step_index, input.first_strike_step) {
+            (0, false) => {
+                if !input.ordinary_second_damage_combatants.is_empty() {
+                    return Err(malformed("state.combat.ordinary_second_damage_combatants"));
+                }
+            }
+            (0, true) | (1, true) => {}
+            _ => return Err(malformed("state.combat.damage_step_index")),
         }
     }
 

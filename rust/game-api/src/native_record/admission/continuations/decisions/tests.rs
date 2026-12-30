@@ -410,3 +410,69 @@ fn reject_malformed_duplicate_keys_and_preserve_draft_on_error() {
     assert_eq!(config_out.len(), 1);
     assert_eq!(config_out.get("sentinel"), Some(&Value::Bool(true)));
 }
+
+#[test]
+fn accepts_stock_initial_mulligan_declare_and_rejects_malformed_continuation() {
+    let mulligan_json = r#"{
+        "game_id": "g-sram-init",
+        "revision": 0,
+        "ref_counters": {"decision": 1, "yield_change:draw:A": 7, "yield_change:draw:B": 7},
+        "capabilities": {},
+        "config": {"hidden_information_mode": "seat-projected"},
+        "pending_decision": {
+            "actors": ["A"],
+            "allowed_actions": ["keep", "mulligan"],
+            "continuation": {
+                "actors": ["A", "B"],
+                "index": 0,
+                "mulliganers": [],
+                "round": 1
+            },
+            "created_revision": 0,
+            "decision_id": "D1",
+            "kind": "mulligan.declare",
+            "payload_by_actor": {
+                "A": {
+                    "bottom_on_keep": 0,
+                    "free_mulligans": 0,
+                    "hand_size": 7,
+                    "mulligans_taken": 0
+                }
+            },
+            "responses": {},
+            "role": "pilot",
+            "simultaneous": false
+        }
+    }"#;
+    let ab = vec!["A".to_owned(), "B".to_owned()];
+    let verified = test_verified_from_json(mulligan_json);
+    let env = read_decisions(&verified, &ab).expect("stock mulligan.declare must admit");
+    assert!(env.active_capabilities.is_empty());
+    let pending = env.pending_decision.as_ref().expect("pending decision");
+    assert_eq!(pending.kind, "mulligan.declare");
+    assert_eq!(pending.decision_id, "D1");
+    assert_eq!(pending.actors, vec!["A"]);
+    assert_eq!(pending.continuation.len(), 4);
+
+    // Non-priority mulligan.declare remains rejected on priority-only apply path.
+    let mut draft = verified.draft();
+    let mut config_out = BTreeMap::new();
+    let err = apply_to_draft(&env, &mut draft, &mut config_out)
+        .expect_err("priority-only apply must keep mulligan.declare gated");
+    assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+
+    // Missing continuation key, wrong index, round=0, unknown mulliganer, extra key, bad action.
+    let bad_mulligans = [
+        r#"{"game_id":"g","revision":0,"ref_counters":{"decision":1},"capabilities":{},"pending_decision":{"actors":["A"],"allowed_actions":["keep","mulligan"],"continuation":{"actors":["A","B"],"index":0,"round":1},"created_revision":0,"decision_id":"D1","kind":"mulligan.declare","payload_by_actor":{},"responses":{},"role":"pilot","simultaneous":false}}"#,
+        r#"{"game_id":"g","revision":0,"ref_counters":{"decision":1},"capabilities":{},"pending_decision":{"actors":["A"],"allowed_actions":["keep","mulligan"],"continuation":{"actors":["A","B"],"index":1,"mulliganers":[],"round":1},"created_revision":0,"decision_id":"D1","kind":"mulligan.declare","payload_by_actor":{},"responses":{},"role":"pilot","simultaneous":false}}"#,
+        r#"{"game_id":"g","revision":0,"ref_counters":{"decision":1},"capabilities":{},"pending_decision":{"actors":["A"],"allowed_actions":["keep","mulligan"],"continuation":{"actors":["A","B"],"index":0,"mulliganers":[],"round":0},"created_revision":0,"decision_id":"D1","kind":"mulligan.declare","payload_by_actor":{},"responses":{},"role":"pilot","simultaneous":false}}"#,
+        r#"{"game_id":"g","revision":0,"ref_counters":{"decision":1},"capabilities":{},"pending_decision":{"actors":["A"],"allowed_actions":["keep","mulligan"],"continuation":{"actors":["A","B"],"index":0,"mulliganers":["Z"],"round":1},"created_revision":0,"decision_id":"D1","kind":"mulligan.declare","payload_by_actor":{},"responses":{},"role":"pilot","simultaneous":false}}"#,
+        r#"{"game_id":"g","revision":0,"ref_counters":{"decision":1},"capabilities":{},"pending_decision":{"actors":["A"],"allowed_actions":["keep","mulligan"],"continuation":{"actors":["A","B"],"index":0,"mulliganers":[],"round":1,"extra":true},"created_revision":0,"decision_id":"D1","kind":"mulligan.declare","payload_by_actor":{},"responses":{},"role":"pilot","simultaneous":false}}"#,
+        r#"{"game_id":"g","revision":0,"ref_counters":{"decision":1},"capabilities":{},"pending_decision":{"actors":["A"],"allowed_actions":["keep","pass"],"continuation":{"actors":["A","B"],"index":0,"mulliganers":[],"round":1},"created_revision":0,"decision_id":"D1","kind":"mulligan.declare","payload_by_actor":{},"responses":{},"role":"pilot","simultaneous":false}}"#,
+    ];
+    for bad in bad_mulligans {
+        let v = test_verified_from_json(bad);
+        let err = read_decisions(&v, &ab).expect_err("malformed mulligan.declare rejected");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "case: {bad}");
+    }
+}

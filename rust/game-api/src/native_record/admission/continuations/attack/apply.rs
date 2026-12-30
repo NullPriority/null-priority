@@ -95,7 +95,12 @@ pub(crate) fn validate_attack_apply_support(input: &AttackContinuationInput) -> 
     }
 
     if let Some(participation) = &input.participation {
-        if participation.detached_blocker_ids.is_some() {
+        // Neutral stock `CombatState` serializes `detached_blocker_ids: []`.
+        if participation
+            .detached_blocker_ids
+            .as_ref()
+            .is_some_and(|ids| !ids.is_empty())
+        {
             return Err(unsupported("state.combat.detached_blocker_ids"));
         }
         if input.blocker_cursor != 0 {
@@ -143,14 +148,26 @@ pub(crate) fn verify_attack_declaration_receipt(
             _ => return Err(malformed("state.events.combat.attackers.incarnation")),
         }
     }
-    if let Some(AttackDeclaration { members, .. }) = declaration {
-        if members.len() != attackers.len() {
-            return Err(malformed("state.events.combat.declaration.members"));
+    let Some(AttackDeclaration { members, .. }) = declaration else {
+        return Err(malformed("state.events.combat.declaration"));
+    };
+    if members.len() != attackers.len() {
+        return Err(malformed("state.events.combat.declaration.members"));
+    }
+    for (member, assignment) in members.iter().zip(attackers.iter()) {
+        if member.facts.reference != assignment.attacker {
+            return Err(malformed("state.events.combat.declaration.attacker"));
         }
-        for (member, assignment) in members.iter().zip(attackers.iter()) {
-            match member.recipient {
-                AttackRecipient::Player(seat) if seat == assignment.defender => {}
-                AttackRecipient::Player(_) => {
+        match member.recipient {
+            AttackRecipient::Player(seat) => {
+                if assignment.permanent.is_some() || seat != assignment.defender {
+                    return Err(malformed("state.events.combat.declaration.recipient"));
+                }
+            }
+            AttackRecipient::Object(object) => {
+                if assignment.permanent != Some(object.permanent)
+                    || object.defending_player != assignment.defender
+                {
                     return Err(malformed("state.events.combat.declaration.recipient"));
                 }
             }

@@ -5,8 +5,12 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::combat::{AttackAssignment, CombatEvent};
-use _quorune_rules_native::game::state::{ObjectId, ObjectRef, SeatId};
+use _quorune_rules_native::game::combat::{
+    AttackAssignment, AttackDeclaration, AttackRecipient, AttackedObject, AttackedPermanent,
+    AttackedPermanentKind, CombatEvent, DeclaredAttack,
+};
+use _quorune_rules_native::game::layers::CharacteristicFacts;
+use _quorune_rules_native::game::state::{ObjectId, ObjectRef, SeatId, Zone};
 use serde_json::{Value, json};
 
 use crate::VerifiedCheckpoint;
@@ -173,11 +177,37 @@ fn multiplayer_targeting_and_blocker_cursor_round_trip() {
     );
 }
 
+fn sample_attacker_facts(reference: ObjectRef) -> CharacteristicFacts {
+    CharacteristicFacts {
+        reference,
+        zone: Zone::Battlefield,
+        controller: SeatId(0),
+        name: "Test Attacker".to_owned(),
+        types: Vec::new(),
+        subtypes: Vec::new(),
+        legendary: false,
+        snow: false,
+        colors: Vec::new(),
+        power: Some(2),
+        toughness: Some(2),
+        mana_value: None,
+        keywords: Vec::new(),
+        protection: Vec::new(),
+        hexproof_from: Vec::new(),
+        declaration_rules: Vec::new(),
+        band_qualities: Vec::new(),
+    }
+}
+
 #[test]
 fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
     let attacker_ref = ObjectRef {
         id: ObjectId(7),
         incarnation: 2,
+    };
+    let other_ref = ObjectRef {
+        id: ObjectId(8),
+        incarnation: 1,
     };
     let stale_ref = ObjectRef {
         id: ObjectId(7),
@@ -186,17 +216,95 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
     let assignment = AttackAssignment {
         attacker: attacker_ref,
         defender: SeatId(1),
+        permanent: None,
     };
     let event = CombatEvent::AttackersDeclared {
         player: SeatId(0),
         attackers: vec![assignment],
-        declaration: None,
+        declaration: Some(AttackDeclaration {
+            active: SeatId(0),
+            members: vec![DeclaredAttack {
+                facts: sample_attacker_facts(attacker_ref),
+                recipient: AttackRecipient::Player(SeatId(1)),
+                commander: None,
+                token: None,
+                equipment: Vec::new(),
+            }],
+        }),
     };
 
     let mut live_incarnations = BTreeMap::new();
     live_incarnations.insert(attacker_ref, SeatId(1));
     verify_attack_declaration_receipt(&event, &[assignment], &live_incarnations)
         .expect("matching incarnation receipt passes");
+
+    // Absent declaration must fail closed.
+    let missing_decl = CombatEvent::AttackersDeclared {
+        player: SeatId(0),
+        attackers: vec![assignment],
+        declaration: None,
+    };
+    assert_eq!(
+        verify_attack_declaration_receipt(&missing_decl, &[assignment], &live_incarnations)
+            .expect_err("absent declaration must fail closed")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Mismatched member attacker identity must fail closed.
+    let wrong_member = CombatEvent::AttackersDeclared {
+        player: SeatId(0),
+        attackers: vec![assignment],
+        declaration: Some(AttackDeclaration {
+            active: SeatId(0),
+            members: vec![DeclaredAttack {
+                facts: sample_attacker_facts(other_ref),
+                recipient: AttackRecipient::Player(SeatId(1)),
+                commander: None,
+                token: None,
+                equipment: Vec::new(),
+            }],
+        }),
+    };
+    assert_eq!(
+        verify_attack_declaration_receipt(&wrong_member, &[assignment], &live_incarnations)
+            .expect_err("mismatched declaration attacker must fail closed")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // AttackRecipient::Object matching and mismatching permanent.
+    let pw_perm = AttackedPermanent {
+        object: ObjectRef {
+            id: ObjectId(9),
+            incarnation: 1,
+        },
+        kind: AttackedPermanentKind::Planeswalker,
+    };
+    let obj_assignment = AttackAssignment {
+        attacker: attacker_ref,
+        defender: SeatId(1),
+        permanent: Some(pw_perm),
+    };
+    let obj_event = CombatEvent::AttackersDeclared {
+        player: SeatId(0),
+        attackers: vec![obj_assignment],
+        declaration: Some(AttackDeclaration {
+            active: SeatId(0),
+            members: vec![DeclaredAttack {
+                facts: sample_attacker_facts(attacker_ref),
+                recipient: AttackRecipient::Object(AttackedObject {
+                    permanent: pw_perm,
+                    defending_player: SeatId(1),
+                }),
+                commander: None,
+                token: None,
+                equipment: Vec::new(),
+            }],
+        }),
+    };
+    verify_attack_declaration_receipt(&obj_event, &[obj_assignment], &live_incarnations)
+        .expect("matching object recipient receipt passes");
 
     let mut stale_incarnations = BTreeMap::new();
     stale_incarnations.insert(stale_ref, SeatId(1));
@@ -206,6 +314,17 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
             .kind(),
         ErrorKind::InvalidData
     );
+}
+
+#[test]
+fn accepts_neutral_stock_empty_detached_blocker_ids() {
+    let mut neutral = valid_combat_state();
+    neutral["combat"]["blocker_cursor"] = json!(0);
+    neutral["combat"]["detached_blocker_ids"] = json!([]);
+    let input = read_attack_continuation(&verified_from_value(&neutral))
+        .expect("empty detached_blocker_ids must read");
+    validate_attack_apply_support(&input)
+        .expect("neutral stock empty detached_blocker_ids must be accepted");
 }
 
 #[test]

@@ -16,7 +16,8 @@ use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
     DELAYED_TRIGGERS_KEY, DelayedTriggerClock, DelayedTriggerInput, PENDING_TRIGGER_BATCHES_KEY,
-    PendingTriggerBatchInput, TriggersAdmissionInput, read_triggers,
+    PendingTriggerBatchInput, TriggersAdmissionInput, is_stock_dt_ref, is_stock_hex_uuid,
+    read_triggers,
 };
 
 /// Live physical object snapshot used for exact incarnation matching.
@@ -58,13 +59,17 @@ struct DelayedTriggerWire<'a> {
 }
 
 #[derive(Serialize)]
-struct PendingTriggerItemWire<'a> {
-    #[serde(rename = "ref")]
-    reference: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    trigger_id: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    label: Option<&'a str>,
+#[serde(untagged)]
+enum PendingTriggerItemWire<'a> {
+    Stock(Box<RawValue>),
+    Legacy {
+        #[serde(rename = "ref")]
+        reference: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        trigger_id: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<&'a str>,
+    },
 }
 
 #[derive(Serialize)]
@@ -90,31 +95,29 @@ struct PendingTriggerBatchWire<'a> {
 
 /// Fail closed with `io::ErrorKind::Unsupported` for every feature lacking a
 /// native `rules-runtime::game::events::triggers` owner.
+///
+/// Accepts ordinary stock delayed-trigger fields (32-hex UUIDv5 `trigger_id`,
+/// `DT<pos>` `ref`, `label`, and explicit `once: true`, `created_turn_sequence`,
+/// and `active: true`).
 pub(crate) fn check_native_runtime_support(input: &TriggersAdmissionInput) -> io::Result<()> {
     for (index, delay) in input.delayed_triggers.iter().enumerate() {
         let path = format!("state.delayed_triggers[{index}]");
-        if delay.native_id.is_none() {
+        if delay.native_id.is_none() && !is_stock_hex_uuid(&delay.trigger_id) {
             return Err(unsupported(&format!("{path}.trigger_id")));
         }
-        if delay.has_ref {
+        if delay.has_ref && !is_stock_dt_ref(&delay.reference) {
             return Err(unsupported(&format!("{path}.ref")));
-        }
-        if !delay.label.is_empty() {
-            return Err(unsupported(&format!("{path}.label")));
         }
         if matches!(delay.clock, DelayedTriggerClock::UnsupportedWatcher { .. }) {
             return Err(unsupported(&format!("{path}.condition")));
         }
-        if delay.once_explicit || !delay.once {
+        if !delay.once {
             return Err(unsupported(&format!("{path}.once")));
-        }
-        if delay.created_turn_sequence_explicit || delay.created_turn_sequence > 0 {
-            return Err(unsupported(&format!("{path}.created_turn_sequence")));
         }
         if delay.expires_turn_sequence.is_some() {
             return Err(unsupported(&format!("{path}.expires_turn_sequence")));
         }
-        if delay.active_explicit || !delay.active {
+        if !delay.active {
             return Err(unsupported(&format!("{path}.active")));
         }
         if !delay.referred_object_ids.is_empty() {
@@ -254,33 +257,40 @@ fn delayed_to_wire(delay: &DelayedTriggerInput) -> io::Result<DelayedTriggerWire
     })
 }
 
-fn batch_to_wire(batch: &PendingTriggerBatchInput) -> PendingTriggerBatchWire<'_> {
-    PendingTriggerBatchWire {
+fn batch_to_wire(batch: &PendingTriggerBatchInput) -> io::Result<PendingTriggerBatchWire<'_>> {
+    let mut groups = Vec::with_capacity(batch.groups.len());
+    for group in &batch.groups {
+        let mut items = Vec::with_capacity(group.items.len());
+        for item in &group.items {
+            let wire = match &item.stock_payload_json {
+                Some(raw_json) => PendingTriggerItemWire::Stock(
+                    RawValue::from_string(raw_json.clone())
+                        .map_err(|_| malformed("state.pending_trigger_batches.groups.items"))?,
+                ),
+                None => PendingTriggerItemWire::Legacy {
+                    reference: &item.reference,
+                    trigger_id: item.trigger_id.as_deref(),
+                    label: item.label.as_deref(),
+                },
+            };
+            items.push(wire);
+        }
+        groups.push(PendingTriggerGroupWire {
+            controller: &group.controller,
+            second_pass: group.second_pass,
+            items,
+        });
+    }
+    Ok(PendingTriggerBatchWire {
         batch_id: &batch.batch_id,
         reference: &batch.reference,
         apnap_order: &batch.apnap_order,
-        groups: batch
-            .groups
-            .iter()
-            .map(|group| PendingTriggerGroupWire {
-                controller: &group.controller,
-                second_pass: group.second_pass,
-                items: group
-                    .items
-                    .iter()
-                    .map(|item| PendingTriggerItemWire {
-                        reference: &item.reference,
-                        trigger_id: item.trigger_id.as_deref(),
-                        label: item.label.as_deref(),
-                    })
-                    .collect(),
-            })
-            .collect(),
+        groups,
         turn_sequence: batch.turn_sequence,
         priority_epoch: batch.priority_epoch,
         placement_started: batch.placement_started,
         schema_version: batch.schema_version,
-    }
+    })
 }
 
 /// Validate all invariants and write `delayed_triggers` and
@@ -308,11 +318,10 @@ pub(crate) fn apply_to_draft(
         delay_wires.push(delayed_to_wire(delay)?);
     }
 
-    let batch_wires: Vec<PendingTriggerBatchWire<'_>> = input
-        .pending_trigger_batches
-        .iter()
-        .map(batch_to_wire)
-        .collect();
+    let mut batch_wires = Vec::with_capacity(input.pending_trigger_batches.len());
+    for batch in &input.pending_trigger_batches {
+        batch_wires.push(batch_to_wire(batch)?);
+    }
 
     if delay_wires.is_empty() && !input.delayed_triggers_present {
         draft.remove(DELAYED_TRIGGERS_KEY)?;

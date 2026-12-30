@@ -11,7 +11,12 @@ use _quorune_rules_native::game::{
 use serde_json::{Map, Value, json};
 
 use super::{fixed_basic_source, malformed, money_map, raw_member, unsupported};
-use crate::{CheckpointDraft, VerifiedCheckpoint};
+use crate::{
+    CheckpointDraft, VerifiedCheckpoint,
+    native_record_state::{
+        logical_object_id, phase_step, player_label, public_event_visibility, strip_offer_envelope,
+    },
+};
 
 pub(super) struct CommittedMana {
     cards: Map<String, Value>,
@@ -91,7 +96,7 @@ impl ManaBoundary<'_> {
         let wire = card
             .legacy_identity()
             .ok_or_else(|| malformed("legacy mana source identity"))?;
-        let logical = format!("{}@{}", wire.object_id, card.incarnation);
+        let logical = logical_object_id(&wire.object_id, card.incarnation);
         let actor = state.player(acting_seat).map_err(io::Error::other)?;
         let lots = state
             .mana_source_lots(acting_seat)
@@ -126,8 +131,13 @@ impl ManaBoundary<'_> {
             return Err(malformed("legacy mana activation source changed"));
         }
         old_card["tapped"] = json!(true);
-        old_card["annotations"]["last_permanent_activation"] =
-            json!([logical, state.turn_sequence()]);
+        old_card["annotations"]
+            .as_object_mut()
+            .ok_or_else(|| malformed("legacy mana source annotations"))?
+            .insert(
+                "last_permanent_activation".into(),
+                json!([logical, state.turn_sequence()]),
+            );
 
         let legacy_actor = players
             .get_mut(&actor.label)
@@ -136,8 +146,7 @@ impl ManaBoundary<'_> {
         let stats = legacy_actor["stats"]
             .as_object_mut()
             .ok_or_else(|| malformed("legacy mana player stats"))?;
-        let phase: String = raw_member(verified, "phase")?;
-        let step: String = raw_member(verified, "step")?;
+        let (phase, step) = phase_step(verified)?;
         let mut receipt = json!({"ability_id":wire_ability,"bundle":money_map(*bundle,false),
             "phase":phase,"priority_epoch":reversal.priority_epoch,"source_logical_object_id":logical,
             "source_object_id":wire.object_id,"source_ref":wire.public_ref,"step":step,
@@ -149,16 +158,8 @@ impl ManaBoundary<'_> {
             "producer_identity":[wire.object_id,logical],"restriction":null,"snow":false,"source_ref":wire.public_ref}]));
         stats.insert("reversible_mana_activations".into(), json!([receipt]));
 
-        let mut audience: Vec<&str> = state
-            .players()
-            .iter()
-            .map(|player| player.label.as_str())
-            .collect();
-        audience.extend(["arbiter", "analyst", "spectator"]);
-        let active = &state
-            .player(state.active_player())
-            .map_err(io::Error::other)?
-            .label;
+        let audience = public_event_visibility(state);
+        let active = player_label(state, state.active_player())?;
         let event_row = json!({
             "id":event_sequence,"revision":transition.revision,"turn":state.turn_sequence(),
             "phase":phase,"step":step,"actor":actor.label,"active_player":active,"code":"mana.ability",
@@ -167,12 +168,7 @@ impl ManaBoundary<'_> {
                 "from":"battlefield","source":wire.public_ref},
         });
 
-        let mut payload = offered_wire.clone();
-        let body = payload
-            .as_object_mut()
-            .ok_or_else(|| malformed("authorized v3 mana offer"))?;
-        body.remove("id");
-        body.remove("action");
+        let payload = strip_offer_envelope(offered_wire.clone(), "authorized v3 mana offer")?;
         Ok(CommittedMana {
             cards,
             event_row,

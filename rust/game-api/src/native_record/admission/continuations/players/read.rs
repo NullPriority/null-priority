@@ -74,7 +74,9 @@ pub(crate) const CLOSED_STATS_KEYS: &[&str] = &[
     "cards_drawn_by_turn",
     "cards_drawn_in_draw_step_by_turn",
     "decision_optimization",
+    "last_active_turn_actions",
     "shuffle_count",
+    "tokens_created_by_turn",
     "lands_played_by_turn",
     "land_play_accounting_v2",
     "mana_provenance_v1",
@@ -303,9 +305,6 @@ pub(crate) fn ensure_live_runtime_supported(state: &AdmittedPlayersState) -> io:
                 || !player.commander_damage_received.is_empty())
         {
             return Err(unsupported("state.commander_damage_identity_version"));
-        }
-        if player.draw_history_count > 0 {
-            return Err(unsupported(&format!("state.players.{seat}.draw_history")));
         }
     }
     Ok(())
@@ -559,6 +558,24 @@ fn read_player_stats(
         }
         if key == "shuffle_count" {
             shuffle_count = Some(parse_exact_u64(&value, &entry_path)?);
+        } else if key == "last_active_turn_actions" {
+            let actions_map = read_unique_raw_map(&value, &entry_path)?;
+            for (action_name, count_raw) in actions_map {
+                let count_path = format!("{entry_path}.{action_name}");
+                if action_name.is_empty() || action_name.trim() != action_name {
+                    return Err(malformed(&count_path));
+                }
+                let _ = parse_exact_u64(&count_raw, &count_path)?;
+            }
+        } else if key == "tokens_created_by_turn" {
+            let turns_map = read_unique_raw_map(&value, &entry_path)?;
+            for (turn_key, count_raw) in turns_map {
+                let count_path = format!("{entry_path}.{turn_key}");
+                if turn_key.is_empty() || !turn_key.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(malformed(&count_path));
+                }
+                let _ = parse_exact_u64(&count_raw, &count_path)?;
+            }
         } else if key == "land_play_accounting_v2" {
             let acc_map = read_unique_raw_map(&value, &entry_path)?;
             if acc_map.len() != 3 {

@@ -1,5 +1,6 @@
 //! Ordered command admission for the serialized Rust game owner.
 
+use crate::checkpoint_io::pilot_seat;
 use crate::{CommandEnvelope, CommandReceipt, RequestFingerprint};
 use _quorune_rules_native::command::VERSION;
 use std::collections::HashMap;
@@ -181,7 +182,7 @@ impl CommandGate {
             }
             GameLifecycle::Created | GameLifecycle::InProgress => {}
         }
-        if principal.starts_with("pilot:") && view.player_in_game == Some(false) {
+        if pilot_seat(principal).is_some() && view.player_in_game == Some(false) {
             return reject(
                 "player_not_active",
                 "You are observing this game after leaving it",
@@ -196,10 +197,9 @@ impl CommandGate {
                 "Projected view revision is stale; resynchronize",
             );
         }
-        if !view
-            .capability
-            .is_some_and(|token| bool::from(token.as_bytes().ct_eq(envelope.capability.as_bytes())))
-        {
+        if !view.capability.is_some_and(|token| {
+            !token.is_empty() && bool::from(token.as_bytes().ct_eq(envelope.capability.as_bytes()))
+        }) {
             return reject(
                 "unauthorized_capability",
                 "Capability is unknown, stale, or unauthorized",

@@ -29,9 +29,28 @@ fn verified_from_combat(combat: Value) -> VerifiedCheckpoint {
 
 #[test]
 fn first_strike_and_ordinary_second_step_round_trip() {
+    // Stock ordinary-only unsplit damage step: (0, false), initialized.
+    let ordinary_unsplit = verified_from_combat(json!({
+        "damage_sequence_id": "CD1",
+        "damage_step_index": 0,
+        "damage_step_initialized": true,
+        "first_strike_step": false,
+        "ordinary_second_damage_combatants": [],
+        "damage_assignments": []
+    }));
+    let parsed_unsplit =
+        read_combat_damage_continuation(&ordinary_unsplit).expect("read ordinary unsplit");
+    assert_eq!(parsed_unsplit.damage_sequence_id.as_deref(), Some("CD1"));
+    assert_eq!(parsed_unsplit.damage_step_index, 0);
+    assert!(parsed_unsplit.damage_step_initialized);
+    assert!(!parsed_unsplit.first_strike_step);
+    check_runtime_support(&parsed_unsplit)
+        .expect("populated CD sequence id at ordinary unsplit step must be supported");
+
+    // Stock first-strike step: (0, true), initialized.
     let first_strike = verified_from_combat(json!({
         "damage_sequence_id": "CD7",
-        "damage_step_index": 1,
+        "damage_step_index": 0,
         "damage_step_initialized": true,
         "first_strike_step": true,
         "ordinary_second_damage_combatants": ["obj-plain"],
@@ -41,7 +60,7 @@ fn first_strike_and_ordinary_second_step_round_trip() {
     }));
     let parsed_fs = read_combat_damage_continuation(&first_strike).expect("read first strike");
     assert_eq!(parsed_fs.damage_sequence_id.as_deref(), Some("CD7"));
-    assert_eq!(parsed_fs.damage_step_index, 1);
+    assert_eq!(parsed_fs.damage_step_index, 0);
     assert!(parsed_fs.damage_step_initialized);
     assert!(parsed_fs.first_strike_step);
     assert_eq!(
@@ -56,11 +75,12 @@ fn first_strike_and_ordinary_second_step_round_trip() {
     let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("cold reopen first strike");
     verify_combat_damage_round_trip(&parsed_fs, &reopened).expect("verify first strike");
 
+    // Stock ordinary step following first strike: (1, true), initialized.
     let second_step = verified_from_combat(json!({
         "damage_sequence_id": "CD7",
-        "damage_step_index": 2,
+        "damage_step_index": 1,
         "damage_step_initialized": true,
-        "first_strike_step": false,
+        "first_strike_step": true,
         "ordinary_second_damage_combatants": ["obj-plain"],
         "damage_assignments": [
             {"source": "obj-plain", "target": "p2", "amount": 3},
@@ -73,9 +93,9 @@ fn first_strike_and_ordinary_second_step_round_trip() {
         parsed_second.damage_sequence_id,
         parsed_fs.damage_sequence_id
     );
-    assert_eq!(parsed_second.damage_step_index, 2);
+    assert_eq!(parsed_second.damage_step_index, 1);
     assert!(parsed_second.damage_step_initialized);
-    assert!(!parsed_second.first_strike_step);
+    assert!(parsed_second.first_strike_step);
     assert_eq!(parsed_second.damage_assignments.len(), 2);
 
     let mut draft2 = second_step.draft();
@@ -89,7 +109,7 @@ fn first_strike_and_ordinary_second_step_round_trip() {
 fn apply_to_draft_restores_dropped_and_mutated_fields() {
     let source = verified_from_combat(json!({
         "damage_sequence_id": "CD12",
-        "damage_step_index": 1,
+        "damage_step_index": 0,
         "damage_step_initialized": true,
         "first_strike_step": false,
         "ordinary_second_damage_combatants": [],
@@ -209,9 +229,9 @@ fn unsupported_core_features_fail_closed() {
             },
         ),
         (
-            "damage_sequence_id",
+            "non_cd_damage_sequence_id",
             CombatDamageContinuationInput {
-                damage_sequence_id: Some("CD1".to_owned()),
+                damage_sequence_id: Some("SEQ1".to_owned()),
                 ..CombatDamageContinuationInput::default()
             },
         ),
@@ -237,13 +257,20 @@ fn unsupported_core_features_fail_closed() {
 fn rejects_malformed_schemas_and_unsorted_lists() {
     let invalid_cases = [
         json!({
-            "damage_step_index": 3,
-            "damage_step_initialized": true
-        }),
-        json!({
             "damage_step_index": 2,
             "damage_step_initialized": true,
-            "first_strike_step": true
+            "first_strike_step": false
+        }),
+        json!({
+            "damage_step_index": 1,
+            "damage_step_initialized": true,
+            "first_strike_step": false
+        }),
+        json!({
+            "damage_step_index": 0,
+            "damage_step_initialized": true,
+            "first_strike_step": false,
+            "ordinary_second_damage_combatants": ["obj-1"]
         }),
         json!({
             "damage_step_index": 0,
@@ -339,7 +366,7 @@ fn rejects_malformed_schemas_and_unsorted_lists() {
 fn apply_to_draft_rolls_back_on_invalid_input() {
     let base = verified_from_combat(json!({
         "damage_sequence_id": "CD3",
-        "damage_step_index": 1,
+        "damage_step_index": 0,
         "damage_step_initialized": true,
         "first_strike_step": true,
         "ordinary_second_damage_combatants": ["obj-plain"],
@@ -352,9 +379,9 @@ fn apply_to_draft_rolls_back_on_invalid_input() {
         .to_owned();
 
     let invalid = CombatDamageContinuationInput {
-        damage_step_index: 2,
+        damage_step_index: 1,
         damage_step_initialized: true,
-        first_strike_step: true,
+        first_strike_step: false,
         ..CombatDamageContinuationInput::default()
     };
 

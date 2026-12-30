@@ -2,7 +2,7 @@
 
 mod history;
 
-use crate::checkpoint_io::invalid;
+use crate::checkpoint_io::{invalid, is_json_object, raw_empty_array, raw_empty_object};
 use crate::{decision::CheckpointCapability, record_layout::RECORD_SCHEMA_VERSION};
 use history::{
     OPPORTUNITIES, OpportunityHistory, OpportunityInput, OpportunityPrefix, authoritative_hash,
@@ -221,7 +221,7 @@ impl CheckpointDraft<'_> {
 
     pub fn append_opportunity(&mut self, row: &impl Serialize) -> io::Result<()> {
         let raw = to_raw_value(row).map_err(io::Error::other)?;
-        if !raw.get().starts_with('{') {
+        if !is_json_object(raw.get()) {
             return Err(invalid("An opportunity journal row must be an object"));
         }
         self.additions.push(raw);
@@ -256,11 +256,8 @@ impl CheckpointDraft<'_> {
         if revision < self.previous.revision {
             return Err(invalid("Checkpoint revision cannot go backwards"));
         }
-        members.insert("events", serde_json::from_str("[]").expect("valid JSON"));
-        members.insert(
-            "capabilities",
-            serde_json::from_str("{}").expect("valid JSON"),
-        );
+        members.insert("events", raw_empty_array());
+        members.insert("capabilities", raw_empty_object());
         let inline;
         let external = self.previous.opportunities.as_ref();
         if external.is_none() && !self.additions.is_empty() {

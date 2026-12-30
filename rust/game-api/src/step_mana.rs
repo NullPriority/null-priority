@@ -1,6 +1,8 @@
 //! CR 106.4 mana loss and provenance at a phase or step boundary.
 
-use crate::checkpoint_io::{declared_true, invalid, is_false};
+use crate::checkpoint_io::{
+    declared_true, invalid, is_false, read_member, read_optional_member,
+};
 use crate::step_mana_contract as contract;
 use crate::{
     CheckpointDraft, GameEvent, PreparedCombatEnd, PreparedPriorityPass, PriorityContinuation,
@@ -100,6 +102,9 @@ impl PreparedStepBoundary {
             draft.append_opportunity(opportunity)?;
         }
         self.turn.apply_schedule(draft)?;
+        // `combat_end.apply` reads `players` back from `draft` so mana-pool
+        // emptying staged above is preserved while combat-scoped stats such as
+        // `p2_b1_16_overencumbered_no_attacks` are cleared.
         if let Some(combat_end) = &self.combat_end {
             combat_end.apply(before, draft)?;
         }
@@ -121,18 +126,16 @@ impl PreparedPriorityPass {
         {
             return Err(invalid("The step boundary belongs to a different command"));
         }
-        let prior_opportunity_sequence: u64 = before
-            .state_member("opportunity_sequence")
-            .map(|raw| serde_json::from_str(raw.get()))
-            .transpose()
-            .map_err(io::Error::other)?
-            .unwrap_or_default();
+        let prior_opportunity_sequence: u64 =
+            read_optional_member(before, "opportunity_sequence")?.unwrap_or_default();
         if prior_opportunity_sequence != continuation.starting_opportunity_sequence {
             return Err(invalid(
                 "The step boundary has a stale opportunity sequence",
             ));
         }
         let turn = continuation.plan_turn_advance(before)?;
+        // Borrowed `&RawValue` map matches `PreparedPriorityPass::player_updates`
+        // without allocating owned player strings (`read_member` requires `DeserializeOwned`).
         let players: BTreeMap<String, &RawValue> = before
             .state_member("players")
             .ok_or_else(|| invalid("Checkpoint has no players"))
@@ -146,10 +149,7 @@ impl PreparedPriorityPass {
                 Ok((seat, player))
             })
             .collect::<io::Result<_>>()?;
-        let turn_order = before
-            .state_member("turn_order")
-            .ok_or_else(|| invalid("Checkpoint has no turn order"))
-            .and_then(|raw| serde_json::from_str(raw.get()).map_err(io::Error::other))?;
+        let turn_order = read_member(before, "turn_order", "Checkpoint has no turn order")?;
         let pass_event = self.last_pass_event(continuation);
         let boundary = StepManaBoundary {
             phase: pass_event.phase.clone(),

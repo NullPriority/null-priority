@@ -1,6 +1,6 @@
 //! Retained preparation for the native same-step priority owner.
 
-use crate::checkpoint_io::{invalid, read_member};
+use crate::checkpoint_io::{invalid, read_member, read_optional_member};
 use crate::{
     CommandReceipt, GameRecordDirectory, NativePriorityRules, PreparedCardPrograms,
     PreparedPriorityPass, PriorityCommandContext, PriorityEpochs, PriorityFrame,
@@ -157,12 +157,9 @@ impl NativePriorityRules for PreparedPassRules {
             .get(cursor.seat)
             .ok_or_else(|| invalid("The priority seat is missing"))?;
         let epoch = |key: &str| counters.get(key).copied().unwrap_or_default();
-        let rooms: Option<u64> = checkpoint
-            .state_member("split_permanent_face_values_version")
-            .map(|raw| serde_json::from_str(raw.get()))
-            .transpose()
-            .map_err(io::Error::other)?
-            .flatten();
+        let rooms: Option<u64> =
+            read_optional_member::<Option<u64>>(checkpoint, "split_permanent_face_values_version")?
+                .flatten();
         let frame = PriorityFrame {
             seat: cursor.seat.into(),
             revision: cursor.revision,

@@ -33,17 +33,23 @@ fn empty_timestamps() -> ValidatedCounterTimestamps {
 fn damage_prevention_shields_round_trip_and_reject_invalid_or_extended() {
     let shield_json = r#",[
       {
-        "shield_id": "s1",
-        "source_id": "src1",
+        "shield_id": "shield-1",
+        "source_id": "source",
         "controller": "p1",
-        "subject": {"kind": "player", "id": "p1"},
+        "subject": {
+          "ref": "p1",
+          "kind": "player",
+          "controller": "p1",
+          "object_id": null,
+          "logical_object_id": null,
+          "owner": null
+        },
         "mode": "amount",
-        "remaining": 3,
+        "remaining": 2,
         "duration": "until_end_of_turn",
-        "damage_kind": "any",
-        "recipient_kind": "player",
-        "scope": "target",
-        "planar_origin": false
+        "created_turn_sequence": 1,
+        "chosen_source": null,
+        "label": ""
       }
     ]"#;
     let verified = test_verified_from_json(&base_state_json(
@@ -51,11 +57,18 @@ fn damage_prevention_shields_round_trip_and_reject_invalid_or_extended() {
         "",
         "",
     ));
-    let admitted = read_conditions(&verified, &empty_timestamps()).expect("valid shield");
+    let admitted = read_conditions(&verified, &empty_timestamps()).expect("valid stock shield");
     assert_eq!(admitted.damage_prevention_shields.len(), 1);
     let shield = &admitted.damage_prevention_shields[0];
-    assert_eq!(shield.shield_id, "s1");
-    assert_eq!(shield.amount, PreventionAmount::Shield { remaining: 3 });
+    assert_eq!(shield.shield_id, "shield-1");
+    assert_eq!(shield.subject.reference, "p1");
+    assert_eq!(shield.subject.kind, "player");
+    assert_eq!(shield.subject.controller, "p1");
+    assert_eq!(shield.damage_kind, "any");
+    assert_eq!(shield.recipient_kind, "any");
+    assert!(shield.scope_json.is_none());
+    assert!(!shield.planar_origin);
+    assert_eq!(shield.amount, PreventionAmount::Shield { remaining: 2 });
     assert_eq!(shield.duration, Duration::UntilEndOfTurn);
 
     // Cold reopen round-trip
@@ -67,15 +80,55 @@ fn damage_prevention_shields_round_trip_and_reject_invalid_or_extended() {
     let after = round_trip_verify(&reopened, &empty_timestamps()).expect("re-read");
     assert_eq!(after.damage_prevention_shields, admitted.damage_prevention_shields);
 
+    // Legacy `subject.id` without stock DamageSubject fields -> InvalidData
+    let legacy_subject = test_verified_from_json(&base_state_json(
+        r#", "damage_prevention_shields": [{
+          "shield_id": "s1", "source_id": "src1", "controller": "p1",
+          "subject": {"kind": "player", "id": "p1"},
+          "mode": "amount", "remaining": 2,
+          "duration": "until_end_of_turn"
+        }]"#,
+        "",
+        "",
+    ));
+    assert_eq!(
+        read_conditions(&legacy_subject, &empty_timestamps())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // Player subject with object identity -> InvalidData
+    let bad_player_subject = test_verified_from_json(&base_state_json(
+        r#", "damage_prevention_shields": [{
+          "shield_id": "s1", "source_id": "src1", "controller": "p1",
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": "obj-1", "logical_object_id": null, "owner": null
+          },
+          "mode": "all",
+          "duration": "until_end_of_turn"
+        }]"#,
+        "",
+        "",
+    ));
+    assert_eq!(
+        read_conditions(&bad_player_subject, &empty_timestamps())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
     // Zero remaining -> InvalidData
     let zero_remaining = test_verified_from_json(&base_state_json(
         r#", "damage_prevention_shields": [{
           "shield_id": "s1", "source_id": "src1", "controller": "p1",
-          "subject": {"kind": "player", "id": "p1"},
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
           "mode": "amount", "remaining": 0,
-          "duration": "until_end_of_turn",
-          "damage_kind": "any", "recipient_kind": "player",
-          "scope": "target", "planar_origin": false
+          "duration": "until_end_of_turn"
         }]"#,
         "",
         "",
@@ -87,15 +140,61 @@ fn damage_prevention_shields_round_trip_and_reject_invalid_or_extended() {
         io::ErrorKind::InvalidData
     );
 
+    // String scope instead of object -> InvalidData
+    let string_scope = test_verified_from_json(&base_state_json(
+        r#", "damage_prevention_shields": [{
+          "shield_id": "s1", "source_id": "src1", "controller": "p1",
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
+          "mode": "all",
+          "duration": "until_end_of_turn",
+          "scope": "target"
+        }]"#,
+        "",
+        "",
+    ));
+    assert_eq!(
+        read_conditions(&string_scope, &empty_timestamps())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // Nontrivial scope object -> Unsupported
+    let object_scope = test_verified_from_json(&base_state_json(
+        r#", "damage_prevention_shields": [{
+          "shield_id": "s1", "source_id": "src1", "controller": "p1",
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
+          "mode": "all",
+          "duration": "until_end_of_turn",
+          "scope": {"source_controller_relation": "opponent"}
+        }]"#,
+        "",
+        "",
+    ));
+    assert_eq!(
+        read_conditions(&object_scope, &empty_timestamps())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Unsupported
+    );
+
     // Extended planar_origin: true -> Unsupported
     let planar_shield = test_verified_from_json(&base_state_json(
         r#", "damage_prevention_shields": [{
           "shield_id": "s1", "source_id": "src1", "controller": "p1",
-          "subject": {"kind": "player", "id": "p1"},
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
           "mode": "all",
           "duration": "until_end_of_turn",
-          "damage_kind": "any", "recipient_kind": "player",
-          "scope": "target", "planar_origin": true
+          "planar_origin": true
         }]"#,
         "",
         "",
@@ -111,11 +210,12 @@ fn damage_prevention_shields_round_trip_and_reject_invalid_or_extended() {
     let chosen_source = test_verified_from_json(&base_state_json(
         r#", "damage_prevention_shields": [{
           "shield_id": "s1", "source_id": "src1", "controller": "p1",
-          "subject": {"kind": "player", "id": "p1"},
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
           "mode": "all",
           "duration": "until_end_of_turn",
-          "damage_kind": "any", "recipient_kind": "player",
-          "scope": "target", "planar_origin": false,
           "chosen_source": "src2"
         }]"#,
         "",
@@ -133,20 +233,44 @@ fn damage_prevention_shields_round_trip_and_reject_invalid_or_extended() {
 fn damage_redirections_round_trip_and_reject_invalid_or_extended() {
     let verified = test_verified_from_json(&base_state_json(
         r#", "damage_redirections": [{
-          "redirection_id": "r1",
-          "source_id": "src1",
+          "redirection_id": "redirection-1",
+          "source_id": "source",
           "controller": "p1",
-          "destination": {"kind": "object", "id": "c1"},
+          "subject": {
+            "ref": "p1",
+            "kind": "player",
+            "controller": "p1",
+            "object_id": null,
+            "logical_object_id": null,
+            "owner": null
+          },
+          "destination": {
+            "ref": "C1",
+            "kind": "permanent",
+            "controller": "p2",
+            "object_id": "object-1",
+            "logical_object_id": "logical-1",
+            "owner": "p2"
+          },
           "duration": "until_end_of_turn",
-          "consume_on_application": false,
-          "creature_destination_only": false
+          "created_turn_sequence": 1,
+          "chosen_source": null,
+          "consume_on_application": true,
+          "label": ""
         }]"#,
         "",
         "",
     ));
-    let admitted = read_conditions(&verified, &empty_timestamps()).expect("valid redirection");
+    let admitted = read_conditions(&verified, &empty_timestamps()).expect("valid stock redirection");
     assert_eq!(admitted.damage_redirections.len(), 1);
-    assert_eq!(admitted.damage_redirections[0].destination_id, "c1");
+    let redir = &admitted.damage_redirections[0];
+    assert_eq!(redir.subject.reference, "p1");
+    assert_eq!(redir.subject.kind, "player");
+    assert_eq!(redir.destination.reference, "C1");
+    assert_eq!(redir.destination.object_id.as_deref(), Some("object-1"));
+    assert_eq!(redir.destination.logical_object_id.as_deref(), Some("logical-1"));
+    assert!(redir.consume_on_application);
+    assert!(!redir.creature_destination_only);
 
     // Cold reopen round-trip
     let mut draft = verified.draft();
@@ -157,13 +281,43 @@ fn damage_redirections_round_trip_and_reject_invalid_or_extended() {
     let after = round_trip_verify(&reopened, &empty_timestamps()).expect("re-read");
     assert_eq!(after.damage_redirections, admitted.damage_redirections);
 
+    // Omitted consume_on_application and creature_destination_only default to true/false.
+    let defaults_redir = test_verified_from_json(&base_state_json(
+        r#", "damage_redirections": [{
+          "redirection_id": "r-def",
+          "source_id": "source",
+          "controller": "p1",
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
+          "destination": {
+            "ref": "C1", "kind": "permanent", "controller": "p2",
+            "object_id": "object-1", "logical_object_id": "logical-1", "owner": "p2"
+          },
+          "duration": "until_end_of_turn"
+        }]"#,
+        "",
+        "",
+    ));
+    let def_admitted = read_conditions(&defaults_redir, &empty_timestamps()).expect("defaults valid");
+    assert!(def_admitted.damage_redirections[0].consume_on_application);
+    assert!(!def_admitted.damage_redirections[0].creature_destination_only);
+
     // destination.kind == "any" -> InvalidData
     let any_dest = test_verified_from_json(&base_state_json(
         r#", "damage_redirections": [{
           "redirection_id": "r1", "source_id": "src1", "controller": "p1",
-          "destination": {"kind": "any", "id": "c1"},
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
+          "destination": {
+            "ref": "*", "kind": "any", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
           "duration": "until_end_of_turn",
-          "consume_on_application": false, "creature_destination_only": false
+          "consume_on_application": false
         }]"#,
         "",
         "",
@@ -175,11 +329,68 @@ fn damage_redirections_round_trip_and_reject_invalid_or_extended() {
         io::ErrorKind::InvalidData
     );
 
+    // Permanent destination missing identity fields -> InvalidData
+    let incomplete_perm = test_verified_from_json(&base_state_json(
+        r#", "damage_redirections": [{
+          "redirection_id": "r1", "source_id": "src1", "controller": "p1",
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
+          "destination": {
+            "ref": "C1", "kind": "permanent", "controller": "p2",
+            "object_id": "object-1", "logical_object_id": null, "owner": "p2"
+          },
+          "duration": "until_end_of_turn"
+        }]"#,
+        "",
+        "",
+    ));
+    assert_eq!(
+        read_conditions(&incomplete_perm, &empty_timestamps())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // creature_destination_only without maximum_damage -> InvalidData
+    let creature_only_no_max = test_verified_from_json(&base_state_json(
+        r#", "damage_redirections": [{
+          "redirection_id": "r1", "source_id": "src1", "controller": "p1",
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
+          "destination": {
+            "ref": "C1", "kind": "permanent", "controller": "p2",
+            "object_id": "object-1", "logical_object_id": "logical-1", "owner": "p2"
+          },
+          "duration": "until_end_of_turn",
+          "consume_on_application": true,
+          "creature_destination_only": true
+        }]"#,
+        "",
+        "",
+    ));
+    assert_eq!(
+        read_conditions(&creature_only_no_max, &empty_timestamps())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
     // maximum_damage != 1 -> InvalidData
     let bad_max = test_verified_from_json(&base_state_json(
         r#", "damage_redirections": [{
           "redirection_id": "r1", "source_id": "src1", "controller": "p1",
-          "destination": {"kind": "object", "id": "c1"},
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
+          "destination": {
+            "ref": "C1", "kind": "permanent", "controller": "p2",
+            "object_id": "object-1", "logical_object_id": "logical-1", "owner": "p2"
+          },
           "duration": "until_end_of_turn",
           "consume_on_application": true, "creature_destination_only": false,
           "maximum_damage": 2
@@ -198,7 +409,14 @@ fn damage_redirections_round_trip_and_reject_invalid_or_extended() {
     let ext_max = test_verified_from_json(&base_state_json(
         r#", "damage_redirections": [{
           "redirection_id": "r1", "source_id": "src1", "controller": "p1",
-          "destination": {"kind": "object", "id": "c1"},
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
+          "destination": {
+            "ref": "C1", "kind": "permanent", "controller": "p2",
+            "object_id": "object-1", "logical_object_id": "logical-1", "owner": "p2"
+          },
           "duration": "until_end_of_turn",
           "consume_on_application": true, "creature_destination_only": false,
           "maximum_damage": 1
@@ -312,11 +530,12 @@ fn apply_to_draft_restores_dropped_and_mutated_fields_on_transient_draft() {
     let original = test_verified_from_json(&base_state_json(
         r#", "damage_prevention_shields": [{
           "shield_id": "s1", "source_id": "src1", "controller": "p1",
-          "subject": {"kind": "player", "id": "p1"},
+          "subject": {
+            "ref": "p1", "kind": "player", "controller": "p1",
+            "object_id": null, "logical_object_id": null, "owner": null
+          },
           "mode": "amount", "remaining": 2,
-          "duration": "until_end_of_turn",
-          "damage_kind": "any", "recipient_kind": "player",
-          "scope": "target", "planar_origin": false
+          "duration": "until_end_of_turn"
         }], "damage_redirections": [], "monarch": null, "monarch_exiles": [], "initiative": null, "day_night": null, "annotations": [], "planar_table": null"#,
         r#", "dungeon_journey": null"#,
         r#", "counters": {"+1/+1": 3}, "temporary_keywords": ["vigilance"], "annotations": {"last_activation_turn": 2, "chosen_color": "red"}"#,

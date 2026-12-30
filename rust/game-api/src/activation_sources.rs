@@ -1,7 +1,7 @@
 //! Source discovery for the current resident activation catalog.
 //! Ability-specific authority, costs, and legality are evaluated after this scan.
 
-use crate::checkpoint_io::{invalid, read_member};
+use crate::checkpoint_io::{active, invalid, read_member};
 use crate::{GameRecordDirectory, PreparedCardPrograms, VerifiedCheckpoint};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{collections::BTreeMap, io};
@@ -19,13 +19,9 @@ struct Card {
 
 #[derive(Deserialize)]
 struct Player {
-    #[serde(default = "in_play")]
+    #[serde(default = "active")]
     in_game: bool,
     zones: BTreeMap<String, Vec<String>>,
-}
-
-fn in_play() -> bool {
-    true
 }
 
 pub struct ActivationSourceIndex {

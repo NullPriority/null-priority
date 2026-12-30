@@ -8,7 +8,7 @@ use _quorune_rules_native::game::{
     events::EventId,
     scheduler::Step,
     state::{
-        GameConfig, ManaPool, ReversibleManaStamp, SeatId, Zone,
+        GameConfig, ManaPool, ReversibleManaStamp, SeatId, State, Zone,
         legacy::{
             LegacyManaSource, LegacyPriorityCandidate, LegacyPriorityCard, LegacyPriorityPlayer,
         },
@@ -252,6 +252,18 @@ const CONFIG_KEYS: &[&str] = &[
     "vanguard_modifiers",
 ];
 
+pub(crate) const MANA_SYMBOLS: [&str; 6] = ["W", "U", "B", "R", "G", "C"];
+pub(crate) const EVENT_OBSERVERS: [&str; 3] = ["arbiter", "analyst", "spectator"];
+pub(crate) const PLAYER_ZONES: &[(Zone, &str)] = &[
+    (Zone::Library, "library"),
+    (Zone::Hand, "hand"),
+    (Zone::Battlefield, "battlefield"),
+    (Zone::Exile, "exile"),
+    (Zone::Graveyard, "graveyard"),
+    (Zone::Command, "command"),
+    (Zone::Outside, "outside"),
+];
+
 pub(crate) fn malformed(path: &str) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
@@ -266,6 +278,9 @@ pub(crate) fn unsupported(path: &str) -> io::Error {
     )
 }
 
+/// Decodes a required checkpoint member, mapping deserialization failures to
+/// `ErrorKind::InvalidData` via [`malformed`] (distinct from
+/// `checkpoint_io::read_member`, which maps them to `ErrorKind::Other`).
 pub(crate) fn raw_member<T: DeserializeOwned>(
     verified: &VerifiedCheckpoint,
     key: &str,
@@ -276,6 +291,9 @@ pub(crate) fn raw_member<T: DeserializeOwned>(
         .ok_or_else(|| malformed(key))
 }
 
+/// Decodes an optional checkpoint member, mapping deserialization failures to
+/// `ErrorKind::InvalidData` via [`malformed`] (distinct from
+/// `checkpoint_io::read_optional_member`, which maps them to `ErrorKind::Other`).
 pub(crate) fn optional_member<T: DeserializeOwned>(
     verified: &VerifiedCheckpoint,
     key: &str,
@@ -284,6 +302,89 @@ pub(crate) fn optional_member<T: DeserializeOwned>(
         .state_member(key)
         .map(|raw| serde_json::from_str(raw.get()).map_err(|_| malformed(key)))
         .transpose()
+}
+
+pub(crate) fn logical_object_id(object_id: &str, incarnation: impl std::fmt::Display) -> String {
+    format!("{object_id}@{incarnation}")
+}
+
+pub(crate) fn parse_logical_incarnation(logical: &str, object_id: &str) -> Option<u32> {
+    logical
+        .strip_prefix(object_id)?
+        .strip_prefix('@')?
+        .parse()
+        .ok()
+}
+
+pub(crate) fn mana_total(pool: ManaPool) -> u64 {
+    pool.iter().map(|&units| u64::from(units)).sum()
+}
+
+pub(crate) fn bump_u64(current: u64, delta: u64, path: &str) -> io::Result<u64> {
+    current.checked_add(delta).ok_or_else(|| malformed(path))
+}
+
+pub(crate) fn phase_step(verified: &VerifiedCheckpoint) -> io::Result<(String, String)> {
+    Ok((raw_member(verified, "phase")?, raw_member(verified, "step")?))
+}
+
+pub(crate) fn step_from_phase_step(phase: &str, step: &str) -> io::Result<Step> {
+    match (phase, step) {
+        ("precombat_main", "main") => Ok(Step::PrecombatMain),
+        ("postcombat_main", "main") => Ok(Step::PostcombatMain),
+        ("beginning", "upkeep") => Ok(Step::Upkeep),
+        ("beginning", "draw") => Ok(Step::Draw),
+        ("ending", "end_step") => Ok(Step::End),
+        ("combat", "beginning_combat") => Ok(Step::BeginningCombat),
+        _ => Err(unsupported("state.phase+step")),
+    }
+}
+
+pub(crate) fn player_label<'a>(state: &'a State, seat: SeatId) -> io::Result<&'a str> {
+    state
+        .player(seat)
+        .map(|player| player.label.as_str())
+        .map_err(io::Error::other)
+}
+
+pub(crate) fn player_labels(state: &State) -> Vec<&str> {
+    state
+        .players()
+        .iter()
+        .map(|player| player.label.as_str())
+        .collect()
+}
+
+pub(crate) fn public_event_visibility(state: &State) -> Vec<&str> {
+    let mut visibility = player_labels(state);
+    visibility.extend(EVENT_OBSERVERS);
+    visibility
+}
+
+pub(crate) fn require_empty_mana_pool(pool: &Value, path: &str) -> io::Result<()> {
+    let Some(map) = pool.as_object() else {
+        return Err(malformed(path));
+    };
+    if map.values().any(|amount| amount.as_u64() != Some(0)) {
+        return Err(unsupported(path));
+    }
+    Ok(())
+}
+
+pub(crate) fn strip_offer_envelope(mut offered: Value, path: &str) -> io::Result<Value> {
+    let body = offered.as_object_mut().ok_or_else(|| malformed(path))?;
+    body.remove("id");
+    body.remove("action");
+    Ok(offered)
+}
+
+pub(crate) fn seat_id(seats: &[String], label: &str, path: &str) -> io::Result<SeatId> {
+    seats
+        .iter()
+        .position(|seat| seat == label)
+        .and_then(|index| u16::try_from(index).ok())
+        .map(SeatId)
+        .ok_or_else(|| malformed(path))
 }
 
 fn field<T: DeserializeOwned>(row: &Value, key: &str) -> io::Result<T> {
@@ -321,14 +422,6 @@ fn allow_keys(row: &Value, path: &str, known: &[&str]) -> io::Result<()> {
         return Err(unsupported(&format!("{path}.{key}")));
     }
     Ok(())
-}
-
-fn current_seat(seats: &[String], label: &str, path: &str) -> io::Result<SeatId> {
-    seats
-        .iter()
-        .position(|seat| seat == label)
-        .map(|index| SeatId(index as u16))
-        .ok_or_else(|| malformed(path))
 }
 
 pub(crate) fn decode(
@@ -372,7 +465,6 @@ fn decode_in_scope(
         "damage_redirections",
         "delayed_triggers",
         "draw",
-        "eliminated_players",
         "events",
         "extra_turns",
         "game_over",
@@ -398,6 +490,28 @@ fn decode_in_scope(
     let active: String = raw_member(verified, "active_player")?;
     let priority: String = raw_member(verified, "priority_player")?;
     let passes: Vec<String> = raw_member(verified, "priority_passes")?;
+    let eliminated_list =
+        optional_member::<Vec<String>>(verified, "eliminated_players")?.unwrap_or_default();
+    let mut eliminated = BTreeSet::new();
+    for seat in eliminated_list {
+        if !seats.contains(&seat)
+            || seat == active
+            || seat == priority
+            || passes.contains(&seat)
+            || !eliminated.insert(seat)
+        {
+            return Err(malformed("state.eliminated_players"));
+        }
+    }
+    if let Some(departed_life) =
+        optional_member::<BTreeMap<String, i64>>(verified, "departed_life")?
+    {
+        for seat in departed_life.keys() {
+            if !seats.contains(seat) || !eliminated.contains(seat) {
+                return Err(malformed("state.departed_life"));
+            }
+        }
+    }
     let turn: u64 = raw_member(verified, "turn_sequence")?;
     let raw_turn: Value = raw_member(verified, "current_turn")?;
     allow_keys(
@@ -420,24 +534,15 @@ fn decode_in_scope(
     if field::<String>(&raw_turn, "player")? != active {
         return Err(malformed("current_turn.player"));
     }
-    let step = match (
-        raw_member::<String>(verified, "phase")?.as_str(),
-        raw_member::<String>(verified, "step")?.as_str(),
-    ) {
-        ("precombat_main", "main") => Step::PrecombatMain,
-        ("postcombat_main", "main") => Step::PostcombatMain,
-        ("beginning", "upkeep") => Step::Upkeep,
-        ("beginning", "draw") => Step::Draw,
-        ("ending", "end_step") => Step::End,
-        ("combat", "beginning_combat") => Step::BeginningCombat,
-        _ => return Err(unsupported("state.phase+step")),
-    };
+    let (phase_name, step_name) = phase_step(verified)?;
+    let step = step_from_phase_step(&phase_name, &step_name)?;
     let refs: BTreeMap<String, u64> = raw_member(verified, "ref_counters")?;
     validate_combat_boundary(
         &raw_member(verified, "combat")?,
         step,
         &seats,
         &active,
+        &eliminated,
         refs.get("CD").copied(),
     )?;
     validate_history_boundary(verified, step, &seats)?;
@@ -583,7 +688,9 @@ fn decode_in_scope(
         let row = raw_players
             .remove(seat)
             .ok_or_else(|| malformed("players"))?;
-        players.push(decode_player(&row, seat, deck_names.remove(seat))?);
+        let player = decode_player(&row, seat, deck_names.remove(seat), &eliminated)?;
+        let in_game = player.in_game;
+        players.push(player);
         let zones = field::<BTreeMap<String, Vec<String>>>(&row, "zones")?;
         for (name, members) in zones {
             let zone = match name.as_str() {
@@ -596,6 +703,9 @@ fn decode_in_scope(
                 "outside" if members.is_empty() => continue,
                 _ => return Err(unsupported(&format!("players.{seat}.zones.{name}"))),
             };
+            if !in_game && !members.is_empty() {
+                return Err(malformed(&format!("players.{seat}.zones.{name}")));
+            }
             for key in members {
                 let card = raw_cards
                     .remove(&key)
@@ -713,14 +823,7 @@ fn bind_reversible_sources(
             };
             let (wire, color) =
                 fixed_basic_source(definition, program).ok_or_else(|| unsupported(&path))?;
-            if stamp.ability != wire
-                || lot
-                    .bundle
-                    .iter()
-                    .map(|&units| u64::from(units))
-                    .sum::<u64>()
-                    != 1
-                || lot.bundle[color.index()] != 1
+            if stamp.ability != wire || mana_total(lot.bundle) != 1 || lot.bundle[color.index()] != 1
             {
                 return Err(malformed(&path));
             }
@@ -735,6 +838,7 @@ fn validate_combat_boundary(
     step: Step,
     seats: &[String],
     active: &str,
+    eliminated: &BTreeSet<String>,
     sequence: Option<u64>,
 ) -> io::Result<()> {
     allow_keys(combat, "combat", COMBAT_KEYS)?;
@@ -756,6 +860,7 @@ fn validate_combat_boundary(
         .cycle()
         .skip(at + 1)
         .take(seats.len() - 1)
+        .filter(|seat| !eliminated.contains(*seat))
         .collect::<Vec<_>>();
     let expected = sequence
         .filter(|count| *count != 0)
@@ -921,7 +1026,7 @@ struct WireManaUndo {
 fn mana_bundle(pool: BTreeMap<String, u32>) -> io::Result<ManaPool> {
     let mut result = [0; 6];
     for (key, amount) in pool {
-        let index = ["W", "U", "B", "R", "G", "C"]
+        let index = MANA_SYMBOLS
             .iter()
             .position(|symbol| *symbol == key)
             .ok_or_else(|| malformed("legacy mana symbol"))?;
@@ -930,7 +1035,10 @@ fn mana_bundle(pool: BTreeMap<String, u32>) -> io::Result<ManaPool> {
     Ok(result)
 }
 
-fn parse_mana_sources(stats: &Value, pool: ManaPool) -> io::Result<Vec<LegacyManaSource>> {
+fn parse_mana_sources(stats: Option<&Value>, pool: ManaPool) -> io::Result<Vec<LegacyManaSource>> {
+    let Some(stats) = stats else {
+        return Ok(Vec::new());
+    };
     let rows: Vec<WireManaLot> = optional(stats, "mana_provenance_v1")?.unwrap_or_default();
     let mut reversible: Vec<WireManaUndo> =
         optional(stats, "reversible_mana_activations")?.unwrap_or_default();
@@ -940,10 +1048,7 @@ fn parse_mana_sources(stats: &Value, pool: ManaPool) -> io::Result<Vec<LegacyMan
             return Err(unsupported("legacy restricted or snow mana attribution"));
         }
         let [id, logical] = row.producer_identity;
-        let prefix = format!("{id}@");
-        let incarnation = logical
-            .strip_prefix(&prefix)
-            .and_then(|part| part.parse().ok())
+        let incarnation = parse_logical_incarnation(&logical, &id)
             .ok_or_else(|| malformed("mana_provenance_v1.producer_identity"))?;
         let receipt = reversible
             .iter()
@@ -1012,6 +1117,7 @@ fn decode_player(
     row: &Value,
     seat: &str,
     deck_name: Option<String>,
+    eliminated: &BTreeSet<String>,
 ) -> io::Result<LegacyPriorityPlayer> {
     let path = format!("players.{seat}");
     allow_keys(row, &path, PLAYER_KEYS)?;
@@ -1026,10 +1132,14 @@ fn decode_player(
             "dungeon_journey",
         ],
     )?;
-    if field::<String>(row, "seat")? != seat
-        || !field::<bool>(row, "in_game")?
-        || !field::<bool>(row, "kept_hand")?
-    {
+    if field::<String>(row, "seat")? != seat {
+        return Err(malformed(&format!("{path}.seat")));
+    }
+    let in_game: bool = field(row, "in_game")?;
+    if in_game == eliminated.contains(seat) {
+        return Err(malformed(&format!("{path}.in_game")));
+    }
+    if !field::<bool>(row, "kept_hand")? {
         return Err(unsupported(&path));
     }
     let policy: Value = field(row, "yield_policy")?;
@@ -1037,7 +1147,8 @@ fn decode_player(
     if policy.get("mode").and_then(Value::as_str) != Some("none") {
         return Err(unsupported(&format!("{path}.yield_policy")));
     }
-    if let Some(stats) = row.get("stats") {
+    let stats = row.get("stats");
+    if let Some(stats) = stats {
         allow_keys(
             stats,
             &format!("{path}.stats"),
@@ -1054,8 +1165,10 @@ fn decode_player(
         )?;
     }
     let land_plays_remaining = field(row, "land_plays_remaining")?;
-    if let Some(accounting) =
-        optional::<WireLandPlayAccounting>(&row["stats"], "land_play_accounting_v2")?
+    if let Some(accounting) = stats
+        .map(|s| optional::<WireLandPlayAccounting>(s, "land_play_accounting_v2"))
+        .transpose()?
+        .flatten()
     {
         let accounting_path = format!("{path}.stats.land_play_accounting_v2");
         if accounting.version != 2 || accounting.base_allowance != 1 || accounting.played > 1 {
@@ -1066,10 +1179,19 @@ fn decode_player(
         }
     }
     let mana = mana_bundle(field(row, "mana_pool")?)?;
-    let mana_sources = parse_mana_sources(&row["stats"], mana)?;
+    let mana_sources = parse_mana_sources(stats, mana)?;
+    if !in_game {
+        if mana != [0; 6] {
+            return Err(malformed(&format!("{path}.mana_pool")));
+        }
+        if !mana_sources.is_empty() {
+            return Err(malformed(&format!("{path}.stats.mana_provenance_v1")));
+        }
+    }
     Ok(LegacyPriorityPlayer {
         label: seat.into(),
         deck_name,
+        in_game,
         life: field(row, "life")?,
         poison: field(row, "poison")?,
         energy: field(row, "energy")?,
@@ -1142,11 +1264,10 @@ fn decode_card(
         &format!("{path}.annotations"),
         &["last_permanent_activation"],
     )?;
+    let legal_current_choice = logical_object_id(key, incarnation);
     let last_activation_turn =
         match optional::<(String, u64)>(&annotations, "last_permanent_activation")? {
-            Some((id, turn))
-                if id == format!("{key}@{incarnation}") && zone == Zone::Battlefield =>
-            {
+            Some((id, turn)) if id == legal_current_choice && zone == Zone::Battlefield => {
                 Some(turn)
             }
             Some(_) => return Err(malformed("last_permanent_activation")),
@@ -1154,7 +1275,6 @@ fn decode_card(
         };
 
     let prior_choice: Option<String> = optional(&row, "commander_zone_choice_logical_id")?;
-    let legal_current_choice = format!("{key}@{incarnation}");
     if prior_choice
         .as_ref()
         .is_some_and(|choice| choice != &legal_current_choice)
@@ -1163,7 +1283,7 @@ fn decode_card(
             "{path}.commander_zone_choice_logical_id"
         )));
     }
-    let owner = current_seat(seats, &field::<String>(&row, "owner")?, &path)?;
+    let owner = seat_id(seats, &field::<String>(&row, "owner")?, &path)?;
     let mut known_to = decode_seats(&row, "known_to", seats)?;
     let mut revealed_to = decode_seats(&row, "revealed_to", seats)?;
     if zone == Zone::Stack && revealed_to.is_empty() && known_to.iter().copied().eq([owner]) {
@@ -1202,7 +1322,7 @@ fn decode_card(
             && matches!(zone, Zone::Graveyard | Zone::Exile),
         commander_designation,
         owner,
-        controller: current_seat(seats, &field::<String>(&row, "controller")?, &path)?,
+        controller: seat_id(seats, &field::<String>(&row, "controller")?, &path)?,
         zone,
         incarnation,
         timestamp: field(&row, "zone_timestamp")?,
@@ -1333,7 +1453,7 @@ fn reject_unconverted_priority_anchors(
         let Some(seat) = optional_member::<String>(verified, key)? else {
             continue;
         };
-        current_seat(seats, &seat, key)?;
+        seat_id(seats, &seat, key)?;
         if optional_member::<u64>(verified, marker)? != Some(1) {
             return Err(malformed(key));
         }
@@ -1357,7 +1477,7 @@ fn decode_seats(row: &Value, key: &str, seats: &[String]) -> io::Result<BTreeSet
     let count = labels.len();
     let ids = labels
         .into_iter()
-        .map(|label| current_seat(seats, &label, key))
+        .map(|label| seat_id(seats, &label, key))
         .collect::<io::Result<BTreeSet<_>>>()?;
     if ids.len() != count {
         return Err(malformed(key));

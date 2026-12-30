@@ -535,13 +535,21 @@ pub(crate) fn read_stack_continuation(
     let rows: Vec<Box<RawValue>> =
         serde_json::from_str(stack_raw.get()).map_err(|_| malformed("stack must be an array"))?;
 
+    let cards_map = match verified.state_member("cards") {
+        None => None,
+        Some(raw) if is_json_null(raw) => {
+            return Err(malformed("cards must be an object, not null"));
+        }
+        Some(raw) => Some(read_unique_raw_map(raw, "cards")?),
+    };
+
     let mut entries = Vec::with_capacity(rows.len());
     let mut seen_stack_ids = BTreeSet::new();
     let mut seen_refs = BTreeSet::new();
     let mut seen_cards = BTreeSet::new();
 
     for row in rows {
-        let frame = parse_stack_frame(row.as_ref(), seats)?;
+        let frame = parse_stack_frame(row.as_ref(), seats, cards_map.as_ref())?;
         if !seen_stack_ids.insert(frame.stack_id.clone())
             || !seen_refs.insert(frame.reference.clone())
         {
@@ -584,7 +592,11 @@ pub(crate) fn redact_stack_frame_for_viewer(
     })
 }
 
-fn parse_stack_frame(raw: &RawValue, seats: &[String]) -> io::Result<ValidatedStackFrame> {
+fn parse_stack_frame(
+    raw: &RawValue,
+    seats: &[String],
+    cards_map: Option<&BTreeMap<String, Box<RawValue>>>,
+) -> io::Result<ValidatedStackFrame> {
     let map = read_unique_raw_map(raw, "stack[]")?;
 
     let stack_id = parse_exact_string(
@@ -636,6 +648,31 @@ fn parse_stack_frame(raw: &RawValue, seats: &[String]) -> io::Result<ValidatedSt
     }
 
     let card_object_id = parse_optional_string(map.get("card_object_id"), "stack[].card_object_id")?;
+    let frame_incarnation =
+        parse_optional_u32(map.get("card_incarnation"), "stack[].card_incarnation")?;
+    let state_incarnation = match (card_object_id.as_deref(), cards_map) {
+        (Some(card_id), Some(cards)) => match cards.get(card_id) {
+            None => None,
+            Some(card_raw) => {
+                let card_map = read_unique_raw_map(card_raw.as_ref(), "cards[]")?;
+                parse_optional_u32(
+                    card_map.get("zone_change_counter"),
+                    "cards[].zone_change_counter",
+                )?
+            }
+        },
+        _ => None,
+    };
+    let card_incarnation = match (frame_incarnation, state_incarnation) {
+        (Some(frame), Some(state)) if frame != state => {
+            return Err(malformed(
+                "stack[].card_incarnation disagrees with cards[].zone_change_counter",
+            ));
+        }
+        (Some(frame), _) => Some(frame),
+        (None, Some(state)) => Some(state),
+        (None, None) => None,
+    };
     let targets = parse_string_array(map.get("targets"), "stack[].targets")?;
     let modes = parse_string_array(map.get("modes"), "stack[].modes")?;
     let x_value = parse_optional_u32(map.get("x_value"), "stack[].x_value")?;
@@ -715,7 +752,7 @@ fn parse_stack_frame(raw: &RawValue, seats: &[String]) -> io::Result<ValidatedSt
         map.get("mana_spent_counts").map(Box::as_ref),
         kind,
         card_object_id.as_deref(),
-        None,
+        card_incarnation,
         &mana_colors_spent,
         context_mana_spent_total,
     )?;
@@ -728,7 +765,7 @@ fn parse_stack_frame(raw: &RawValue, seats: &[String]) -> io::Result<ValidatedSt
         controller,
         label,
         card_object_id,
-        card_incarnation: None,
+        card_incarnation,
         targets,
         modes,
         x_value,

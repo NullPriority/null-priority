@@ -203,6 +203,8 @@ pub(crate) fn verify_state_parity(
         .map(|player| (player.id, player.label.as_str()))
         .collect();
 
+    let mut native_outgoing: BTreeMap<&str, (&str, Option<u64>)> = BTreeMap::new();
+
     for card in state.cards() {
         let oid = card
             .legacy_identity()
@@ -213,11 +215,26 @@ pub(crate) fn verify_state_parity(
                 "state.cards.{oid}.acquired_control_turn_count"
             )));
         }
-        let expected_pending = admitted.commander_zone_pending.contains_key(oid);
-        if card.commander_zone_pending != expected_pending {
-            return Err(malformed(&format!(
-                "state.cards.{oid}.commander_zone_choice_logical_id"
-            )));
+        match admitted.commander_zone_pending.get(oid) {
+            Some(logical_id) => {
+                let expected_logical_id = format!("{oid}@{}", card.reference().incarnation);
+                if !card.commander_zone_pending
+                    || card.commander.is_none()
+                    || !matches!(card.zone, Zone::Graveyard | Zone::Exile)
+                    || logical_id != &expected_logical_id
+                {
+                    return Err(malformed(&format!(
+                        "state.cards.{oid}.commander_zone_choice_logical_id"
+                    )));
+                }
+            }
+            None => {
+                if card.commander_zone_pending {
+                    return Err(malformed(&format!(
+                        "state.cards.{oid}.commander_zone_choice_logical_id"
+                    )));
+                }
+            }
         }
         if card.face_down != admitted.face_down.contains(oid) {
             return Err(malformed(&format!("state.cards.{oid}.face_down")));
@@ -267,9 +284,31 @@ pub(crate) fn verify_state_parity(
             {
                 return Err(malformed(&format!("state.cards.{oid}.attached_to")));
             }
+            let target_oid = receiver
+                .legacy_identity()
+                .map_or(receiver.public_ref.as_str(), |id| id.object_id.as_str());
+            if native_outgoing
+                .insert(oid, (target_oid, card.attachment_timestamp))
+                .is_some()
+            {
+                return Err(malformed(&format!("state.cards.{oid}.attached_to")));
+            }
+        }
+
+        for attached_ref in &card.attachments {
+            let attached = state
+                .object(*attached_ref)
+                .map_err(|_| malformed(&format!("state.cards.{oid}.attachments")))?;
+            if card.zone != Zone::Battlefield
+                || attached.zone != Zone::Battlefield
+                || attached.attached_to != Some(AttachmentTarget::Object(card.reference()))
+            {
+                return Err(malformed(&format!("state.cards.{oid}.attachments")));
+            }
         }
     }
 
+    let mut expected_outgoing: BTreeMap<&str, (&str, Option<u64>)> = BTreeMap::new();
     for link in &admitted.attachment_links {
         let source = by_legacy_id
             .get(link.source.as_str())
@@ -293,6 +332,19 @@ pub(crate) fn verify_state_parity(
                 link.source
             )));
         }
+        expected_outgoing.insert(link.source.as_str(), (link.target.as_str(), link.timestamp));
+    }
+
+    // Converse equality check: reject any extra internally consistent native
+    // attachment link not present in the admitted attachment graph.
+    for (src, (dst, _)) in &native_outgoing {
+        match expected_outgoing.get(src) {
+            Some((expected_dst, _)) if expected_dst == dst => {}
+            _ => return Err(malformed(&format!("state.cards.{src}.attached_to"))),
+        }
+    }
+    if native_outgoing.len() != expected_outgoing.len() {
+        return Err(malformed("state.cards"));
     }
 
     Ok(())

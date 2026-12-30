@@ -23,6 +23,25 @@ pub(super) struct ProgramUse {
     pub execution: Value,
 }
 
+pub(super) struct VerifiedSemantics {
+    pub prepared: PreparedCardPrograms,
+    pub source: Value,
+}
+
+pub(super) fn load_verified_semantics(
+    directory: &GameRecordDirectory,
+    manifest: &Value,
+) -> io::Result<VerifiedSemantics> {
+    let registry = manifest["semantics_fingerprint"]
+        .as_str()
+        .ok_or_else(|| malformed("stock registry identity"))?;
+    let source_bytes = directory.read_semantics()?;
+    let pins = to_raw_value(&manifest["card_programs"]).map_err(io::Error::other)?;
+    let prepared = PreparedCardPrograms::prepare(&source_bytes, registry, &pins)?;
+    let source: Value = serde_json::from_slice(&source_bytes).map_err(io::Error::other)?;
+    Ok(VerifiedSemantics { prepared, source })
+}
+
 pub(super) fn resolved_fixed_damage(
     directory: &GameRecordDirectory,
     manifest: &Value,
@@ -32,13 +51,8 @@ pub(super) fn resolved_fixed_damage(
     let source = catalog
         .card(&actual.card)
         .ok_or_else(|| malformed("native resolved definition"))?;
-    let registry = manifest["semantics_fingerprint"]
-        .as_str()
-        .ok_or_else(|| malformed("stock registry identity"))?;
-    let source_bytes = directory.read_semantics()?;
-    let pins = to_raw_value(&manifest["card_programs"]).map_err(io::Error::other)?;
-    let verified = PreparedCardPrograms::prepare(&source_bytes, registry, &pins)?;
-    let verified_ability = verified.ability(&actual.ability).ok_or_else(|| {
+    let semantics = load_verified_semantics(directory, manifest)?;
+    let verified_ability = semantics.prepared.ability(&actual.ability).ok_or_else(|| {
         unsupported("resolved ability is absent from the verified stock card program")
     })?;
     let [effect] = verified_ability.effects() else {
@@ -55,10 +69,10 @@ pub(super) fn resolved_fixed_damage(
             "committed native damage has no matching pinned stock instruction",
         ));
     }
-    let saved: Value = serde_json::from_slice(&source_bytes).map_err(io::Error::other)?;
-    let card = &saved["card_programs"][&actual.card];
-    let ability = &saved["programs"][&actual.ability];
-    let card_fingerprint = verified
+    let card = &semantics.source["card_programs"][&actual.card];
+    let ability = &semantics.source["programs"][&actual.ability];
+    let card_fingerprint = semantics
+        .prepared
         .card_fingerprint(&actual.card)
         .ok_or_else(|| malformed("verified stock card fingerprint"))?;
     if card["oracle_source_hash"] != source.source.oracle_source_hash
@@ -81,19 +95,17 @@ pub(super) fn resolved_fixed_damage(
     let trust = &manifest["runtime_trust"];
     let closure = &ability["capability_closure"];
     let card_trust = &card["trust_closure"];
-    let handler_fingerprint = verify_inventory(
+    let (handler_fingerprint, handler_inventory) = verify_inventory(
         trust,
         "semantic_handler_inventory",
         "semantic_handler_registry_fingerprint",
     )?;
-    let component_fingerprint = verify_inventory(
+    let (component_fingerprint, _) = verify_inventory(
         trust,
         "runtime_component_inventory",
         "runtime_component_registry_fingerprint",
     )?;
-    let handler = trust["semantic_handler_inventory"]
-        .as_array()
-        .expect("verified handler inventory")
+    let handler = handler_inventory
         .iter()
         .filter(|candidate| candidate["operation"] == effect.operation())
         .collect::<Vec<_>>();
@@ -156,7 +168,11 @@ pub(super) fn resolved_fixed_damage(
     })
 }
 
-fn verify_inventory<'a>(trust: &'a Value, list: &str, fingerprint: &str) -> io::Result<&'a str> {
+fn verify_inventory<'a>(
+    trust: &'a Value,
+    list: &str,
+    fingerprint: &str,
+) -> io::Result<(&'a str, &'a [Value])> {
     let claimed = trust[fingerprint]
         .as_str()
         .ok_or_else(|| malformed("stock runtime inventory fingerprint"))?;
@@ -166,7 +182,7 @@ fn verify_inventory<'a>(trust: &'a Value, list: &str, fingerprint: &str) -> io::
     if canonical_digest(&json!({"schema_version":1,"handlers":handlers}))? != claimed {
         return Err(malformed("stock runtime inventory checksum mismatch"));
     }
-    Ok(claimed)
+    Ok((claimed, handlers.as_slice()))
 }
 
 fn canonical_digest(value: &Value) -> io::Result<String> {

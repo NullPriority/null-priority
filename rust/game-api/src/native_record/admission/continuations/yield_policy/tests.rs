@@ -554,3 +554,19 @@ fn apply_to_draft_rolls_back_on_error() {
     assert_eq!(err.kind(), ErrorKind::InvalidData);
     assert_eq!(draft.encode().expect("encode after missing seat").bytes, before);
 }
+
+#[test]
+fn real_stock_neutral_yield_policy_shape_admits_without_carryover() {
+    let stock_state = state_with_policies(neutral_yield_json(), neutral_yield_json());
+    let verified = verified_from_value(&stock_state);
+    let all = read_all_yield_policies(&verified, &["p1".to_owned(), "p2".to_owned()])
+        .expect("stock neutral yield policies must parse");
+    for (seat, parsed) in &all {
+        assert!(parsed.is_neutral());
+        assert_eq!(parsed.policy.mode, YieldMode::None);
+        assert!(parsed.policy.expires_on_stack_change);
+        assert!(parsed.policy.expires_on_hand_change);
+        assert!(parsed.policy.expires_on_battlefield_change);
+        apply_yield_policy(seat, parsed).expect("stock neutral yield policy applies cleanly");
+    }
+}

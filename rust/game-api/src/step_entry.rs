@@ -197,14 +197,8 @@ impl StepIdentity {
             && let Some(anchor) =
                 TurnAdvanceState::read_draft(draft)?.inserted_beginning_anchor()?
         {
-            let mut counters: BTreeMap<String, u64> =
-                optional(draft, "ref_counters")?.unwrap_or_default();
-            let counter = counters.entry("P".into()).or_default();
-            *counter = counter
-                .checked_add(1)
-                .ok_or_else(|| invalid("Phase sequence overflow"))?;
+            let counter = bump_ref_counter(draft, "P", "Phase sequence overflow")?;
             details = json!({"inserted_beginning":format!("P{counter}"),"after":anchor});
-            draft.set("ref_counters", &counters)?;
         }
         let event = boundary_event(
             draft,
@@ -218,19 +212,17 @@ impl StepIdentity {
         if self.step == "beginning_combat" {
             let seats: Vec<String> = field(draft, "turn_order")?;
             let players: BTreeMap<String, Player> = field(draft, "players")?;
+            let eliminated: BTreeSet<String> =
+                optional(draft, "eliminated_players")?.unwrap_or_default();
             let defending_players = seats
                 .into_iter()
                 .filter(|seat| {
                     seat != &self.active_player
+                        && !eliminated.contains(seat)
                         && players.get(seat).is_some_and(|player| player.in_game)
                 })
                 .collect();
-            let mut counters: BTreeMap<String, u64> =
-                optional(draft, "ref_counters")?.unwrap_or_default();
-            let counter = counters.entry("CD".into()).or_default();
-            *counter = counter
-                .checked_add(1)
-                .ok_or_else(|| invalid("Combat sequence counter overflow"))?;
+            let counter = bump_ref_counter(draft, "CD", "Combat sequence counter overflow")?;
             let previous = draft
                 .state_member("combat")
                 .ok_or_else(|| invalid("Missing combat checkpoint"))?;
@@ -240,7 +232,6 @@ impl StepIdentity {
                 defending_players,
             )?;
             draft.set("combat", &combat)?;
-            draft.set("ref_counters", &counters)?;
         }
         draft.set("priority_player", &Value::Null)?;
         draft.set("priority_passes", &Vec::<String>::new())?;
@@ -309,9 +300,13 @@ fn prepare_with_offer(
     let (phase, step) = step_entry_target(draft)?;
     let active: String = field(draft, "active_player")?;
     let seats: BTreeMap<String, Player> = field(draft, "players")?;
+    let eliminated: BTreeSet<String> = optional(draft, "eliminated_players")?.unwrap_or_default();
     let player = seats
         .get(&active)
         .ok_or_else(|| invalid("A turn names an unknown active player"))?;
+    if player.in_game && eliminated.contains(&active) {
+        return Err(invalid("Eliminated player is still marked in_game"));
+    }
     let turn: u64 = field(draft, "turn_sequence")?;
     let mut grants: Vec<SkipGrant> = optional(draft, "scheduled_turn_skips")?.unwrap_or_default();
     validate_grants(&grants, &seats, &active, turn)?;
@@ -648,6 +643,20 @@ fn declared_turn_binding<'de, D: serde::Deserializer<'de>>(
     input: D,
 ) -> Result<Option<u64>, D::Error> {
     Option::<u64>::deserialize(input)
+}
+
+fn bump_ref_counter(
+    draft: &mut CheckpointDraft<'_>,
+    prefix: &str,
+    overflow_msg: &'static str,
+) -> io::Result<u64> {
+    let mut counters: BTreeMap<String, u64> =
+        optional(draft, "ref_counters")?.unwrap_or_default();
+    let counter = counters.entry(prefix.into()).or_default();
+    *counter = counter.checked_add(1).ok_or_else(|| invalid(overflow_msg))?;
+    let value = *counter;
+    draft.set("ref_counters", &counters)?;
+    Ok(value)
 }
 
 fn field<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, name: &str) -> io::Result<T> {

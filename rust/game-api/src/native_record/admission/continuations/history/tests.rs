@@ -223,6 +223,39 @@ fn private_events_never_leak_to_unauthorized_observers_or_spectators() {
         ErrorKind::InvalidData
     );
 
+    let mut spectator_private = sample_history_state();
+    spectator_private["events"][1]["visibility"] = json!(["spectator"]);
+    assert_eq!(
+        read_history(&verified_from_value(&spectator_private))
+            .err().expect("private event with spectator visibility must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let forged_private = GameEvent {
+        id: 20,
+        revision: 6,
+        turn: 2,
+        active_player: Some("p1".to_owned()),
+        phase: "precombat_main".to_owned(),
+        step: "main".to_owned(),
+        actor: Some("p1".to_owned()),
+        code: "card.draw.private".to_owned(),
+        details: serde_json::Map::new(),
+        visibility: vec!["spectator".to_owned()],
+        importance: 1,
+        changed_objects: vec!["c7".to_owned()],
+        changed_players: vec!["p1".to_owned()],
+        summary: "p1 draws a hidden card".to_owned(),
+    };
+    assert!(!visible_to(&forged_private, "spectator"));
+    assert_eq!(
+        project_visible_rows(&[forged_private], "spectator", TraceLevel::Standard)
+            .err().expect("project_visible_rows must reject spectator on private event")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
     let mut unknown_seat = sample_history_state();
     unknown_seat["events"][1]["visibility"] = json!(["p9"]);
     assert_eq!(
@@ -269,15 +302,26 @@ fn trace_level_parsing_unsupported_gating_and_summary_retention_parity() {
         ErrorKind::InvalidData
     );
 
-    for non_standard in ["minimal", "debug"] {
+    // Read-side admission accepts minimal and debug trace levels; live-projector
+    // support gating remains explicit via `require_standard_trace_level`.
+    for label in ["minimal", "debug"] {
         let mut s = sample_history_state();
-        s["config"]["trace_level"] = json!(non_standard);
+        s["config"]["trace_level"] = json!(label);
+        let verified = verified_from_value(&s);
+        let admitted = read_history(&verified).expect("read_history admits stock trace_level");
+        assert_eq!(trace_level_as_str(admitted.trace_level), label);
         assert_eq!(
-            read_history(&verified_from_value(&s))
-                .err().expect("non-standard trace_level must return Unsupported")
+            require_standard_trace_level(admitted.trace_level, "config.trace_level")
+                .err().expect("live-projector gate rejects non-standard trace_level")
                 .kind(),
             ErrorKind::Unsupported
         );
+        let proj = from_verified(admitted).expect("projection preserves trace_level");
+        let mut draft = verified.draft();
+        apply_to_draft(&proj, &mut draft).expect("apply preserves trace_level");
+        let encoded = draft.encode().expect("encode");
+        let reopened = test_reopen_encoded(&encoded, TEST_GAME_ID).expect("reopen");
+        verify_round_trip(&proj, &reopened).expect("round-trip preserves trace_level");
     }
 
     let verified = verified_from_value(&sample_history_state());
@@ -421,6 +465,27 @@ fn apply_to_draft_restores_dropped_fields_cold_reopens_and_rolls_back_on_error()
     let encoded = draft.encode().expect("encode restored draft");
     let reopened = test_reopen_encoded(&encoded, TEST_GAME_ID).expect("cold reopen restored draft");
     verify_round_trip(&projection, &reopened).expect("round-trip matches exactly");
+
+    // Atomic rollback check: malformed `config` must fail before writing `event_sequence`.
+    let mut bad_cfg_draft = base_verified.draft();
+    bad_cfg_draft
+        .set("event_sequence", &json!(0))
+        .expect("set event_sequence");
+    bad_cfg_draft
+        .set("config", &json!("not-an-object"))
+        .expect("corrupt config");
+    assert_eq!(
+        apply_to_draft(&projection, &mut bad_cfg_draft)
+            .err().expect("malformed config must fail apply_to_draft")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(
+        bad_cfg_draft
+            .state_member("event_sequence")
+            .map(|raw| raw.get().trim()),
+        Some("0")
+    );
 
     // Rollback check: corrupting a scratch draft fails verify_round_trip without touching base.
     let mut bad_draft = base_verified.draft();

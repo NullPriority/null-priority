@@ -1,7 +1,7 @@
 //! Canonical checkpoint hashing and verified opportunity journal history.
 
 use super::invalid;
-use crate::checkpoint_io::hex_encode;
+use crate::checkpoint_io::{hex_encode, is_json_object, raw_empty_array, raw_empty_object};
 use crate::fingerprint::write_value;
 use _quorune_rules_native::canonical_wire::write_string;
 use ring::digest::{Context, SHA256};
@@ -55,7 +55,7 @@ pub(super) fn read_opportunities<R: BufRead>(
             file.line_boundary = line.ends_with('\n');
             let row = line.trim();
             if !row.is_empty() {
-                if rows.len() == expected || !row.starts_with('{') {
+                if rows.len() == expected || !is_json_object(row) {
                     return Err(invalid(
                         "Checkpoint opportunity journal is incomplete or malformed",
                     ));
@@ -80,14 +80,8 @@ pub(super) fn authoritative_hash(
     external: Option<OpportunityInput<'_>>,
 ) -> io::Result<(String, Option<OpportunityPrefix>)> {
     let mut normalized = members.clone();
-    normalized.insert(
-        "events",
-        serde_json::from_str("[]").expect("empty array is valid JSON"),
-    );
-    normalized.insert(
-        "capabilities",
-        serde_json::from_str("{}").expect("empty object is valid JSON"),
-    );
+    normalized.insert("events", raw_empty_array());
+    normalized.insert("capabilities", raw_empty_object());
     if normalized
         .get("monarch")
         .is_some_and(|value| value.get() == "null")
@@ -107,6 +101,11 @@ pub(super) fn authoritative_hash(
                 opening.push(',');
             }
             write_member(&mut opening, name, value)?;
+        }
+        if members.peek().is_some_and(|(name, _)| *name == OPPORTUNITIES) {
+            return Err(invalid(
+                "Checkpoint stores opportunities inline and in a journal",
+            ));
         }
         if opening.len() > 1 {
             opening.push(',');

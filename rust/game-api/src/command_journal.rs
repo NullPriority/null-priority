@@ -1,5 +1,6 @@
 //! Restore the per-game idempotency index from a verified command journal.
 
+use crate::checkpoint_io::is_json_object;
 use crate::{CommandGate, CommandReceipt, RequestFingerprint};
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -85,7 +86,7 @@ impl CommandGate {
                 text_field(row.client_command_id),
                 text_field(row.client_request_fingerprint),
                 row.client_receipt
-                    .filter(|value| value.get().starts_with('{')),
+                    .filter(|value| is_json_object(value.get())),
             ) else {
                 // Older commands can lack client idempotency metadata.
                 continue;

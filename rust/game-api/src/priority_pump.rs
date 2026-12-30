@@ -550,12 +550,15 @@ fn classify_window(
     Ok((outcome, invalidation))
 }
 
-fn signature_bytes(value: &str) -> Option<[u8; 32]> {
-    if value.len() != 64
-        || !value
+pub(crate) fn is_lower_hex(value: &str, width: usize) -> bool {
+    value.len() == width
+        && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+}
+
+fn signature_bytes(value: &str) -> Option<[u8; 32]> {
+    if !is_lower_hex(value, 64) {
         return None;
     }
     let mut output = [0; 32];

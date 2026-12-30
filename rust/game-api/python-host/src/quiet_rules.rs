@@ -1,4 +1,9 @@
-//! A closed rules profile for testing resident ownership on an empty table.
+//! A closed empty-table rules profile for testing resident ownership.
+//!
+//! This prototype intentionally implements no card or ability rules. Any record
+//! with a populated compiled rules registry or non-empty table state is
+//! rejected with `io::ErrorKind::Unsupported`; full-card execution lives in
+//! `rules-runtime::game::Game`.
 
 use null_priority_game_api::{
     CheckpointDraft, GameEvent, GameRecordDirectory, NativePriorityRules, NativeStepRules,
@@ -9,20 +14,68 @@ use serde_json::{
     Value, json,
     value::{RawValue, to_raw_value},
 };
-use std::{collections::BTreeMap, io};
+use std::{collections::BTreeMap, fmt, io};
+
+/// Typed diagnostic emitted when a Game Record's compiled rules registry is
+/// non-empty and therefore outside the empty-table [`QuietRules`] profile.
+///
+/// Full-card matches must run through `rules-runtime::game::Game` rather than
+/// adding stub or synthetic card rules to this resident prototype.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NonEmptyRegistryError {
+    pub semantics_fingerprint: String,
+    pub card_count: usize,
+    pub ability_count: usize,
+}
+
+impl NonEmptyRegistryError {
+    pub const FULL_CARD_AUTHORITY: &'static str = "rules-runtime::game::Game";
+}
+
+impl fmt::Display for NonEmptyRegistryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "QuietRules requires an empty compiled rules registry \
+             (card_count=0, ability_count=0), but record semantics '{}' has \
+             card_count={}, ability_count={}; route full-card records to {} \
+             instead of the empty-table resident prototype",
+            self.semantics_fingerprint,
+            self.card_count,
+            self.ability_count,
+            Self::FULL_CARD_AUTHORITY,
+        )
+    }
+}
+
+impl std::error::Error for NonEmptyRegistryError {}
 
 pub struct QuietRules {
     catalog: PreparedCardPrograms,
 }
 
 impl QuietRules {
+    /// Fail closed unless the record's compiled rules registry contains zero
+    /// cards and zero abilities.
+    pub fn ensure_empty_catalog(
+        catalog: &PreparedCardPrograms,
+    ) -> Result<(), NonEmptyRegistryError> {
+        let card_count = catalog.card_count();
+        let ability_count = catalog.ability_count();
+        if card_count == 0 && ability_count == 0 {
+            return Ok(());
+        }
+        Err(NonEmptyRegistryError {
+            semantics_fingerprint: catalog.fingerprint().to_owned(),
+            card_count,
+            ability_count,
+        })
+    }
+
     pub fn load(record: &GameRecordDirectory) -> io::Result<Self> {
         let catalog = PreparedCardPrograms::open(record)?;
-        if catalog.card_count() != 0 || catalog.ability_count() != 0 {
-            return Err(unsupported(
-                "The resident prototype requires an empty compiled rules registry",
-            ));
-        }
+        Self::ensure_empty_catalog(&catalog)
+            .map_err(|error| io::Error::new(io::ErrorKind::Unsupported, error))?;
         Ok(Self { catalog })
     }
 }

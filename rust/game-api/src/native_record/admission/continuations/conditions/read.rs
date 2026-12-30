@@ -34,25 +34,37 @@ use crate::native_record::admission::{
 };
 use crate::native_record_state::{malformed, unsupported};
 
+/// Closed stock wire representation of `DamageSubject`
+/// (`quorune/damage_modifier_state.py`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ValidatedDamageSubject {
+    pub(crate) reference: String,
+    pub(crate) kind: String,
+    pub(crate) controller: String,
+    pub(crate) object_id: Option<String>,
+    pub(crate) logical_object_id: Option<String>,
+    pub(crate) owner: Option<String>,
+}
+
 /// Supported subset of a serialized `DamagePreventionShield`.
 ///
 /// Maps directly onto `game::events::NewDamageModifier` with
 /// `DamageModifierEffect::Prevent` once object/seat IDs are bound by the
 /// live-state loader. Extended Python fields (`chosen_source`,
 /// `application_group_id`, `triggered_ability`, `planar_origin: true`,
-/// `source_next_instance_batch_version`) are rejected as `Unsupported`.
+/// `source_next_instance_batch_version`, nontrivial `scope` objects) are
+/// rejected as `Unsupported`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ValidatedDamageShield {
     pub(crate) shield_id: String,
     pub(crate) source_id: String,
     pub(crate) controller: String,
-    pub(crate) subject_kind: String,
-    pub(crate) subject_id: String,
+    pub(crate) subject: ValidatedDamageSubject,
     pub(crate) amount: PreventionAmount,
     pub(crate) duration: Duration,
     pub(crate) damage_kind: String,
     pub(crate) recipient_kind: String,
-    pub(crate) scope: String,
+    pub(crate) scope_json: Option<String>,
     pub(crate) planar_origin: bool,
     pub(crate) raw: Value,
 }
@@ -60,17 +72,17 @@ pub(crate) struct ValidatedDamageShield {
 /// Supported subset of a serialized `DamageRedirectionEffect`.
 ///
 /// Maps directly onto `game::events::DamageModifierEffect::Redirect` once
-/// destination IDs are bound by the live-state loader. Extended Python fields
-/// (`maximum_damage`, `consume_on_application: true`, `controller_scope`,
-/// `creature_destination_only: true`, `chosen_source`) are rejected as
-/// `Unsupported`.
+/// original subject and destination IDs are bound by the live-state loader.
+/// Extended Python fields (`maximum_damage`, `controller_scope`,
+/// `creature_destination_only: true`, `chosen_source`,
+/// `chosen_source_scope_version`) are rejected as `Unsupported`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ValidatedDamageRedirection {
     pub(crate) redirection_id: String,
     pub(crate) source_id: String,
     pub(crate) controller: String,
-    pub(crate) destination_kind: String,
-    pub(crate) destination_id: String,
+    pub(crate) subject: ValidatedDamageSubject,
+    pub(crate) destination: ValidatedDamageSubject,
     pub(crate) duration: Duration,
     pub(crate) consume_on_application: bool,
     pub(crate) creature_destination_only: bool,
@@ -249,6 +261,79 @@ fn read_duration(raw: &RawValue, path: &str) -> io::Result<Duration> {
     }
 }
 
+fn read_optional_nullable_non_empty_string(
+    map: &BTreeMap<String, Box<RawValue>>,
+    key: &str,
+    path: &str,
+) -> io::Result<Option<String>> {
+    let Some(raw) = map.get(key) else {
+        return Ok(None);
+    };
+    if is_json_null(raw) {
+        return Ok(None);
+    }
+    let value = parse_exact_string(raw, path)?;
+    if value.trim().is_empty() {
+        return Err(malformed(path));
+    }
+    Ok(Some(value))
+}
+
+fn read_damage_subject(raw: &RawValue, path: &str) -> io::Result<ValidatedDamageSubject> {
+    const SUBJECT_KEYS: &[&str] = &[
+        "ref",
+        "kind",
+        "controller",
+        "object_id",
+        "logical_object_id",
+        "owner",
+    ];
+    let map = read_unique_raw_map(raw, path)?;
+    for key in map.keys() {
+        if !SUBJECT_KEYS.contains(&key.as_str()) {
+            return Err(malformed(&format!("{path}.{key}")));
+        }
+    }
+    for req in SUBJECT_KEYS {
+        if !map.contains_key(*req) {
+            return Err(malformed(&format!("{path}.{req}")));
+        }
+    }
+
+    let reference = read_non_empty_string_field(&map, "ref", &format!("{path}.ref"))?;
+    let kind = read_non_empty_string_field(&map, "kind", &format!("{path}.kind"))?;
+    if !matches!(kind.as_str(), "any" | "player" | "permanent") {
+        return Err(malformed(&format!("{path}.kind")));
+    }
+    let controller =
+        read_non_empty_string_field(&map, "controller", &format!("{path}.controller"))?;
+    let object_id =
+        read_optional_nullable_non_empty_string(&map, "object_id", &format!("{path}.object_id"))?;
+    let logical_object_id = read_optional_nullable_non_empty_string(
+        &map,
+        "logical_object_id",
+        &format!("{path}.logical_object_id"),
+    )?;
+    let owner = read_optional_nullable_non_empty_string(&map, "owner", &format!("{path}.owner"))?;
+
+    if matches!(kind.as_str(), "any" | "player") {
+        if object_id.is_some() || logical_object_id.is_some() || owner.is_some() {
+            return Err(malformed(path));
+        }
+    } else if object_id.is_none() || logical_object_id.is_none() || owner.is_none() {
+        return Err(malformed(path));
+    }
+
+    Ok(ValidatedDamageSubject {
+        reference,
+        kind,
+        controller,
+        object_id,
+        logical_object_id,
+        owner,
+    })
+}
+
 fn read_damage_prevention_shields(
     verified: &VerifiedCheckpoint,
 ) -> io::Result<Vec<ValidatedDamageShield>> {
@@ -277,14 +362,7 @@ fn read_damage_prevention_shields(
         let subject_raw = map
             .get("subject")
             .ok_or_else(|| malformed(&format!("{path}.subject")))?;
-        let subject_map = read_unique_raw_map(subject_raw, &format!("{path}.subject"))?;
-        let subject_kind = read_non_empty_string_field(
-            &subject_map,
-            "kind",
-            &format!("{path}.subject.kind"),
-        )?;
-        let subject_id =
-            read_non_empty_string_field(&subject_map, "id", &format!("{path}.subject.id"))?;
+        let subject = read_damage_subject(subject_raw, &format!("{path}.subject"))?;
 
         let mode_raw = map
             .get("mode")
@@ -314,17 +392,46 @@ fn read_damage_prevention_shields(
             .ok_or_else(|| malformed(&format!("{path}.duration")))?;
         let duration = read_duration(duration_raw, &format!("{path}.duration"))?;
 
-        let damage_kind =
-            read_non_empty_string_field(&map, "damage_kind", &format!("{path}.damage_kind"))?;
-        let recipient_kind =
-            read_non_empty_string_field(&map, "recipient_kind", &format!("{path}.recipient_kind"))?;
-        let scope = read_non_empty_string_field(&map, "scope", &format!("{path}.scope"))?;
+        let damage_kind = match map.get("damage_kind") {
+            None => "any".to_owned(),
+            Some(dk_raw) => {
+                let value = parse_exact_string(dk_raw, &format!("{path}.damage_kind"))?;
+                match value.as_str() {
+                    "any" | "combat" | "noncombat" => value,
+                    "" => return Err(malformed(&format!("{path}.damage_kind"))),
+                    _ => return Err(unsupported(&format!("{path}.damage_kind"))),
+                }
+            }
+        };
+        let recipient_kind = match map.get("recipient_kind") {
+            None => "any".to_owned(),
+            Some(rk_raw) => {
+                let value = parse_exact_string(rk_raw, &format!("{path}.recipient_kind"))?;
+                match value.as_str() {
+                    "any" | "player" => value,
+                    "" => return Err(malformed(&format!("{path}.recipient_kind"))),
+                    _ => return Err(unsupported(&format!("{path}.recipient_kind"))),
+                }
+            }
+        };
+        let scope_json = match map.get("scope") {
+            None => None,
+            Some(scope_raw) if is_json_null(scope_raw) => None,
+            Some(scope_raw) => {
+                let scope_map = read_unique_raw_map(scope_raw, &format!("{path}.scope"))?;
+                if !scope_map.is_empty() {
+                    return Err(unsupported(&format!("{path}.scope")));
+                }
+                Some(scope_raw.get().trim().to_owned())
+            }
+        };
 
-        let planar_origin_raw = map
-            .get("planar_origin")
-            .ok_or_else(|| malformed(&format!("{path}.planar_origin")))?;
-        let planar_origin =
-            parse_exact_bool(planar_origin_raw, &format!("{path}.planar_origin"))?;
+        let planar_origin = match map.get("planar_origin") {
+            None => false,
+            Some(planar_origin_raw) => {
+                parse_exact_bool(planar_origin_raw, &format!("{path}.planar_origin"))?
+            }
+        };
 
         // Extended Python-only fields have no core owner in `events/damage.rs`.
         if planar_origin {
@@ -342,30 +449,18 @@ fn read_damage_prevention_shields(
                 return Err(unsupported(&format!("{path}.{ext_key}")));
             }
         }
-        if !matches!(
-            scope.as_str(),
-            "target" | "TARGET" | "any" | "ANY" | "controlled_by" | "CONTROLLED_BY"
-        ) {
-            return Err(unsupported(&format!("{path}.scope")));
-        }
-        if matches!(amount, PreventionAmount::Shield { .. })
-            && !matches!(scope.as_str(), "target" | "TARGET")
-        {
-            return Err(unsupported(&format!("{path}.scope")));
-        }
 
         let raw_value: Value = serde_json::from_str(item_raw.get()).map_err(|_| malformed(&path))?;
         out.push(ValidatedDamageShield {
             shield_id,
             source_id,
             controller,
-            subject_kind,
-            subject_id,
+            subject,
             amount,
             duration,
             damage_kind,
             recipient_kind,
-            scope,
+            scope_json,
             planar_origin,
             raw: raw_value,
         });
@@ -399,55 +494,56 @@ fn read_damage_redirections(
         let controller =
             read_non_empty_string_field(&map, "controller", &format!("{path}.controller"))?;
 
+        let subject_raw = map
+            .get("subject")
+            .ok_or_else(|| malformed(&format!("{path}.subject")))?;
+        let subject = read_damage_subject(subject_raw, &format!("{path}.subject"))?;
+
         let dest_raw = map
             .get("destination")
             .ok_or_else(|| malformed(&format!("{path}.destination")))?;
-        let dest_map = read_unique_raw_map(dest_raw, &format!("{path}.destination"))?;
-        let destination_kind = read_non_empty_string_field(
-            &dest_map,
-            "kind",
-            &format!("{path}.destination.kind"),
-        )?;
-        if destination_kind == "any" {
+        let destination = read_damage_subject(dest_raw, &format!("{path}.destination"))?;
+        if destination.kind == "any" {
             return Err(malformed(&format!("{path}.destination.kind")));
         }
-        let destination_id =
-            read_non_empty_string_field(&dest_map, "id", &format!("{path}.destination.id"))?;
 
         let duration_raw = map
             .get("duration")
             .ok_or_else(|| malformed(&format!("{path}.duration")))?;
         let duration = read_duration(duration_raw, &format!("{path}.duration"))?;
 
-        let consume_raw = map
-            .get("consume_on_application")
-            .ok_or_else(|| malformed(&format!("{path}.consume_on_application")))?;
-        let consume_on_application =
-            parse_exact_bool(consume_raw, &format!("{path}.consume_on_application"))?;
-
-        let creature_only_raw = map
-            .get("creature_destination_only")
-            .ok_or_else(|| malformed(&format!("{path}.creature_destination_only")))?;
-        let creature_destination_only =
-            parse_exact_bool(creature_only_raw, &format!("{path}.creature_destination_only"))?;
-
-        // Validate `maximum_damage` invariant before gating unsupported shapes.
-        if let Some(max_raw) = map.get("maximum_damage")
-            && !is_json_null(max_raw)
-        {
-            let max_dmg = parse_exact_u64(max_raw, &format!("{path}.maximum_damage"))?;
-            if max_dmg != 1 || !consume_on_application || duration != Duration::UntilEndOfTurn {
-                return Err(malformed(&format!("{path}.maximum_damage")));
+        let consume_on_application = match map.get("consume_on_application") {
+            None => true,
+            Some(consume_raw) => {
+                parse_exact_bool(consume_raw, &format!("{path}.consume_on_application"))?
             }
+        };
+
+        let creature_destination_only = match map.get("creature_destination_only") {
+            None => false,
+            Some(creature_only_raw) => {
+                parse_exact_bool(creature_only_raw, &format!("{path}.creature_destination_only"))?
+            }
+        };
+
+        let has_maximum_damage = match map.get("maximum_damage") {
+            None => false,
+            Some(max_raw) if is_json_null(max_raw) => false,
+            Some(max_raw) => {
+                let max_dmg = parse_exact_u64(max_raw, &format!("{path}.maximum_damage"))?;
+                if max_dmg != 1 || !consume_on_application || duration != Duration::UntilEndOfTurn {
+                    return Err(malformed(&format!("{path}.maximum_damage")));
+                }
+                true
+            }
+        };
+        if creature_destination_only && !has_maximum_damage {
+            return Err(malformed(&format!("{path}.creature_destination_only")));
+        }
+        if has_maximum_damage {
             return Err(unsupported(&format!("{path}.maximum_damage")));
         }
-        if consume_on_application {
-            return Err(unsupported(&format!("{path}.consume_on_application")));
-        }
-        if creature_destination_only {
-            return Err(unsupported(&format!("{path}.creature_destination_only")));
-        }
-        for ext_key in ["controller_scope", "chosen_source"] {
+        for ext_key in ["controller_scope", "chosen_source", "chosen_source_scope_version"] {
             if let Some(ext_raw) = map.get(ext_key)
                 && !is_json_null(ext_raw)
             {
@@ -460,8 +556,8 @@ fn read_damage_redirections(
             redirection_id,
             source_id,
             controller,
-            destination_kind,
-            destination_id,
+            subject,
+            destination,
             duration,
             consume_on_application,
             creature_destination_only,

@@ -1,6 +1,6 @@
 //! CR 511.3 combat cleanup before the next step begins.
 
-use crate::checkpoint_io::{invalid, read_member};
+use crate::checkpoint_io::{invalid, read_member, read_optional_member};
 use crate::combat_end_contract as contract;
 use crate::{CheckpointDraft, GameEvent, StepManaBoundary, VerifiedCheckpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -8,7 +8,12 @@ use serde_json::{
     Map, Value, json,
     value::{RawValue, to_raw_value},
 };
-use std::{collections::BTreeMap, io};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+};
+
+const OVERENCUMBERED_NO_ATTACKS_STAT: &str = "p2_b1_16_overencumbered_no_attacks";
 
 #[derive(Serialize)]
 pub struct PreparedCombatEnd {
@@ -16,6 +21,8 @@ pub struct PreparedCombatEnd {
     pub combat: Value,
     pub delayed_trigger_updates: BTreeMap<usize, Box<RawValue>>,
     pub event: GameEvent,
+    #[serde(skip)]
+    cleared_overencumbered_players: BTreeSet<String>,
     #[serde(skip)]
     checkpoint_hash: String,
 }
@@ -68,11 +75,8 @@ pub fn prepare_combat_end(
             "The checkpoint is outside its combat exit boundary",
         ));
     }
-    let scheduled: Option<ActiveCombatGrant> = before
-        .state_member("main_phase_extra_combats")
-        .map(|raw| serde_json::from_str(raw.get()))
-        .transpose()
-        .map_err(io::Error::other)?;
+    let scheduled: Option<ActiveCombatGrant> =
+        read_optional_member(before, "main_phase_extra_combats")?;
     let scheduled = scheduled
         .as_ref()
         .filter(|grant| grant.engaged)
@@ -129,6 +133,18 @@ pub fn prepare_combat_end(
             }
         }
     }
+    let mut cleared_overencumbered_players = BTreeSet::new();
+    if let Some(raw_players) = before.state_member("players") {
+        if raw_players.get().trim() != "null" {
+            let players: BTreeMap<String, &RawValue> =
+                serde_json::from_str(raw_players.get()).map_err(io::Error::other)?;
+            for (seat, raw_player) in players {
+                if has_overencumbered_stat(raw_player)? {
+                    cleared_overencumbered_players.insert(seat);
+                }
+            }
+        }
+    }
     let visibility = boundary
         .turn_order
         .iter()
@@ -165,6 +181,7 @@ pub fn prepare_combat_end(
         combat,
         delayed_trigger_updates,
         event,
+        cleared_overencumbered_players,
         checkpoint_hash: before.state_hash().into(),
     })
 }
@@ -231,6 +248,29 @@ impl PreparedCombatEnd {
             }
             draft.set("delayed_triggers", &delays)?;
         }
+        if !self.cleared_overencumbered_players.is_empty() {
+            // Read players from draft so earlier step-boundary edits (such as
+            // mana emptying) are preserved when clearing the combat-scoped lock.
+            let mut players: BTreeMap<String, Box<RawValue>> = {
+                let raw_players = draft
+                    .state_member("players")
+                    .ok_or_else(|| invalid("Staged players field is missing"))?;
+                serde_json::from_str(raw_players.get()).map_err(io::Error::other)?
+            };
+            let mut mutated = false;
+            for seat in &self.cleared_overencumbered_players {
+                let Some(raw_player) = players.get_mut(seat) else {
+                    return Err(invalid("Staged Overencumbered player is missing"));
+                };
+                if let Some(updated_player) = remove_overencumbered_stat(raw_player.as_ref())? {
+                    *raw_player = updated_player;
+                    mutated = true;
+                }
+            }
+            if mutated {
+                draft.set("players", &players)?;
+            }
+        }
         draft.set("event_sequence", &self.event.id)
     }
 }
@@ -251,4 +291,74 @@ fn state_member<'a>(before: &'a VerifiedCheckpoint, key: &str) -> io::Result<&'a
 
 fn member<T: DeserializeOwned>(before: &VerifiedCheckpoint, key: &str) -> io::Result<T> {
     read_member(before, key, "Required combat checkpoint field is missing")
+}
+
+fn has_overencumbered_stat(raw_player: &RawValue) -> io::Result<bool> {
+    let fields: BTreeMap<String, &RawValue> =
+        serde_json::from_str(raw_player.get()).map_err(io::Error::other)?;
+    let Some(raw_stats) = fields.get("stats") else {
+        return Ok(false);
+    };
+    if raw_stats.get().trim() == "null" {
+        return Ok(false);
+    }
+    let stats: BTreeMap<String, &RawValue> =
+        serde_json::from_str(raw_stats.get()).map_err(io::Error::other)?;
+    Ok(stats.contains_key(OVERENCUMBERED_NO_ATTACKS_STAT))
+}
+
+fn remove_overencumbered_stat(raw_player: &RawValue) -> io::Result<Option<Box<RawValue>>> {
+    let mut fields: BTreeMap<String, Box<RawValue>> =
+        serde_json::from_str(raw_player.get()).map_err(io::Error::other)?;
+    let Some(raw_stats) = fields.get("stats") else {
+        return Ok(None);
+    };
+    if raw_stats.get().trim() == "null" {
+        return Ok(None);
+    }
+    let mut stats: BTreeMap<String, Box<RawValue>> =
+        serde_json::from_str(raw_stats.get()).map_err(io::Error::other)?;
+    if stats.remove(OVERENCUMBERED_NO_ATTACKS_STAT).is_none() {
+        return Ok(None);
+    }
+    fields.insert(
+        "stats".into(),
+        to_raw_value(&stats).map_err(io::Error::other)?,
+    );
+    Ok(Some(to_raw_value(&fields).map_err(io::Error::other)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overencumbered_stat_clearing_is_targeted_and_idempotent() {
+        let with_lock = to_raw_value(&json!({
+            "life": 40,
+            "stats": {
+                "p2_b1_16_overencumbered_no_attacks": {
+                    "combat_active": true,
+                    "turn_sequence": 3
+                },
+                "untouched_stat": 7
+            }
+        }))
+        .unwrap();
+        assert!(has_overencumbered_stat(&with_lock).unwrap());
+        let cleared = remove_overencumbered_stat(&with_lock).unwrap().unwrap();
+        assert!(!has_overencumbered_stat(&cleared).unwrap());
+        let parsed: Value = serde_json::from_str(cleared.get()).unwrap();
+        assert_eq!(parsed["life"], 40);
+        assert_eq!(parsed["stats"], json!({ "untouched_stat": 7 }));
+        assert!(remove_overencumbered_stat(&cleared).unwrap().is_none());
+
+        let no_stats = to_raw_value(&json!({ "life": 40 })).unwrap();
+        assert!(!has_overencumbered_stat(&no_stats).unwrap());
+        assert!(remove_overencumbered_stat(&no_stats).unwrap().is_none());
+
+        let null_stats = to_raw_value(&json!({ "life": 40, "stats": null })).unwrap();
+        assert!(!has_overencumbered_stat(&null_stats).unwrap());
+        assert!(remove_overencumbered_stat(&null_stats).unwrap().is_none());
+    }
 }

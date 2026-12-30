@@ -3,7 +3,7 @@
 //! The serialized game owner prepares the record bytes and is the sole writer
 //! for its directory. Returning successfully marks the save committed.
 
-use crate::checkpoint_io::invalid;
+use crate::checkpoint_io::{invalid, is_lowercase_hex_sha256};
 use crate::record_layout::{
     GAME_ID_LENGTH, IN_PLACE_RECORD_FILES, JOURNAL_PREFIX_SIZES, RECORD_JOURNALS,
     RECORD_SCHEMA_VERSION, RECOVERY_DIRECTORY, REPLACED_RECORD_FILES,
@@ -81,10 +81,7 @@ impl GameRecordDirectory {
         let path = self.directory.join("manifest.json");
         regular_file(&path)?;
         let bytes = fs::read(path)?;
-        let record = manifest(&bytes)?;
-        if record.game_id != self.game_id {
-            return Err(invalid("Game Record manifest belongs to a different game"));
-        }
+        self.check_manifest(&bytes, "Game Record manifest belongs to a different game")?;
         serde_json::from_slice(&bytes).map_err(io::Error::other)
     }
 
@@ -95,6 +92,7 @@ impl GameRecordDirectory {
         fs::read(path)
     }
 
+    #[cfg(feature = "native-game")]
     pub(crate) fn read_initial_checkpoint(&self) -> io::Result<Vec<u8>> {
         let path = self.directory.join("initial-checkpoint.json.gz");
         let metadata = regular_file(&path)?.ok_or_else(|| invalid("Missing initial checkpoint"))?;
@@ -165,11 +163,10 @@ impl GameRecordDirectory {
             return Err(invalid("Interrupted record backup is incomplete"));
         }
         let manifest_bytes = fs::read(pending.join("manifest.json"))?;
-        if manifest(&manifest_bytes)?.game_id != self.game_id {
-            return Err(invalid(
-                "Interrupted record backup belongs to a different game",
-            ));
-        }
+        self.check_manifest(
+            &manifest_bytes,
+            "Interrupted record backup belongs to a different game",
+        )?;
 
         let prefix_file = pending.join(JOURNAL_PREFIX_SIZES);
         let sizes: BTreeMap<String, u64> = if regular_file(&prefix_file)?.is_some() {
@@ -236,10 +233,10 @@ impl GameRecordDirectory {
         regular_file(&manifest_path)?;
         regular_file(&checkpoint_path)?;
         let manifest_bytes = fs::read(manifest_path)?;
-        let committed = manifest(&manifest_bytes)?;
-        if committed.game_id != self.game_id {
-            return Err(invalid("Game Record manifest belongs to a different game"));
-        }
+        let committed = self.check_manifest(
+            &manifest_bytes,
+            "Game Record manifest belongs to a different game",
+        )?;
         self.verify_payload(&fs::read(checkpoint_path)?, committed.final_state_hash)
     }
 
@@ -384,6 +381,7 @@ impl GameRecordDirectory {
             return Err(invalid("The game changed before committing its lifecycle"));
         }
         let bytes = serde_json::to_vec(next).map_err(io::Error::other)?;
+        self.check_manifest(&bytes, "Game Record manifest belongs to a different game")?;
         let staged = Builder::new().prefix(".record-lifecycle-").tempdir_in(&self.directory)?;
         replace(staged.path(), &self.directory, "manifest.json", &bytes)
     }
@@ -458,10 +456,9 @@ impl GameRecordDirectory {
             ));
         }
         let committed = fs::read(path)?;
-        let committed = manifest(&committed)?;
-        if committed.game_id != self.game_id
-            || committed.final_state_hash != update.previous_state_hash
-        {
+        let committed =
+            self.check_manifest(&committed, "The game changed after the command was prepared")?;
+        if committed.final_state_hash != update.previous_state_hash {
             return Err(invalid("The game changed after the command was prepared"));
         }
         let proposed = manifest(update.manifest)?;
@@ -511,17 +508,25 @@ impl GameRecordDirectory {
         }
         replace(scratch, &self.directory, "manifest.json", update.manifest)
     }
+
+    fn check_manifest<'a>(
+        &self,
+        bytes: &'a [u8],
+        different_game: &'static str,
+    ) -> io::Result<Manifest<'a>> {
+        let record = manifest(bytes)?;
+        if record.game_id != self.game_id {
+            return Err(invalid(different_game));
+        }
+        Ok(record)
+    }
 }
 
 fn manifest(bytes: &[u8]) -> io::Result<Manifest<'_>> {
     let metadata: Manifest<'_> =
         serde_json::from_slice(bytes).map_err(|_| invalid("Invalid Game Record manifest"))?;
     if metadata.schema_version != RECORD_SCHEMA_VERSION
-        || metadata.final_state_hash.len() != 64
-        || !metadata
-            .final_state_hash
-            .bytes()
-            .all(|value| value.is_ascii_digit() || (b'a'..=b'f').contains(&value))
+        || !is_lowercase_hex_sha256(metadata.final_state_hash)
     {
         return Err(invalid(
             "Invalid Game Record manifest version or state hash",

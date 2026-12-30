@@ -17,8 +17,8 @@ use crate::record_event::{GameEvent, TraceLevel};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
-    HistoryAdmissionInput, PRIVATE_EVENT_CODES, read_history, require_standard_trace_level,
-    should_keep_summary, trace_level_as_str, validate_event_receipt_sequence, visible_to,
+    HistoryAdmissionInput, PRIVATE_EVENT_CODES, read_history, should_keep_summary,
+    trace_level_as_str, validate_event_receipt_sequence, visible_to,
 };
 
 /// Lossless projection of the validated `history` admission state.
@@ -31,9 +31,7 @@ pub(crate) struct HistoryProjection {
 }
 
 /// Build a `HistoryProjection` from a validated `HistoryAdmissionInput`.
-/// Rejects `trace_level != "standard"` with `Unsupported`.
 pub(crate) fn from_verified(verified: HistoryAdmissionInput) -> io::Result<HistoryProjection> {
-    require_standard_trace_level(verified.trace_level, "config.trace_level")?;
     let seat_refs: Vec<&str> = verified.seats.iter().map(String::as_str).collect();
     let last_id = validate_event_receipt_sequence(&verified.events, None, &seat_refs)?.unwrap_or(0);
     if verified.event_sequence < last_id {
@@ -122,7 +120,10 @@ pub(crate) fn project_visible_rows(
 ) -> io::Result<Vec<Value>> {
     let mut out = Vec::new();
     for event in events {
-        if PRIVATE_EVENT_CODES.contains(&event.code.as_str()) && event.visibility.is_empty() {
+        if PRIVATE_EVENT_CODES.contains(&event.code.as_str())
+            && (event.visibility.is_empty()
+                || event.visibility.iter().any(|entry| entry == "spectator"))
+        {
             return Err(malformed("state.events.visibility"));
         }
         if !visible_to(event, viewer) {
@@ -142,25 +143,19 @@ pub(crate) fn project_visible_rows(
     Ok(out)
 }
 
-/// Write `events`, `event_sequence`, and `config.trace_level` onto a transient
-/// `CheckpointDraft`, restoring any dropped or mutated fields verbatim without
-/// upgrading or inventing defaults.
+/// Write `event_sequence` and `config.trace_level` onto a transient
+/// `CheckpointDraft`, validating staged `config` before either write so any
+/// failure leaves `draft` completely unchanged (atomic rollback-on-error).
 pub(crate) fn apply_to_draft(
     projection: &HistoryProjection,
     draft: &mut CheckpointDraft<'_>,
 ) -> io::Result<()> {
-    require_standard_trace_level(projection.trace_level, "config.trace_level")?;
     let seat_refs: Vec<&str> = projection.seats.iter().map(String::as_str).collect();
     let last_id =
         validate_event_receipt_sequence(&projection.events, None, &seat_refs)?.unwrap_or(0);
     if projection.event_sequence < last_id {
         return Err(malformed("state.event_sequence"));
     }
-
-    // `events` is owner-managed by `record_state::CheckpointDraft` (never mutated
-    // directly via `draft.set("events", ...)` — journal rows are persisted by
-    // the event journal owner and `encode()` always commits `"events": []`).
-    draft.set("event_sequence", &projection.event_sequence)?;
 
     let mut config_map = match draft.state_member("config") {
         None => Map::new(),
@@ -171,6 +166,11 @@ pub(crate) fn apply_to_draft(
         "trace_level".to_owned(),
         Value::String(trace_level_as_str(projection.trace_level).to_owned()),
     );
+
+    // `events` is owner-managed by `record_state::CheckpointDraft` (never mutated
+    // directly via `draft.set("events", ...)` — journal rows are persisted by
+    // the event journal owner and `encode()` always commits `"events": []`).
+    draft.set("event_sequence", &projection.event_sequence)?;
     draft.set("config", &Value::Object(config_map))?;
     Ok(())
 }

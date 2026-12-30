@@ -197,6 +197,95 @@ fn one_shot_expiry_and_inactive_queue_removal() {
 }
 
 #[test]
+fn accepts_real_stock_delayed_trigger_and_pending_occurrence_round_trip() {
+    let delayed = r#"[{
+        "trigger_id": "ab185ba7eb765ef28b05d6c907478b11",
+        "ref": "DT1",
+        "controller": "p1",
+        "label": "Sample delay",
+        "source_object_id": null,
+        "event_kind": "end_step",
+        "condition": {},
+        "stack_template": {},
+        "once": true,
+        "created_turn_sequence": 1,
+        "expires_turn_sequence": null,
+        "active": true
+    }]"#;
+    let batches = r#"[{
+        "batch_id": "b-stock-1",
+        "ref": "TB1",
+        "apnap_order": ["p1", "p2"],
+        "groups": [
+            {
+                "controller": "p1",
+                "items": [{
+                    "stack_id": "occ-1",
+                    "ref": "S1",
+                    "kind": "triggered_ability",
+                    "controller": "p1",
+                    "label": "Stock ETB trigger",
+                    "card_object_id": "obj-1",
+                    "source_object_id": "obj-1",
+                    "semantic_key": "card.etb.draw",
+                    "targets": [],
+                    "modes": [],
+                    "x_value": null,
+                    "chosen_face": null,
+                    "notes": "",
+                    "default_destination": null,
+                    "visibility": [],
+                    "context": {
+                        "event": "zone.enter",
+                        "source_logical_object_id": "obj-1@g2",
+                        "source_zone": "battlefield",
+                        "trigger_target_selection_pending": false
+                    },
+                    "referred_object_ids": []
+                }]
+            }
+        ],
+        "turn_sequence": 4,
+        "priority_epoch": 1,
+        "placement_started": false,
+        "schema_version": 1
+    }]"#;
+
+    let verified = test_verified_from_json(&base_state_json(delayed, batches));
+    let input = read_triggers(&verified).expect("real stock delayed + pending shapes decode");
+    check_native_runtime_support(&input).expect("ordinary stock one-shot delay is supported");
+    assert_eq!(input.delayed_triggers[0].trigger_id, "ab185ba7eb765ef28b05d6c907478b11");
+    assert_eq!(input.delayed_triggers[0].reference, "DT1");
+    assert_eq!(
+        input.pending_trigger_batches[0].groups[0].items[0]
+            .stack_id
+            .as_deref(),
+        Some("occ-1")
+    );
+
+    let mut draft = verified.draft();
+    draft.remove(DELAYED_TRIGGERS_KEY).unwrap();
+    draft.remove(PENDING_TRIGGER_BATCHES_KEY).unwrap();
+    apply_to_draft(&input, 4, &p1_p2_seats(), &sample_live_objects(), &mut draft)
+        .expect("apply_to_draft should preserve stock payloads");
+    let encoded = draft.encode().expect("draft should encode");
+    let reopened = test_reopen_encoded(&encoded, "g-trig").expect("cold reopen should succeed");
+    verify_round_trip(&input, &reopened).expect("stock round-trip should match verbatim");
+
+    // Controller mismatch on stock pending item -> InvalidData.
+    let bad_ctrl = r#"[{"batch_id":"b1","ref":"TB1","apnap_order":["p1","p2"],"groups":[{"controller":"p1","items":[{"stack_id":"occ-1","ref":"S1","kind":"triggered_ability","controller":"p2","label":"Wrong controller"}]}],"turn_sequence":4,"priority_epoch":1,"placement_started":false,"schema_version":1}]"#;
+    let err = read_triggers(&test_verified_from_json(&base_state_json("[]", bad_ctrl)))
+        .expect_err("mismatched item controller must fail");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+    // Unknown key on stock pending item -> Unsupported.
+    let unknown_key = r#"[{"batch_id":"b1","ref":"TB1","apnap_order":["p1"],"groups":[{"controller":"p1","items":[{"stack_id":"occ-1","ref":"S1","kind":"triggered_ability","controller":"p1","label":"Bad key","mystery":true}]}],"turn_sequence":4,"priority_epoch":1,"placement_started":false,"schema_version":1}]"#;
+    let err = read_triggers(&test_verified_from_json(&base_state_json("[]", unknown_key)))
+        .expect_err("unknown stock key must return Unsupported");
+    assert_eq!(err.kind(), ErrorKind::Unsupported);
+}
+
+#[test]
 fn explicit_unsupported_for_missing_core_features() {
     let cases = [
         (
@@ -204,31 +293,23 @@ fn explicit_unsupported_for_missing_core_features() {
             r#"[{"trigger_id":"DT1","controller":"p1","event_kind":"end_step","condition":{"turn":4},"stack_template":{}}]"#,
         ),
         (
-            "ref_field",
+            "non_dt_ref_field",
             r#"[{"trigger_id":"1","ref":"R1","controller":"p1","event_kind":"end_step","condition":{"turn":4},"stack_template":{}}]"#,
-        ),
-        (
-            "label_field",
-            r#"[{"trigger_id":"1","controller":"p1","label":"Delayed draw","event_kind":"end_step","condition":{"turn":4},"stack_template":{}}]"#,
         ),
         (
             "watcher_predicate",
             r#"[{"trigger_id":"1","controller":"p1","event_kind":"spell_cast","condition":{"next_cast_copy":true},"stack_template":{}}]"#,
         ),
         (
-            "once_flag",
+            "once_flag_false",
             r#"[{"trigger_id":"1","controller":"p1","event_kind":"end_step","condition":{"turn":4},"stack_template":{},"once":false}]"#,
-        ),
-        (
-            "created_turn_sequence",
-            r#"[{"trigger_id":"1","controller":"p1","event_kind":"end_step","condition":{"turn":4},"stack_template":{},"created_turn_sequence":2}]"#,
         ),
         (
             "expires_turn_sequence",
             r#"[{"trigger_id":"1","controller":"p1","event_kind":"end_step","condition":{"turn":4},"stack_template":{},"expires_turn_sequence":5}]"#,
         ),
         (
-            "active_flag",
+            "active_flag_false",
             r#"[{"trigger_id":"1","controller":"p1","event_kind":"end_step","condition":{"turn":4},"stack_template":{},"active":false}]"#,
         ),
         (

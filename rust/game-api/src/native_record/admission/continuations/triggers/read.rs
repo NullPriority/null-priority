@@ -58,6 +58,48 @@ const PENDING_BATCH_KEYS: &[&str] = &[
 
 const PENDING_GROUP_KEYS: &[&str] = &["controller", "items", "second_pass"];
 const PENDING_ITEM_KEYS: &[&str] = &["ref", "trigger_id", "label"];
+const STOCK_PENDING_ITEM_KEYS: &[&str] = &[
+    "stack_id",
+    "ref",
+    "kind",
+    "controller",
+    "label",
+    "card_object_id",
+    "source_object_id",
+    "semantic_key",
+    "targets",
+    "modes",
+    "x_value",
+    "chosen_face",
+    "notes",
+    "default_destination",
+    "visibility",
+    "context",
+    "referred_object_ids",
+    "trigger_id",
+];
+const STOCK_PENDING_TRIGGER_ONLY_KEYS: &[&str] = &[
+    "stack_id",
+    "kind",
+    "controller",
+    "card_object_id",
+    "source_object_id",
+    "semantic_key",
+    "targets",
+    "modes",
+    "x_value",
+    "chosen_face",
+    "notes",
+    "default_destination",
+    "visibility",
+    "context",
+    "referred_object_ids",
+];
+const STOCK_TRIGGER_KINDS: &[&str] = &[
+    "triggered_ability",
+    "granted_triggered_ability",
+    "triggered_ability_copy",
+];
 
 /// Classified clock/watcher predicate for a legacy `DelayedTrigger`.
 /// Only `EndStep` and `Upkeep` map directly onto `rules-runtime`'s `DelayClock`.
@@ -105,6 +147,13 @@ pub(crate) struct PendingTriggerItemInput {
     pub(crate) trigger_id: Option<String>,
     pub(crate) native_trigger_id: Option<TriggerId>,
     pub(crate) label: Option<String>,
+    pub(crate) stack_id: Option<String>,
+    pub(crate) kind: Option<String>,
+    pub(crate) controller: Option<String>,
+    pub(crate) source_object_id: Option<String>,
+    pub(crate) semantic_key: Option<String>,
+    /// Lossless raw JSON for real stock `TriggerOccurrence.to_dict()` payloads.
+    pub(crate) stock_payload_json: Option<String>,
 }
 
 /// One APNAP controller placement group inside a `PendingTriggerBatch`.
@@ -204,6 +253,22 @@ fn parse_native_u64_id(raw_id: &str) -> Option<u64> {
     (parsed > 0).then_some(parsed)
 }
 
+/// Return true for a stock 32-character lowercase hexadecimal UUIDv5 `trigger_id`.
+pub(crate) fn is_stock_hex_uuid(raw_id: &str) -> bool {
+    raw_id.len() == 32
+        && raw_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Return true for a stock delayed-trigger reference (`DT<positive-int>`).
+pub(crate) fn is_stock_dt_ref(reference: &str) -> bool {
+    reference
+        .strip_prefix("DT")
+        .and_then(parse_native_u64_id)
+        .is_some()
+}
+
 /// Classify a delayed trigger's `(event_kind, condition)` into either a native
 /// `DelayClock` (`EndStep` / `Upkeep`) or `DelayedTriggerClock::UnsupportedWatcher`.
 fn classify_delay_clock(
@@ -211,10 +276,16 @@ fn classify_delay_clock(
     condition_map: &BTreeMap<String, Box<RawValue>>,
     condition_json: &str,
     turn_order: &[String],
+    default_turn: u64,
     path: &str,
 ) -> io::Result<DelayedTriggerClock> {
     match event_kind {
         "end_step" => {
+            if condition_map.is_empty() {
+                return Ok(DelayedTriggerClock::Native(DelayClock::EndStep {
+                    turn: default_turn,
+                }));
+            }
             if condition_map.len() == 1 {
                 if let Some(turn_raw) = condition_map.get("turn") {
                     let turn = parse_exact_u64(turn_raw, &format!("{path}.turn"))?;
@@ -362,6 +433,20 @@ fn read_delayed_trigger(
     let event_kind =
         read_required_nonempty_string(&map, "event_kind", &format!("{path}.event_kind"))?;
 
+    let (created_turn_sequence, created_turn_sequence_explicit) =
+        match map.get("created_turn_sequence") {
+            None => (0, false),
+            Some(raw) => (
+                parse_exact_u64(raw, &format!("{path}.created_turn_sequence"))?,
+                true,
+            ),
+        };
+    if let Some(current_turn) = state_turn_sequence {
+        if created_turn_sequence > current_turn {
+            return Err(malformed(&format!("{path}.created_turn_sequence")));
+        }
+    }
+
     let condition_raw = map
         .get("condition")
         .ok_or_else(|| malformed(&format!("{path}.condition")))?;
@@ -372,6 +457,7 @@ fn read_delayed_trigger(
         &condition_map,
         &condition_json,
         turn_order,
+        state_turn_sequence.unwrap_or(created_turn_sequence),
         &format!("{path}.condition"),
     )?;
 
@@ -386,20 +472,6 @@ fn read_delayed_trigger(
         None => (true, false),
         Some(raw) => (parse_exact_bool(raw, &format!("{path}.once"))?, true),
     };
-
-    let (created_turn_sequence, created_turn_sequence_explicit) =
-        match map.get("created_turn_sequence") {
-            None => (0, false),
-            Some(raw) => (
-                parse_exact_u64(raw, &format!("{path}.created_turn_sequence"))?,
-                true,
-            ),
-        };
-    if let Some(current_turn) = state_turn_sequence {
-        if created_turn_sequence > current_turn {
-            return Err(malformed(&format!("{path}.created_turn_sequence")));
-        }
-    }
 
     let expires_turn_sequence = match map.get("expires_turn_sequence") {
         None => None,
@@ -530,6 +602,7 @@ fn read_pending_batch(
 
     let mut groups = Vec::with_capacity(group_elements.len());
     let mut seen_item_refs = BTreeSet::new();
+    let mut seen_stack_ids = BTreeSet::new();
     let mut prev_order_key: Option<(bool, usize)> = None;
 
     for (group_idx, group_raw) in group_elements.into_iter().enumerate() {
@@ -566,36 +639,189 @@ fn read_pending_batch(
         for (item_idx, item_raw) in item_elements.into_iter().enumerate() {
             let ipath = format!("{gpath}.items[{item_idx}]");
             let imap = read_unique_raw_map(&item_raw, &ipath)?;
-            reject_unknown_keys(&imap, PENDING_ITEM_KEYS, &ipath)?;
+            let is_stock_occurrence = imap
+                .keys()
+                .any(|k| STOCK_PENDING_TRIGGER_ONLY_KEYS.contains(&k.as_str()));
 
-            let item_ref =
-                read_required_nonempty_string(&imap, "ref", &format!("{ipath}.ref"))?;
-            if !seen_item_refs.insert(item_ref.clone()) {
-                return Err(malformed(&format!("{ipath}.ref")));
-            }
-            let trigger_id =
-                read_optional_nonempty_string(&imap, "trigger_id", &format!("{ipath}.trigger_id"))?;
-            let native_trigger_id = trigger_id
-                .as_deref()
-                .and_then(parse_native_u64_id)
-                .map(TriggerId);
-            if let Some(tid) = native_trigger_id {
-                if tid <= *previous_trigger_id {
-                    return Err(malformed(&format!("{ipath}.trigger_id")));
+            let item = if is_stock_occurrence {
+                reject_unknown_keys(&imap, STOCK_PENDING_ITEM_KEYS, &ipath)?;
+                let stack_id =
+                    read_required_nonempty_string(&imap, "stack_id", &format!("{ipath}.stack_id"))?;
+                if !seen_stack_ids.insert(stack_id.clone()) {
+                    return Err(malformed(&format!("{ipath}.stack_id")));
                 }
-                *previous_trigger_id = tid;
-            }
-            let label = match imap.get("label") {
-                None => None,
-                Some(raw) if is_json_null(raw) => None,
-                Some(raw) => Some(parse_exact_string(raw, &format!("{ipath}.label"))?),
+                let item_ref =
+                    read_required_nonempty_string(&imap, "ref", &format!("{ipath}.ref"))?;
+                if !seen_item_refs.insert(item_ref.clone()) {
+                    return Err(malformed(&format!("{ipath}.ref")));
+                }
+                let kind =
+                    read_required_nonempty_string(&imap, "kind", &format!("{ipath}.kind"))?;
+                if !STOCK_TRIGGER_KINDS.contains(&kind.as_str()) {
+                    return Err(malformed(&format!("{ipath}.kind")));
+                }
+                let item_controller = read_required_nonempty_string(
+                    &imap,
+                    "controller",
+                    &format!("{ipath}.controller"),
+                )?;
+                if item_controller.trim() != item_controller || item_controller != controller {
+                    return Err(malformed(&format!("{ipath}.controller")));
+                }
+                let label =
+                    read_required_nonempty_string(&imap, "label", &format!("{ipath}.label"))?;
+                for opt_key in [
+                    "card_object_id",
+                    "source_object_id",
+                    "semantic_key",
+                    "chosen_face",
+                    "default_destination",
+                ] {
+                    let _ = read_optional_nonempty_string(
+                        &imap,
+                        opt_key,
+                        &format!("{ipath}.{opt_key}"),
+                    )?;
+                }
+                if let Some(notes_raw) = imap.get("notes") {
+                    let _ = parse_exact_string(notes_raw, &format!("{ipath}.notes"))?;
+                }
+                if let Some(x_raw) = imap.get("x_value")
+                    && !is_json_null(x_raw)
+                {
+                    let _ = parse_exact_u64(x_raw, &format!("{ipath}.x_value"))?;
+                }
+                for list_key in ["targets", "modes"] {
+                    if let Some(list_raw) = imap.get(list_key) {
+                        let elems = read_raw_array(list_raw, &format!("{ipath}.{list_key}"))?;
+                        for elem in elems {
+                            let val =
+                                parse_exact_string(&elem, &format!("{ipath}.{list_key}"))?;
+                            if val.is_empty() {
+                                return Err(malformed(&format!("{ipath}.{list_key}")));
+                            }
+                        }
+                    }
+                }
+                for unique_key in ["visibility", "referred_object_ids"] {
+                    if let Some(list_raw) = imap.get(unique_key) {
+                        let elems = read_raw_array(list_raw, &format!("{ipath}.{unique_key}"))?;
+                        let mut seen = BTreeSet::new();
+                        for elem in elems {
+                            let val =
+                                parse_exact_string(&elem, &format!("{ipath}.{unique_key}"))?;
+                            if val.is_empty() || !seen.insert(val) {
+                                return Err(malformed(&format!("{ipath}.{unique_key}")));
+                            }
+                        }
+                    }
+                }
+                if let Some(ctx_raw) = imap.get("context") {
+                    let ctx_path = format!("{ipath}.context");
+                    let ctx_map = read_unique_raw_map(ctx_raw, &ctx_path)?;
+                    for ctx_key in [
+                        "event",
+                        "source_logical_object_id",
+                        "source_zone",
+                        "one_or_more_aggregation_id",
+                        "intervening_condition_controller",
+                    ] {
+                        let _ = read_optional_nonempty_string(
+                            &ctx_map,
+                            ctx_key,
+                            &format!("{ctx_path}.{ctx_key}"),
+                        )?;
+                    }
+                    if let Some(pending_raw) = ctx_map.get("trigger_target_selection_pending") {
+                        let _ = parse_exact_bool(
+                            pending_raw,
+                            &format!("{ctx_path}.trigger_target_selection_pending"),
+                        )?;
+                    }
+                    for obj_key in ["intervening_condition", "additional_trigger_source"] {
+                        if let Some(obj_raw) = ctx_map.get(obj_key) {
+                            let _ = read_unique_raw_map(obj_raw, &format!("{ctx_path}.{obj_key}"))?;
+                        }
+                    }
+                }
+                let trigger_id = read_optional_nonempty_string(
+                    &imap,
+                    "trigger_id",
+                    &format!("{ipath}.trigger_id"),
+                )?;
+                let native_trigger_id = trigger_id
+                    .as_deref()
+                    .and_then(parse_native_u64_id)
+                    .map(TriggerId);
+                if let Some(tid) = native_trigger_id {
+                    if tid <= *previous_trigger_id {
+                        return Err(malformed(&format!("{ipath}.trigger_id")));
+                    }
+                    *previous_trigger_id = tid;
+                }
+                let source_object_id = read_optional_nonempty_string(
+                    &imap,
+                    "source_object_id",
+                    &format!("{ipath}.source_object_id"),
+                )?;
+                let semantic_key = read_optional_nonempty_string(
+                    &imap,
+                    "semantic_key",
+                    &format!("{ipath}.semantic_key"),
+                )?;
+                PendingTriggerItemInput {
+                    reference: item_ref,
+                    trigger_id,
+                    native_trigger_id,
+                    label: Some(label),
+                    stack_id: Some(stack_id),
+                    kind: Some(kind),
+                    controller: Some(item_controller),
+                    source_object_id,
+                    semantic_key,
+                    stock_payload_json: Some(item_raw.get().trim().to_owned()),
+                }
+            } else {
+                reject_unknown_keys(&imap, PENDING_ITEM_KEYS, &ipath)?;
+                let item_ref =
+                    read_required_nonempty_string(&imap, "ref", &format!("{ipath}.ref"))?;
+                if !seen_item_refs.insert(item_ref.clone()) {
+                    return Err(malformed(&format!("{ipath}.ref")));
+                }
+                let trigger_id = read_optional_nonempty_string(
+                    &imap,
+                    "trigger_id",
+                    &format!("{ipath}.trigger_id"),
+                )?;
+                let native_trigger_id = trigger_id
+                    .as_deref()
+                    .and_then(parse_native_u64_id)
+                    .map(TriggerId);
+                if let Some(tid) = native_trigger_id {
+                    if tid <= *previous_trigger_id {
+                        return Err(malformed(&format!("{ipath}.trigger_id")));
+                    }
+                    *previous_trigger_id = tid;
+                }
+                let label = match imap.get("label") {
+                    None => None,
+                    Some(raw) if is_json_null(raw) => None,
+                    Some(raw) => Some(parse_exact_string(raw, &format!("{ipath}.label"))?),
+                };
+                PendingTriggerItemInput {
+                    reference: item_ref,
+                    trigger_id,
+                    native_trigger_id,
+                    label,
+                    stack_id: None,
+                    kind: None,
+                    controller: None,
+                    source_object_id: None,
+                    semantic_key: None,
+                    stock_payload_json: None,
+                }
             };
-            items.push(PendingTriggerItemInput {
-                reference: item_ref,
-                trigger_id,
-                native_trigger_id,
-                label,
-            });
+            items.push(item);
         }
 
         groups.push(PendingTriggerGroupInput {

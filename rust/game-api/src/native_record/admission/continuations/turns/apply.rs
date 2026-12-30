@@ -5,7 +5,7 @@
 //! (rollback-on-error). Returns `io::ErrorKind::Unsupported` explicitly for
 //! fields lacking a `rules-runtime` core owner (`next_player_untap_restrictions`,
 //! step/phase-level `ScheduledTurnSkip`, `TurnEntry.skip_steps`,
-//! `upkeep_completed`, and inserted phase/step queues outside the draft layer).
+//! `upkeep_completed: true`, and inserted phase/step queues outside the draft layer).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -186,7 +186,7 @@ pub(crate) fn apply_to_draft(
 /// - `next_player_untap_restrictions`
 /// - step/phase-level `ScheduledTurnSkip`
 /// - `TurnEntry.skip_steps`
-/// - `upkeep_completed`
+/// - `upkeep_completed: true` (`false` is accepted for real baseline checkpoints)
 /// - inserted phase/step queues outside the draft layer
 pub(crate) fn check_core_support(input: &TurnsAdmissionInput) -> io::Result<()> {
     if !input.next_player_untap_restrictions.is_empty() {
@@ -198,7 +198,7 @@ pub(crate) fn check_core_support(input: &TurnsAdmissionInput) -> io::Result<()> 
     if input.has_entry_skip_steps() {
         return Err(unsupported("state.current_turn.skip_steps"));
     }
-    if input.upkeep_completed.is_some() {
+    if input.upkeep_completed == Some(true) {
         return Err(unsupported("state.upkeep_completed"));
     }
     if input.has_inserted_queues() {
@@ -258,6 +258,9 @@ fn encode_turn_entry(entry: &LegacyTurnEntry) -> Value {
     }
     if !entry.skip_steps.is_empty() {
         map.insert("skip_steps".into(), json!(entry.skip_steps));
+    }
+    if let Some(extra) = entry.extra {
+        map.insert("extra".into(), json!(extra));
     }
     Value::Object(map)
 }

@@ -1,6 +1,9 @@
 //! Browser v3 readout for the resident, empty-table priority profile.
 
-use crate::checkpoint_io::{hex_encode, unsupported};
+use crate::checkpoint_io::{
+    hex_encode, invalid, is_json_object, pilot_principal, read_member_with, read_optional_member,
+    unsupported,
+};
 use crate::{
     GameEvent, NativePriorityGame, NativePriorityRules, PriorityGrant, VerifiedCheckpoint,
 };
@@ -81,7 +84,7 @@ impl ResidentBrowserView {
         let current = self.snapshot(checkpoint, seat)?;
         let state = current.state.as_ref();
         let seat = current.seat.as_deref();
-        let principal = seat.map_or_else(|| "spectator".to_owned(), |seat| format!("pilot:{seat}"));
+        let principal = seat.map_or_else(|| "spectator".to_owned(), pilot_principal);
         let grant = game.priority_grant(&principal).map(decision).transpose()?;
         if self.retained_events.is_none() {
             self.retained_events = Some(read_retained_events(game)?);
@@ -127,7 +130,7 @@ impl ResidentBrowserView {
         let (commands, decisions) = game.journal_counts();
         let priority = state["turn"]["priority"].as_str();
         let pending = priority
-            .map(|seat| format!("pilot:{seat}"))
+            .map(pilot_principal)
             .filter(|principal| game.priority_grant(principal).is_some());
         let lifecycle = json!({
             "game_id": state["game"]["id"], "status": "active", "state_revision": state["rev"],
@@ -199,6 +202,9 @@ fn read_retained_events<R: NativePriorityRules>(
             if line.trim().is_empty() {
                 continue;
             }
+            if !is_json_object(&line) {
+                return Err(invalid("Invalid event journal row"));
+            }
             // Rows committed since this owner opened come from its live history.
             let event: ObservationEvent = serde_json::from_str(&line).map_err(io::Error::other)?;
             if event.id > opened_at {
@@ -229,10 +235,15 @@ fn project_events<'a>(
         .expect("projected players are an object");
     let mut rows = Vec::new();
     for event in timeline.take_while(|event| event.id > after) {
-        let is_public = event.visibility.is_empty()
-            || event.visibility.iter().any(|entry| entry == "spectator")
-            || players.keys().all(|key| event.visibility.contains(key));
+        let is_public = event.code != "card.draw.private"
+            && (event.visibility.is_empty()
+                || event.visibility.iter().any(|entry| entry == "spectator")
+                || (!players.is_empty()
+                    && players.keys().all(|key| event.visibility.contains(key))));
         let visible = seat.map_or(is_public, |seat| {
+            if event.code == "card.draw.private" && event.visibility.is_empty() {
+                return false;
+            }
             event.visibility.is_empty()
                 || event
                     .visibility
@@ -287,6 +298,13 @@ fn snapshot<'a>(
         ));
     }
 
+    if read_optional_member::<bool>(checkpoint, "game_over")? == Some(true)
+        || read_optional_member::<Value>(checkpoint, "winner")?.is_some_and(|value| !value.is_null())
+    {
+        return Err(unsupported(
+            "This board requires the full browser projector",
+        ));
+    }
     let seats = member(checkpoint, "players")?;
     let seats = seats
         .as_object()
@@ -295,7 +313,7 @@ fn snapshot<'a>(
         let player = seats.get(seat).ok_or_else(|| {
             unsupported("The authenticated seat is absent from the resident board")
         })?;
-        player["in_game"].as_bool().unwrap_or(true).then_some(seat)
+        is_in_game(player)?.then_some(seat)
     } else {
         None
     };
@@ -303,6 +321,10 @@ fn snapshot<'a>(
     let active_player = active.as_str().and_then(|name| seats.get(name));
     let mut players = Map::new();
     for (name, player) in seats {
+        if !player.is_object() {
+            return Err(unsupported("Malformed resident player"));
+        }
+        let in_game = is_in_game(player)?;
         // This profile has neither continuous effects nor card zones. Decline
         // state that needs additional player projection rules.
         let complex = [
@@ -315,9 +337,11 @@ fn snapshot<'a>(
             || ["restricted_mana", "sticker_access", "citys_blessing"]
                 .into_iter()
                 .any(|key| !empty(&player["stats"][key]))
-            || player["zones"]
-                .as_object()
-                .is_some_and(|zones| zones.values().any(|zone| !empty(zone)))
+            || match &player["zones"] {
+                Value::Null => false,
+                Value::Object(zones) => zones.values().any(|zone| !empty(zone)),
+                _ => true,
+            }
         {
             return Err(unsupported(
                 "This player state requires the full browser projector",
@@ -332,7 +356,7 @@ fn snapshot<'a>(
             .collect::<Map<_, _>>();
         let mut projected = json!({
             "life": player["life"].as_i64().unwrap_or(40), "poison": player["poison"].as_i64().unwrap_or_default(),
-            "energy": player["energy"].as_i64().unwrap_or_default(), "in": u8::from(player["in_game"].as_bool().unwrap_or(true)),
+            "energy": player["energy"].as_i64().unwrap_or_default(), "in": u8::from(in_game),
             "turns_begun": player["turns_begun"].as_u64().unwrap_or_default(), "hand_n": 0, "lib_n": 0,
             "mana": mana, "lands": player["land_plays_remaining"].as_u64().unwrap_or(1),
             "bf": [], "gy": [], "ex": [], "cmd": [],
@@ -346,11 +370,10 @@ fn snapshot<'a>(
     let mut game = json!({
         "id": member(checkpoint, "game_id")?, "over": false, "winner": null, "monarch": null,
     });
-    if let Some(raw) = checkpoint.state_member("day_night") {
-        let time: Value = serde_json::from_str(raw.get()).map_err(io::Error::other)?;
-        if !time.is_null() {
-            game["day_night"] = time;
-        }
+    if let Some(time) = read_optional_member::<Value>(checkpoint, "day_night")?
+        && !time.is_null()
+    {
+        game["day_night"] = time;
     }
     Ok((
         json!({
@@ -391,10 +414,17 @@ fn decision(grant: PriorityGrant<'_>) -> io::Result<Value> {
 }
 
 fn member(checkpoint: &VerifiedCheckpoint, name: &'static str) -> io::Result<Value> {
-    let value = checkpoint
-        .state_member(name)
-        .ok_or_else(|| unsupported("Missing resident projection field"))?;
-    serde_json::from_str(value.get()).map_err(io::Error::other)
+    read_member_with(checkpoint, name, || {
+        unsupported("Missing resident projection field")
+    })
+}
+
+fn is_in_game(player: &Value) -> io::Result<bool> {
+    match player.get("in_game") {
+        None => Ok(true),
+        Some(Value::Bool(flag)) => Ok(*flag),
+        Some(_) => Err(unsupported("Malformed player in_game flag")),
+    }
 }
 
 fn empty(value: &Value) -> bool {

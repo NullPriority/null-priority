@@ -5,6 +5,7 @@
 //! restored Game authorizes and applies each move before v3 projection.
 
 mod activate;
+pub mod admission;
 mod cast;
 pub(crate) mod dialect;
 mod fork;
@@ -15,6 +16,7 @@ mod resolve;
 pub(crate) mod stack;
 mod terminal;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{self, BufRead};
 use std::sync::Arc;
@@ -40,7 +42,10 @@ use _quorune_rules_native::{
     priority::yield_policy::WindowTime,
 };
 use serde::Serialize;
-use serde_json::{Value, json, value::to_raw_value};
+use serde_json::{
+    Value, json,
+    value::{RawValue, to_raw_value},
+};
 
 use crate::{
     EncodedCheckpoint, GameRecordDirectory, JournalUpdate, PriorityControl, PriorityDecisions,
@@ -161,6 +166,94 @@ pub fn restore_verified_stock_priority_snapshot(
     Game::restore_with_verified_stock_anchor(catalog, snapshot, &anchor).map_err(io::Error::other)
 }
 
+/// Summary metadata returned by [`admit_verified_full_record`].
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+pub struct FullRecordAdmissionSummary {
+    pub revision: u64,
+    pub state_hash: String,
+    pub turn_order: Vec<String>,
+    pub player_count: usize,
+    pub attachment_link_count: usize,
+    pub active_continuous_effect_count: usize,
+    pub yield_policy_count: usize,
+}
+
+/// Read a verified Game Record directory, check manifest/checkpoint hash and
+/// expected revision, and run the full 23-module Cohort 1 + Cohort 2 admission
+/// pipeline (`admission::admit_full_record_snapshot`).
+///
+/// Kept as an explicit validated entry helper alongside [`submit_ordinary`],
+/// [`submit_priority_pass`], and [`open_verified_stock_priority`] so callers
+/// can opt into full fail-closed admission with zero changes to existing
+/// ordinary-priority or stock-priority paths.
+pub fn admit_verified_full_record(
+    directory: &GameRecordDirectory,
+    expected_revision: u64,
+) -> io::Result<FullRecordAdmissionSummary> {
+    let (verified, _manifest, admitted) =
+        admit_full_record_from_directory(directory, expected_revision)?;
+    Ok(FullRecordAdmissionSummary {
+        revision: verified.revision(),
+        state_hash: verified.state_hash().to_owned(),
+        turn_order: admitted.turns.turn_order,
+        player_count: admitted.players.players.len(),
+        attachment_link_count: admitted.battlefield.attachment_links.len(),
+        active_continuous_effect_count: admitted.battlefield.active_continuous_effect_count,
+        yield_policy_count: admitted.yield_policies.len(),
+    })
+}
+
+/// Run `admission::admit_full_record_snapshot` over a verified checkpoint and
+/// its optional `manifest.format` provenance object.
+pub(crate) fn admit_full_record(
+    verified: &VerifiedCheckpoint,
+    manifest: &Value,
+) -> io::Result<admission::FullRecordAdmission> {
+    let manifest_format = manifest_format_map(manifest)?;
+    admission::admit_full_record_snapshot(verified, manifest_format.as_ref())
+}
+
+/// Read a verified Game Record directory, verify manifest/checkpoint binding
+/// and expected revision, and return the full admitted Cohort 1 + Cohort 2
+/// snapshot.
+pub(crate) fn admit_full_record_from_directory(
+    directory: &GameRecordDirectory,
+    expected_revision: u64,
+) -> io::Result<(VerifiedCheckpoint, Value, admission::FullRecordAdmission)> {
+    let verified = directory.read_verified_checkpoint()?;
+    let manifest = directory.read_manifest()?;
+    verify_manifest_and_revision(&verified, &manifest, expected_revision)?;
+    let admitted = admit_full_record(&verified, &manifest)?;
+    Ok((verified, manifest, admitted))
+}
+
+fn manifest_format_map(
+    manifest: &Value,
+) -> io::Result<Option<BTreeMap<String, Box<RawValue>>>> {
+    let Some(format) = manifest.get("format") else {
+        return Ok(None);
+    };
+    let raw = to_raw_value(format).map_err(io::Error::other)?;
+    Ok(Some(admission::read_unique_raw_map(
+        &raw,
+        "manifest.format",
+    )?))
+}
+
+fn verify_manifest_and_revision(
+    verified: &VerifiedCheckpoint,
+    manifest: &Value,
+    expected_revision: u64,
+) -> io::Result<()> {
+    if manifest.get("final_state_hash").and_then(Value::as_str) != Some(verified.state_hash()) {
+        return Err(malformed("manifest/checkpoint binding"));
+    }
+    if verified.revision() != expected_revision {
+        return Err(malformed("stale checkpoint revision"));
+    }
+    Ok(())
+}
+
 fn bind_verified_priority_record(
     directory: &GameRecordDirectory,
     catalog: &Catalog,
@@ -170,12 +263,7 @@ fn bind_verified_priority_record(
 ) -> io::Result<(VerifiedOrdinaryRecord, LegacyPriorityCandidate)> {
     let verified = directory.read_verified_checkpoint()?;
     let manifest = directory.read_manifest()?;
-    if manifest.get("final_state_hash").and_then(Value::as_str) != Some(verified.state_hash()) {
-        return Err(malformed("manifest/checkpoint binding"));
-    }
-    if verified.revision() != expected_revision {
-        return Err(malformed("stale checkpoint revision"));
-    }
+    verify_manifest_and_revision(&verified, &manifest, expected_revision)?;
     let (candidate, dialect, config) = if verified_control_history {
         crate::native_record_state::decode_verified_control_history(&verified, catalog)?
     } else {

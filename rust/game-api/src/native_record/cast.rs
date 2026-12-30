@@ -17,7 +17,13 @@ use serde_json::{Map, Value, json};
 use super::{
     dialect::LegacyDialect, legacy_ref, malformed, mana_symbol, money_map, raw_member, unsupported,
 };
-use crate::{CheckpointDraft, VerifiedCheckpoint};
+use crate::{
+    CheckpointDraft, VerifiedCheckpoint,
+    native_record_state::{
+        bump_u64, logical_object_id, mana_total, phase_step, player_label, public_event_visibility,
+        strip_offer_envelope,
+    },
+};
 
 pub(super) struct CommittedCast {
     cards: Map<String, Value>,
@@ -179,8 +185,8 @@ impl CastBoundary<'_> {
             .legacy_identity()
             .ok_or_else(|| malformed("historical cast physical card"))?;
         let source_name = &wire.public_ref;
-        let actor = &state.player(acting_seat).map_err(io::Error::other)?.label;
-        let target = &state.player(target).map_err(io::Error::other)?.label;
+        let actor = player_label(state, acting_seat)?;
+        let target = player_label(state, target)?;
         let definition = catalog
             .card(&card.definition)
             .ok_or_else(|| malformed("cast definition"))?;
@@ -245,17 +251,18 @@ impl CastBoundary<'_> {
             .ok_or_else(|| malformed("legacy target work exhausted"))?;
         stats
             .get_mut("decision_optimization")
-            .ok_or_else(|| malformed("target diagnostics"))?["target_candidates_generated"] = json!(
-            count
-                .checked_add(additions)
-                .ok_or_else(|| malformed("legacy target work exhausted"))?
-        );
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| malformed("target diagnostics"))?
+            .insert(
+                "target_candidates_generated".into(),
+                json!(bump_u64(count, additions, "legacy target work exhausted")?),
+            );
 
         let mut turn_history: Value = raw_member(verified, "turn_history")?;
         let history = turn_history["events"]
             .as_array_mut()
             .ok_or_else(|| malformed("legacy turn history"))?;
-        let total: u64 = spent.iter().map(|&amount| u64::from(amount)).sum();
+        let total = mana_total(spent);
         let colors: Vec<&str> = crate::native_record::ManaColor::ALL
             .into_iter()
             .take(5)
@@ -263,7 +270,7 @@ impl CastBoundary<'_> {
             .map(mana_symbol)
             .collect();
         let types = cast_types(definition.card_types.as_slice())?;
-        let generation = format!("{}@{}", wire.object_id, post_source.incarnation);
+        let generation = logical_object_id(&wire.object_id, post_source.incarnation);
         history.push(json!({"actor":actor,"amount":total,"kind":"spell_mana_spent",
             "object_incarnation":null,"target":null,"target_kind":null,"target_object_incarnation":null,"types":[]}));
         history.push(json!({"actor":actor,"amount":1,"kind":"spell_cast","object_incarnation":generation,
@@ -276,24 +283,12 @@ impl CastBoundary<'_> {
         let casters = name_ledger["cast_history"]["counts_by_caster"]
             .as_object_mut()
             .ok_or_else(|| malformed("legacy spell cast name ledger"))?;
-        let spells = casters.entry(actor.clone()).or_insert_with(|| json!({}));
+        let spells = casters.entry(actor.to_owned()).or_insert_with(|| json!({}));
         let prior = spells[&definition.name].as_u64().unwrap_or(0);
-        spells[&definition.name] = json!(
-            prior
-                .checked_add(1)
-                .ok_or_else(|| malformed("legacy cast count exhausted"))?
-        );
+        spells[&definition.name] = json!(bump_u64(prior, 1, "legacy cast count exhausted")?);
 
-        let mut viewers: Vec<&str> = state
-            .players()
-            .iter()
-            .map(|player| player.label.as_str())
-            .collect();
-        viewers.extend(["arbiter", "analyst", "spectator"]);
-        let active = &state
-            .player(state.active_player())
-            .map_err(io::Error::other)?
-            .label;
+        let viewers = public_event_visibility(state);
+        let active = player_label(state, state.active_player())?;
         let requirements = offered_wire["cost_options"]
             .as_array()
             .and_then(|options| match options.as_slice() {
@@ -302,8 +297,7 @@ impl CastBoundary<'_> {
             })
             .filter(Value::is_object)
             .ok_or_else(|| unsupported("ordinary historical price encoding"))?;
-        let phase: String = raw_member(verified, "phase")?;
-        let step: String = raw_member(verified, "step")?;
+        let (phase, step) = phase_step(verified)?;
         let empty_own_main = active == actor && prior_stack.is_empty() && step == "main";
         let event_row = json!({
             "id":event_sequence,"revision":transition.revision,"turn":state.turn_sequence(),
@@ -316,12 +310,10 @@ impl CastBoundary<'_> {
                 "payment":money_map(spent,false),"requirements":requirements,"stack":stack_ref,
                 "tap_cost_objects":[],"targets":[target],"x":null,"wire_timestamp":card.timestamp},
         });
-        let mut payload = offered_wire.clone();
+        let mut payload = strip_offer_envelope(offered_wire.clone(), "authorized wire cast")?;
         let body = payload
             .as_object_mut()
             .ok_or_else(|| malformed("authorized wire cast"))?;
-        body.remove("action");
-        body.remove("id");
         body.insert("targets".into(), json!([target]));
         body.insert("pay".into(), json!("auto"));
 
@@ -332,7 +324,7 @@ impl CastBoundary<'_> {
             stack,
             event_row,
             previous_source: legacy_ref(state, post_source)?.to_owned(),
-            targets: vec![target.clone()],
+            targets: vec![target.to_owned()],
             announcement_candidates: announced.len() as u64,
             new_stack_counter: entry.id.0,
             payload,

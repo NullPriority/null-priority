@@ -20,8 +20,10 @@ use serde_json::{Value, json};
 
 use crate::{
     GameRecordDirectory, VerifiedCheckpoint,
-    checkpoint_io::sha256_hex,
+    checkpoint_io::{active, sha256_hex},
+    native_record::admission::continuations::opening::read::MulliganStatus,
     native_record_state::{malformed, raw_member, unsupported},
+    priority_pump::is_lower_hex,
     record_state::decode_verified,
 };
 
@@ -63,6 +65,8 @@ struct SourceSeat {
 #[derive(Deserialize)]
 struct StockPlayer {
     name: String,
+    #[serde(default = "active")]
+    in_game: bool,
     life: i32,
     max_hand_size: usize,
     mulligans_taken: u32,
@@ -91,12 +95,12 @@ impl VerifiedStockOpeningInputs {
         }
         let data: OpeningInputs = serde_json::from_slice(bytes).map_err(io::Error::other)?;
         if data.schema != 1
-            || !lower_hex(&data.source_commit, 40)
-            || !lower_hex(&data.source_tree, 40)
-            || !lower_hex(&data.capture_sha256, 64)
-            || !lower_hex(&data.initial_state_hash, 64)
-            || !lower_hex(&data.final_state_hash, 64)
-            || !lower_hex(&data.semantics_fingerprint, 64)
+            || !is_lower_hex(&data.source_commit, 40)
+            || !is_lower_hex(&data.source_tree, 40)
+            || !is_lower_hex(&data.capture_sha256, 64)
+            || !is_lower_hex(&data.initial_state_hash, 64)
+            || !is_lower_hex(&data.final_state_hash, 64)
+            || !is_lower_hex(&data.semantics_fingerprint, 64)
             || data.record_sha256.len() != 4
             || ![
                 "initial-checkpoint.json.gz",
@@ -108,7 +112,7 @@ impl VerifiedStockOpeningInputs {
             .all(|name| {
                 data.record_sha256
                     .get(*name)
-                    .is_some_and(|digest| lower_hex(digest, 64))
+                    .is_some_and(|digest| is_lower_hex(digest, 64))
             })
         {
             return Err(malformed("stock opening capsule identity"));
@@ -253,6 +257,9 @@ fn verify_fresh_profile(
         ("hidden_information_mode", json!("seat-projected")),
         ("priority_optimization", json!("conservative-yield")),
         ("realistic_mulligan_guard", json!(false)),
+        // NOTE: `ConfigMarker::MulliganBottomOnKeepVersion` currently pins
+        // `supported_value() == None` in `rules_profile.rs`, while the verified
+        // stock opening contract explicitly requires `1`.
         ("mulligan_bottom_on_keep_version", json!(1)),
         ("opening_draw_step_version", json!(1)),
         ("identical_trigger_order_version", json!(2)),
@@ -330,11 +337,12 @@ fn verify_original_registration(
             return Err(malformed("stock opening registration seat"));
         };
         if player.name != seat.label
+            || !player.in_game
             || player.life != 40
             || player.max_hand_size != 7
             || player.mulligans_taken != 0
             || player.mulligan_penalty != 0
-            || player.mulligan_status != "pending"
+            || MulliganStatus::parse_exact(&player.mulligan_status) != Some(MulliganStatus::Pending)
             || player.kept_hand
             || player.turns_begun != 0
             || seat.objects.len() != 100
@@ -418,11 +426,4 @@ fn verify_original_registration(
         }
     }
     Ok(())
-}
-
-fn lower_hex(value: &str, width: usize) -> bool {
-    value.len() == width
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

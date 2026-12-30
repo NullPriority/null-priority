@@ -1,10 +1,10 @@
 //! Administrative lifecycle transitions through the resident record owner.
 
-use super::{GameLifecycle, NativePriorityGame, NativePriorityRules, member, unavailable};
+use super::{
+    GameLifecycle, NativePriorityGame, NativePriorityRules, member, unavailable, utc_timestamp,
+};
 use crate::HttpFailure;
-use chrono::{SecondsFormat, Utc};
 use serde_json::{Value, json};
-use std::time::SystemTime;
 
 pub enum AdministrativeTransition<'a> {
     Pause { reason: &'a str },
@@ -104,7 +104,7 @@ impl<R: NativePriorityRules> NativePriorityGame<R> {
                 next.as_object_mut().expect("validated manifest is an object").remove("pause_reason");
             }
         }
-        next["updated_at"] = json!(DateTimeStamp::now());
+        next["updated_at"] = json!(utc_timestamp());
         next["review"] = json!({"classification": "unreviewed", "eligible": false});
         self.record.commit_lifecycle_manifest(&self.manifest, &next).map_err(|_| unavailable())?;
         self.manifest = next;
@@ -115,14 +115,6 @@ impl<R: NativePriorityRules> NativePriorityGame<R> {
 fn requires_annotation_update<R: NativePriorityRules>(game: &NativePriorityGame<R>) -> Result<bool, HttpFailure> {
     let annotations: Vec<Value> = member(&game.checkpoint, "annotations").map_err(|_| unavailable())?.unwrap_or_default();
     Ok(annotations.iter().any(|entry| entry["kind"] == "semantic_unsupported" && entry["active"] != false))
-}
-
-struct DateTimeStamp;
-
-impl DateTimeStamp {
-    fn now() -> String {
-        chrono::DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Micros, false)
-    }
 }
 
 fn conflict(detail: &'static str) -> HttpFailure {

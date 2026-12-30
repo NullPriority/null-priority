@@ -5,7 +5,7 @@ use crate::checkpoint_io::{
     invalid, read_draft_field, read_draft_optional as optional, unsupported,
 };
 use crate::priority_authority::TurnControls;
-use crate::priority_handoff::append_jsonl;
+use crate::priority_handoff::{TraceConfig, append_jsonl, encode_trace_events};
 use crate::priority_journal::shuffle_counts;
 use crate::{
     CheckpointDraft, GameEvent, PreparedPriorityPass, PriorityContinuation, PriorityDecisions,
@@ -13,7 +13,7 @@ use crate::{
     StepEntryPreparation, StepSkipSource, TraceLevel, VerifiedCheckpoint, WindowOutcome,
     plan_priority_window, prepare_step_entry, step_entry_target,
 };
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::{collections::BTreeMap, io};
 
@@ -220,19 +220,10 @@ pub(crate) fn stage_turn_command(
     draft.set("opportunity_sequence", &plan.opportunity["sequence"])?;
     draft.append_opportunity(&plan.opportunity)?;
 
-    #[derive(Deserialize)]
-    struct Configuration {
-        trace_level: Option<TraceLevel>,
-    }
-    let trace = optional::<Configuration>(&draft, "config")?
+    let trace = optional::<TraceConfig>(&draft, "config")?
         .and_then(|config| config.trace_level)
         .unwrap_or(TraceLevel::Standard);
-    let mut event_suffix = Vec::new();
-    for event in pass.round_events(round).chain(&events) {
-        if let Some(row) = event.trace_row(trace) {
-            append_jsonl(&mut event_suffix, &row)?;
-        }
-    }
+    let event_suffix = encode_trace_events(pass.round_events(round).chain(&events), trace)?;
     let mut opportunity_suffix = Vec::new();
     for row in round
         .windows
