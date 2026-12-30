@@ -1,8 +1,12 @@
 """Scoped authoring context for the shared native pack producer and child transforms."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 import hashlib
 import json
+
+from quorune.card_programs.adapters import _record_faces
+from quorune.card_programs.model import CardProgramError, _ability_face_id
 
 
 COLORS = dict(zip("WUBRGC", ("white", "blue", "black", "red", "green", "colorless"), strict=True))
@@ -23,6 +27,54 @@ def canonical_json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedSourceFace:
+    face_id: str
+    type_line: str
+    oracle_text: str
+    mana_cost: str | None
+
+
+def _verified_source_faces(record, program):
+    """Join the stock-compiled face order to the original printed face rows."""
+    ids = tuple(face.face_id for face in program.faces)
+    if (program.oracle_id != record.oracle_id or not ids or len(set(ids)) != len(ids)
+            or (not record.faces and ids != ("front",))
+            or (record.faces and (
+                len(record.faces) != len(ids) or any(not isinstance(row, Mapping) for row in record.faces)
+            ))):
+        raise PackError("original printed face roster does not match the compiled program")
+    # Match the stock compiler's physical source-face IDs in original row order.
+    # CardProgram sorts by ID, which is independent of this printed order.
+    source_ids = tuple(str(row.get("name") or f"face-{index + 1}")
+                       for index, row in enumerate(record.faces)) if record.faces else ("front",)
+    if len(set(source_ids)) != len(source_ids):
+        raise PackError("original printed face identity is ambiguous")
+    try:
+        expected = _record_faces(record, compiled_face_ids=source_ids)
+    except CardProgramError as error:
+        raise PackError("original printed face roster could not be bound") from error
+
+    rows = record.faces or ({"name": record.name, "type_line": record.type_line,
+                             "oracle_text": record.oracle_text, "mana_cost": record.mana_cost},)
+    original_by_id = {}
+    for source, row in zip(expected, rows, strict=True):
+        name, type_line = row.get("name"), row.get("type_line")
+        oracle_text, mana_cost = row.get("oracle_text"), row.get("mana_cost")
+        if oracle_text is None:
+            oracle_text = ""
+        if (not isinstance(name, str) or not name.strip()
+                or not isinstance(type_line, str) or not type_line.strip()
+                or not isinstance(oracle_text, str) or (mana_cost is not None and not isinstance(mana_cost, str))):
+            continue
+        original_by_id[source.face_id] = (source, type_line, oracle_text, mana_cost)
+    verified = {}
+    for face in program.faces:
+        if (local := original_by_id.get(face.face_id)) is not None and face == local[0]:
+            verified[face.face_id] = VerifiedSourceFace(face.face_id, *local[1:])
+    return verified
+
+
 @dataclass(slots=True)
 class LoweringContext:
     record: object
@@ -30,17 +82,40 @@ class LoweringContext:
     capabilities: object
     schema_version: int
     current_ability: object = None
+    current_face: VerifiedSourceFace | None = None
     current_instruction_index: int | None = None
     instruction_children: tuple[tuple[str, int], ...] = ()
     current_mode: int | None = None
     source_link: dict | None = None
     token_definitions: dict = field(default_factory=dict)
     aura_enchant: dict | None = None
+    _source_faces: dict[str, VerifiedSourceFace] | None = field(default=None, init=False, repr=False)
+    _source_face_error: str | None = field(default=None, init=False, repr=False)
+
+    def _ability_source_face_id(self, ability):
+        explicit = ability.provenance.get("face_id")
+        if self.record.faces:
+            return explicit if isinstance(explicit, str) and explicit.strip() else None
+        return _ability_face_id(ability)
+
+    def is_current_face(self, ability):
+        return self.current_face is not None and self._ability_source_face_id(ability) == self.current_face.face_id
 
     def for_ability(self, ability):
         # A failed ability may have discovered a valid derivative before reaching
         # an unsupported sibling. Its provisional children must not escape.
-        return replace(self, current_ability=ability, current_instruction_index=None, instruction_children=(),
+        if self._source_faces is None and self._source_face_error is None:
+            try:
+                self._source_faces = _verified_source_faces(self.record, self.program)
+            except PackError as error:
+                self._source_face_error = str(error)
+        if self._source_face_error is not None:
+            raise PackError(self._source_face_error)
+        face_id = self._ability_source_face_id(ability)
+        face = self._source_faces.get(face_id)
+        if face is None:
+            raise PackError("ability has no unambiguous verified original printed face")
+        return replace(self, current_ability=ability, current_face=face, current_instruction_index=None, instruction_children=(),
                        current_mode=None, source_link=None, token_definitions={}, aura_enchant=None)
 
     def for_instruction(self, index):

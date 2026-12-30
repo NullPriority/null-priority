@@ -43,6 +43,13 @@ def _fields(value, names):
     return isinstance(value, dict) and value.keys() == set(names)
 
 
+def _source_face_types(context):
+    face = context.current_face
+    if face is None:
+        raise PackError("continuous source requires its verified printed face")
+    return type_parts(face.type_line)
+
+
 def _modifier(power, toughness, keywords, *, protection=()):
     if not _fixed_i32(power) or not _fixed_i32(toughness) or not (power or toughness or keywords or protection):
         raise PackError("continuous modifier requires a fixed nonempty stat or keyword change")
@@ -134,7 +141,7 @@ def _attached_grants(modifier, *, schema_version):
 
 
 def _attachment(context, ability, handler):
-    card_types, subtypes, _ = type_parts(context.record.type_line)
+    card_types, subtypes, _ = _source_face_types(context)
     equipment = "artifact" in card_types and "equipment" in subtypes
     aura = context.schema_version >= 3 and "enchantment" in card_types and "aura" in subtypes
     if (not (equipment or aura) or "continuous.attached.fixed_characteristics" not in ability.capability_dependencies
@@ -162,7 +169,7 @@ def _conditional(context, ability, handler):
     target = handler["target"]
     if target != {"exclude_source": False, "kind": "source", "predicate": None, "target_controller": None, "types_all": []}:
         raise PackError("unsupported public-state recipient domain")
-    types, _, _ = type_parts(context.record.type_line)
+    types, _, _ = _source_face_types(context)
     if "creature" not in types:
         raise PackError("source-scoped public modifier requires a creature source")
     recipients = {"kind": "source_object", "predicate": lower_object_predicate(_BARE_CREATURE)}

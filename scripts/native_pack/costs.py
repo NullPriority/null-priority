@@ -20,6 +20,14 @@ SACRIFICE = "casting.additional_cost.fixed_sacrifice"
 DISCARD = "casting.additional_cost.zone_change.fixed_discard"
 
 
+def read_printed_price(raw: str | None) -> tuple[dict[str, int], list[str]]:
+    """Read one verified printed face, retaining every valid complex symbol."""
+    try:
+        return mana_cost_to_vector("" if raw is None else raw, printed=True)
+    except ValueError as error:
+        raise PackError(f"malformed printed mana price {raw!r}: {error}") from error
+
+
 def _sacrifice(descriptor):
     spec = FixedSacrificeAdditionalCost.from_descriptor(descriptor)
     if spec.to_descriptor() != descriptor or spec.predicate.types_any != ("creature",):
@@ -85,10 +93,14 @@ def lower_spell(context, ability):
     if context.schema_version == 4:
         if ability.event != "resolve" or ability.active_zone != "stack":
             raise PackError("Declared price requires the exact stack spell program")
-        _, complex_symbols = mana_cost_to_vector(context.record.mana_cost, printed=True)
+        face = context.current_face
+        if face is None:
+            raise PackError("Declared price requires the verified source face")
+        _, complex_symbols = read_printed_price(face.mana_cost)
         units = printed_x_units(context, ability, complex_symbols)
         kickers = [
             term for source in context.program.abilities
+            if context.is_current_face(source)
             if (term := ordinary_kicker(context, source)) is not None
         ]
         if len(kickers) > 1 or units and kickers:

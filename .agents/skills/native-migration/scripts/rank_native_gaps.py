@@ -155,6 +155,26 @@ def _features(issue):
         yield "cooccurrence", tuple(sorted(shapes, key=capture.canonical_json))
 
 
+def _rejected_nodes(block):
+    return {
+        (card["oracle_id"], ability["key"]): (card, ability)
+        for card in block["issues"]
+        for ability in card["ability_issues"]
+    }
+
+
+def _compare_nodes(current, previous, changes):
+    now, before = _rejected_nodes(current), _rejected_nodes(previous)
+    for label, rejected, accepted in (("regressed", now, before), ("newly_lowered", before, now)):
+        for oracle_id, key in sorted(rejected.keys() - accepted.keys()):
+            card, node = rejected[(oracle_id, key)]
+            changes[label].append({
+                "oracle_id": oracle_id, "key": key, "commander_legal": card["commander_legal"],
+                "card_strict": card["strict_binding"] == "strict", "prior_or_current_rejection": node["status"],
+                "event": node["event"], "template": node["template"], "rejection_reason": node["reason"],
+            })
+
+
 def analyze(capture_dir, db, projections, limit):
     inputs = [capture_dir / "index.json"] + [path / "index.json" for path in projections]
     inputs.extend(path / "summary.json" for path in projections)
@@ -163,8 +183,11 @@ def analyze(capture_dir, db, projections, limit):
     headers = [_header(path, source) for path in projections]
     ranks = {s: defaultdict(Counter) for s in capture.CENSUS_NAMES}
     lowered = [set() for _ in projections]
+    changes = {"regressed": [], "newly_lowered": []}
     counts = defaultdict(Counter)
     for cards, blocks in checked_groups(capture_dir, db, projections):
+        if len(blocks) == 2:
+            _compare_nodes(blocks[0], blocks[1], changes)
         universe = {card["oracle_id"] for card in cards}
         for ids, block in zip(lowered, blocks, strict=True):
             ids.update(universe.difference(issue["oracle_id"] for issue in block["issues"]))
@@ -191,6 +214,13 @@ def analyze(capture_dir, db, projections, limit):
     if len(lowered) == 2:
         result["newly_lowered"] = sorted(lowered[0] - lowered[1])
         result["regressed"] = sorted(lowered[1] - lowered[0])
+        for context in ranks:
+            after, before = (hdr[1]["scopes"][context]["ability_projection"] for hdr in headers)
+            def total(field):
+                return sum(context == "all" or r["commander_legal"] for r in changes[field])
+            if after.get("lowered", 0) - before.get("lowered", 0) != total("newly_lowered") - total("regressed"):
+                raise ValueError(f"Lost or repeated ability key in {context} comparison")
+        result["abilities"] = changes
     for scope, fields in ranks.items():
         result["scopes"][scope] = {
             "card_projection": headers[0][1]["scopes"][scope]["card_projection"],
@@ -219,8 +249,9 @@ def main():
         print(scope, row["card_projection"], "single rejected ability", row["strict_rejected_ability_counts"].get(1, 0))
     if args.previous:
         print("newly lowered", len(report["newly_lowered"]), "regressed", len(report["regressed"]))
-    if report.get("regressed"):
-        raise SystemExit("Investigate regressed Oracle IDs before accepting the new projection")
+        print("ability changes", {kind: len(rows) for kind, rows in report["abilities"].items()})
+        if report["regressed"] or report["abilities"]["regressed"]:
+            raise SystemExit("Check regressed card and ability IDs before accepting the new projection")
 
 
 if __name__ == "__main__":

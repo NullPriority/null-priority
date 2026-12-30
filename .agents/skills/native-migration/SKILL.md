@@ -145,8 +145,11 @@ directories into the ranking pass.
 & $py -B "$s/scripts/rank_native_gaps.py" --capture $capture --db $env:MTG_CARD_DB --projection $current --previous $previous --output "$out/gaps.json"
 ```
 
-The report compares exact Oracle IDs. Shape totals overlap and count a card
-once per shape. It also reports failures with no blocked ability row.
+The report compares exact Oracle IDs and their individual ability keys.
+A surviving ability on an incomplete card stays in scope. The comparison
+writes its report before reporting a dropped card or ability as an error.
+Shape totals overlap and count a card once per shape. It also reports
+failures with no blocked ability row.
 Resolve regressions against the original source before accepting the
 cohort. For a first inventory omit `--previous`. Preserve incomplete
 programs and unsupported clauses even when an exact sibling executes.

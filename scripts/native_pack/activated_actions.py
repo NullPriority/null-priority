@@ -77,13 +77,23 @@ def fixed_one(color):
                       _mana({"kind": "fixed_bundle", "value": bundle}))
 
 
-def _metadata(ability, raw):
+def _metadata(context, ability, raw):
     meta = {field: raw.get(field) for field in SOURCE_FIELDS}
     suffix = meta["ability_id"]
     identity = ability.ability_id == f"ability:{suffix}" or (
         raw.get("builtin_semantic_key") == "builtin:equip"
         and ability.ability_id == f"ability:catalog:front:{suffix}"
     )
+    face = context.current_face
+    if (not identity and context.schema_version == 4 and context.record.layout == "modal_dfc"
+            and face is not None and context.is_current_face(ability)
+            and type(suffix) is str and suffix.startswith("ab")
+            and suffix[2:].isascii() and suffix[2:].isdigit()):
+        # The stock compiler qualifies a colliding activation slot by its face.
+        qualified = f"ability:{suffix}:face:{face.face_id}"
+        identity = (ability.ability_id == qualified
+                    and ability.key == f"{context.record.oracle_id}:{qualified}"
+                    and raw.get("builtin_semantic_key") == ability.key)
     if (type(meta["ability_id"]) is not str or not meta["ability_id"]
             or not identity
             or type(meta["line_index"]) is not int or meta["line_index"] < 0
@@ -143,12 +153,14 @@ def _mana_result(ability, descriptor, raw, meta, mana):
 def _canonical_equip(context, ability, descriptor, expected, raw, mana):
     if raw["builtin_semantic_key"] != "builtin:equip":
         return False
-    types, subtypes, _ = type_parts(context.record.type_line)
+    if context.current_face is None:
+        raise PackError("Equipment activation requires the verified source face")
+    types, subtypes, _ = type_parts(context.current_face.type_line)
     authorization = [
         sibling for sibling in context.program.abilities
         if sibling is not ability and sibling.trust_level == "trusted"
         and sibling.active_zone == "battlefield"
-        and sibling.provenance.get("face_id") == ability.provenance.get("face_id")
+        and context.is_current_face(sibling)
         and (sibling.provenance.get("source_span") or {}).get("line") == raw["line_index"] + 1
         and sibling.provenance.get("template_id") == "printed-keyword-list-v1"
         and EQUIP in sibling.capability_dependencies
@@ -192,7 +204,7 @@ def _cycling(context, ability):
         raise PackError("Cycling descriptor has a changed authority envelope")
     mana = _vector(encoded["mana_cost"], ZERO, 2**16 - 1)
     raw = catalog.get("ability", {})
-    meta = _metadata(ability, raw)
+    meta = _metadata(context, ability, raw)
     expected = {
         **CATALOG_DEFAULTS, **meta, "zones": ["hand"], "discard_source": True, "mana": mana,
         "builtin_semantic_key": ability.key, "tap_source": False, "sacrifice_source": False,
@@ -260,7 +272,7 @@ def lower(context, ability):
     raw = catalog.get("ability")
     if not isinstance(raw, dict):
         raise PackError("Malformed activation catalog operands")
-    meta = _metadata(ability, raw)
+    meta = _metadata(context, ability, raw)
     mana = _vector(raw.get("mana"), ZERO, 2**16 - 1)
     names = ("tap_source", "sacrifice_source", "mana_ability", "sorcery_speed")
     if any(type(raw.get(name)) is not bool for name in names):

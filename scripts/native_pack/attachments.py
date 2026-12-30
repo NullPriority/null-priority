@@ -22,6 +22,8 @@ _ENCHANT_CONTROLLERS = {"any": "any", "you": "context_controller"}
 
 
 def _face_source_node(context, ability, kind):
+    if context.current_face is None or context.current_face.face_id != "front" or not context.is_current_face(ability):
+        return False
     prefix = f"{context.record.oracle_id}:{kind}:front:n"
     key = ability.key
     number = key.removeprefix(prefix)
@@ -47,13 +49,14 @@ def lower_enchant(context, ability):
     if not authored_enchant and _ENCHANT_CAPABILITY not in ability.capability_dependencies:
         return None
 
-    types, subtypes, _ = type_parts(context.record.type_line)
+    if not _face_source_node(context, ability, "static"):
+        raise PackError("Aura requires one exact source-bound Enchant fragment")
+    types, subtypes, _ = type_parts(context.current_face.type_line)
     if (
         context.schema_version not in {3, 4}
         or types != {"enchantment"}
         or "aura" not in subtypes
         or subtypes.intersection({"equipment", "fortification"})
-        or not _face_source_node(context, ability, "static")
         or ability.provenance.get("template_id") != "printed-keyword-list-v1"
         or ability.event != "continuous"
         or ability.active_zone != "battlefield"
@@ -127,14 +130,15 @@ def lower_attachment_trigger(context, ability):
     """Supply a Maul-shaped targeted self-entry payload to the ordinary trigger lowerer."""
     if ability.provenance.get("template_id") != _ATTACH_TEMPLATE:
         return None
-    types, subtypes, _ = type_parts(context.record.type_line)
+    if not _face_source_node(context, ability, "trigger"):
+        raise PackError("Equipment entry attachment is outside the exact targeted self-entry profile")
+    types, subtypes, _ = type_parts(context.current_face.type_line)
     target = ability.target_schema
     if (
         context.schema_version not in {3, 4}
         or types != {"artifact"}
         or "equipment" not in subtypes
         or subtypes.intersection({"aura", "fortification"})
-        or not _face_source_node(context, ability, "trigger")
         or ability.event != "permanent.enter.self"
         or ability.active_zone != "battlefield"
         or ability.requires_arbiter

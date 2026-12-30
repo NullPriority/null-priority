@@ -1,9 +1,12 @@
 from copy import deepcopy
+from dataclasses import replace
 import json
 from types import SimpleNamespace
 from unittest import TestCase
 
+from quorune.card_programs.adapters import _record_faces
 from scripts.native_game_pack import _parse_input, _unique_object, canonical_json, merge_inputs
+from scripts.native_pack.context import LoweringContext
 from scripts.native_pack.inventory import FORMAT, SCHEMA_VERSION, validate_snapshot
 from scripts.native_pack.lowering import (
     ANY_TARGET, ONE_CREATURE, PackError, _lower_ability, _lower_effect, _targets, lower_card,
@@ -11,6 +14,39 @@ from scripts.native_pack.lowering import (
 
 
 class NativeGamePackTests(TestCase):
+    def test_ability_face_uses_verified_printed_row_even_when_compiler_order_differs(self):
+        faces = (
+            {"name": "Zither", "type_line": "Creature", "oracle_text": "Flying", "mana_cost": "{2}{U}"},
+            {"name": "Amber", "type_line": "Instant", "oracle_text": "Draw a card.", "mana_cost": "{U}"},
+        )
+        record = SimpleNamespace(oracle_id="source", name="Zither // Amber", faces=faces,
+                                 layout="prepare", type_line="Creature // Instant", mana_cost="{2}{U} // {U}")
+        compiled = _record_faces(record, compiled_face_ids=("Zither", "Amber"))
+        program = SimpleNamespace(oracle_id="source", faces=tuple(sorted(compiled, key=lambda face: face.face_id)))
+        ctx = LoweringContext(record, program, None, 4)
+        creature = SimpleNamespace(ability_id="static:Zither:n1", provenance={"face_id": "Zither"})
+        spell = SimpleNamespace(ability_id="spell:Amber", provenance={"face_id": "Amber"})
+        self.assertEqual(("Amber", "Zither"), tuple(face.face_id for face in program.faces))
+        bound = ctx.for_ability(spell)
+        self.assertEqual(("Amber", "Instant", "{U}"),
+                         (bound.current_face.face_id, bound.current_face.type_line, bound.current_face.mana_cost))
+        self.assertTrue(bound.is_current_face(spell))
+        self.assertFalse(bound.is_current_face(creature))
+        self.assertEqual("{2}{U}", ctx.for_ability(creature).current_face.mana_cost)
+
+        for explicit in (None, "Missing", " Amber"):
+            unknown = SimpleNamespace(ability_id="spell:Amber", provenance={"face_id": explicit})
+            with self.subTest(explicit=explicit), self.assertRaisesRegex(PackError, "unambiguous"):
+                ctx.for_ability(unknown)
+        altered = SimpleNamespace(oracle_id="source", faces=(replace(compiled[1], oracle_text_hash="0" * 64),
+                                                             compiled[0]))
+        drifted = LoweringContext(record, altered, None, 4)
+        self.assertEqual("Zither", drifted.for_ability(creature).current_face.face_id)
+        with self.assertRaisesRegex(PackError, "unambiguous"):
+            drifted.for_ability(spell)
+        with self.assertRaisesRegex(PackError, "unsupported printed card form"):
+            lower_card(record, program, context=ctx)
+
     def test_merge_native_inputs_preserves_deck_order_and_deduplicates_exact_cards(self):
         entry = {"name": "A", "commander": "Commander A", "main": [{"card": "Plains", "quantity": 99}]}
         base = {"cards": ["Grizzly Bears"], "decks": [entry]}

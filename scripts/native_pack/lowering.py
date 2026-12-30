@@ -7,7 +7,6 @@ from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.oracle_source_text import without_ability_word_label
 from quorune.oracle_ir import ORACLE_COMPILER_VERSION
 from quorune.semantic_runtime.activated_abilities import is_structural_activated_ability_catalog_program
-from quorune.util import mana_cost_to_vector
 
 from .context import CARD_TYPES, COLORS, KEYWORDS, LoweringContext, PackError
 
@@ -194,7 +193,8 @@ def _lower_v2_ability(context, ability, types, subtypes):
                     raise PackError("static producer would erase executable source operands")
                 return _ability_wire(ability.key, kind), None, set()
         if (kicker := costs.ordinary_kicker(context, ability)) is not None:
-            resolving = [candidate.key for candidate in context.program.abilities if candidate.event == "resolve"]
+            resolving = [candidate.key for candidate in context.program.abilities
+                         if candidate.event == "resolve" and context.is_current_face(candidate)]
             if len(resolving) != 1:
                 raise PackError("native Kicker needs its unique resolving spell source")
             context.source_link = {"kind": "cast_cost", "ability": resolving[0], "price": kicker}
@@ -305,15 +305,15 @@ def _stats(record, creature, defined):
     return stats
 
 
-def _compiled_ability_word(record, ability):
+def _compiled_ability_word(face, ability):
     """Capture a nonfunctional prefix only on an admitted source-spanned trigger."""
     provenance = ability.provenance
     span = provenance.get("source_span") or {}
     start, end = span.get("start"), span.get("end")
     if (provenance.get("authored_by") != ORACLE_COMPILER_VERSION or not provenance.get("template_id")
-            or type(start) is not int or type(end) is not int or not 0 <= start < end <= len(record.oracle_text)):
+            or type(start) is not int or type(end) is not int or not 0 <= start < end <= len(face.oracle_text)):
         return None
-    clause = " ".join(record.oracle_text[start:end].split())
+    clause = " ".join(face.oracle_text[start:end].split())
     body = without_ability_word_label(clause)
     if body is None or body == clause:
         return None
@@ -325,7 +325,6 @@ def _compiled_ability_word(record, ability):
 def inspect_abilities(record, program, *, context=None):
     """Use the game pack lowering rules and keep successful and rejected ability rows."""
     context = context or LoweringContext(record, program, None, 1)
-    types, subtypes, _ = type_parts(record.type_line)
     findings = []
     abilities = []
     keywords = set()
@@ -345,10 +344,13 @@ def inspect_abilities(record, program, *, context=None):
             "event_condition_keys": sorted(ability.event_condition or {}),
         }
         try:
+            ability_context = context.for_ability(ability)
+            face = ability_context.current_face
+            finding["face_id"] = face.face_id
+            types, subtypes, _ = type_parts(face.type_line)
             if context.schema_version == 1:
-                wire, modifier, printed = _lower_ability(ability, types, subtypes, context=context)
+                wire, modifier, printed = _lower_ability(ability, types, subtypes, context=ability_context)
             else:
-                ability_context = context.for_ability(ability)
                 wire, modifier, printed = _lower_v2_ability(ability_context, ability, types, subtypes)
                 context.accept_children(ability_context)
         except PackError as error:
@@ -359,7 +361,7 @@ def inspect_abilities(record, program, *, context=None):
             if context.schema_version >= 4:
                 if wire is not None and wire["kind"].get("activation", {}).get("access") == "cycling_hand":
                     printed.add("cycling")
-                if wire is not None and any(keyword.casefold() == "scry" for keyword in record.keywords) and (
+                if wire is not None and not record.faces and any(keyword.casefold() == "scry" for keyword in record.keywords) and (
                     _represent_scry(wire["instructions"]) or any(_represent_scry(mode["instructions"])
                                                                 for mode in wire.get("modes", ()))
                 ):
@@ -381,7 +383,7 @@ def inspect_abilities(record, program, *, context=None):
                 finding["native_kind"] = wire["kind"]["kind"]
                 finding["native_ops"] = [node["op"] for node in wire["instructions"]]
                 if context.schema_version >= 2 and finding["native_kind"] == "triggered":
-                    label = _compiled_ability_word(record, ability)
+                    label = _compiled_ability_word(face, ability)
                     if label is not None:
                         finding["nonfunctional_ability_word"] = label
             if modifier is not None:
@@ -396,13 +398,16 @@ def inspect_abilities(record, program, *, context=None):
 
 def lower_card(record, program, *, inspected=None, context=None):
     """Lower a source-matching, capability-closed artifact already checked by preflight."""
-    types, subtypes, super_types = type_parts(record.type_line)
+    from .costs import read_printed_price
+
     context = context or LoweringContext(record, program, None, 1)
+    if record.layout != "normal" or record.faces or len(program.faces) != 1 or program.faces[0].face_id != "front":
+        raise PackError("unsupported printed card form, type, supertype or face")
+    types, subtypes, super_types = type_parts(record.type_line)
     type_words = set(re.split(r"[—–-]", record.type_line, maxsplit=1)[0].casefold().split())
-    if (record.layout != "normal" or record.faces or not types or not types <= CARD_TYPES
+    if (not types or not types <= CARD_TYPES
             or not super_types <= {"basic", "legendary"} or type_words != types.union(super_types)
-            or record.loyalty is not None or record.defense is not None
-            or len(program.faces) != 1 or program.faces[0].face_id != "front"):
+            or record.loyalty is not None or record.defense is not None):
         raise PackError("unsupported printed card form, type, supertype or face")
     land = "land" in types
     spell_form = bool(types.intersection(("instant", "sorcery")))
@@ -410,7 +415,7 @@ def lower_card(record, program, *, inspected=None, context=None):
         raise PackError("unsupported card type combination")
     if ((land and record.mana_cost) or (not land and not record.mana_cost)):
         raise PackError("unsupported empty or nonempty printed mana cost for card form")
-    fixed, complex_symbols = mana_cost_to_vector(record.mana_cost, printed=True)
+    fixed, complex_symbols = read_printed_price(record.mana_cost)
     if (complex_symbols and not (context.schema_version == 4 and complex_symbols == ["X"])
             or any(not 0 <= amount <= 65535 for amount in fixed.values())):
         raise PackError(f"unsupported printed mana price {record.mana_cost!r}")
