@@ -8,6 +8,7 @@ mod continuation;
 mod execution;
 mod placement;
 mod policies;
+pub(crate) mod replies;
 mod stabilization;
 mod turn;
 mod types;
@@ -17,7 +18,7 @@ pub use policies::{
     PriorityWindowOutcome,
 };
 pub(crate) use policies::{
-    edit_priority, manual_active_main, priority_status, priority_window_clock,
+    edit_priority, fork_timeline, manual_active_main, priority_status, priority_window_clock,
 };
 pub use turn::{active_player, apnap_order, turn};
 pub use types::{
@@ -26,15 +27,16 @@ pub use types::{
 };
 
 pub(crate) use super::events::TriggerReceiptId;
+use choices::decision_for;
 pub(crate) use choices::{
     damage_replacement_slot, decode_damage_replacement, decode_optional_effect,
     decode_zone_replacement, optional_effect_slot, priority_context, zone_replacement_slot,
 };
-use choices::{decision_for, validate_prefix, validate_selection};
 pub(crate) use continuation::validate_restored;
 pub(crate) use execution::counter_stack;
 use execution::{Work, drive, run_response};
 pub(crate) use placement::{equivalent_trigger_order, public_stack_card, trigger_order_previews};
+use replies::{ReplyCompleteness, validate_reply};
 use std::fmt::Display;
 pub(crate) use types::{PendingDecision, PendingKind};
 
@@ -104,7 +106,45 @@ pub(crate) fn optional_effect_body<'a>(
         return None;
     }
     held.optional_effect_body(catalog, stack(state).last()?)
-        .map(|body| (OfferId(0), body))
+        .map(|body| (EFFECT_CHOICE_OFFER, body))
+}
+const EFFECT_CHOICE_OFFER: OfferId = OfferId(0);
+
+/// One actor-scoped inspection of the exact library request already held.
+pub(crate) fn library_prompt<'a>(
+    catalog: &Catalog,
+    state: &'a State,
+    viewer: SeatId,
+) -> Result<Option<(OfferId, super::effects::AuthorizedLibraryPrompt<'a>)>, Error> {
+    let Some(pending) = state
+        .scheduler
+        .pending
+        .as_ref()
+        .filter(|pending| pending.actor == viewer && live(state, viewer))
+    else {
+        return Ok(None);
+    };
+    let PendingKind::Effect(continuation) = &pending.kind else {
+        return Ok(None);
+    };
+    if continuation.actor() != viewer {
+        return Err(invalid_state("Pending effect changed its responding actor"));
+    }
+    validate_pending_header(state, pending)?;
+    let entry = stack(state)
+        .last()
+        .ok_or_else(|| invalid_state("Held library request has no active stack entry"))?;
+    Ok(continuation
+        .authorized_library_prompt(state, catalog, entry, viewer)?
+        .map(|prompt| (EFFECT_CHOICE_OFFER, prompt)))
+}
+
+pub fn decision_kind(state: &State) -> Option<super::wire::DecisionKind> {
+    state
+        .scheduler
+        .pending
+        .as_ref()
+        .map(|pending| pending.kind.decision_kind())
 }
 pub fn decision_owner(state: &State) -> Option<SeatId> {
     state
@@ -205,14 +245,15 @@ pub(crate) fn quote_payment(
     request: &PaymentQuoteRequest,
 ) -> Result<actions::PaymentQuote, Error> {
     let pending = authorize_header(state, actor, request.expected_revision, request.decision_id)?;
-    let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+
     if !matches!(pending.kind, PendingKind::Priority) {
         return Err(Error::new(
             ErrorCode::IllegalAction,
             "Payment quote requires a live priority offer",
         ));
     }
-    validate_prefix(&offer, &request.prefix)?;
+    let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+    validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
     actions::quote_payment(
         state,
         catalog,
@@ -241,7 +282,7 @@ pub(crate) fn submit(
         .iter()
         .find(|offer| offer.id == command.offer_id)
         .ok_or_else(|| Error::new(ErrorCode::UnknownOffer, "Offer is no longer available"))?;
-    validate_selection(offer, &command.selection)?;
+    validate_reply(offer, &command.selection, ReplyCompleteness::Complete)?;
     let event_cursor = events::tail(state);
     let revision = state.advance_revision()?;
     let pending = state

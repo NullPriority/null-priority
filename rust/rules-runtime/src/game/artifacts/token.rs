@@ -1,5 +1,6 @@
 //! Source-pinned definitions for nonphysical objects created by card instructions.
 
+use super::instruction_path::{InstructionPath, MAX_CHILD_DEPTH};
 use super::{AbilityDefinition, AbilityId, CardId, CardType, Keyword, ManaColor, unique};
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +10,8 @@ pub struct TokenDefinition {
     pub id: CardId,
     pub parent_card: CardId,
     pub parent_ability: AbilityId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instruction_path: Option<InstructionPath>,
     pub definition_sha256: String,
     pub name: String,
     pub card_types: Vec<CardType>,
@@ -27,7 +30,13 @@ impl TokenDefinition {
             let index = raw.parse::<usize>().ok()?;
             (index.to_string() == raw).then_some(index)
         });
-        exact_index.is_some()
+        let has_address = self
+            .instruction_path
+            .as_ref()
+            .map_or(exact_index.is_some(), |path| {
+                path.children().len() <= MAX_CHILD_DEPTH
+            });
+        has_address
             && !self.parent_card.is_empty()
             && !self.parent_ability.is_empty()
             && !self.name.trim().is_empty()

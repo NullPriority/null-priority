@@ -1,0 +1,267 @@
+//! Rank only scoped, issued library values for a pending actor's choice.
+
+use std::collections::BTreeSet;
+
+use super::super::artifacts::CardType;
+use super::super::artifacts::library::LibraryInstruction;
+use super::super::state::{ObjectRef, SeatId};
+use super::super::view::Observation;
+use super::super::wire::{Action, ChoiceInput, ChoiceSlot, ChoiceValue, Offer, Selection, Target};
+
+/// Outer None is an ordinary offer. An authenticated library prompt that we cannot
+/// fill is a policy stop instead of an unchecked generic optional choice.
+pub(super) fn selection(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+) -> Option<Option<Selection>> {
+    if !matches!(offer.action, Action::Choose) {
+        return None;
+    }
+    let Some(advice) = view
+        .library_advice()
+        .filter(|advice| advice.offer == offer.id)
+    else {
+        return offer
+            .choices
+            .iter()
+            .any(|slot| {
+                matches!(
+                    slot.id.as_str(),
+                    "scry_top" | "scry_bottom" | "search_cards"
+                )
+            })
+            .then_some(None);
+    };
+    Some((|| {
+        let player = view.player(seat)?;
+        let hand_lands = player
+            .hand
+            .iter()
+            .filter(|card| card.card_types.contains(&CardType::Land))
+            .count();
+        let lands = player
+            .battlefield
+            .iter()
+            .filter(|card| card.card_types.contains(&CardType::Land))
+            .count();
+        let candidate = |reference| {
+            advice
+                .options
+                .iter()
+                .find(|entry| object(&entry.issued) == Some(reference))
+        };
+        let choices = match &advice.kind {
+            LibraryInstruction::Scry { count } => {
+                let [top, bottom] = offer.choices.as_slice() else {
+                    return None;
+                };
+                let observed = usize::try_from(*count).ok()?.min(player.library_count);
+                if top.options.len() != observed || advice.options.len() != observed {
+                    return None;
+                }
+                let score = |reference| {
+                    let entry = candidate(reference)?;
+                    let land = entry.card_types.contains(&CardType::Land);
+                    Some(if land {
+                        if lands < 4 && hand_lands < 2 { 8 } else { -5 }
+                    } else {
+                        let mana = entry.mana_cost.map_or(0u32, |cost| {
+                            u32::from(cost.generic)
+                                + cost.colored.into_iter().map(u32::from).sum::<u32>()
+                        });
+                        if mana as usize > lands.saturating_add(2) {
+                            -3
+                        } else if entry.card_types.contains(&CardType::Creature) {
+                            4
+                        } else {
+                            1
+                        }
+                    })
+                };
+                scry(top, bottom, score)?.to_vec()
+            }
+            LibraryInstruction::SearchBasicLand { .. } => {
+                let [slot] = offer.choices.as_slice() else {
+                    return None;
+                };
+                let value = |reference| {
+                    let entry = candidate(reference)?;
+                    let matching = player
+                        .battlefield
+                        .iter()
+                        .filter(|card| card.definition.as_ref() == Some(&entry.definition))
+                        .count();
+                    // Rare among known matching basics, with sober value for an
+                    // extra land. This is neither a price solver nor hidden lookahead.
+                    Some(8 - i32::try_from(matching.min(6)).ok()?)
+                };
+                vec![basic_search(slot, value)?]
+            }
+        };
+        Some(Selection { choices })
+    })())
+}
+
+fn object(choice: &ChoiceValue) -> Option<ObjectRef> {
+    let ChoiceValue::Target {
+        target: Target::Object { object },
+    } = choice
+    else {
+        return None;
+    };
+    Some(*object)
+}
+
+/// Keeps the better currently shown cards above the others. Controller supplies
+/// values exclusively from the current authorized look, never library state.
+pub(super) fn scry(
+    top: &ChoiceSlot,
+    bottom: &ChoiceSlot,
+    value: impl Fn(ObjectRef) -> Option<i32>,
+) -> Option<[ChoiceInput; 2]> {
+    if top.id != "scry_top" || bottom.id != "scry_bottom" {
+        return None;
+    }
+    let mut rows = top
+        .options
+        .iter()
+        .map(|choice| Some((value(object(choice)?)?, choice)))
+        .collect::<Option<Vec<_>>>()?;
+    let top_domain = top
+        .options
+        .iter()
+        .map(object)
+        .collect::<Option<BTreeSet<_>>>()?;
+    let bottom_domain = bottom
+        .options
+        .iter()
+        .map(object)
+        .collect::<Option<BTreeSet<_>>>()?;
+    if top_domain != bottom_domain
+        || top_domain.len() != top.options.len()
+        || bottom_domain.len() != bottom.options.len()
+    {
+        return None;
+    }
+    let count = rows.len();
+    let least = usize::from(top.min).max(count.saturating_sub(usize::from(bottom.max)));
+    let most = usize::from(top.max).min(count.checked_sub(usize::from(bottom.min))?);
+    if least > most {
+        return None;
+    }
+    let keep = rows
+        .iter()
+        .filter(|(value, _)| *value >= 0)
+        .count()
+        .clamp(least, most);
+    // Stable ties inherit only the issued presentation order, not the object's ID.
+    rows.sort_by_key(|(value, _)| std::cmp::Reverse(*value));
+    let kept = rows[..keep]
+        .iter()
+        .map(|(_, choice)| (*choice).clone())
+        .collect();
+    let hidden = rows[keep..]
+        .iter()
+        .rev()
+        .map(|(_, choice)| (*choice).clone())
+        .collect();
+    Some([
+        ChoiceInput {
+            slot: top.id.clone(),
+            values: kept,
+        },
+        // Wire order is from the absolute bottom upward.
+        ChoiceInput {
+            slot: bottom.id.clone(),
+            values: hidden,
+        },
+    ])
+}
+
+/// A find is optional only when the current issued target domain permits none.
+pub(super) fn basic_search(
+    slot: &ChoiceSlot,
+    value: impl Fn(ObjectRef) -> Option<i32>,
+) -> Option<ChoiceInput> {
+    if slot.id != "search_cards" || slot.min != 0 || slot.max != 1 {
+        return None;
+    }
+    let mut preferred = None;
+    for choice in &slot.options {
+        let reference = object(choice)?;
+        if let Some(score) = value(reference)
+            && score > 0
+            && preferred
+                .as_ref()
+                .is_none_or(|(previous, _)| score > *previous)
+        {
+            preferred = Some((score, choice));
+        }
+    }
+    Some(ChoiceInput {
+        slot: slot.id.clone(),
+        values: preferred
+            .into_iter()
+            .map(|(_, choice)| choice.clone())
+            .collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::state::ObjectId;
+    use super::*;
+
+    fn choice(id: u64) -> ChoiceValue {
+        ChoiceValue::Target {
+            target: Target::Object {
+                object: ObjectRef {
+                    id: ObjectId(id),
+                    incarnation: 1,
+                },
+            },
+        }
+    }
+
+    fn slot(id: &str, options: Vec<ChoiceValue>) -> ChoiceSlot {
+        ChoiceSlot {
+            id: id.into(),
+            min: 0,
+            max: options.len() as u16,
+            options,
+        }
+    }
+
+    #[test]
+    fn scry_partitions_exact_current_scope_and_orders_from_bottom_up() {
+        let options = vec![choice(17), choice(2), choice(87), choice(4)];
+        let top = slot("scry_top", options.clone());
+        let bottom = slot("scry_bottom", options);
+        let evaluate = |reference: ObjectRef| match reference.id.0 {
+            17 => Some(4),
+            2 => Some(-3),
+            87 => Some(1),
+            4 => Some(-7),
+            _ => None,
+        };
+        let selected = scry(&top, &bottom, evaluate).unwrap();
+        assert_eq!(selected[0].values, [choice(17), choice(87)]);
+        assert_eq!(selected[1].values, [choice(4), choice(2)]);
+        let invalid = slot(
+            "scry_bottom",
+            vec![choice(17), choice(2), choice(87), choice(6)],
+        );
+        assert!(scry(&top, &invalid, evaluate).is_none());
+    }
+
+    #[test]
+    fn search_can_choose_only_a_preferred_issued_basic_or_fail_to_find() {
+        let domain = slot("search_cards", vec![choice(3)]);
+        assert!(basic_search(&domain, |_| None).unwrap().values.is_empty());
+        assert_eq!(
+            basic_search(&domain, |_| Some(5)).unwrap().values,
+            [choice(3)]
+        );
+    }
+}

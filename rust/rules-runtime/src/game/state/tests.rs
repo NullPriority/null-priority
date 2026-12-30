@@ -239,6 +239,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
             targets: Vec::new(),
             instructions: Vec::new(),
             costs: None,
+            modes: Vec::new(),
         }],
         source: source.clone(),
     };
@@ -265,6 +266,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
             targets: Vec::new(),
             instructions: Vec::new(),
             costs: None,
+            modes: Vec::new(),
         }],
         source,
     };
@@ -762,6 +764,7 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
     let old_lot = super::ManaSourceLot {
         source: predecessor,
         bundle: white,
+        restriction: None,
         reversible: None,
     };
     state.record_mana_lot(actor, old_lot.clone()).unwrap();
@@ -782,6 +785,7 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
             super::ManaSourceLot {
                 source,
                 bundle: red,
+                restriction: None,
                 reversible: Some(stamp.clone()),
             },
         )
@@ -961,4 +965,73 @@ fn card_store_preserves_hidden_and_ceased_occurrences_in_sibling_states() {
         assert!(state.cards.shares_card(&retained.cards, untouched.id));
     }
     assert!(predecessor.object(exposed).unwrap().revealed_to.is_empty());
+}
+
+#[test]
+fn restricted_mana_pays_only_the_named_tier_and_failed_spends_leave_rows_unchanged() {
+    use crate::game::artifacts::ManaSpendRestriction;
+
+    let mut state = match_state(81, 2);
+    let actor = SeatId(0);
+    let source = add(&mut state, actor, actor, Zone::Battlefield, false);
+    let red = [0, 0, 0, 1, 0, 0];
+    let ordinary = [0, 0, 0, 2, 0, 0];
+    let three = [0, 0, 0, 3, 0, 0];
+    state.add_mana(actor, ordinary).unwrap();
+    let lot = super::ManaSourceLot {
+        source,
+        bundle: red,
+        restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+        reversible: None,
+    };
+    state
+        .commit_mana_production(actor, Some(source), std::slice::from_ref(&lot))
+        .unwrap();
+    assert!(state.object(source).unwrap().tapped);
+    assert_eq!(state.player(actor).unwrap().mana, three);
+    assert_eq!(state.restricted_mana_pool(actor).unwrap(), red);
+    let before = state.clone();
+    assert!(state.spend_mana(actor, three, [0; 6]).is_err());
+    assert!(state.spend_mana(actor, red, ordinary).is_err());
+    assert!(state.set_mana(actor, [0; 6]).is_err());
+    assert_eq!(state, before);
+    state.spend_mana(actor, ordinary, [0; 6]).unwrap();
+    assert_eq!(state.player(actor).unwrap().mana, red);
+    assert_eq!(state.mana_source_lots(actor).unwrap(), &[lot]);
+    state.spend_mana(actor, red, red).unwrap();
+    assert_eq!(state.player(actor).unwrap().mana, [0; 6]);
+    assert!(state.mana_source_lots(actor).unwrap().is_empty());
+}
+
+#[test]
+fn stale_counter_batch_keeps_the_original_amount_on_every_subject() {
+    use crate::game::{artifacts::CounterKind, events::CounterAmountUpdate};
+
+    let actor = SeatId(0);
+    let mut state = match_state(842, 2);
+    let first = add(&mut state, actor, actor, Zone::Battlefield, false);
+    let second = add(&mut state, actor, actor, Zone::Battlefield, false);
+    state.add_counters(first, "+1/+1", 1).unwrap();
+    let before = state.clone();
+    let mut updates = [
+        CounterAmountUpdate {
+            object: first,
+            counter: CounterKind::PlusOnePlusOne,
+            before: 1,
+            after: 0,
+        },
+        CounterAmountUpdate {
+            object: second,
+            counter: CounterKind::PlusOnePlusOne,
+            before: 1,
+            after: 2,
+        },
+    ];
+    assert!(state.commit_counter_amounts(&updates).is_err());
+    assert!(state.cards.shares_index(&before.cards));
+    assert_eq!(state, before);
+    updates[1].before = 0;
+    state.commit_counter_amounts(&updates).unwrap();
+    assert!(state.object(first).unwrap().counters.is_empty());
+    assert_eq!(state.object(second).unwrap().counters["+1/+1"], 2);
 }

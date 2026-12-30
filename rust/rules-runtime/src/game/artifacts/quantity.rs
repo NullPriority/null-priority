@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::cost::CostSlotId;
+use super::instruction::CounterKind;
 use super::{CardType, ObjectPredicate};
 use crate::game::state::Zone;
 use crate::game::wire::{Error, ErrorCode};
@@ -26,6 +27,7 @@ pub enum ObjectRead {
 pub enum QueryDomain {
     Battlefield,
     AttachedToSource,
+    ControllerHandCount,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -33,6 +35,7 @@ pub enum QueryDomain {
 pub enum QueryReduction {
     Count,
     Maximum(EffectiveStat),
+    Sum(EffectiveStat),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -46,6 +49,19 @@ pub struct QueryQuantity {
 impl QueryQuantity {
     pub fn validate(&self) -> Result<(), Error> {
         self.predicate.validate()?;
+        if self.domain == QueryDomain::ControllerHandCount {
+            let unfiltered = ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            };
+            return if self.reduction == QueryReduction::Count && self.predicate == unfiltered {
+                Ok(())
+            } else {
+                Err(unsupported(
+                    "hand quantity admits only an unfiltered controller hand count",
+                ))
+            };
+        }
         if self.predicate.zones.as_slice() != [Zone::Battlefield] {
             return Err(unsupported(
                 "quantity requires an explicit battlefield predicate",
@@ -58,17 +74,29 @@ impl QueryQuantity {
                 "attached quantity requires an unexcluded object count",
             ));
         }
-        if matches!(self.reduction, QueryReduction::Maximum(_))
-            && !self.predicate.types_all.contains(&CardType::Creature)
+        if matches!(
+            self.reduction,
+            QueryReduction::Maximum(_) | QueryReduction::Sum(_)
+        ) && !self.predicate.types_all.contains(&CardType::Creature)
             && self.predicate.types_any.as_slice() != [CardType::Creature]
         {
-            return Err(unsupported("stat maximum requires a creature collection"));
+            return Err(unsupported("stat reduction requires a creature collection"));
         }
         Ok(())
     }
 
+    pub fn requires_v4(&self) -> bool {
+        self.domain == QueryDomain::ControllerHandCount
+            || matches!(self.reduction, QueryReduction::Sum(_))
+            || self.predicate.requires_v4()
+    }
+
     pub fn needs_completed_stats(&self) -> bool {
-        self.predicate.power.is_some() || matches!(self.reduction, QueryReduction::Maximum(_))
+        self.predicate.power.is_some()
+            || matches!(
+                self.reduction,
+                QueryReduction::Maximum(_) | QueryReduction::Sum(_)
+            )
     }
 
     pub fn validate_stable(&self) -> Result<(), Error> {
@@ -94,6 +122,10 @@ pub enum BoundAmountRef {
         slot: CostSlotId,
         characteristic: EffectiveStat,
     },
+    PriorZoneTargetStat {
+        slot: u8,
+        characteristic: EffectiveStat,
+    },
     AnnouncedX,
     CommittedCastManaValue,
 }
@@ -114,6 +146,14 @@ pub enum AmountExpr {
 }
 
 impl AmountExpr {
+    pub fn requires_v4(&self) -> bool {
+        matches!(self, Self::PublicQuery { quantity, .. } if quantity.requires_v4())
+            || matches!(
+                self,
+                Self::Captured(BoundAmountRef::PriorZoneTargetStat { .. })
+            )
+    }
+
     /// Instruction owners additionally authorize the source or receipt in context.
     pub fn validate(&self) -> Result<(), Error> {
         if let Self::PublicQuery { quantity, read } = self {
@@ -147,9 +187,22 @@ pub enum PublicCondition {
         quantity: QueryQuantity,
         minimum: i32,
     },
+    SourceCounterAtLeast {
+        counter: CounterKind,
+        minimum: u32,
+    },
+    ControllerControlsOwnCommander,
 }
 
 impl PublicCondition {
+    pub fn requires_v4(&self) -> bool {
+        match self {
+            Self::SourceCounterAtLeast { .. } | Self::ControllerControlsOwnCommander => true,
+            Self::QuantityAtLeast { quantity, .. } => quantity.requires_v4(),
+            Self::ObjectMatches { predicate, .. } => predicate.requires_v4(),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::ObjectMatches { predicate, .. } => {
@@ -173,6 +226,10 @@ impl PublicCondition {
                     return Err(unsupported("unrepresented public quantity condition"));
                 }
             }
+            Self::SourceCounterAtLeast { minimum: 0, .. } => {
+                return Err(unsupported("source counter threshold must be positive"));
+            }
+            Self::SourceCounterAtLeast { .. } | Self::ControllerControlsOwnCommander => {}
         }
         Ok(())
     }

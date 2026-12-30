@@ -1,11 +1,11 @@
 //! V3 estimates from observed operands. Target validation stays with Actions.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::artifacts::{Keyword, Operation};
 use super::super::scheduler::Step;
 use super::super::state::SeatId;
-use super::super::view::{CardView, Observation};
+use super::super::view::{CardView, GroupThreatKind, Observation};
 use super::super::wire::{Offer, Target};
 use super::{MAX_ADVICE_OPERATIONS, battlefield_card, priority};
 
@@ -235,4 +235,73 @@ pub(super) fn unvalued_group_modifier(view: &Observation, offer: &Offer) -> bool
                 .iter()
                 .all(|effect| matches!(effect, Operation::ModifySelection { .. }))
     })
+}
+
+/// Value only visible recipients of a proved group grant and actual hostile threats.
+/// Outer None leaves ordinary cast valuation in charge.
+pub(super) fn group_modifier_score(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+) -> Option<Option<i32>> {
+    let mut operations = view.offer_effects(offer.id)?.iter().collect::<Vec<_>>();
+    let mut group = false;
+    let mut visited = 0;
+    while let Some(operation) = operations.pop() {
+        visited += 1;
+        if visited > MAX_ADVICE_OPERATIONS {
+            return Some(None);
+        }
+        match operation {
+            Operation::ModifySelection { .. } => group = true,
+            Operation::Sequence { body } => {
+                if operations.len().saturating_add(body.len()) > MAX_ADVICE_OPERATIONS {
+                    return Some(None);
+                }
+                operations.extend(body.iter());
+            }
+            _ => return None,
+        }
+    }
+    if !group {
+        return None;
+    }
+
+    let mut estimates = BTreeMap::<_, ModifierEstimate>::new();
+    for grant in view
+        .group_modifiers(offer.id)
+        .iter()
+        .take(super::MAX_OPTIONS)
+    {
+        estimates.entry(grant.reference).or_default().add(
+            grant.power,
+            grant.toughness,
+            &grant.keywords,
+        );
+    }
+    let mut value = 0i32;
+    for (reference, estimate) in estimates {
+        let Some(card) = battlefield_card(view, reference).filter(|card| card.controller == seat)
+        else {
+            continue;
+        };
+        let gains_indestructible = estimate.keywords.contains(&Keyword::Indestructible)
+            && !card.keywords.contains(&Keyword::Indestructible);
+        let saves_from_group_threat = gains_indestructible
+            && view.group_threats().iter().any(|threat| {
+                threat.reference == reference
+                    && matches!(
+                        threat.kind,
+                        GroupThreatKind::Destroy | GroupThreatKind::LethalDamage
+                    )
+            });
+        let individual = modifier_value(view, seat, card, &estimate);
+        let grouped = if saves_from_group_threat {
+            105 + priority::card_value(card)
+        } else {
+            0
+        };
+        value = value.saturating_add(individual.max(grouped));
+    }
+    Some((value > 0).then_some(value))
 }

@@ -3,6 +3,8 @@
 mod checkpoint;
 mod choices;
 mod interaction;
+mod library;
+mod paid_intent;
 mod priority;
 
 use serde::{Deserialize, Serialize};
@@ -11,13 +13,14 @@ use std::fmt;
 
 pub use checkpoint::{ExpectedPolicy, IncompatiblePolicy, PolicyCheckpoint};
 
+use super::actions::PaymentQuote;
 use super::artifacts::{CardType, Keyword};
 use super::combat::declaration_slot_id;
 use super::state::{ObjectRef, SeatId};
 use super::view::{CardView, Observation};
 use super::wire::{
-    Action, ChoiceInput, ChoiceSlot, ChoiceValue, Command, Decision, Error, Offer, Selection,
-    Target, Viewer,
+    Action, ChoiceInput, ChoiceSlot, ChoiceValue, Command, Decision, Error, Offer,
+    PaymentQuoteRequest, Selection, Target, Viewer,
 };
 
 const MAX_OPTIONS: usize = 65_536;
@@ -35,6 +38,8 @@ pub enum PolicyVersion {
     V2,
     #[serde(rename = "bounded-tactics-v3")]
     V3,
+    #[serde(rename = "bounded-context-v4")]
+    V4,
 }
 
 impl PolicyVersion {
@@ -44,11 +49,12 @@ impl PolicyVersion {
             Self::V1_1 => "bounded-aggro-v1.1",
             Self::V2 => "bounded-tactics-v2",
             Self::V3 => "bounded-tactics-v3",
+            Self::V4 => "bounded-context-v4",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        [Self::V1, Self::V1_1, Self::V2, Self::V3]
+        [Self::V1, Self::V1_1, Self::V2, Self::V3, Self::V4]
             .into_iter()
             .find(|version| version.id() == id)
     }
@@ -89,10 +95,35 @@ impl fmt::Display for PilotError {
 
 impl std::error::Error for PilotError {}
 
+impl From<PolicyStop> for PilotError {
+    fn from(error: PolicyStop) -> Self {
+        Self::Policy(error)
+    }
+}
+
 pub(crate) struct PolicyPick {
     pub(crate) command: Command,
     mulligan: bool,
     activation: Option<(u64, ActivationUse)>,
+    decision_counts: Option<DecisionCounts>,
+}
+
+/// Diagnostic counters for accepted V4 decisions in this live policy.
+#[derive(Clone, Copy, Default, Debug, Serialize)]
+pub struct DecisionCounts {
+    pub issued_offers: usize,
+    pub strategically_ranked_offers: usize,
+    pub quote_calls: usize,
+}
+
+impl DecisionCounts {
+    pub fn add(&mut self, other: Self) {
+        self.issued_offers = self.issued_offers.saturating_add(other.issued_offers);
+        self.strategically_ranked_offers = self
+            .strategically_ranked_offers
+            .saturating_add(other.strategically_ranked_offers);
+        self.quote_calls = self.quote_calls.saturating_add(other.quote_calls);
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -111,6 +142,7 @@ pub struct Policy {
     mulligans: u8,
     activation_turn: u64,
     activations: Vec<ActivationUse>,
+    decision_counts: Option<Box<DecisionCounts>>,
 }
 
 impl Policy {
@@ -126,6 +158,8 @@ impl Policy {
             mulligans: 0,
             activation_turn: 0,
             activations: Vec::new(),
+            decision_counts: (version == PolicyVersion::V4)
+                .then(|| Box::new(DecisionCounts::default())),
         }
     }
 
@@ -134,11 +168,22 @@ impl Policy {
     }
 
     pub fn needs_action_advice(&self) -> bool {
-        matches!(self.version, PolicyVersion::V2 | PolicyVersion::V3)
+        matches!(
+            self.version,
+            PolicyVersion::V2 | PolicyVersion::V3 | PolicyVersion::V4
+        )
     }
 
     pub fn needs_tactical_advice(&self) -> bool {
-        self.version == PolicyVersion::V3
+        matches!(self.version, PolicyVersion::V3 | PolicyVersion::V4)
+    }
+
+    pub fn needs_continuation_advice(&self) -> bool {
+        self.version == PolicyVersion::V4
+    }
+
+    pub fn decision_counts(&self) -> Option<DecisionCounts> {
+        self.decision_counts.as_deref().copied()
     }
 
     pub fn choose(&mut self, view: &Observation) -> Result<Option<Command>, PolicyStop> {
@@ -146,17 +191,63 @@ impl Policy {
     }
 
     pub(crate) fn propose(&self, view: &Observation) -> Result<Option<PolicyPick>, PolicyStop> {
+        self.pick(view, |_, offer| {
+            if self.needs_continuation_advice() {
+                if let Some(library_choice) = library::selection(view, self.seat, offer) {
+                    return Ok(library_choice);
+                }
+                if paid_intent::requires_quote(offer) {
+                    return Ok(None);
+                }
+            }
+            Ok(self.selection(view, offer))
+        })
+    }
+
+    pub(crate) fn propose_with_quote(
+        &self,
+        view: &Observation,
+        mut quote: impl FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>,
+    ) -> Result<Option<PolicyPick>, PilotError> {
+        let mut budget = paid_intent::QuoteBudget::default();
+        let mut pick = self.pick(view, |decision, offer| {
+            if let Some(library_choice) = library::selection(view, self.seat, offer) {
+                return Ok(library_choice);
+            }
+            if paid_intent::requires_quote(offer) {
+                return paid_intent::select(
+                    view,
+                    self.seat,
+                    decision,
+                    offer,
+                    &mut budget,
+                    &mut quote,
+                );
+            }
+            Ok(self.selection(view, offer))
+        })?;
+        if let Some(counts) = pick.as_mut().and_then(|pick| pick.decision_counts.as_mut()) {
+            counts.quote_calls = budget.calls();
+        }
+        Ok(pick)
+    }
+
+    fn pick<E: From<PolicyStop>>(
+        &self,
+        view: &Observation,
+        mut select: impl FnMut(&Decision, &Offer) -> Result<Option<Selection>, E>,
+    ) -> Result<Option<PolicyPick>, E> {
         #[cfg(feature = "native-profile")]
         let _profile = crate::game::profile::scope("policy.choose");
 
         if view.viewer != Viewer::Seat(self.seat) {
-            return Err(PolicyStop::WrongViewer);
+            return Err(PolicyStop::WrongViewer.into());
         }
         let Some(decision) = &view.decision else {
             return Ok(None);
         };
         if decision.actor != self.seat || decision.revision != view.revision {
-            return Err(PolicyStop::WrongViewer);
+            return Err(PolicyStop::WrongViewer.into());
         }
         check_budget(decision)?;
         let mut offers: Vec<_> = decision
@@ -167,9 +258,14 @@ impl Policy {
                 Some((score, self.public_tie(view, &offer.action), offer))
             })
             .collect();
+        let decision_counts = self.needs_continuation_advice().then(|| DecisionCounts {
+            issued_offers: decision.offers.len(),
+            strategically_ranked_offers: offers.len(),
+            quote_calls: 0,
+        });
         offers.sort_by_key(|(score, tie, _)| std::cmp::Reverse((*score, *tie)));
         for (_, _, offer) in offers {
-            if let Some(selection) = self.selection(view, offer) {
+            if let Some(selection) = select(decision, offer)? {
                 let activation = match &offer.action {
                     Action::Activate { source, ability } => Some((
                         view.turn.number,
@@ -191,10 +287,11 @@ impl Policy {
                     },
                     mulligan: matches!(offer.action, Action::Mulligan),
                     activation,
+                    decision_counts,
                 }));
             }
         }
-        Err(PolicyStop::UnsupportedDecision)
+        Err(PolicyStop::UnsupportedDecision.into())
     }
 
     pub(crate) fn record(&mut self, pick: PolicyPick) -> Command {
@@ -208,6 +305,9 @@ impl Policy {
                 self.activations.clear();
             }
             self.activations.push(activation);
+        }
+        if let Some((totals, selection)) = self.decision_counts.as_mut().zip(pick.decision_counts) {
+            totals.add(selection);
         }
         pick.command
     }
@@ -244,6 +344,9 @@ impl Policy {
                 (self.mulligans == 0 && !me.hand.is_empty() && lands == 0).then_some(110)
             }
             Action::PlayLand { .. } => Some(90),
+            Action::Cast { .. } if self.needs_continuation_advice() => {
+                priority::contextual_cast_score(view, self.seat, offer)
+            }
             Action::Cast { .. } if self.needs_action_advice() => {
                 priority::cast_score(view, self.seat, offer, self.needs_tactical_advice())
             }
@@ -717,6 +820,8 @@ mod tests {
                 id: format!("{id}:mana"),
                 kind: AbilityKind::Activated {
                     activation: ActivationSpec {
+                        access: super::super::artifacts::ActivationAccess::BattlefieldController,
+                        spend_restriction: None,
                         timing: ActivationTiming::Priority,
                         cost: ActivationCost {
                             mana: ManaCost {
@@ -731,6 +836,7 @@ mod tests {
                 },
                 targets: vec![],
                 costs: None,
+                modes: Vec::new(),
                 instructions: vec![],
             }],
             source: CardProvenance {

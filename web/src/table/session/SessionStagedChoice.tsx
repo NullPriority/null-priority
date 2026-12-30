@@ -40,6 +40,7 @@ function useNativePayment(action: LegalAction, view: ProjectedView, values: Choi
   const matching = checked?.key === key ? checked : undefined;
   return {
     fields: matching?.result?.native_quote?.fields,
+    price: matching?.result?.native_quote?.price,
     canFinish: matching?.result?.native_quote?.can_finish === true,
     problem: matching && !matching.result?.ok
       ? matching.result?.reason ?? "The current payment could not be checked." : "",
@@ -95,6 +96,14 @@ export function SessionStagedChoice({
   onSubmit: FormEventHandler<HTMLFormElement>;
 }) {
   const nativePayment = useNativePayment(action, view, values);
+  const price = nativePayment?.price;
+  const manaPrice = price && [
+    ...(price.generic === "0" ? [] : [`{${price.generic}}`]),
+    ...price.colored.flatMap((amount, index) => {
+      const symbol = "WUBRGC"[index];
+      return amount && symbol ? [`${amount > 1 ? `${amount} × ` : ""}{${symbol}}`] : [];
+    }),
+  ].join(" + ");
   const renderedForm = action.form && nativePayment?.fields
     ? nativePaymentForm(action.form, nativePayment.fields, values) : action.form;
   const changeValues = (next: ChoiceValues) => {
@@ -151,6 +160,7 @@ export function SessionStagedChoice({
         onEndInspection={clearInspection} costLabels={manaCostOptionLabels(action)} />}
       {nativePayment?.problem && <p role="alert">{nativePayment.problem}</p>}
       {nativePayment?.pending && <p role="status">Checking payment…</p>}
+      {price && <p role="status">Mana required <ManaText text={manaPrice || "{0}"} /></p>}
       {errors.length > 0 && <ul className="choice-errors" data-testid="choice-errors" role="alert">
         {errors.map(error => <li key={error}>{error}</li>)}
       </ul>}

@@ -31,6 +31,20 @@ pub(super) fn cast_score(
     Some(60 + value - price)
 }
 
+pub(super) fn contextual_cast_score(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+) -> Option<i32> {
+    if let Some(group) = interaction::group_modifier_score(view, seat, offer) {
+        return group.map(|value| value - choice_penalty(view, seat, offer, true));
+    }
+    if let Some(price_adjusted) = super::paid_intent::strategic_score(view, seat, offer) {
+        return price_adjusted.map(|value| value - choice_penalty(view, seat, offer, true));
+    }
+    cast_score(view, seat, offer, true)
+}
+
 pub(super) fn activation_score(
     view: &Observation,
     seat: SeatId,

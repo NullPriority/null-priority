@@ -138,7 +138,7 @@ pub(super) fn verify_profile_receipt(
     Ok(())
 }
 
-fn canonical_hex(value: &str, length: usize) -> bool {
+pub(super) fn canonical_hex(value: &str, length: usize) -> bool {
     value.len() == length
         && value
             .bytes()
@@ -169,6 +169,8 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         }
         | AbilityKind::QualifiedContinuous { .. }
         | AbilityKind::StatDefinition { .. }
+        | AbilityKind::ImmediateManaRider { .. }
+        | AbilityKind::BlockerRestriction { .. }
         | AbilityKind::Entry { .. } => false,
         AbilityKind::CastCost { modifier } => {
             modifier.quantity.is_none() && !modifier.applies_to_self
@@ -179,6 +181,7 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         _ => true,
     };
     kind && ability.costs.is_none()
+        && ability.modes.is_empty()
         && ability
             .targets
             .iter()
@@ -260,16 +263,25 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
         ));
     }
     if let Some(enchant) = &card.aura_enchant {
-        if card.card_types != [CardType::Enchantment] || card.subtypes.iter().any(|subtype| {
-            matches!(subtype.as_str(), "equipment" | "fortification")
-        }) {
+        if card.card_types != [CardType::Enchantment]
+            || card
+                .subtypes
+                .iter()
+                .any(|subtype| matches!(subtype.as_str(), "equipment" | "fortification"))
+        {
             return Err(invalid("unsupported mixed Aura source form"));
         }
         enchant
-            .validate(&card.id)
+            .validate_for_pack(&card.id, version)
             .map_err(|error| invalid(&error.to_string()))?;
-        if card.abilities.iter().any(|ability| ability.id == enchant.ability) {
-            return Err(invalid("Enchant source key also names an executable ability"));
+        if card
+            .abilities
+            .iter()
+            .any(|ability| ability.id == enchant.ability)
+        {
+            return Err(invalid(
+                "Enchant source key also names an executable ability",
+            ));
         }
         let target = enchant.target_requirement();
         if card
@@ -285,7 +297,13 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
         || (card.basic && !land)
         || (creature != actual_power || creature != actual_toughness)
         || definitions.len() > 1
-        || (!creature && !card.keywords.is_empty())
+        || (!creature
+            && card.keywords.iter().any(|keyword| {
+                version < 4
+                    || !card.has_type(CardType::Artifact)
+                    || *keyword != super::Keyword::Indestructible
+            }))
+        || (version < 4 && card.keywords.contains(&super::Keyword::Shroud))
         || (land || card.token) != card.mana_cost.is_none()
     {
         return Err(invalid(
@@ -310,20 +328,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     let mut unit_mana_alternatives = true;
     let equipped_source =
         card.has_type(CardType::Artifact) && card.subtypes.iter().any(|name| name == "equipment");
-    let equip_target = TargetRequirement::Object {
-        predicate: ObjectPredicate {
-            zones: vec![Zone::Battlefield],
-            controller: ControllerRelation::ContextController,
-            types_all: vec![CardType::Creature],
-            ..ObjectPredicate::default()
-        },
-    };
-    let has_equip = equipped_source && card.abilities.iter().any(|ability| {
-        matches!(&ability.kind, AbilityKind::Activated { activation }
-            if activation.timing == ActivationTiming::Sorcery && activation.result == ActivationResult::Stack)
-            && ability.targets.as_slice() == std::slice::from_ref(&equip_target)
-            && matches!(ability.instructions.as_slice(), [Operation::AttachSource { target: 0 }])
-    });
+    let has_equip = equipped_source && card.abilities.iter().any(ordinary_equip);
     for ability in &card.abilities {
         if version < 3 && !legacy_kind(ability) {
             return Err(invalid("ability requires a schema-v3 capability proof"));
@@ -336,20 +341,64 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             }
             cost.validate()
                 .map_err(|error| invalid(&error.to_string()))?;
+            if version < 4 && (cost.x_units != 0 || cost.kicker.is_some()) {
+                return Err(invalid("announced X or Kicker requires schema-v4"));
+            }
         }
+        if !ability.modes.is_empty()
+            && (version < 4
+                || !instant_or_sorcery
+                || !matches!(ability.kind, AbilityKind::Spell)
+                || !ability.targets.is_empty()
+                || !ability.instructions.is_empty()
+                || !(2..=16).contains(&ability.modes.len())
+                || ability.modes.iter().enumerate().any(|(index, mode)| {
+                    usize::from(mode.id.0) != index
+                        || mode.targets.len() > 1
+                        || mode.instructions.is_empty()
+                }))
+        {
+            return Err(invalid("invalid complete authored mode inventory"));
+        }
+        let grouped = version >= 4
+            && ability.targets.len() == 2
+            && matches!(
+                ability.instructions.as_slice(),
+                [Operation::CreaturePowerDamage {
+                    source: 0,
+                    recipient: 1,
+                    ..
+                }]
+            );
         if !ability.id.strip_prefix(&card.id).is_some_and(|suffix| {
             suffix.starts_with(':') && suffix.len() > 1 && !suffix.contains(char::is_control)
-        }) || ability.targets.len() > 1
+        }) || (ability.targets.len() > 1 && !grouped)
         {
             return Err(invalid("invalid ability key or number of target slots"));
         }
-        for target in &ability.targets {
+        for target in ability
+            .targets
+            .iter()
+            .chain(ability.modes.iter().flat_map(|mode| &mode.targets))
+        {
             if let TargetRequirement::Object { predicate }
-            | TargetRequirement::OwnGraveyard { predicate } = target
+            | TargetRequirement::OwnGraveyard { predicate, .. } = target
             {
                 predicate
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?;
+                if version < 4
+                    && (predicate.requires_v4()
+                        || matches!(
+                            target,
+                            TargetRequirement::OwnGraveyard {
+                                maximum_mana_value: Some(_),
+                                ..
+                            }
+                        ))
+                {
+                    return Err(invalid("target predicate requires schema-v4"));
+                }
                 if matches!(target, TargetRequirement::OwnGraveyard { .. })
                     && (predicate.zones != [Zone::Graveyard]
                         || predicate.controller != ControllerRelation::Any)
@@ -363,15 +412,29 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
         match &ability.kind {
             AbilityKind::Spell => {
                 spell_count += 1;
-                if ability.instructions.is_empty() == instant_or_sorcery {
+                if (ability.instructions.is_empty() && ability.modes.is_empty())
+                    == instant_or_sorcery
+                {
                     return Err(invalid("spell instruction body differs from its card form"));
                 }
             }
             AbilityKind::Activated { activation } => {
-                if instant_or_sorcery {
-                    return Err(invalid("spell-side activated ability has no admitted source scope"));
+                if instant_or_sorcery
+                    && !(version >= 4 && activation.access == super::ActivationAccess::CyclingHand)
+                {
+                    return Err(invalid(
+                        "spell-side activated ability has no admitted source scope",
+                    ));
                 }
                 activation.validate().map_err(invalid)?;
+                if version < 4
+                    && (activation.access != super::ActivationAccess::BattlefieldController
+                        || activation.spend_restriction.is_some())
+                {
+                    return Err(invalid(
+                        "activation access or spend restriction requires schema-v4",
+                    ));
+                }
                 match &activation.result {
                     ActivationResult::Mana(output) => {
                         mana_count += 1;
@@ -385,11 +448,25 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     ActivationResult::Stack if ability.instructions.is_empty() => {
                         return Err(invalid("activated ability has no executable instructions"));
                     }
+                    ActivationResult::Stack
+                        if !activation.cost.costs_mana()
+                            && !activation.cost.tap_source
+                            && !activation.cost.sacrifice_source
+                            && !(version >= 4 && has_equip && ordinary_equip(ability)) =>
+                    {
+                        return Err(invalid(
+                            "zero stack payment requires the exact V4 ordinary Equip result",
+                        ));
+                    }
                     ActivationResult::Stack => {}
                 }
             }
             AbilityKind::Triggered { event } => {
-                if instant_or_sorcery || ability.instructions.is_empty() || !event.is_closed() {
+                if instant_or_sorcery
+                    || ability.instructions.is_empty()
+                    || !event.is_closed()
+                    || (version < 4 && event.requires_v4())
+                {
                     return Err(invalid("unsupported triggered ability form"));
                 }
             }
@@ -398,6 +475,9 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 modifier
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?;
+                if version < 4 && modifier.requires_v4() {
+                    return Err(invalid("continuous modifier requires schema-v4"));
+                }
                 if matches!(
                     &modifier.recipients,
                     RecipientBinding::AttachedObject { .. }
@@ -416,6 +496,15 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     &invalid,
                 )?;
                 modifier.validate().map_err(invalid)?;
+                if version < 4
+                    && (modifier.predicate.requires_v4()
+                        || modifier
+                            .quantity
+                            .as_ref()
+                            .is_some_and(super::QueryQuantity::requires_v4))
+                {
+                    return Err(invalid("cast cost modifier requires schema-v4"));
+                }
                 modifier
                     .predicate
                     .validate()
@@ -443,12 +532,18 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 definition
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?;
+                if version < 4 && definition.quantity.requires_v4() {
+                    return Err(invalid("stat definition requires schema-v4"));
+                }
             }
             AbilityKind::QualifiedContinuous { modifier } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 modifier
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?;
+                if version < 4 && modifier.requires_v4() {
+                    return Err(invalid("qualified modifier requires schema-v4"));
+                }
                 if matches!(
                     modifier.base.recipients,
                     RecipientBinding::AttachedObject { .. }
@@ -459,6 +554,28 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                         "qualified attached modifier lacks complete owning attachment form",
                     ));
                 }
+            }
+            AbilityKind::ImmediateManaRider { rider } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 4
+                    || card
+                        .aura_enchant
+                        .as_ref()
+                        .is_none_or(|enchant| enchant.predicate.types_all != [CardType::Land])
+                {
+                    return Err(invalid(
+                        "immediate mana rider requires a V4 Aura with exact land attachment",
+                    ));
+                }
+                rider
+                    .validate()
+                    .map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::BlockerRestriction { restriction } => {
+                check_static_shell(instant_or_sorcery || !creature, ability, &invalid)?;
+                restriction
+                    .validate(version)
+                    .map_err(|error| invalid(&error.to_string()))?;
             }
         }
         if ability
@@ -481,8 +598,12 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             ));
         }
     }
+    let nonmana_land = version >= 4
+        && land
+        && !card.basic
+        && matches!(card.abilities.as_slice(), [ability] if nonmana_search_land(ability));
     if spell_count != usize::from(!land && !card.token)
-        || (land && mana_count == 0)
+        || (land && mana_count == 0 && !nonmana_land)
         || (mana_count > 1 && !unit_mana_alternatives)
         || entry_count > 1
     {
@@ -502,6 +623,51 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     Ok(())
 }
 
+pub(super) fn ordinary_equip(ability: &super::AbilityDefinition) -> bool {
+    matches!(&ability.kind, AbilityKind::Activated { activation }
+        if activation.timing == ActivationTiming::Sorcery
+            && activation.access == super::ActivationAccess::BattlefieldController
+            && activation.result == ActivationResult::Stack
+            && !activation.cost.tap_source
+            && !activation.cost.sacrifice_source
+            && activation.spend_restriction.is_none())
+        && ability.targets.as_slice()
+            == [TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            }]
+        && matches!(
+            ability.instructions.as_slice(),
+            [Operation::AttachSource { target: 0 }]
+        )
+}
+
+fn nonmana_search_land(ability: &super::AbilityDefinition) -> bool {
+    matches!(&ability.kind, AbilityKind::Activated { activation }
+        if activation.timing == ActivationTiming::Priority
+            && activation.access == super::ActivationAccess::BattlefieldController
+            && activation.result == ActivationResult::Stack
+            && activation.cost.tap_source
+            && activation.cost.sacrifice_source
+            && !activation.cost.costs_mana()
+            && activation.spend_restriction.is_none())
+        && ability.costs.is_none()
+        && ability.targets.is_empty()
+        && ability.modes.is_empty()
+        && matches!(
+            ability.instructions.as_slice(),
+            [Operation::Library {
+                instruction: super::library::LibraryInstruction::SearchBasicLand {
+                    destination: super::library::BasicLandDestination::BattlefieldTapped,
+                }
+            }]
+        )
+}
+
 fn check_static_shell(
     spell_only: bool,
     ability: &super::AbilityDefinition,
@@ -516,6 +682,7 @@ fn check_static_shell(
 pub(super) fn materialize_tokens(
     cards: &[CardDefinition],
     tokens: &[TokenDefinition],
+    version: u16,
 ) -> Result<Vec<CardDefinition>, ArtifactError> {
     let parent_cards: BTreeMap<_, _> = cards.iter().map(|card| (card.id.as_str(), card)).collect();
     let mut seen = BTreeSet::new();
@@ -539,18 +706,23 @@ pub(super) fn materialize_tokens(
             .iter()
             .find(|ability| ability.id == token.parent_ability)
             .ok_or_else(|| invalid("parent ability unavailable"))?;
-        let prefix = format!("token:{}:", token.parent_ability);
-        let index: usize = token
-            .id
-            .strip_prefix(&prefix)
-            .and_then(|value| value.parse().ok())
-            .ok_or_else(|| invalid("parent instruction position unavailable"))?;
-        if ability
-            .instructions
-            .get(index)
-            .and_then(Operation::token_definition)
-            != Some(&token.id)
-        {
+        let path = super::derivative_address::require_derivative_path(
+            &token.id,
+            &token.parent_ability,
+            version,
+            token.instruction_path.as_ref(),
+        )?;
+        let mut matches = false;
+        super::instruction_path::visit_instruction_paths(
+            &ability.instructions,
+            |candidate, operation| {
+                if *candidate == path {
+                    matches = operation.token_definition() == Some(&token.id);
+                }
+            },
+        )
+        .map_err(invalid)?;
+        if !matches {
             return Err(invalid(
                 "parent instruction does not create this exact derivative",
             ));
@@ -578,17 +750,30 @@ pub(super) fn materialize_tokens(
     }
     for card in cards {
         for ability in &card.abilities {
-            for (index, operation) in ability.instructions.iter().enumerate() {
-                if let Some(token) = operation.token_definition() {
-                    let expected = format!("token:{}:{index}", ability.id);
-                    if *token != expected || !seen.contains(token) {
-                        return Err(ArtifactError::new(format!(
-                            "{}: exact derivative closure missing for {expected}",
-                            ability.id
-                        )));
+            let mut result = Ok(());
+            super::instruction_path::visit_instruction_paths(
+                &ability.instructions,
+                |path, operation| {
+                    if result.is_err() {
+                        return;
                     }
-                }
-            }
+                    if let Some(token) = operation.token_definition() {
+                        result = super::derivative_address::derivative_id(&ability.id, path)
+                            .and_then(|expected| {
+                                if *token == expected && seen.contains(token) {
+                                    Ok(())
+                                } else {
+                                    Err(ArtifactError::new(format!(
+                                        "{}: exact derivative closure missing for {expected}",
+                                        ability.id
+                                    )))
+                                }
+                            });
+                    }
+                },
+            )
+            .map_err(|reason| ArtifactError::new(format!("{}: {reason}", ability.id)))?;
+            result?;
         }
     }
     Ok(rows)
@@ -597,6 +782,12 @@ pub(super) fn materialize_tokens(
 pub(super) fn visit_issues(
     catalog: &Catalog,
     mut issue: impl FnMut(ArtifactIssue) -> Result<(), ArtifactError>,
+    mut normalized: impl FnMut(
+        &str,
+        Option<super::ModeId>,
+        super::InstructionPath,
+        super::effect_operands::CanonicalEffect,
+    ),
 ) -> Result<(), ArtifactError> {
     for card in catalog.cards() {
         if let Err(error) = validate_card(card, catalog.schema_version()) {
@@ -607,6 +798,8 @@ pub(super) fn visit_issues(
                 deck: None,
                 code: ErrorCode::InvalidArtifact,
                 capability: None,
+                instruction_path: None,
+                mode: None,
                 detail: error.to_string(),
             })?;
         }
@@ -624,8 +817,52 @@ pub(super) fn visit_issues(
                         .unsupported
                         .as_ref()
                         .map(|context| context.capability.clone()),
+                    instruction_path: None,
+                    mode: None,
                     detail: format!("{}: {}: {error}", card.name, ability.id),
                 })?;
+            }
+            let bodies = std::iter::once((None, &ability.instructions)).chain(
+                ability
+                    .modes
+                    .iter()
+                    .map(|mode| (Some(mode.id), &mode.instructions)),
+            );
+            for (mode, body) in bodies {
+                let mut errors = Vec::new();
+                super::instruction_path::visit_instruction_paths(body, |path, operation| {
+                    if catalog.schema_version() < 4 && operation.requires_v4() {
+                        errors.push((
+                            path.clone(),
+                            super::Error::new(
+                                ErrorCode::InvalidArtifact,
+                                "instruction requires schema-v4",
+                            ),
+                        ));
+                        return;
+                    }
+                    match super::effect_operands::normalize(operation.clone()) {
+                        Ok(effect) => normalized(&ability.id, mode, path.clone(), effect),
+                        Err(error) => errors.push((path.clone(), error)),
+                    }
+                })
+                .map_err(|reason| ArtifactError::new(format!("{}: {reason}", ability.id)))?;
+                for (path, error) in errors {
+                    issue(ArtifactIssue {
+                        stage: AdmissionStage::Ability,
+                        card: Some(card.id.clone()),
+                        ability: Some(ability.id.clone()),
+                        deck: None,
+                        code: error.code,
+                        capability: error
+                            .unsupported
+                            .as_ref()
+                            .map(|context| context.capability.clone()),
+                        instruction_path: Some(path),
+                        mode,
+                        detail: format!("{}: {}: {error}", card.name, ability.id),
+                    })?;
+                }
             }
         }
     }
@@ -660,6 +897,8 @@ pub(super) fn visit_issues(
                 deck: Some(deck.name.clone()),
                 code: ErrorCode::InvalidArtifact,
                 capability: None,
+                instruction_path: None,
+                mode: None,
                 detail: format!("Deck {}: {problem}", deck.name),
             })?;
         }

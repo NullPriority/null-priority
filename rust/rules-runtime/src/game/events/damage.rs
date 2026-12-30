@@ -1,7 +1,9 @@
 use super::{EventError, EventId, EventKind, emit, emit_caused, tail};
-use super::{life, modifiers, occurrences};
-use crate::game::artifacts::{Catalog, Keyword, ManaColor};
-use crate::game::layers::CharacteristicFacts;
+use super::{life, modifiers, occurrences, replacement_order};
+use crate::game::artifacts::protection::ProtectionQuality;
+use crate::game::artifacts::{CardType, Catalog, Keyword, ManaColor};
+use crate::game::combat::protection::{ProtectionSource, protected_from};
+use crate::game::layers::{CharacteristicFacts, current_characteristics};
 use crate::game::scheduler::apnap_order;
 use crate::game::state::{CommanderDesignationId, ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,8 @@ pub struct DamageKeywords {
     pub infect: bool,
     pub wither: bool,
     pub commander: Option<CommanderDesignationId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prevention_prohibited: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -32,6 +36,8 @@ pub struct DamageSource {
     pub keywords: DamageKeywords,
     #[serde(default, skip_serializing_if = "SourceColors::is_empty")]
     pub colors: SourceColors,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection_creature: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -80,6 +86,7 @@ impl DamageSource {
             object: Some(facts.reference),
             controller: facts.controller,
             colors: SourceColors::from_colors(&facts.colors),
+            protection_creature: None,
             keywords: DamageKeywords {
                 lifelink: facts.keywords.contains(&Keyword::Lifelink),
                 deathtouch: facts.keywords.contains(&Keyword::Deathtouch),
@@ -87,6 +94,18 @@ impl DamageSource {
                 ..DamageKeywords::default()
             },
         }
+    }
+
+    pub fn from_facts_for_catalog(
+        facts: &CharacteristicFacts,
+        commander: Option<CommanderDesignationId>,
+        catalog: &Catalog,
+    ) -> Self {
+        let mut source = Self::from_facts(facts, commander);
+        if catalog.schema_version() >= 4 {
+            source.protection_creature = Some(facts.has_type(CardType::Creature));
+        }
+        source
     }
 }
 
@@ -110,6 +129,7 @@ pub enum DamageScope {
     ControlledBy(SeatId),
     Target(DamageTarget),
     Source(ObjectRef),
+    Protection(ObjectRef),
     ControllerSourcesToOpponents {
         controller: SeatId,
         color: ManaColor,
@@ -166,6 +186,11 @@ pub struct NewDamageModifier {
 
 impl NewDamageModifier {
     fn validate(&self) -> Result<(), EventError> {
+        if matches!(self.scope, DamageScope::Protection(_)) {
+            return Err(EventError::Invalid(
+                "protection derives from current damage recipients",
+            ));
+        }
         if self.label.trim().is_empty() {
             return Err(EventError::Invalid("damage modifier has no label"));
         }
@@ -317,13 +342,15 @@ pub enum DamageProgress {
     Awaiting(DamageContinuation),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ObjectFacts {
     object: ObjectRef,
     controller: SeatId,
     marked_damage: u32,
     deathtouch_damage: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    protection: Vec<ProtectionQuality>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -368,19 +395,29 @@ impl DamageBasis {
                 references.insert(object);
             }
         }
-        let objects = references
-            .into_iter()
-            .filter_map(|object| {
-                state.object(object).ok().and_then(|card| {
-                    (card.zone == Zone::Battlefield && !card.phased_out).then_some(ObjectFacts {
-                        object,
-                        controller: card.controller,
-                        marked_damage: card.marked_damage,
-                        deathtouch_damage: card.deathtouch_damage,
-                    })
-                })
-            })
-            .collect();
+        let mut objects = Vec::new();
+        for object in references {
+            let Ok(card) = state.object(object) else {
+                continue;
+            };
+            if card.zone != Zone::Battlefield || card.phased_out {
+                continue;
+            }
+            let protection = if catalog.schema_version() >= 4 {
+                current_characteristics(state, catalog, object)
+                    .map_err(EventError::Dependency)?
+                    .map_or_else(Vec::new, |facts| facts.protection)
+            } else {
+                Vec::new()
+            };
+            objects.push(ObjectFacts {
+                object,
+                controller: card.controller,
+                marked_damage: card.marked_damage,
+                deathtouch_damage: card.deathtouch_damage,
+                protection,
+            });
+        }
         let catalog_modifiers = modifiers::gather(state, catalog, proposals, &modifiers.active)?;
         let basis = Self {
             apnap,
@@ -421,6 +458,34 @@ impl DamageBasis {
         }
         self.chooser(proposal.target)?;
         Ok(())
+    }
+
+    fn collect_modifiers(&self) -> Vec<DamageModifier> {
+        let mut active = self.modifiers.active.clone();
+        active.extend(
+            self.catalog_modifiers
+                .iter()
+                .map(|provider| provider.modifier.clone()),
+        );
+        active.extend(
+            self.objects
+                .iter()
+                .filter(|recipient| !recipient.protection.is_empty())
+                .enumerate()
+                .map(|(ordinal, recipient)| DamageModifier {
+                    id: ModifierId(modifiers::PROTECTION_MODIFIER_ID + ordinal as u64),
+                    spec: NewDamageModifier {
+                        scope: DamageScope::Protection(recipient.object),
+                        effect: DamageModifierEffect::Prevent {
+                            amount: PreventionAmount::All,
+                            aftermath: None,
+                        },
+                        label: "Protection".into(),
+                        expires_after_turn: None,
+                    },
+                }),
+        );
+        active
     }
 }
 
@@ -464,20 +529,38 @@ fn applicable(
     row: &DamageRow,
     modifier: &DamageModifier,
     actor: SeatId,
-) -> bool {
+) -> Result<bool, EventError> {
     if row.amount == 0
         || row
             .applied
             .iter()
             .any(|application| application.modifier == modifier.id)
     {
-        return false;
+        return Ok(false);
     }
     let in_scope = match modifier.spec.scope {
         DamageScope::Any => true,
         DamageScope::ControlledBy(controller) => actor == controller,
         DamageScope::Target(target) => row.current == target,
         DamageScope::Source(object) => row.proposal.source.object == Some(object),
+        DamageScope::Protection(object) => {
+            if row.current != DamageTarget::Object(object) {
+                return Ok(false);
+            }
+            let recipient = basis
+                .objects
+                .iter()
+                .find(|facts| facts.object == object)
+                .ok_or(EventError::Invalid("protection recipient is missing"))?;
+            let source = row.proposal.source;
+            protected_from(
+                &recipient.protection,
+                source
+                    .protection_creature
+                    .map(|creature| ProtectionSource::new(creature, source.colors)),
+            )
+            .map_err(EventError::Dependency)?
+        }
         DamageScope::ControllerSourcesToOpponents { controller, .. } => {
             actor != controller
                 && modifier
@@ -491,13 +574,13 @@ fn applicable(
                     })
         }
     };
-    in_scope
+    Ok(in_scope
         && match modifier.spec.effect {
             DamageModifierEffect::Redirect { target } => {
                 target != row.current && basis.chooser(target).is_ok()
             }
             _ => true,
-        }
+        })
 }
 
 fn shared_next_instance(modifier: &DamageModifier) -> bool {
@@ -516,81 +599,102 @@ fn choice(
     modifiers: &[DamageModifier],
 ) -> Result<Option<ReplacementChoice>, EventError> {
     let mut candidates = Vec::new();
+    let mut applicable_rows = Vec::new();
     for row in rows {
         let actor = basis.chooser(row.current)?;
-        let rank =
-            basis
-                .apnap
-                .iter()
-                .position(|seat| *seat == actor)
-                .ok_or(EventError::Invalid(
-                    "affected player is missing from APNAP order",
-                ))?;
-        let options = modifiers
-            .iter()
-            .filter(|modifier| applicable(basis, row, modifier, actor))
-            .collect::<Vec<_>>();
-        if !options.is_empty() {
-            candidates.push((rank, row, options));
+        for modifier in modifiers {
+            if !applicable(basis, row, modifier, actor)? {
+                continue;
+            }
+            let rule = replacement_order::RuleOccurrence::Modifier { id: modifier.id };
+            candidates.push(replacement_order::Candidate {
+                application: replacement_order::Application {
+                    event: replacement_order::EventPath {
+                        root: row.id,
+                        members: Vec::new(),
+                    },
+                    rule: rule.clone(),
+                },
+                affected: actor,
+                class: replacement_order::ReplacementClass::Other,
+                optional: false,
+                shared_use: (shared_next_instance(modifier)
+                    && !row.proposal.source.keywords.prevention_prohibited)
+                    .then_some(rule),
+            });
+            applicable_rows.push((actor, row, modifier));
         }
     }
-    let Some((rank, first, first_modifiers)) = candidates
-        .iter()
-        .min_by_key(|(rank, row, _)| (*rank, row.id))
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    let Some(offer) = replacement_order::next_offer(candidates, &basis.apnap, &BTreeSet::new())?
     else {
         return Ok(None);
     };
-    let colliding = |modifier: &DamageModifier| {
-        candidates
+    let first = offer.choices[0].application.event.root;
+    for (_, _, modifier) in applicable_rows
+        .iter()
+        .filter(|(actor, row, _)| *actor == offer.actor && row.id == first)
+    {
+        let DamageModifierEffect::Prevent {
+            amount: PreventionAmount::Shield { remaining },
+            ..
+        } = modifier.spec.effect
+        else {
+            continue;
+        };
+        let mut requests = applicable_rows
             .iter()
-            .filter(|(seat, _, options)| {
-                seat == rank && options.iter().any(|option| option.id == modifier.id)
+            .filter(|(actor, row, option)| {
+                *actor == offer.actor
+                    && option.id == modifier.id
+                    && !row.proposal.source.keywords.prevention_prohibited
             })
-            .count()
-            > 1
-    };
-    for modifier in first_modifiers {
-        if matches!(modifier.spec.effect, DamageModifierEffect::Prevent {
-            amount: PreventionAmount::Shield { remaining }, ..
-        } if colliding(modifier) && {
-            let requested: u64 = candidates.iter().filter(|(candidate_rank, _, options)| {
-                candidate_rank == rank && options.iter().any(|option| option.id == modifier.id)
-            }).map(|(_, row, _)| u64::from(row.amount)).sum();
-            requested > u64::from(remaining)
-        }) {
-            return Err(EventError::Unsupported(
-                "split allocation of a finite prevention shield",
-            ));
+            .map(|(_, row, _)| u64::from(row.amount));
+        if let (Some(first), Some(second)) = (requests.next(), requests.next()) {
+            if first + second + requests.sum::<u64>() > u64::from(remaining) {
+                return Err(EventError::Unsupported(
+                    "split allocation of a finite prevention shield",
+                ));
+            }
         }
     }
-    let shared: BTreeSet<_> = first_modifiers
+    let event_order = offer
+        .choices
         .iter()
-        .filter(|modifier| shared_next_instance(modifier) && colliding(modifier))
-        .map(|modifier| modifier.id)
-        .collect();
-    let event_order = !shared.is_empty();
-    let mut alternatives = Vec::new();
-    for (other_rank, row, options) in &candidates {
-        if row.id != first.id
-            && (*other_rank != *rank || !options.iter().any(|option| shared.contains(&option.id)))
-        {
-            continue;
-        }
-        for modifier in options {
-            let selection = ReplacementSelection {
-                event: row.id,
-                modifier: modifier.id,
+        .any(|choice| choice.application.event.root != first);
+    let alternatives = offer
+        .choices
+        .iter()
+        .map(|selected| {
+            let replacement_order::RuleOccurrence::Modifier { id } = selected.application.rule
+            else {
+                return Err(EventError::Invalid(
+                    "damage offer has an unknown rule occurrence",
+                ));
             };
+            let event = selected.application.event.root;
+            let modifier = modifiers
+                .iter()
+                .find(|modifier| modifier.id == id)
+                .ok_or(EventError::Invalid("damage offer has no matching modifier"))?;
             let label = if event_order {
-                format!("{} (damage event {})", modifier.spec.label, row.id.0)
+                format!("{} (damage event {})", modifier.spec.label, event.0)
             } else {
                 modifier.spec.label.clone()
             };
-            alternatives.push(ReplacementOption { label, selection });
-        }
-    }
+            Ok(ReplacementOption {
+                label,
+                selection: ReplacementSelection {
+                    event,
+                    modifier: id,
+                },
+            })
+        })
+        .collect::<Result<Vec<_>, EventError>>()?;
     Ok(Some(ReplacementChoice {
-        actor: basis.apnap[*rank],
+        actor: offer.actor,
         alternatives,
     }))
 }
@@ -637,6 +741,13 @@ fn apply_selection(
             application.new_target = *target;
             false
         }
+        // CR 615.12 still applies applicable prevention once. An actual
+        // shield and its prevented-amount-dependent followups remain unused.
+        DamageModifierEffect::Prevent { .. }
+            if row.proposal.source.keywords.prevention_prohibited =>
+        {
+            false
+        }
         DamageModifierEffect::Prevent { amount, aftermath } => {
             let prevented = match amount {
                 PreventionAmount::All => row.amount,
@@ -668,6 +779,116 @@ fn apply_selection(
     Ok(())
 }
 
+#[cfg(test)]
+mod protection_tests {
+    use super::*;
+    use crate::game::state::ObjectId;
+
+    #[test]
+    fn redirected_damage_checks_protection_and_retains_unused_shields() {
+        let source = SeatId(0);
+        let original = SeatId(1);
+        let new_chooser = SeatId(2);
+        let protected = ObjectRef {
+            id: ObjectId(7),
+            incarnation: 2,
+        };
+        let target = DamageTarget::Object(protected);
+        let modifier = |id, scope, effect, label: &str| DamageModifier {
+            id: ModifierId(id),
+            spec: NewDamageModifier {
+                scope,
+                effect,
+                label: label.into(),
+                expires_after_turn: None,
+            },
+        };
+        let shield = modifier(
+            2,
+            DamageScope::Target(target),
+            DamageModifierEffect::Prevent {
+                amount: PreventionAmount::NextInstance { limit: Some(2) },
+                aftermath: Some(PreventionAftermath::GainLife { seat: new_chooser }),
+            },
+            "Shield",
+        );
+        let basis = DamageBasis {
+            apnap: vec![source, original, new_chooser],
+            life: vec![],
+            objects: vec![ObjectFacts {
+                object: protected,
+                controller: new_chooser,
+                marked_damage: 0,
+                deathtouch_damage: false,
+                protection: vec![ProtectionQuality::Creature],
+            }],
+            modifiers: ModifierState {
+                active: vec![
+                    modifier(
+                        1,
+                        DamageScope::Target(DamageTarget::Player(original)),
+                        DamageModifierEffect::Redirect { target },
+                        "Redirect",
+                    ),
+                    shield.clone(),
+                ],
+                last_modifier: 2,
+                ..Default::default()
+            },
+            catalog_modifiers: vec![],
+        };
+        for prevention_prohibited in [false, true] {
+            let proposal = DamageProposal {
+                source: DamageSource {
+                    object: None,
+                    controller: source,
+                    keywords: DamageKeywords {
+                        prevention_prohibited,
+                        ..Default::default()
+                    },
+                    colors: SourceColors::default(),
+                    protection_creature: Some(true),
+                },
+                target: DamageTarget::Player(original),
+                amount: 4,
+                combat: false,
+            };
+            let DamageProgress::Awaiting(waiting) =
+                run(vec![proposal], basis.clone(), &[]).unwrap()
+            else {
+                panic!("the rewritten recipient must choose between its applicable rules");
+            };
+            assert_eq!(waiting.choice.actor, new_chooser);
+            let protection = waiting
+                .choice
+                .alternatives
+                .iter()
+                .find(|option| option.label == "Protection")
+                .unwrap();
+            let DamageProgress::Complete(draft) =
+                run(vec![proposal], basis.clone(), &[protection.selection]).unwrap()
+            else {
+                panic!("choosing protection settles the other mandatory applications");
+            };
+            let [row] = draft.results.as_slice() else {
+                panic!("one damage row");
+            };
+            assert_eq!(row.current, target);
+            assert_eq!(row.amount, if prevention_prohibited { 4 } else { 0 });
+            assert_eq!(
+                row.applied.iter().map(|how| how.prevented).sum::<u32>(),
+                if prevention_prohibited { 0 } else { 4 }
+            );
+            assert_eq!(
+                row.applied.iter().any(|how| how.modifier == shield.id),
+                prevention_prohibited
+            );
+            assert!(row.applied.iter().all(|how| how.aftermath.is_none()));
+            assert!(draft.modifiers.contains(&shield));
+        }
+    }
+}
+
 fn reflected_proposals(rows: &[DamageRow]) -> Vec<((EventId, ModifierId), DamageProposal)> {
     let mut reflected = Vec::new();
     for row in rows {
@@ -693,13 +914,7 @@ fn run(
     basis: DamageBasis,
     selections: &[ReplacementSelection],
 ) -> Result<DamageProgress, EventError> {
-    let mut modifiers = basis.modifiers.active.clone();
-    modifiers.extend(
-        basis
-            .catalog_modifiers
-            .iter()
-            .map(|provider| provider.modifier.clone()),
-    );
+    let mut modifiers = basis.collect_modifiers();
     let mut results = proposals
         .iter()
         .copied()

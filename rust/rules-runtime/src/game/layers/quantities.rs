@@ -8,7 +8,7 @@ use crate::game::artifacts::quantity::{
     ConditionSubject, EffectiveStat, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
     QueryReduction,
 };
-use crate::game::artifacts::{AbilityKind, CardDefinition, CardType, Catalog};
+use crate::game::artifacts::{AbilityKind, CardDefinition, CardType, Catalog, CounterKind};
 use crate::game::attachments::current_object_attachment;
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
@@ -26,18 +26,28 @@ pub fn read_source_stat(
     source: ObjectRef,
     characteristic: EffectiveStat,
 ) -> Result<Option<i32>, Error> {
-    let Some(card) = battlefield_object(state, source)? else {
+    read_target_stat(state, catalog, source, characteristic)
+}
+
+/// Read only the nominated live battlefield incarnation, before any movement.
+pub fn read_target_stat(
+    state: &State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    characteristic: EffectiveStat,
+) -> Result<Option<i32>, Error> {
+    let Some(card) = battlefield_object(state, target)? else {
         return Ok(None);
     };
     let value = effective_creature(state, catalog, card.reference())?
-        .ok_or_else(|| unsupported("the live source has no admitted creature P/T"))?;
+        .ok_or_else(|| unsupported("the live object has no admitted creature P/T"))?;
     Ok(Some(match characteristic {
         EffectiveStat::Power => value.power,
         EffectiveStat::Toughness => value.toughness,
     }))
 }
 
-/// None denotes an unavailable exact attached receiver, not an empty collection.
+/// Read a quantity for a consumer whose operand range is a signed stat.
 pub fn read_quantity(
     state: &State,
     catalog: &Catalog,
@@ -45,7 +55,25 @@ pub fn read_quantity(
     context: MatchContext,
     stage: ReadStage,
 ) -> Result<Option<i32>, Error> {
-    if quantity.predicate.zones.as_slice() != [Zone::Battlefield]
+    read_quantity_wide(state, catalog, quantity, context, stage)?
+        .map(|value| {
+            i32::try_from(value)
+                .map_err(|_| invalid_state("quantity exceeds the supported operand range"))
+        })
+        .transpose()
+}
+
+/// Read one staged quantity before the consumer applies its output range or floor.
+/// None means the exact attachment receiver or hand controller is unavailable.
+pub fn read_quantity_wide(
+    state: &State,
+    catalog: &Catalog,
+    quantity: &QueryQuantity,
+    context: MatchContext,
+    stage: ReadStage,
+) -> Result<Option<i64>, Error> {
+    if (quantity.domain != QueryDomain::ControllerHandCount
+        && quantity.predicate.zones.as_slice() != [Zone::Battlefield])
         || (stage == ReadStage::StablePublic && quantity.needs_completed_stats())
     {
         return Err(unsupported(
@@ -59,6 +87,18 @@ pub fn read_quantity(
     }
     let frame = CharacteristicRead::new(state, catalog);
     match quantity.domain {
+        QueryDomain::ControllerHandCount => {
+            quantity.validate()?;
+            let controller = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("hand count requires a known controller"))?;
+            if !controller.in_game {
+                return Ok(None);
+            }
+            i64::try_from(state.objects_in(context.controller, Zone::Hand).len())
+                .map(Some)
+                .map_err(|_| invalid_state("hand count exceeds the supported integer range"))
+        }
         QueryDomain::Battlefield => reduce(
             &frame,
             quantity,
@@ -106,9 +146,10 @@ fn reduce<'a>(
     context: MatchContext,
     stage: ReadStage,
     members: impl Iterator<Item = Result<Option<&'a Card>, Error>>,
-) -> Result<i32, Error> {
-    let mut count = 0i32;
+) -> Result<i64, Error> {
+    let mut count = 0i64;
     let mut maximum: Option<i32> = None;
+    let mut sum = 0i64;
     for member in members {
         let Some(card) = member? else { continue };
         let completed = match stage {
@@ -140,21 +181,28 @@ fn reduce<'a>(
                     invalid_state("selected quantity exceeds the supported integer range")
                 })?;
             }
-            QueryReduction::Maximum(characteristic) => {
-                let facts =
-                    completed.ok_or_else(|| unsupported("maximum requires completed facts"))?;
+            QueryReduction::Maximum(characteristic) | QueryReduction::Sum(characteristic) => {
+                let facts = completed
+                    .ok_or_else(|| unsupported("stat reduction requires completed facts"))?;
                 let value = match characteristic {
                     EffectiveStat::Power => facts.power,
                     EffectiveStat::Toughness => facts.toughness,
                 }
                 .ok_or_else(|| unsupported("selected object has no admitted creature P/T"))?;
-                maximum = Some(maximum.map_or(value, |prior| prior.max(value)));
+                if matches!(quantity.reduction, QueryReduction::Sum(_)) {
+                    sum = sum
+                        .checked_add(i64::from(value))
+                        .ok_or_else(|| invalid_state("stat sum overflow"))?;
+                } else {
+                    maximum = Some(maximum.map_or(value, |prior| prior.max(value)));
+                }
             }
         }
     }
     Ok(match quantity.reduction {
         QueryReduction::Count => count,
-        QueryReduction::Maximum(_) => maximum.unwrap_or(0),
+        QueryReduction::Maximum(_) => i64::from(maximum.unwrap_or(0)),
+        QueryReduction::Sum(_) => sum,
     })
 }
 
@@ -189,7 +237,7 @@ pub fn public_condition_holds(
             minimum,
         } => {
             let source = match quantity.domain {
-                QueryDomain::Battlefield => context.source,
+                QueryDomain::Battlefield | QueryDomain::ControllerHandCount => context.source,
                 QueryDomain::AttachedToSource => Some(
                     subject_ref(*subject)
                         .ok_or_else(|| invalid_state("attached condition has no bound receiver"))?,
@@ -201,6 +249,22 @@ pub fn public_condition_holds(
                     .is_some_and(|value| value >= *minimum),
             )
         }
+        PublicCondition::SourceCounterAtLeast {
+            counter: CounterKind::PlusOnePlusOne,
+            minimum,
+        } => {
+            let source = context
+                .source
+                .ok_or_else(|| invalid_state("counter condition requires its exact source"))?;
+            Ok(battlefield_object(state, source)?
+                .is_some_and(|card| card.counters.get("+1/+1").copied().unwrap_or(0) >= *minimum))
+        }
+        PublicCondition::ControllerControlsOwnCommander => Ok(state.battlefield().any(|card| {
+            card.owner == context.controller
+                && card.controller == context.controller
+                && card.commander.is_some()
+                && !card.phased_out
+        })),
     }
 }
 

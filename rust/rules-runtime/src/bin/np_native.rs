@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use _quorune_rules_native::game::{
     Game,
-    artifacts::{CapabilityProfile, CardType, Catalog},
-    policy::{PilotError, Policy, PolicyVersion},
+    artifacts::{ArtifactAdmissionReport, CapabilityProfile, CardType, Catalog},
+    policy::{DecisionCounts, PilotError, Policy, PolicyVersion},
     state::{DeckSetup, GameConfig, GameResult, PlayerSetup, SeatId, Snapshot},
     view::browser,
     wire::{Command, Error, ErrorCode, Viewer},
@@ -74,11 +74,12 @@ struct Options {
     max_decisions: usize,
     max_time: Duration,
     profile_out: Option<PathBuf>,
+    fixed_repetitions: Option<usize>,
     attempt_index: usize,
 }
 
 const HELP: &str = "np_native play|session|checkpoint|proof --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 [--review-profile commander_review|commander_duel] | --resume PATH]
-  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--profile-out PATH]
+  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3|bounded-context-v4] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--repeat-fixed N] [--profile-out PATH]
   session: --principal SEAT|spectator
   checkpoint: --output PATH [--commands PATH]
   proof: --output PRIVATE_PATH [--attempt-index N] [--policy NAME] [--policy-seed N] [--max-decisions N] [--max-ms N]
@@ -92,18 +93,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         Some("proof") => Mode::Proof,
         _ => return Err("expected play, session, checkpoint or proof".to_owned()),
     };
-    let mut fields = BTreeMap::new();
-    let mut decks = Vec::new();
-    while let Some(flag) = arguments.next() {
-        let value = arguments
-            .next()
-            .ok_or_else(|| format!("{flag} requires a value"))?;
-        if flag == "--deck" {
-            decks.push(value);
-        } else if fields.insert(flag.clone(), value).is_some() {
-            return Err(format!("{flag} may be supplied only once"));
-        }
-    }
+    let (mut fields, decks) = parse_fields(arguments)?;
     let artifact = take_required(&mut fields, "--artifact")?.into();
     let source = if let Some(path) = fields.remove("--resume") {
         if !decks.is_empty()
@@ -197,52 +187,69 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     if profile_out.is_some() && !cfg!(feature = "native-profile") {
         return Err("--profile-out requires an opt-in native-profile build".to_owned());
     }
+    let fixed_repetitions = if mode == Mode::Play {
+        number::<usize>(&mut fields, "--repeat-fixed")?
+    } else {
+        None
+    };
     let attempt_index = if mode == Mode::Proof {
         number(&mut fields, "--attempt-index")?.unwrap_or(0)
     } else {
         0
     };
-    let (policy_seed, games, jobs, max_decisions, max_time) =
-        if matches!(mode, Mode::Play | Mode::Proof) {
-            let (games, jobs) = if mode == Mode::Play {
-                (
-                    number(&mut fields, "--games")?.unwrap_or(1),
-                    number(&mut fields, "--jobs")?.unwrap_or(1),
-                )
-            } else {
-                (1, 1)
-            };
-            let max_decisions = number(&mut fields, "--max-decisions")?.unwrap_or(20_000);
-            let max_ms = number(&mut fields, "--max-ms")?.unwrap_or(120_000);
-            if games == 0 || jobs == 0 || jobs > games || max_decisions == 0 || max_ms == 0 {
-                return Err(
-                    "games, jobs, command and time caps must be positive; jobs cannot exceed games"
-                        .to_owned(),
-                );
-            }
-            if (games > 1 && commands.is_some())
-                || ((games > 1 || attempt_index > 0) && matches!(source, Source::Resume(_)))
-            {
-                return Err("fixed command runs and resumed runs take one game".to_owned());
-            }
-            if let Source::Fresh { seed, .. } = &source {
-                let offset = (games - 1).max(attempt_index);
-                let offset =
-                    u64::try_from(offset).map_err(|_| "attempt index exceeds u64".to_owned())?;
-                if seed.checked_add(offset).is_none() {
-                    return Err("seed schedule exceeds u64".to_owned());
+    let (policy_seed, games, jobs, max_decisions, max_time) = if matches!(
+        mode,
+        Mode::Play | Mode::Proof
+    ) {
+        let (games, jobs) = if mode == Mode::Play {
+            let requested_games = number(&mut fields, "--games")?;
+            let jobs = number(&mut fields, "--jobs")?.unwrap_or(1);
+            if let Some(repetitions) = fixed_repetitions {
+                if repetitions == 0
+                    || requested_games.is_some()
+                    || jobs != 1
+                    || commands.is_none()
+                    || !matches!(source, Source::Resume(_))
+                {
+                    return Err("--repeat-fixed requires --resume and --commands, one worker and no --games".to_owned());
                 }
             }
-            (
-                number(&mut fields, "--policy-seed")?,
-                games,
-                jobs,
-                max_decisions,
-                Duration::from_millis(max_ms),
-            )
+            (fixed_repetitions.or(requested_games).unwrap_or(1), jobs)
         } else {
-            (None, 1, 1, 0, Duration::ZERO)
+            (1, 1)
         };
+        let max_decisions = number(&mut fields, "--max-decisions")?.unwrap_or(20_000);
+        let max_ms = number(&mut fields, "--max-ms")?.unwrap_or(120_000);
+        if games == 0 || jobs == 0 || jobs > games || max_decisions == 0 || max_ms == 0 {
+            return Err(
+                "games, jobs, command and time caps must be positive; jobs cannot exceed games"
+                    .to_owned(),
+            );
+        }
+        if fixed_repetitions.is_none()
+            && ((games > 1 && commands.is_some())
+                || ((games > 1 || attempt_index > 0) && matches!(source, Source::Resume(_))))
+        {
+            return Err("fixed command runs and resumed runs take one game".to_owned());
+        }
+        if let Source::Fresh { seed, .. } = &source {
+            let offset = (games - 1).max(attempt_index);
+            let offset =
+                u64::try_from(offset).map_err(|_| "attempt index exceeds u64".to_owned())?;
+            if seed.checked_add(offset).is_none() {
+                return Err("seed schedule exceeds u64".to_owned());
+            }
+        }
+        (
+            number(&mut fields, "--policy-seed")?,
+            games,
+            jobs,
+            max_decisions,
+            Duration::from_millis(max_ms),
+        )
+    } else {
+        (None, 1, 1, 0, Duration::ZERO)
+    };
     if let Some((flag, _)) = fields.first_key_value() {
         return Err(format!("{flag} is unavailable for this invocation"));
     }
@@ -260,8 +267,89 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         max_decisions,
         max_time,
         profile_out,
+        fixed_repetitions,
         attempt_index,
     })
+}
+
+fn parse_fields(
+    mut arguments: impl Iterator<Item = String>,
+) -> Result<(BTreeMap<String, String>, Vec<String>), String> {
+    let mut fields = BTreeMap::new();
+    let mut decks = Vec::new();
+    while let Some(flag) = arguments.next() {
+        let value = arguments
+            .next()
+            .ok_or_else(|| format!("{flag} requires a value"))?;
+        if flag == "--deck" {
+            decks.push(value);
+        } else if fields.insert(flag.clone(), value).is_some() {
+            return Err(format!("{flag} may be supplied only once"));
+        }
+    }
+    Ok((fields, decks))
+}
+
+fn check_pack(arguments: impl Iterator<Item = String>) -> Result<ExitCode, String> {
+    let (mut fields, decks) = parse_fields(arguments)?;
+    let artifact = PathBuf::from(take_required(&mut fields, "--artifact")?);
+    let profile = match take_required(&mut fields, "--review-profile")?.as_str() {
+        "commander_review" => CapabilityProfile::CommanderReview,
+        "commander_duel" => CapabilityProfile::CommanderDuel,
+        "traditional" => CapabilityProfile::Traditional,
+        _ => {
+            return Err(
+                "--review-profile must be commander_review, commander_duel or traditional".into(),
+            );
+        }
+    };
+    if !decks.is_empty() {
+        return Err("--deck is unavailable for check-pack".into());
+    }
+    if let Some((flag, _)) = fields.first_key_value() {
+        return Err(format!("{flag} is unavailable for check-pack"));
+    }
+
+    let bytes = fs::read(&artifact).map_err(|error| format!("{}: {error}", artifact.display()))?;
+    let mut stdout = io::stdout().lock();
+    let report = match Catalog::diagnose_json_for(&bytes, profile) {
+        Ok(report) => report,
+        Err(error) => {
+            write_line(
+                &mut stdout,
+                &json!({
+                    "status": "pack_envelope_rejected",
+                    "profile": profile,
+                    "stage": "envelope",
+                    "detail": error.to_string()
+                }),
+            )?;
+            return Ok(ExitCode::from(4));
+        }
+    };
+
+    #[derive(Serialize)]
+    struct Reply {
+        status: &'static str,
+        profile: CapabilityProfile,
+        #[serde(flatten)]
+        report: ArtifactAdmissionReport,
+    }
+
+    let (status, code) = if report.issues.is_empty() {
+        ("pack_admitted", ExitCode::SUCCESS)
+    } else {
+        ("pack_issues", ExitCode::from(3))
+    };
+    write_line(
+        &mut stdout,
+        &Reply {
+            status,
+            profile,
+            report,
+        },
+    )?;
+    Ok(code)
 }
 
 fn take_required(fields: &mut BTreeMap<String, String>, name: &str) -> Result<String, String> {
@@ -429,6 +517,8 @@ struct Metrics {
     events: usize,
     revision: Option<u64>,
     turn: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policy_choices: Option<DecisionCounts>,
 }
 
 #[derive(Serialize)]
@@ -561,6 +651,13 @@ fn execute(
             }
         }
     };
+    if options.policy_version == PolicyVersion::V4 && commands.is_none() {
+        let mut counts = DecisionCounts::default();
+        for individual in policies.values().filter_map(Policy::decision_counts) {
+            counts.add(individual);
+        }
+        metrics.policy_choices = Some(counts);
+    }
     match game.observe(Viewer::Spectator) {
         Ok(view) => {
             metrics.revision = Some(view.revision);
@@ -690,7 +787,7 @@ fn play(
         }
         _ => json!({ "source": "native_checkpoint" }),
     };
-    let summary = json!({
+    let mut summary = json!({
         "version": 2,
         "profile": if cfg!(debug_assertions) { "debug_assertions" } else { "optimized" },
         "instrumented": options.profile_out.is_some(),
@@ -715,6 +812,19 @@ fn play(
         "completed_per_cpu_second": cpu.and_then(|elapsed| rate(completed, elapsed)),
         "attempts": attempts,
     });
+    let accepted_fixed_prefixes = options.fixed_repetitions.map(|repetitions| {
+        let accepted = attempts
+            .iter()
+            .filter(|attempt| {
+                commands.is_some_and(|commands| attempt.metrics.accepted == commands.len())
+                    && (attempt.outcome.completed()
+                        || matches!(attempt.outcome, Outcome::InputExhausted))
+            })
+            .count();
+        summary["fixed_repetitions"] = json!(repetitions);
+        summary["accepted_fixed_prefixes"] = json!(accepted);
+        accepted
+    });
     write_line(&mut io::stdout().lock(), &summary)?;
     #[cfg(feature = "native-profile")]
     if let Some(path) = &options.profile_out {
@@ -734,11 +844,13 @@ fn play(
         });
         write_line(&mut output, &capture)?;
     }
-    Ok(if completed == options.games {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(3)
-    })
+    Ok(
+        if completed == options.games || accepted_fixed_prefixes == Some(options.games) {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(3)
+        },
+    )
 }
 
 fn game_percentiles(
@@ -936,7 +1048,7 @@ fn prove(
     })
 }
 
-fn write_line(output: &mut impl Write, value: &Value) -> Result<(), String> {
+fn write_line(output: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
     serde_json::to_writer(&mut *output, value).map_err(|error| error.to_string())?;
     output
         .write_all(b"\n")
@@ -973,6 +1085,9 @@ fn run(options: Options) -> Result<ExitCode, String> {
         None => StartingPosition::read_fresh(&catalog, &options.source)?,
     };
     let commands: Option<Vec<Command>> = options.commands.as_deref().map(read_json).transpose()?;
+    if options.fixed_repetitions.is_some() && commands.as_ref().is_none_or(Vec::is_empty) {
+        return Err("--repeat-fixed requires a nonempty fixed command array".to_owned());
+    }
     if options.mode == Mode::Play {
         return play(
             &options,
@@ -1025,12 +1140,16 @@ fn run(options: Options) -> Result<ExitCode, String> {
 }
 
 fn main() -> ExitCode {
-    let arguments = env::args().skip(1);
-    if env::args().nth(1).as_deref() == Some("--help") {
-        println!("{HELP}");
-        return ExitCode::SUCCESS;
-    }
-    match parse(arguments).and_then(run) {
+    let mut arguments = env::args().skip(1).peekable();
+    let result = match arguments.peek().map(String::as_str) {
+        Some("--help") => {
+            println!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        Some("check-pack") => check_pack(arguments.skip(1)),
+        _ => parse(arguments).and_then(run),
+    };
+    match result {
         Ok(code) => code,
         Err(error) => {
             eprintln!("{error}\n{HELP}");

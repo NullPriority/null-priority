@@ -6,9 +6,9 @@
 use super::actions::{TargetContext, target_is_legal};
 use super::artifacts::attachment::{AuraEnchant, creature_predicate};
 use super::artifacts::{CardType, Catalog, ControllerRelation, ObjectPredicate, TargetRequirement};
+use super::combat::protection::{ProtectionSource, protected_from};
 use super::layers::{
-    CharacteristicFacts, CharacteristicRead, MatchContext, current_characteristics, matches,
-    select_battlefield,
+    CharacteristicFacts, CharacteristicRead, MatchContext, matches, select_battlefield,
 };
 use super::state::{AttachmentTarget, ObjectRef, SeatId, State, Zone};
 use super::wire::{Error, ErrorCode, Target};
@@ -112,7 +112,9 @@ pub fn prepare_aura_entry(
         ));
     }
     let origin = card.zone;
-    let facts = current_characteristics(state, catalog, source)?
+    let read = CharacteristicRead::new(state, catalog);
+    let facts = read
+        .current(source)?
         .ok_or_else(|| invalid_state("Missing exact Aura entry source characteristics"))?;
     if !has_subtype(&facts, "aura") {
         return Err(invalid_state(
@@ -123,6 +125,7 @@ pub fn prepare_aura_entry(
         return Ok(no_aura_entry(origin));
     }
 
+    let protection_source = ProtectionSource::from_facts(&facts);
     let prepared = |recipient, placement| {
         AuraEntryProgress::Attach(PreparedAuraAttachment {
             source,
@@ -134,13 +137,14 @@ pub fn prepare_aura_entry(
     };
     match entry {
         AuraEntry::SpellTarget(recipient) => {
-            let legal = target_is_legal(
-                state,
-                catalog,
-                target_context(controller, source),
-                &spec.target_requirement(),
-                &Target::Object { object: recipient },
-            )?;
+            let legal =
+                target_is_legal(
+                    state,
+                    catalog,
+                    target_context(controller, source),
+                    &spec.target_requirement(),
+                    &Target::Object { object: recipient },
+                )? && attachment_allowed_by_protection(&read, protection_source, recipient)?;
             Ok(if legal {
                 prepared(recipient, AuraPlacement::Spell)
             } else {
@@ -148,14 +152,7 @@ pub fn prepare_aura_entry(
             })
         }
         AuraEntry::EffectRecipient(recipient) => {
-            let legal = eligible_object(
-                state,
-                catalog,
-                source,
-                controller,
-                recipient,
-                &spec.predicate,
-            )?;
+            let legal = eligible_object(&read, &facts, controller, recipient, &spec.predicate)?;
             Ok(if legal {
                 prepared(recipient, AuraPlacement::Effect)
             } else {
@@ -163,7 +160,8 @@ pub fn prepare_aura_entry(
             })
         }
         AuraEntry::Unspecified => {
-            let mut candidates = select_battlefield(
+            let mut candidates = Vec::new();
+            for recipient in select_battlefield(
                 state,
                 catalog,
                 &spec.predicate,
@@ -171,7 +169,11 @@ pub fn prepare_aura_entry(
                     controller,
                     source: Some(source),
                 },
-            )?;
+            )? {
+                if attachment_allowed_by_protection(&read, protection_source, recipient)? {
+                    candidates.push(recipient);
+                }
+            }
             candidates.sort_unstable();
             if candidates.is_empty() {
                 Ok(no_aura_entry(origin))
@@ -310,6 +312,12 @@ pub(crate) fn ongoing_attachment_is_legal_in(
     let Some(recipient) = characteristics.current(link.recipient)? else {
         return Ok(false);
     };
+    if protected_from(
+        &recipient.protection,
+        Some(ProtectionSource::from_facts(facts)),
+    )? {
+        return Ok(false);
+    }
     if has_subtype(facts, "aura") {
         let source = state.object(link.source)?;
         let spec = characteristics
@@ -349,7 +357,8 @@ pub fn prepare_equipment_attachment(
     recipient: ObjectRef,
     purpose: AttachmentPurpose,
 ) -> Result<Option<PreparedEquipmentAttachment>, Error> {
-    let Some(facts) = current_characteristics(state, catalog, source)? else {
+    let read = CharacteristicRead::new(state, catalog);
+    let Some(facts) = read.current(source)? else {
         return Ok(None);
     };
     if facts.zone != Zone::Battlefield || !equipment_can_attach(&facts)? || source == recipient {
@@ -366,12 +375,15 @@ pub fn prepare_equipment_attachment(
                 target_context(activator, source),
                 &requirement,
                 &Target::Object { object: recipient },
+            )? && attachment_allowed_by_protection(
+                &read,
+                ProtectionSource::from_facts(&facts),
+                recipient,
             )?
         }
         AttachmentPurpose::Effect => eligible_object(
-            state,
-            catalog,
-            source,
+            &read,
+            &facts,
             facts.controller,
             recipient,
             &creature_predicate(ControllerRelation::Any, false),
@@ -392,32 +404,45 @@ pub fn prepare_equipment_attachment(
 }
 
 fn eligible_object(
-    state: &State,
-    catalog: &Catalog,
-    source: ObjectRef,
+    read: &CharacteristicRead<'_>,
+    source: &CharacteristicFacts,
     controller: SeatId,
     recipient: ObjectRef,
     predicate: &ObjectPredicate,
 ) -> Result<bool, Error> {
-    if source == recipient
-        || !state
+    if source.reference == recipient
+        || !read
+            .state()
             .object(recipient)
             .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out && !card.face_down)
     {
         return Ok(false);
     }
-    Ok(
-        current_characteristics(state, catalog, recipient)?.is_some_and(|facts| {
-            matches(
-                &facts,
-                predicate,
-                MatchContext {
-                    controller,
-                    source: Some(source),
-                },
-            )
-        }),
-    )
+    let Some(facts) = read.current(recipient)? else {
+        return Ok(false);
+    };
+    Ok(matches(
+        &facts,
+        predicate,
+        MatchContext {
+            controller,
+            source: Some(source.reference),
+        },
+    ) && !protected_from(
+        &facts.protection,
+        Some(ProtectionSource::from_facts(source)),
+    )?)
+}
+
+fn attachment_allowed_by_protection(
+    read: &CharacteristicRead<'_>,
+    source: ProtectionSource,
+    recipient: ObjectRef,
+) -> Result<bool, Error> {
+    let Some(facts) = read.current(recipient)? else {
+        return Ok(false);
+    };
+    Ok(!protected_from(&facts.protection, Some(source))?)
 }
 
 fn aura_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {

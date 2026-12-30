@@ -21,7 +21,11 @@ def _batch_amount(context, value):
     if not isinstance(value, dict):
         return _fixed_amount(value)
     amount = lower_amount(value)
-    if not set(amount) <= {"source_stat", "public_query"}:
+    if amount == {"captured": "announced_x"}:
+        from .amount_binding import require_announced_x
+
+        require_announced_x(context)
+    elif not set(amount) <= {"source_stat", "public_query"}:
         raise PackError("batch requires a represented source stat or public query")
     binding = amount_binding_id(value)
     if binding is not None and sum(
@@ -31,7 +35,7 @@ def _batch_amount(context, value):
     return amount
 
 
-def _resolving_source(context):
+def _resolving_source(context, *, self_entry=False):
     ability = context.current_ability
     if ability is None:
         raise PackError("scoped effect lost its declared source ability")
@@ -39,6 +43,10 @@ def _resolving_source(context):
         return ability
     if (ability.event in _ENTRY_OR_CAST and ability.active_zone == "battlefield"
             and "current_ability_fragment_required" in ability.coverage):
+        return ability
+    if (self_entry and context.schema_version >= 4
+            and (ability.event, ability.active_zone) == ("permanent.enter.self", "battlefield")
+            and "trigger.event.normalized_zone_change" in ability.capability_dependencies):
         return ability
     raise PackError("scoped effect requires a resolving spell or an admitted occurrence source frame")
 
@@ -133,7 +141,7 @@ def _regeneration(effect):
 
 
 def _lower_destroy(context, effect, targets):
-    _resolving_source(context)
+    _resolving_source(context, self_entry=True)
     regeneration = _regeneration(effect)
     keys = set(effect) - {"regeneration_prohibited"}
     if effect["op"] == "destroy_all":
@@ -173,15 +181,25 @@ def _lower_controller_token(context, effect, targets):
 def _lower_optional(context, effect, targets):
     from .instructions import lower as lower_instruction
 
-    ability = _resolving_source(context)
-    if (targets or set(effect) != {"op", "player", "effects"} or effect["player"] != "$controller"
+    ability = _resolving_source(context, self_entry=True)
+    if (set(effect) != {"op", "player", "effects"} or effect["player"] != "$controller"
             or "effect.choice.optional_fixed" not in ability.capability_dependencies):
         raise PackError("optional instruction needs a proved controller and free offered body")
     children = effect["effects"]
-    if (not isinstance(children, list) or len(children) != 1 or not isinstance(children[0], dict)
-            or children[0].get("op") not in {"draw", "life"}):
-        raise PackError("optional instruction needs one represented fixed private draw or life child")
-    child = lower_instruction(context, children[0], [])
+    if not isinstance(children, list) or len(children) != 1 or not isinstance(children[0], dict):
+        raise PackError("optional instruction needs exactly one closed child")
+    child_op = children[0].get("op")
+    if targets:
+        if (context.schema_version < 4 or (ability.event, ability.active_zone) != ("permanent.enter.self", "battlefield")
+                or ability.target_schema != {"categories": ["permanent"], "count": 1,
+                                             "types_any": ["artifact", "enchantment"], "zones": ["battlefield"]}
+                or children[0] != {"card": "$target.0", "op": "destroy"}
+                or "permanent.destroy.effect" not in ability.capability_dependencies):
+            raise PackError("targeted optional instruction requires one checked artifact-or-enchantment destruction")
+    elif child_op not in {"draw", "life"}:
+        raise PackError("untargeted optional instruction requires a fixed private draw or life child")
+    child_context = context.for_child("optional", 0) if context.schema_version >= 4 else context
+    child = lower_instruction(child_context, children[0], targets)
     if child is None:
         raise PackError("optional instruction child is outside the exact fixed form")
     return {"op": "optional_controlled", "optional": {"actor": "controller", "body": [child]}}

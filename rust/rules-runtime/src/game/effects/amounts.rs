@@ -106,6 +106,25 @@ pub(super) fn magnitude(
                     invalid_state("paid quantity lacks its pre-sacrifice characteristic")
                 })?
         }
+        AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
+            let (costs, declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
+            if costs.x_units == 0 {
+                return Err(invalid_state("X amount lacks its authored variable cost"));
+            }
+            return declaration
+                .announced_x
+                .ok_or_else(|| invalid_state("X quantity is missing its announced value"));
+        }
+        AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat {
+            slot,
+            characteristic,
+        }) => {
+            let departure = super::bindings::prior_zone_target(state, entry, usize::from(*slot))?;
+            departure
+                .quantity(&events::QuantityDemand::SourceStat(*characteristic))
+                .and_then(|sealed| sealed.value)
+                .ok_or_else(|| invalid_state("prior zone result has no authorized retained stat"))?
+        }
         AmountExpr::Captured(_) => {
             return Err(Error::unsupported(
                 "resolution.effect_amount.captured",

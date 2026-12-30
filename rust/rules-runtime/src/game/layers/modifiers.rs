@@ -6,6 +6,7 @@ use super::definition;
 use super::predicates::{MatchContext, PredicateFacts};
 use super::quantities::{base_values, public_condition_holds, quantity_stat_deltas};
 use crate::game::artifacts::continuous::{QualifiedContinuousModifier, RecipientBinding};
+use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::{
     AbilityKind, CardDefinition, CardType, Catalog, ContinuousModifier, Keyword,
 };
@@ -26,12 +27,20 @@ pub struct Modifier {
 
 impl Modifier {
     pub fn is_valid(&self) -> bool {
-        (self.changes_stats() || !self.keywords.is_empty())
+        !self.is_empty()
             && self
                 .keywords
                 .iter()
                 .enumerate()
                 .all(|(index, keyword)| !self.keywords[..index].contains(keyword))
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.changes_stats() && self.keywords.is_empty()
+    }
+
+    pub(crate) fn requires_v4(&self) -> bool {
+        self.keywords.contains(&Keyword::Shroud)
     }
 
     fn changes_stats(&self) -> bool {
@@ -106,6 +115,7 @@ pub(super) struct ResultValues {
     pub(super) power: Option<i32>,
     pub(super) toughness: Option<i32>,
     pub(super) keywords: Vec<Keyword>,
+    pub(super) protection: Vec<ProtectionQuality>,
 }
 
 impl ResultValues {
@@ -114,6 +124,7 @@ impl ResultValues {
             power: printed.power,
             toughness: printed.toughness,
             keywords: printed.keywords.clone(),
+            protection: Vec::new(),
         }
     }
 }
@@ -121,6 +132,7 @@ impl ResultValues {
 struct AdditiveValues {
     stats: Stats,
     keywords: Vec<Keyword>,
+    protection: Vec<ProtectionQuality>,
 }
 
 impl AdditiveValues {
@@ -144,6 +156,14 @@ impl AdditiveValues {
         Ok(())
     }
 
+    fn apply_protection(&mut self, qualities: &[ProtectionQuality]) {
+        for &quality in qualities {
+            if !self.protection.contains(&quality) {
+                self.protection.push(quality);
+            }
+        }
+    }
+
     fn finish(self) -> Result<ResultValues, Error> {
         let narrow = |value: Option<i64>| {
             value
@@ -155,6 +175,7 @@ impl AdditiveValues {
             power: narrow(self.stats.0)?,
             toughness: narrow(self.stats.1)?,
             keywords: self.keywords,
+            protection: self.protection,
         })
     }
 }
@@ -202,6 +223,7 @@ pub(super) fn current_values(
     let mut values = AdditiveValues {
         stats: (base.power.map(i64::from), base.toughness.map(i64::from)),
         keywords: base.keywords,
+        protection: base.protection,
     };
     let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
         - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
@@ -246,6 +268,7 @@ pub(super) fn current_values(
             {
                 values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
             }
+            values.apply_protection(&qualified.protection);
         }
         values.apply(&effect.modifier, opcode)?;
     }

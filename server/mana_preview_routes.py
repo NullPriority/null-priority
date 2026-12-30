@@ -468,5 +468,8 @@ def _native_quote_response(body: ManaPreviewRequest, quote: dict[str, Any]) -> d
         "ok": True, "code": "ok", "expected_view_revision": body.expected_view_revision,
         "decision_id": body.decision_id, "action_id": body.action_id, "plans": [],
         "available_optional_costs": [],
-        "native_quote": {"can_finish": quote["can_finish"], "fields": quote["fields"]},
+        "native_quote": {
+            "can_finish": quote["can_finish"], "fields": quote["fields"],
+            **({"price": quote["price"]} if "price" in quote else {}),
+        },
     }

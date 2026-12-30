@@ -144,16 +144,76 @@ def validate_storage(args, state, baseline_commit):
             and state["open_carriers"] == contract["open_carrier_contracts"], "State manifest drift")
 
 
+def joined_storage(args, credits, reconciliation_sha256):
+    """Reuse the pinned runtime manifest. Native storage and v3 admission are different claims."""
+    from join_runtime_evidence import decode, field_rows, join, open_pinned
+    from rust.migration.state_schema import M0, declarations, verify_independent_roots
+    from seal_state_evidence import LEGACY_STATUS, LIVE_STATUS
+
+    require(args.state_root and args.state_sha256, "Supply both --state-root and --state-sha256")
+    require(not any((args.source_receipt, args.verification_log, args.suite_receipt)),
+            "Use either sealed state reports or the original storage evidence")
+    root = args.state_root.resolve(strict=True)
+    raw = args.state.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == args.state_sha256, "State manifest pin differs")
+    manifest = decode(raw)
+    joined = join(root, manifest)
+    require(all(joined["source"][field] == credits["source"][field] for field in ("commit", "tree")),
+            "Coverage source differs from the state manifest")
+    pins = joined["receipt_sha256"]
+    if "reconciliation" in pins:
+        require(pins["reconciliation"] == reconciliation_sha256, "Reconciliation differs from state evidence")
+    reports = {ref["kind"]: decode(open_pinned(root, ref)) for ref in manifest["evidence"]
+               if ref["kind"] in ("state_live", "state_v3")}
+    require(len(reports) == 2, "Both live storage and historical admission reports are required")
+    rows = field_rows(reports, credits["source"])
+    data = (ROOT / "rust/migration/state_contract.json").read_bytes()
+    contract = decode(data)
+    verify_independent_roots(contract)
+    fields = ("origin", "family", "python_type", "legacy_location")
+    expected = {(r["model"], r["field"]): tuple(r[k] for k in fields)
+                for r in declarations(ROOT, contract["models"])}
+    require(contract["commit"] == credits["baseline_source"]["commit"] == M0, "State baseline differs")
+    for tag, field, statuses in (("state_live", "native_status", LIVE_STATUS),
+                                 ("state_v3", "legacy_priority_import", LEGACY_STATUS)):
+        report = reports[tag]
+        counts = Counter(r[field] for r in rows[tag].values())
+        require(set(counts) <= statuses and counts == report["counts"], f"Incorrect {tag} status totals")
+        require(report["identity"]["baseline_commit"] == M0
+                and report["source"]["m0_contract_sha256"] == hashlib.sha256(data).hexdigest()
+                and {k: tuple(r[f] for f in fields) for k, r in rows[tag].items()} == expected,
+                f"Unmatched {tag} declaration identities")
+        for table, origin, key in (("supplements", "supplemental_state_roots", "root"),
+                                   ("open_carriers", "open_carrier_contracts", "field")):
+            require({r[key]: r for r in report[table]} == {r[key]: r for r in contract[origin]},
+                    f"Unmatched {tag} {table}")
+    return reports["state_live"], {
+        "storage_source": reports["state_live"]["source"],
+        "storage_version": reports["state_live"]["kind"],
+        "state_receipts": {key: pins[key] for key in reports},
+        "state_reconciliation_binding": "digest" if "reconciliation" in pins else "source",
+        "historical_admission": reports["state_v3"]["counts"],
+        "historical_profile": reports["state_v3"]["record_profile"],
+    }
+
+
 def summarize(args):
-    state, credits, inv = (load(path) for path in (args.state, args.reconciliation, args.inventory))
-    validate_storage(args, state, credits["baseline_source"]["commit"])
+    raw_credits = args.reconciliation.read_bytes()
+    credits, inv = json.loads(raw_credits), load(args.inventory)
+    credit_pin = hashlib.sha256(raw_credits).hexdigest()
     require(inv["provenance"]["source_revision"] == credits["source"]["commit"], "Wrong candidate source")
-    storage = state.get("storage_source")
-    if storage:
-        source = credits["source"]
-        require(source["tree"] == storage["candidate_tree"]
-                or (source["commit"], source["tree"]) == (storage["base_commit"], storage["base_tree"]),
-                "Storage was captured on a different source")
+    if args.state_root or args.state_sha256:
+        state, storage_fields = joined_storage(args, credits, credit_pin)
+    else:
+        state = load(args.state)
+        validate_storage(args, state, credits["baseline_source"]["commit"])
+        storage = state.get("storage_source")
+        if storage:
+            source = credits["source"]
+            require(source["tree"] == storage["candidate_tree"]
+                    or (source["commit"], source["tree"]) == (storage["base_commit"], storage["base_tree"]),
+                    "Storage was captured on a different source")
+        storage_fields = {"storage_source": storage, "storage_version": state["version"]}
     remaining = set(credits["uncertified_ids"])
     require(len(credits["certified"]) == credits["certified_count"]
             and remaining.isdisjoint(credits["certified"])
@@ -178,11 +238,11 @@ def summarize(args):
     return {
         "schema_version": 1, "source": credits["source"], "baseline": credits["baseline_source"],
         "notice": "State declarations and compiler projections are diagnostics only. Reach overlaps by ID.",
-        "inputs": {k: digest(getattr(args, k)) for k in ("state", "inventory", "reconciliation", "roster")},
+        "inputs": {"reconciliation": credit_pin, **{k: digest(getattr(args, k)) for k in ("state", "inventory", "roster")}},
         "commander_programs": frontier["card_program_status_counts"],
         "incomplete_programs_with_exact_nodes": incomplete, "exact_nodes_on_incomplete_programs": exact,
         "census": pins, "frontier_fingerprint": frontier["fingerprint"],
-        "storage_source": storage, "storage_version": state["version"],
+        **storage_fields,
         "state_declarations": Counter(row["native_status"] for row in state["fields"]),
         "supplemental_roots": len(state["supplements"]), "open_carriers": len(state["open_carriers"]),
         "capabilities": {"independently_certified": credits["certified_count"],
@@ -200,6 +260,8 @@ def main():
     report = sub.add_parser("report")
     for name in ("census", "inventory", "state", "reconciliation", "roster", "output"):
         report.add_argument("--" + name, type=Path, required=True)
+    report.add_argument("--state-root", type=Path, help="Evidence directory for a sealed manifest supplied to --state")
+    report.add_argument("--state-sha256", help="Reviewed SHA-256 of the sealed manifest supplied to --state")
     report.add_argument("--source-receipt", type=Path)
     report.add_argument("--verification-log", type=Path)
     report.add_argument("--suite-receipt", type=Path)

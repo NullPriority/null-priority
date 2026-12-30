@@ -16,7 +16,7 @@ use _quorune_rules_native::game::{
     },
 };
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, value::RawValue};
+use serde_json::{Value, json, value::RawValue};
 
 use crate::native_record::{
     dialect::LegacyDialect,
@@ -41,6 +41,7 @@ const TOP_LEVEL: &[&str] = &[
     "damage_redirections",
     "deck_names",
     "delayed_triggers",
+    "departed_life",
     "draw",
     "eliminated_players",
     "event_sequence",
@@ -331,11 +332,14 @@ fn current_seat(seats: &[String], label: &str, path: &str) -> io::Result<SeatId>
 pub(crate) fn decode(
     verified: &VerifiedCheckpoint,
     catalog: &Catalog,
-) -> io::Result<LegacyPriorityCandidate> {
+) -> io::Result<(LegacyPriorityCandidate, LegacyDialect, Value)> {
     for key in verified.state_member_names() {
         if !TOP_LEVEL.contains(&key) && !LegacyDialect::knows_state_marker(key) {
             return Err(unsupported(&format!("state.{key}")));
         }
+    }
+    if optional_member::<bool>(verified, "game_over")?.unwrap_or(false) {
+        return Err(unsupported("the verified historical match is terminal"));
     }
     let config_markers = raw_member::<BTreeMap<String, Box<RawValue>>>(verified, "config")?;
     let dialect = LegacyDialect::decode(verified, &config_markers)?;
@@ -363,16 +367,6 @@ pub(crate) fn decode(
         || raw_member::<u32>(verified, "state_version")? != 3
     {
         return Err(unsupported("state.started/state_version"));
-    }
-    let combat = raw_member::<Value>(verified, "combat")?;
-    allow_keys(&combat, "combat", COMBAT_KEYS)?;
-    if !combat
-        .as_object()
-        .ok_or_else(|| malformed("state.combat"))?
-        .values()
-        .all(neutral)
-    {
-        return Err(unsupported("state.combat"));
     }
     let seats: Vec<String> = raw_member(verified, "turn_order")?;
     if !(2..=6).contains(&seats.len()) || seats.iter().collect::<BTreeSet<_>>().len() != seats.len()
@@ -413,14 +407,23 @@ pub(crate) fn decode(
         ("beginning", "upkeep") => Step::Upkeep,
         ("beginning", "draw") => Step::Draw,
         ("ending", "end_step") => Step::End,
+        ("combat", "beginning_combat") => Step::BeginningCombat,
         _ => return Err(unsupported("state.phase+step")),
     };
-    validate_history_boundary(verified)?;
     let refs: BTreeMap<String, u64> = raw_member(verified, "ref_counters")?;
-    let config: Value = raw_member(verified, "config")?;
-    allow_keys(&config, "config", CONFIG_KEYS)?;
+    validate_combat_boundary(
+        &raw_member(verified, "combat")?,
+        step,
+        &seats,
+        &active,
+        refs.get("CD").copied(),
+    )?;
+    validate_history_boundary(verified, step, &seats)?;
+    let legacy_config: Value = raw_member(verified, "config")?;
+    let config = &legacy_config;
+    allow_keys(config, "config", CONFIG_KEYS)?;
     require_neutral(
-        &config,
+        config,
         "config",
         &[
             "archenemy_seat",
@@ -430,23 +433,23 @@ pub(crate) fn decode(
             "vanguard_modifiers",
         ],
     )?;
-    if field::<String>(&config, "format_name")? != "commander"
-        || field::<String>(&config, "review_profile")? != "commander_review"
-        || field::<bool>(&config, "auto_pass_empty_priority")?
-        || !field::<bool>(&config, "strict_mana")?
-        || !field::<bool>(&config, "strict_timing")?
+    if field::<String>(config, "format_name")? != "commander"
+        || field::<String>(config, "review_profile")? != "commander_review"
+        || field::<bool>(config, "auto_pass_empty_priority")?
+        || !field::<bool>(config, "strict_mana")?
+        || !field::<bool>(config, "strict_timing")?
     {
         return Err(unsupported("state.config ordinary priority profile"));
     }
-    let seed = field(&config, "seed")?;
+    let seed = field(config, "seed")?;
     let config = GameConfig {
-        starting_life: field(&config, "starting_life")?,
-        opening_hand_size: field(&config, "opening_hand_size")?,
+        starting_life: field(config, "starting_life")?,
+        opening_hand_size: field(config, "opening_hand_size")?,
         max_hand_size: 7,
-        free_mulligans: optional(&config, "free_mulligans")?,
-        first_player_draws_on_turn_one: optional(&config, "first_player_draws_on_turn_one")?,
-        poison_to_lose: field(&config, "poison_to_lose")?,
-        commander_damage_to_lose: field(&config, "commander_damage_to_lose")?,
+        free_mulligans: optional(config, "free_mulligans")?,
+        first_player_draws_on_turn_one: optional(config, "first_player_draws_on_turn_one")?,
+        poison_to_lose: field(config, "poison_to_lose")?,
+        commander_damage_to_lose: field(config, "commander_damage_to_lose")?,
         priority_controls: false,
         format: _quorune_rules_native::game::state::GameFormat::Commander,
         review_profile: _quorune_rules_native::game::artifacts::CapabilityProfile::CommanderReview,
@@ -592,18 +595,22 @@ pub(crate) fn decode(
         }
     }
     bind_reversible_sources(&mut players, &cards, &authority, catalog)?;
-    Ok(LegacyPriorityCandidate {
-        game_id,
-        revision: verified.revision(),
-        timestamp: raw_member(verified, "timestamp_sequence")?,
-        seed,
-        config,
-        players,
-        cards,
-        authority,
-        stack: stack_input.stack,
-        event_through: EventId(raw_member(verified, "event_sequence")?),
-    })
+    Ok((
+        LegacyPriorityCandidate {
+            game_id,
+            revision: verified.revision(),
+            timestamp: raw_member(verified, "timestamp_sequence")?,
+            seed,
+            config,
+            players,
+            cards,
+            authority,
+            stack: stack_input.stack,
+            event_through: EventId(raw_member(verified, "event_sequence")?),
+        },
+        dialect,
+        legacy_config,
+    ))
 }
 
 fn bind_reversible_sources(
@@ -665,7 +672,55 @@ fn bind_reversible_sources(
     Ok(())
 }
 
-fn validate_history_boundary(verified: &VerifiedCheckpoint) -> io::Result<()> {
+fn validate_combat_boundary(
+    combat: &Value,
+    step: Step,
+    seats: &[String],
+    active: &str,
+    sequence: Option<u64>,
+) -> io::Result<()> {
+    allow_keys(combat, "combat", COMBAT_KEYS)?;
+    let combat = combat
+        .as_object()
+        .ok_or_else(|| malformed("state.combat"))?;
+    if step != Step::BeginningCombat {
+        if combat.values().all(neutral) {
+            return Ok(());
+        }
+        return Err(unsupported("unconverted historical combat state"));
+    }
+    let at = seats
+        .iter()
+        .position(|seat| seat == active)
+        .ok_or_else(|| malformed("combat active pilot"))?;
+    let defenders = seats
+        .iter()
+        .cycle()
+        .skip(at + 1)
+        .take(seats.len() - 1)
+        .collect::<Vec<_>>();
+    let expected = sequence
+        .filter(|count| *count != 0)
+        .map(|count| format!("CD{count}"));
+    if expected.as_deref() != combat.get("damage_sequence_id").and_then(Value::as_str)
+        || expected.is_none()
+        || combat.get("defending_players") != Some(&json!(defenders))
+        || combat.iter().any(|(key, value)| {
+            !matches!(key.as_str(), "damage_sequence_id" | "defending_players") && !neutral(value)
+        })
+    {
+        return Err(unsupported(
+            "unconverted beginning-combat declaration or sequence",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_history_boundary(
+    verified: &VerifiedCheckpoint,
+    step: Step,
+    seats: &[String],
+) -> io::Result<()> {
     if let Some(history) = optional_member::<Value>(verified, "turn_history")? {
         let history = history
             .as_object()
@@ -674,8 +729,14 @@ fn validate_history_boundary(verified: &VerifiedCheckpoint) -> io::Result<()> {
             match key.as_str() {
                 "turn_sequence"
                     if value.as_u64() == Some(raw_member(verified, "turn_sequence")?) => {}
-                "first_combat_progress" if value.as_str() == Some("pending") => {}
-                "combat_phases_begun" if neutral(value) => {}
+                "first_combat_progress"
+                    if value.as_str() == Some("pending") && step != Step::BeginningCombat => {}
+                "first_combat_progress"
+                    if value.as_str() == Some("beginning_combat")
+                        && step == Step::BeginningCombat => {}
+                "combat_phases_begun"
+                    if value.as_u64() == Some(u64::from(step == Step::BeginningCombat))
+                        || step != Step::BeginningCombat && neutral(value) => {}
                 "events" => {
                     for entry in value
                         .as_array()
@@ -701,8 +762,14 @@ fn validate_history_boundary(verified: &VerifiedCheckpoint) -> io::Result<()> {
                         )?;
                         match entry["kind"].as_str() {
                             Some(
-                                "permanent_entered" | "land_played" | "spell_mana_spent"
-                                | "spell_cast" | "crime_committed",
+                                "permanent_entered"
+                                | "land_played"
+                                | "spell_mana_spent"
+                                | "spell_cast"
+                                | "crime_committed"
+                                | "player_lost_life"
+                                | "player_damaged"
+                                | "card_arrived_graveyard",
                             ) => {}
                             _ => {
                                 return Err(unsupported(
@@ -726,7 +793,19 @@ fn validate_history_boundary(verified: &VerifiedCheckpoint) -> io::Result<()> {
         require_neutral(&history, "spell_resolution_name_ledger", &["pending"])?;
         if let Some(row) = history.get("history") {
             allow_keys(row, "history", &["names_by_controller", "schema_version"])?;
-            require_neutral(row, "history", &["names_by_controller"])?;
+            let names: Option<BTreeMap<String, Vec<String>>> =
+                optional(row, "names_by_controller")?;
+            if names.is_some_and(|names| {
+                names.into_iter().any(|(controller, entries)| {
+                    !seats.contains(&controller)
+                        || entries.iter().any(|name| name.is_empty())
+                        || entries.iter().collect::<BTreeSet<_>>().len() != entries.len()
+                })
+            }) {
+                return Err(malformed(
+                    "resolved name history has an unknown controller or invalid names",
+                ));
+            }
         }
         if let Some(row) = history.get("cast_history") {
             allow_keys(row, "cast_history", &["counts_by_caster", "schema_version"])?;

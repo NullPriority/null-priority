@@ -119,6 +119,35 @@ impl NativeGame {
             catalog_fingerprint: catalog_fingerprint.to_owned(),
         }
     }
+
+    fn snapshot_parts(
+        &self,
+        include_pilots: bool,
+    ) -> PyResult<(Snapshot, Vec<u8>, Option<Vec<u8>>)> {
+        let game = self.game.lock().map_err(py_error)?;
+        let snapshot = game.snapshot();
+        let bytes = encode(&snapshot)?;
+        let companion = if include_pilots {
+            let pilots = self.pilots.lock().map_err(py_error)?;
+            if pilots.is_empty() {
+                None
+            } else {
+                let binding = PilotBinding::new(&snapshot, &bytes, &self.catalog_fingerprint);
+                let seats = pilots
+                    .iter()
+                    .map(|(seat, pilot)| (*seat, pilot.policy.checkpoint(pilot.config_epoch)))
+                    .collect();
+                Some(encode(&PilotBundle {
+                    version: PilotBundle::VERSION,
+                    binding,
+                    seats,
+                })?)
+            }
+        } else {
+            None
+        };
+        Ok((snapshot, bytes, companion))
+    }
 }
 
 #[pymethods]
@@ -363,31 +392,52 @@ impl NativeGame {
 
     /// Pair authoritative Game data with strategy-only memory under the owner lock order.
     fn _snapshot_bundle(&self, py: Python<'_>) -> PyResult<(Py<PyBytes>, Option<Py<PyBytes>>)> {
-        let (snapshot, companion) = py.detach(|| {
-            let game = self.game.lock().map_err(py_error)?;
-            let pilots = self.pilots.lock().map_err(py_error)?;
-            let snapshot = game.snapshot();
-            let bytes = encode(&snapshot)?;
-            let companion = if pilots.is_empty() {
-                None
-            } else {
-                let binding = PilotBinding::new(&snapshot, &bytes, &self.catalog_fingerprint);
-                let seats = pilots
-                    .iter()
-                    .map(|(seat, pilot)| (*seat, pilot.policy.checkpoint(pilot.config_epoch)))
-                    .collect();
-                Some(encode(&PilotBundle {
-                    version: PilotBundle::VERSION,
-                    binding,
-                    seats,
-                })?)
-            };
-            Ok::<_, PyErr>((bytes, companion))
-        })?;
+        let (_, snapshot, companion) = py.detach(|| self.snapshot_parts(true))?;
         Ok((
             PyBytes::new(py, &snapshot).unbind(),
             companion.map(|bytes| PyBytes::new(py, &bytes).unbind()),
         ))
+    }
+
+    /// Bind closed rewind metadata to the exact captured private state and pilot companion.
+    fn _snapshot_record(
+        &self,
+        py: Python<'_>,
+        include_pilots: bool,
+    ) -> PyResult<(Py<PyBytes>, Option<Py<PyBytes>>, Py<PyBytes>)> {
+        let (bytes, companion, boundary) = py.detach(|| {
+            let (snapshot, bytes, companion) = self.snapshot_parts(include_pilots)?;
+            let anchor = snapshot.timeline_anchor();
+            let (phase, step) = browser::step_name(anchor.turn.step);
+            let labels = snapshot.state().players();
+            let seat = |id: SeatId| {
+                labels
+                    .get(usize::from(id.0))
+                    .map(|player| player.label.as_str())
+            };
+            let boundary = encode(&serde_json::json!({
+                "revision": anchor.revision, "turn": anchor.turn.number,
+                "active_seat": seat(anchor.turn.active), "phase": phase, "step": step,
+                "seat": anchor.decision_owner.and_then(seat), "decision": anchor.decision_kind,
+                "decision_id": anchor.decision_id.map(|id| id.0),
+            }))?;
+            Ok::<_, PyErr>((bytes, companion, boundary))
+        })?;
+        Ok((
+            PyBytes::new(py, &bytes).unbind(),
+            companion.map(|data| PyBytes::new(py, &data).unbind()),
+            PyBytes::new(py, &boundary).unbind(),
+        ))
+    }
+
+    fn _fork_timeline(&self, py: Python<'_>, epoch: u64) -> PyResult<()> {
+        py.detach(|| {
+            self.game
+                .lock()
+                .map_err(py_error)?
+                .fork_timeline(epoch)
+                .map_err(py_error)
+        })
     }
 
     /// Authoritative private save bytes. This operation has no network endpoint.

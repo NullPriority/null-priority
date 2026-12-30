@@ -2,6 +2,7 @@
 
 use super::Observation;
 use super::browser::{label, target_ref};
+use super::library::LibraryChoice;
 use crate::game::wire::{
     ChoiceInput, ChoiceSlot, ChoiceValue, Error, ErrorCode, ManaModeId, Offer, Selection, Target,
 };
@@ -15,6 +16,12 @@ pub(super) fn selection(
 ) -> Result<Selection, Error> {
     if offer.action == crate::game::wire::Action::Pass {
         return pass_selection(offer, raw);
+    }
+    if let Some(advice) = observation.library_advice()
+        && let Some(decision) = observation.decision.as_ref()
+        && let Some(choice) = LibraryChoice::for_offer(decision.id, offer, advice)?
+    {
+        return choice.selection(raw);
     }
     let mut selected = Vec::with_capacity(raw.len());
     for (key, input) in raw {
@@ -146,7 +153,10 @@ pub(super) fn options<'a>(
                     "confirm" => "Confirm concession".into(),
                     "auto" => "Automatic payment".into(),
                     "manual" => "Manual payment".into(),
-                    _ => format!("Option {}", index + 1),
+                    _ => crate::game::actions::mode_id(value).map_or_else(
+                        || format!("Option {}", index + 1),
+                        |mode| format!("Mode {}", mode.0),
+                    ),
                 };
                 (format!("option-{}", index + 1), caption)
             }
@@ -316,6 +326,7 @@ fn slot_label(id: &str, index: usize) -> String {
         "mana_sources" => "Mana sources in activation order".into(),
         "mana_output" => "Mana output".into(),
         "trigger_order" => "Trigger order".into(),
+        "mode" => "Choose a mode".into(),
         "replacement" => "Replacement choice".into(),
         "keep_legend" => "Legend to keep".into(),
         id if id.starts_with("target_") => format!("Target {}", index + 1),

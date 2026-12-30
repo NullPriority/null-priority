@@ -233,6 +233,49 @@ fn block(game: &mut Game, assignments: &[(ObjectRef, ObjectRef)]) {
 }
 
 #[test]
+fn fight_gathers_both_participants_before_damage_and_combines_a_self_fight() {
+    use _quorune_rules_native::game::combat::creature_damage::{
+        CreatureDamageMode, prepare_creature_damage,
+    };
+
+    let catalog = catalog();
+    let game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(BODY, A, A, false),
+            battlefield(VENOM, B, B, false),
+        ],
+    );
+    let first = object(&game, A, BODY);
+    let second = object(&game, B, VENOM);
+    let snapshot = game.snapshot();
+    let state = snapshot.state();
+    let fight = |first, second| {
+        prepare_creature_damage(state, &catalog, first, second, CreatureDamageMode::Fight).unwrap()
+    };
+    let proposals = fight(Some(first), Some(second));
+    assert_eq!(
+        proposals
+            .iter()
+            .map(|hit| (hit.source.object, hit.target, hit.amount, hit.combat))
+            .collect::<Vec<_>>(),
+        vec![
+            (Some(first), DamageTarget::Object(second), 2, false),
+            (Some(second), DamageTarget::Object(first), 1, false),
+        ]
+    );
+    let self_fight = fight(Some(first), Some(first));
+    assert_eq!(self_fight.len(), 1);
+    assert_eq!(self_fight[0].source.object, Some(first));
+    assert_eq!(self_fight[0].target, DamageTarget::Object(first));
+    assert_eq!(self_fight[0].amount, 4);
+    assert!(fight(Some(first), None).is_empty());
+    assert_eq!(state.object(first).unwrap().marked_damage, 0);
+    assert_eq!(state.object(second).unwrap().marked_damage, 0);
+}
+
+#[test]
 fn ordinary_combat_damage_is_simultaneous_and_grants_priority_after_both_deaths() {
     let catalog = catalog();
     let mut game = fixture(
@@ -979,4 +1022,348 @@ fn raid_pins_the_attacked_player_when_a_borrowed_attackers_owner_leaves() {
             .count(),
         1
     );
+}
+
+#[test]
+#[ignore = "requires the audited V4 Bite Down witness"]
+fn bite_down_commits_one_sided_noncombat_damage_and_nothing_if_a_member_becomes_illegal() {
+    let catalog = v4_combat_catalog();
+    let bite = named_definition(&catalog, "Bite Down");
+    let striker = named_definition(&catalog, "Vampire Nighthawk");
+    let recipient = named_definition(&catalog, "Grizzly Bears");
+    let forest = named_definition(&catalog, "Forest");
+    let plains = named_definition(&catalog, "Plains");
+    let skill = named_definition(&catalog, "Blacksmith's Skill");
+    let in_hand = |definition: &str, owner| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone: Zone::Hand,
+        tapped: false,
+        commander: false,
+    };
+    for give_hexproof in [false, true] {
+        let mut game = fixture(
+            Arc::clone(&catalog),
+            &[40, 40],
+            vec![
+                battlefield(&striker, A, A, false),
+                battlefield(&recipient, B, B, false),
+                battlefield(&forest, A, A, false),
+                battlefield(&forest, A, A, false),
+                battlefield(&plains, B, B, false),
+                in_hand(&bite, A),
+                in_hand(&skill, B),
+            ],
+        );
+        let dealer = object(&game, A, &striker);
+        let victim = object(&game, B, &recipient);
+        let bite_card = object(&game, A, &bite);
+        let forests: Vec<_> = game
+            .snapshot()
+            .state()
+            .cards()
+            .filter(|card| card.definition == forest && card.controller == A)
+            .map(|card| card.reference())
+            .collect();
+        assert_eq!(forests.len(), 2);
+        for land in forests {
+            let mana = command_matching(
+                &game,
+                |action| {
+                    matches!(
+                        action, Action::Activate { source, .. } if *source == land
+                    )
+                },
+                vec![],
+            );
+            game.submit(&mana).unwrap();
+        }
+        let intended = |slot: &str, object| ChoiceInput {
+            slot: slot.into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Object { object },
+            }],
+        };
+        let cast_bite = command_matching(
+            &game,
+            |action| {
+                matches!(
+                    action, Action::Cast { source, .. } if *source == bite_card
+                )
+            },
+            vec![intended("target_0", dealer), intended("target_1", victim)],
+        );
+        game.submit(&cast_bite).unwrap();
+        let bite_stack = _quorune_rules_native::game::scheduler::stack(game.snapshot().state())
+            .last()
+            .unwrap()
+            .id;
+        if give_hexproof {
+            let offer = command(&game, &Action::Pass);
+            game.submit(&offer).unwrap();
+            assert_eq!(game.decision_owner(), Some(B));
+            let land = object(&game, B, &plains);
+            let mana = command_matching(
+                &game,
+                |action| {
+                    matches!(
+                        action, Action::Activate { source, .. } if *source == land
+                    )
+                },
+                vec![],
+            );
+            game.submit(&mana).unwrap();
+            let response = object(&game, B, &skill);
+            let cast = command_matching(
+                &game,
+                |action| {
+                    matches!(
+                        action, Action::Cast { source, .. } if *source == response
+                    )
+                },
+                vec![intended("target_0", victim)],
+            );
+            game.submit(&cast).unwrap();
+        }
+        for _ in 0..12 {
+            if _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
+                break;
+            }
+            let offer = command(&game, &Action::Pass);
+            game.submit(&offer).unwrap();
+        }
+        let snapshot = game.snapshot();
+        let state = snapshot.state();
+        assert!(_quorune_rules_native::game::scheduler::stack(state).is_empty());
+        assert!(
+            journal(state).iter().any(|event| matches!(
+                event.kind,
+                EventKind::Scheduler(
+                    _quorune_rules_native::game::scheduler::SchedulerEvent::StackResolved { stack }
+                ) if stack == bite_stack
+            )),
+            "one remaining legal target keeps the spell resolving"
+        );
+        assert_eq!(
+            state.object(dealer).unwrap().marked_damage,
+            0,
+            "bite does not make the recipient strike back"
+        );
+        assert_eq!(
+            state.player(A).unwrap().life,
+            if give_hexproof { 40 } else { 42 }
+        );
+        assert_eq!(
+            state.card(victim.id).unwrap().zone,
+            if give_hexproof {
+                Zone::Battlefield
+            } else {
+                Zone::Graveyard
+            }
+        );
+        assert_eq!(journal(state).iter().filter(|event| matches!(
+            event.kind, EventKind::Damage { source, target: DamageTarget::Object(to), dealt: 2, combat: false, .. }
+            if source.object == Some(dealer) && to == victim
+        )).count(), usize::from(!give_hexproof));
+    }
+}
+
+#[test]
+#[ignore = "requires the audited V4 Spirit Mantle protection witness"]
+fn spirit_mantle_restricts_blocks_and_prevents_combat_damage_to_a_blocker() {
+    let catalog = v4_combat_catalog();
+    let mantle = named_definition(&catalog, "Spirit Mantle");
+    let nighthawk = named_definition(&catalog, "Vampire Nighthawk");
+    let plains = named_definition(&catalog, "Plains");
+    for enchanted_attacks in [true, false] {
+        let mut game = fixture(
+            Arc::clone(&catalog),
+            &[40, 40],
+            vec![
+                battlefield(&nighthawk, A, A, false),
+                battlefield(&nighthawk, B, B, false),
+                battlefield(&plains, A, A, false),
+                battlefield(&plains, A, A, false),
+                FixtureCard {
+                    definition: plains.clone(),
+                    owner: B,
+                    controller: B,
+                    zone: Zone::Library,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: mantle.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let enchanted = object(&game, A, &nighthawk);
+        let opponent = object(&game, B, &nighthawk);
+        let aura = object(&game, A, &mantle);
+        let lands: Vec<_> = game
+            .snapshot()
+            .state()
+            .cards()
+            .filter(|card| card.definition == plains && card.controller == A)
+            .map(|card| card.reference())
+            .collect();
+        for land in lands {
+            let mana = command_matching(
+                &game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == land),
+                vec![],
+            );
+            game.submit(&mana).unwrap();
+        }
+        let cast = command_matching(
+            &game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == aura),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: enchanted },
+                }],
+            }],
+        );
+        game.submit(&cast).unwrap();
+
+        let destination = if enchanted_attacks {
+            attack(&mut game, &[(enchanted, B)]);
+            DamageTarget::Player(B)
+        } else {
+            attack(&mut game, &[]);
+            attack(&mut game, &[(opponent, A)]);
+            block(&mut game, &[(enchanted, opponent)]);
+            DamageTarget::Object(opponent)
+        };
+        let entry = advance_to_damage(&mut game);
+        let snapshot = game.snapshot();
+        let state = snapshot.state();
+        assert!(entry.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::Damage { source, target, dealt: 3, combat: true, .. }
+                if source.object == Some(enchanted) && target == destination
+        )));
+        assert_eq!(state.player(A).unwrap().life, 43);
+        assert_eq!(
+            state.player(B).unwrap().life,
+            if enchanted_attacks { 37 } else { 40 }
+        );
+        assert_eq!(
+            state.card(opponent.id).unwrap().zone,
+            if enchanted_attacks {
+                Zone::Battlefield
+            } else {
+                Zone::Graveyard
+            }
+        );
+        let protected = state.object(enchanted).unwrap();
+        assert_eq!(protected.zone, Zone::Battlefield);
+        assert_eq!(protected.marked_damage, 0);
+        assert!(!protected.deathtouch_damage);
+    }
+}
+
+fn v4_combat_catalog() -> Arc<Catalog> {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4")
+        .expect("set the wider audited V4 combat witness pack");
+    Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap())
+}
+
+#[test]
+#[ignore = "requires the audited wider V4 blocker restriction witness"]
+fn steel_leaf_uses_current_blocker_power_and_preserves_other_legal_choices() {
+    let catalog = v4_combat_catalog();
+    let champion = named_definition(&catalog, "Steel Leaf Champion");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let goreclaw = named_definition(&catalog, "Goreclaw, Terror of Qal Sisma");
+    let forest = named_definition(&catalog, "Forest");
+    let veil = named_definition(&catalog, "Snakeskin Veil");
+    for increase_power in [false, true] {
+        let mut game = fixture(
+            Arc::clone(&catalog),
+            &[40, 40],
+            vec![
+                battlefield(&champion, A, A, false),
+                battlefield(&bear, B, B, false),
+                battlefield(&goreclaw, B, B, false),
+                battlefield(&forest, B, B, false),
+                FixtureCard {
+                    definition: veil.clone(),
+                    owner: B,
+                    controller: B,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let champion = object(&game, A, &champion);
+        let bear = object(&game, B, &bear);
+        let goreclaw = object(&game, B, &goreclaw);
+        attack(&mut game, &[(champion, B)]);
+        if increase_power {
+            let pass = command(&game, &Action::Pass);
+            game.submit(&pass).unwrap();
+            assert_eq!(game.decision_owner(), Some(B));
+            let forest = object(&game, B, &forest);
+            let veil = object(&game, B, &veil);
+            let mana = command_matching(
+                &game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == forest),
+                vec![],
+            );
+            game.submit(&mana).unwrap();
+            let cast = command_matching(
+                &game,
+                |action| matches!(action, Action::Cast { source, .. } if *source == veil),
+                vec![ChoiceInput {
+                    slot: "target_0".into(),
+                    values: vec![ChoiceValue::Target {
+                        target: Target::Object { object: bear },
+                    }],
+                }],
+            );
+            game.submit(&cast).unwrap();
+        }
+        advance_to_offer(&mut game, &Action::DeclareBlockers);
+        let decision = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+        let choice = decision
+            .offers
+            .iter()
+            .find(|offer| offer.action == Action::DeclareBlockers)
+            .unwrap();
+        let is_offered = |source| {
+            choice.choices.iter().any(|slot| {
+                slot.id == declaration_slot_id(source)
+                    && slot.accepts(&ChoiceValue::Target {
+                        target: Target::Object { object: champion },
+                    })
+            })
+        };
+        assert!(is_offered(goreclaw));
+        assert_eq!(is_offered(bear), increase_power);
+        if !increase_power {
+            let mut illegal = command(&game, &Action::DeclareBlockers);
+            select_target(&mut illegal, bear, Target::Object { object: champion });
+            let checkpoint = game.snapshot();
+            assert!(game.submit(&illegal).is_err());
+            assert_eq!(game.snapshot(), checkpoint);
+        }
+
+        let blocker = if increase_power { bear } else { goreclaw };
+        block(&mut game, &[(blocker, champion)]);
+        let transition = advance_to_damage(&mut game);
+        assert!(transition.events.iter().any(|event| matches!(
+            event.kind, EventKind::Damage { source, target: DamageTarget::Object(recipient), dealt: 5, combat: true, .. }
+                if source.object == Some(champion) && recipient == blocker
+        )));
+        assert_eq!(game.snapshot().state().player(B).unwrap().life, 40);
+    }
 }

@@ -47,7 +47,7 @@ def _bound_power(query, supplied):
     return bound
 
 
-def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exclude_source=None):
+def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exclude_source=None, schema_version=3):
     """Translate typed source qualifiers while preserving all other field defaults."""
     if not isinstance(spec, dict):
         raise PackError("object predicate must contain a typed V2 mapping")
@@ -58,7 +58,8 @@ def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exc
     if query.to_dict() != spec:
         raise PackError("object predicate does not match its declared codec")
     defaults = ObjectQuerySpec()
-    unsupported = sorted(field.name for field in fields(query) if field.name not in _SUPPORTED_QUERY_FIELDS
+    supported = _SUPPORTED_QUERY_FIELDS | {"excluded_types"} if schema_version >= 4 else _SUPPORTED_QUERY_FIELDS
+    unsupported = sorted(field.name for field in fields(query) if field.name not in supported
                          and getattr(query, field.name) != getattr(defaults, field.name))
     if unsupported:
         raise PackError(f"unsupported object predicate fields {unsupported}")
@@ -73,14 +74,17 @@ def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exc
         exclude_source is not None and (type(exclude_source) is not bool or inferred_exclusion and not exclude_source)
     ):
         raise PackError("unsupported exact source exclusion")
-    if (not set(query.types_all).union(query.types_any) <= CARD_TYPES.union(("planeswalker", "battle"))
+    if (not set(query.types_all).union(query.types_any, query.excluded_types) <= CARD_TYPES.union(("planeswalker", "battle"))
             or not set(query.colors_all) <= set(COLORS).difference(("C",))
             or query.supertypes_all not in ((), ("legendary",))):
         raise PackError("unsupported object predicate characteristic qualifier")
-    return {
+    result = {
         "zones": _zone_domain(query, zones), "controller": relation, "types_all": list(query.types_all),
         "types_any": list(query.types_any), "subtypes_any": list(query.subtypes_any),
         "colors_all": [COLORS[color] for color in query.colors_all],
         "legendary": True if query.supertypes_all else None, "power": _bound_power(query, power),
         "exclude_source": inferred_exclusion if exclude_source is None else exclude_source,
     }
+    if query.excluded_types:
+        result["types_none"] = list(query.excluded_types)
+    return result

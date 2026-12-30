@@ -41,6 +41,32 @@ pub(super) fn current_bound_target(
     Ok(exists.then_some(target))
 }
 
+/// The only admitted two-role damage body is a single instruction. Each
+/// target can become independently illegal during the opponents' response.
+pub(super) fn legal_damage_object(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: usize,
+) -> Result<Option<ObjectRef>, Error> {
+    let ability = super::resolution_ability(catalog, entry)?
+        .ok_or_else(|| invalid_state("creature damage has no declared target domains"))?;
+    let requirement = super::target_bindings(Some(ability), entry)?
+        .get(slot)
+        .ok_or_else(|| invalid_state("creature damage has no declared target slot"))?;
+    let Some(target @ Target::Object { object }) = current_bound_target(state, entry, slot)? else {
+        return Ok(None);
+    };
+    let legal = crate::game::actions::target_is_legal(
+        state,
+        catalog,
+        target_context(entry),
+        requirement,
+        &target,
+    )?;
+    Ok(legal.then_some(object))
+}
+
 pub(super) fn source_facts(
     state: &State,
     catalog: &Catalog,
@@ -89,12 +115,55 @@ pub(super) fn source_facts(
         .map_err(|error| effect_error(entry, error))
 }
 
+/// A retained stat belongs to the old announced object and the real movement.
+pub(super) fn prior_zone_target<'a>(
+    state: &'a State,
+    entry: &StackEntry,
+    slot: usize,
+) -> Result<&'a events::DepartureReceipt, Error> {
+    let Some(Target::Object { object }) = entry.object.targets.get(slot) else {
+        return Err(invalid_state(
+            "prior zone result has no matching announced object",
+        ));
+    };
+    events::departure(state, *object)
+        .filter(|receipt| {
+            receipt.before.object == *object
+                && receipt.before.origin == Zone::Battlefield
+                && receipt.cause == events::DepartureCause::Move
+        })
+        .ok_or_else(|| invalid_state("prior zone result has no matching committed departure"))
+}
+
 pub(super) fn live_battlefield_source(state: &State, entry: &StackEntry) -> Option<ObjectRef> {
     entry.object.source.filter(|source| {
         state
             .object(*source)
             .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
     })
+}
+
+pub(super) fn validate_tapped_controller_source(entry: &StackEntry) -> Result<(), Error> {
+    let authenticated = match (
+        &entry.trigger_context,
+        entry.object.source,
+        entry.trigger_source_damage,
+    ) {
+        (TriggerContext::Tap { event }, Some(source), Some(sealed)) => {
+            entry
+                .trigger_occurrence
+                .is_some_and(|receipt| receipt.cause == *event)
+                && sealed.object == Some(source)
+                && sealed.controller == entry.object.controller
+        }
+        _ => false,
+    };
+    if !authenticated || entry.object.kind != StackKind::TriggeredAbility {
+        return Err(invalid_state(
+            "controller damage has no matching committed tap occurrence",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), Error> {
@@ -153,4 +222,37 @@ pub(super) fn declared_attack_recipient(
         }
         _ => None,
     })
+}
+
+/// The mechanic reads an explicit operand after matching the committed cast.
+pub(super) fn paid_spell_declaration<'catalog, 'frame>(
+    catalog: &'catalog Catalog,
+    entry: &'frame StackEntry,
+) -> Result<
+    (
+        &'catalog crate::game::artifacts::cost::CostSpec,
+        &'frame crate::game::artifacts::cost::CostDeclaration,
+    ),
+    Error,
+> {
+    let paid = entry
+        .paid_cost
+        .as_ref()
+        .ok_or_else(|| invalid_state("paid operand has no authenticated declaration"))?;
+    let exact_source = entry.object.source.is_some_and(|source| {
+        paid.announced_source.id == source.id
+            && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
+    });
+    if entry.object.kind != StackKind::Spell
+        || paid.payer != entry.object.controller
+        || !exact_source
+        || Some(paid.ability.as_str()) != entry.object.program.ability.as_deref()
+    {
+        return Err(invalid_state("paid operand names another resolving spell"));
+    }
+    let costs = catalog
+        .ability(&paid.ability)
+        .and_then(|ability| ability.costs.as_ref())
+        .ok_or_else(|| invalid_state("paid operand has no corresponding authored cost"))?;
+    Ok((costs, &paid.declaration))
 }

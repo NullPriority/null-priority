@@ -1,0 +1,1053 @@
+{
+  "cards": [],
+  "decks": [
+    {
+      "name": "Jedit Board Control",
+      "commander": "Jedit Ojanen",
+      "main": [
+        {
+          "card": "Island",
+          "quantity": 19
+        },
+        {
+          "card": "Plains",
+          "quantity": 18
+        },
+        {
+          "card": "Command Tower",
+          "quantity": 1
+        },
+        {
+          "card": "Wrath of God",
+          "quantity": 1
+        },
+        {
+          "card": "Day of Judgment",
+          "quantity": 1
+        },
+        {
+          "card": "Swords to Plowshares",
+          "quantity": 1
+        },
+        {
+          "card": "Generous Gift",
+          "quantity": 1
+        },
+        {
+          "card": "Pongify",
+          "quantity": 1
+        },
+        {
+          "card": "Unsummon",
+          "quantity": 1
+        },
+        {
+          "card": "Into the Roil",
+          "quantity": 1
+        },
+        {
+          "card": "Counterspell",
+          "quantity": 1
+        },
+        {
+          "card": "Cancel",
+          "quantity": 1
+        },
+        {
+          "card": "Aether Adept",
+          "quantity": 1
+        },
+        {
+          "card": "Man-o'-War",
+          "quantity": 1
+        },
+        {
+          "card": "Loran's Escape",
+          "quantity": 1
+        },
+        {
+          "card": "Blacksmith's Skill",
+          "quantity": 1
+        },
+        {
+          "card": "Dive Down",
+          "quantity": 1
+        },
+        {
+          "card": "Adamant Will",
+          "quantity": 1
+        },
+        {
+          "card": "Aegis of the Heavens",
+          "quantity": 1
+        },
+        {
+          "card": "Opt",
+          "quantity": 1
+        },
+        {
+          "card": "Preordain",
+          "quantity": 1
+        },
+        {
+          "card": "Serum Visions",
+          "quantity": 1
+        },
+        {
+          "card": "Quick Study",
+          "quantity": 1
+        },
+        {
+          "card": "Jace's Ingenuity",
+          "quantity": 1
+        },
+        {
+          "card": "Concentrate",
+          "quantity": 1
+        },
+        {
+          "card": "Divination",
+          "quantity": 1
+        },
+        {
+          "card": "Cloudkin Seer",
+          "quantity": 1
+        },
+        {
+          "card": "Spirited Companion",
+          "quantity": 1
+        },
+        {
+          "card": "Tocasia's Welcome",
+          "quantity": 1
+        },
+        {
+          "card": "Talrand, Sky Summoner",
+          "quantity": 1
+        },
+        {
+          "card": "Talrand's Invocation",
+          "quantity": 1
+        },
+        {
+          "card": "Secure the Wastes",
+          "quantity": 1
+        },
+        {
+          "card": "Raise the Alarm",
+          "quantity": 1
+        },
+        {
+          "card": "Midnight Haunting",
+          "quantity": 1
+        },
+        {
+          "card": "Glorious Anthem",
+          "quantity": 1
+        },
+        {
+          "card": "Aerial Responder",
+          "quantity": 1
+        },
+        {
+          "card": "Battlefield Raptor",
+          "quantity": 1
+        },
+        {
+          "card": "Rustwing Falcon",
+          "quantity": 1
+        },
+        {
+          "card": "Segovian Angel",
+          "quantity": 1
+        },
+        {
+          "card": "Savannah Lions",
+          "quantity": 1
+        },
+        {
+          "card": "Kemba, Kha Regent",
+          "quantity": 1
+        },
+        {
+          "card": "Sram, Senior Edificer",
+          "quantity": 1
+        },
+        {
+          "card": "Luminarch Aspirant",
+          "quantity": 1
+        },
+        {
+          "card": "Sky Spirit",
+          "quantity": 1
+        },
+        {
+          "card": "Tempest Drake",
+          "quantity": 1
+        },
+        {
+          "card": "Serra Angel",
+          "quantity": 1
+        },
+        {
+          "card": "Archangel",
+          "quantity": 1
+        },
+        {
+          "card": "Seraph of Dawn",
+          "quantity": 1
+        },
+        {
+          "card": "Wind Drake",
+          "quantity": 1
+        },
+        {
+          "card": "Air Elemental",
+          "quantity": 1
+        },
+        {
+          "card": "Murmuring Phantasm",
+          "quantity": 1
+        },
+        {
+          "card": "Goliath Sphinx",
+          "quantity": 1
+        },
+        {
+          "card": "Sol Ring",
+          "quantity": 1
+        },
+        {
+          "card": "Arcane Signet",
+          "quantity": 1
+        },
+        {
+          "card": "Mind Stone",
+          "quantity": 1
+        },
+        {
+          "card": "Hedron Archive",
+          "quantity": 1
+        },
+        {
+          "card": "Wayfarer's Bauble",
+          "quantity": 1
+        },
+        {
+          "card": "Ornithopter of Paradise",
+          "quantity": 1
+        },
+        {
+          "card": "Bonesplitter",
+          "quantity": 1
+        },
+        {
+          "card": "Swiftfoot Boots",
+          "quantity": 1
+        },
+        {
+          "card": "Empyrial Plate",
+          "quantity": 1
+        },
+        {
+          "card": "Fireshrieker",
+          "quantity": 1
+        },
+        {
+          "card": "Maul of the Skyclaves",
+          "quantity": 1
+        },
+        {
+          "card": "Basilisk Collar",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "name": "Tatyova Protection and Search",
+      "commander": "Tatyova, Benthic Druid",
+      "main": [
+        {
+          "card": "Island",
+          "quantity": 18
+        },
+        {
+          "card": "Forest",
+          "quantity": 18
+        },
+        {
+          "card": "Command Tower",
+          "quantity": 1
+        },
+        {
+          "card": "Llanowar Elves",
+          "quantity": 1
+        },
+        {
+          "card": "Elvish Mystic",
+          "quantity": 1
+        },
+        {
+          "card": "Fyndhorn Elves",
+          "quantity": 1
+        },
+        {
+          "card": "Wild Growth",
+          "quantity": 1
+        },
+        {
+          "card": "Rampant Growth",
+          "quantity": 1
+        },
+        {
+          "card": "Wayfarer's Bauble",
+          "quantity": 1
+        },
+        {
+          "card": "Sol Ring",
+          "quantity": 1
+        },
+        {
+          "card": "Arcane Signet",
+          "quantity": 1
+        },
+        {
+          "card": "Simic Signet",
+          "quantity": 1
+        },
+        {
+          "card": "Mind Stone",
+          "quantity": 1
+        },
+        {
+          "card": "Ornithopter of Paradise",
+          "quantity": 1
+        },
+        {
+          "card": "Palladium Myr",
+          "quantity": 1
+        },
+        {
+          "card": "Hedron Archive",
+          "quantity": 1
+        },
+        {
+          "card": "Opt",
+          "quantity": 1
+        },
+        {
+          "card": "Preordain",
+          "quantity": 1
+        },
+        {
+          "card": "Serum Visions",
+          "quantity": 1
+        },
+        {
+          "card": "Quick Study",
+          "quantity": 1
+        },
+        {
+          "card": "Elvish Visionary",
+          "quantity": 1
+        },
+        {
+          "card": "Wall of Blossoms",
+          "quantity": 1
+        },
+        {
+          "card": "Llanowar Visionary",
+          "quantity": 1
+        },
+        {
+          "card": "Cloudkin Seer",
+          "quantity": 1
+        },
+        {
+          "card": "Harmonize",
+          "quantity": 1
+        },
+        {
+          "card": "Garruk's Packleader",
+          "quantity": 1
+        },
+        {
+          "card": "Grazing Gladehart",
+          "quantity": 1
+        },
+        {
+          "card": "Concentrate",
+          "quantity": 1
+        },
+        {
+          "card": "Jace's Ingenuity",
+          "quantity": 1
+        },
+        {
+          "card": "Heroic Intervention",
+          "quantity": 1
+        },
+        {
+          "card": "Beast Within",
+          "quantity": 1
+        },
+        {
+          "card": "Bite Down",
+          "quantity": 1
+        },
+        {
+          "card": "Reclamation Sage",
+          "quantity": 1
+        },
+        {
+          "card": "Pongify",
+          "quantity": 1
+        },
+        {
+          "card": "Into the Roil",
+          "quantity": 1
+        },
+        {
+          "card": "Unsummon",
+          "quantity": 1
+        },
+        {
+          "card": "Counterspell",
+          "quantity": 1
+        },
+        {
+          "card": "Cancel",
+          "quantity": 1
+        },
+        {
+          "card": "Dive Down",
+          "quantity": 1
+        },
+        {
+          "card": "Blossoming Defense",
+          "quantity": 1
+        },
+        {
+          "card": "Snakeskin Veil",
+          "quantity": 1
+        },
+        {
+          "card": "Giant Growth",
+          "quantity": 1
+        },
+        {
+          "card": "Massive Might",
+          "quantity": 1
+        },
+        {
+          "card": "Hornet Sting",
+          "quantity": 1
+        },
+        {
+          "card": "Man-o'-War",
+          "quantity": 1
+        },
+        {
+          "card": "Goreclaw, Terror of Qal Sisma",
+          "quantity": 1
+        },
+        {
+          "card": "Ghalta, Primal Hunger",
+          "quantity": 1
+        },
+        {
+          "card": "Thragtusk",
+          "quantity": 1
+        },
+        {
+          "card": "Baloth Woodcrasher",
+          "quantity": 1
+        },
+        {
+          "card": "Canopy Baloth",
+          "quantity": 1
+        },
+        {
+          "card": "Alpine Grizzly",
+          "quantity": 1
+        },
+        {
+          "card": "Leatherback Baloth",
+          "quantity": 1
+        },
+        {
+          "card": "Kalonian Tusker",
+          "quantity": 1
+        },
+        {
+          "card": "Grizzly Bears",
+          "quantity": 1
+        },
+        {
+          "card": "Elvish Archers",
+          "quantity": 1
+        },
+        {
+          "card": "Kraul Stinger",
+          "quantity": 1
+        },
+        {
+          "card": "Thornweald Archer",
+          "quantity": 1
+        },
+        {
+          "card": "Giant Spider",
+          "quantity": 1
+        },
+        {
+          "card": "Grazing Whiptail",
+          "quantity": 1
+        },
+        {
+          "card": "Archweaver",
+          "quantity": 1
+        },
+        {
+          "card": "Phantom Monster",
+          "quantity": 1
+        },
+        {
+          "card": "Wind Drake",
+          "quantity": 1
+        },
+        {
+          "card": "Air Elemental",
+          "quantity": 1
+        },
+        {
+          "card": "Goliath Sphinx",
+          "quantity": 1
+        },
+        {
+          "card": "Spore Swarm",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "name": "Torbran Damage and X Costs",
+      "commander": "Torbran, Thane of Red Fell",
+      "main": [
+        {
+          "card": "Mountain",
+          "quantity": 37
+        },
+        {
+          "card": "Evolving Wilds",
+          "quantity": 1
+        },
+        {
+          "card": "Lightning Bolt",
+          "quantity": 1
+        },
+        {
+          "card": "Shock",
+          "quantity": 1
+        },
+        {
+          "card": "Magma Jet",
+          "quantity": 1
+        },
+        {
+          "card": "Lightning Strike",
+          "quantity": 1
+        },
+        {
+          "card": "Searing Spear",
+          "quantity": 1
+        },
+        {
+          "card": "Volcanic Hammer",
+          "quantity": 1
+        },
+        {
+          "card": "Fire Ambush",
+          "quantity": 1
+        },
+        {
+          "card": "Scorching Spear",
+          "quantity": 1
+        },
+        {
+          "card": "Flame Lash",
+          "quantity": 1
+        },
+        {
+          "card": "Lightning Blast",
+          "quantity": 1
+        },
+        {
+          "card": "Open Fire",
+          "quantity": 1
+        },
+        {
+          "card": "Flametongue Kavu",
+          "quantity": 1
+        },
+        {
+          "card": "End the Festivities",
+          "quantity": 1
+        },
+        {
+          "card": "Starstorm",
+          "quantity": 1
+        },
+        {
+          "card": "Blasphemous Act",
+          "quantity": 1
+        },
+        {
+          "card": "Chain Reaction",
+          "quantity": 1
+        },
+        {
+          "card": "Fling",
+          "quantity": 1
+        },
+        {
+          "card": "Krenko, Tin Street Kingpin",
+          "quantity": 1
+        },
+        {
+          "card": "Guttersnipe",
+          "quantity": 1
+        },
+        {
+          "card": "Impact Tremors",
+          "quantity": 1
+        },
+        {
+          "card": "Hellrider",
+          "quantity": 1
+        },
+        {
+          "card": "Raid Bombardment",
+          "quantity": 1
+        },
+        {
+          "card": "Scorch Spitter",
+          "quantity": 1
+        },
+        {
+          "card": "Fanatical Firebrand",
+          "quantity": 1
+        },
+        {
+          "card": "Mogg Fanatic",
+          "quantity": 1
+        },
+        {
+          "card": "Prodigal Pyromancer",
+          "quantity": 1
+        },
+        {
+          "card": "Vulshok Sorcerer",
+          "quantity": 1
+        },
+        {
+          "card": "Goblin Balloon Brigade",
+          "quantity": 1
+        },
+        {
+          "card": "Raging Goblin",
+          "quantity": 1
+        },
+        {
+          "card": "Nest Robber",
+          "quantity": 1
+        },
+        {
+          "card": "Goblin Striker",
+          "quantity": 1
+        },
+        {
+          "card": "Hulking Bugbear",
+          "quantity": 1
+        },
+        {
+          "card": "Charging Monstrosaur",
+          "quantity": 1
+        },
+        {
+          "card": "Volcanic Dragon",
+          "quantity": 1
+        },
+        {
+          "card": "Tenement Crasher",
+          "quantity": 1
+        },
+        {
+          "card": "Breakneck Berserker",
+          "quantity": 1
+        },
+        {
+          "card": "Ardent Elementalist",
+          "quantity": 1
+        },
+        {
+          "card": "Roc Hunter",
+          "quantity": 1
+        },
+        {
+          "card": "Dragon Fodder",
+          "quantity": 1
+        },
+        {
+          "card": "Krenko's Command",
+          "quantity": 1
+        },
+        {
+          "card": "Ral's Reinforcements",
+          "quantity": 1
+        },
+        {
+          "card": "Hordeling Outburst",
+          "quantity": 1
+        },
+        {
+          "card": "Goblin Rally",
+          "quantity": 1
+        },
+        {
+          "card": "Flurry of Horns",
+          "quantity": 1
+        },
+        {
+          "card": "Expedite",
+          "quantity": 1
+        },
+        {
+          "card": "Thrill of Possibility",
+          "quantity": 1
+        },
+        {
+          "card": "Antagonize",
+          "quantity": 1
+        },
+        {
+          "card": "Assault Strobe",
+          "quantity": 1
+        },
+        {
+          "card": "Rush of Adrenaline",
+          "quantity": 1
+        },
+        {
+          "card": "Sol Ring",
+          "quantity": 1
+        },
+        {
+          "card": "Arcane Signet",
+          "quantity": 1
+        },
+        {
+          "card": "Fire Diamond",
+          "quantity": 1
+        },
+        {
+          "card": "Mind Stone",
+          "quantity": 1
+        },
+        {
+          "card": "Hedron Archive",
+          "quantity": 1
+        },
+        {
+          "card": "Wayfarer's Bauble",
+          "quantity": 1
+        },
+        {
+          "card": "Ornithopter of Paradise",
+          "quantity": 1
+        },
+        {
+          "card": "Palladium Myr",
+          "quantity": 1
+        },
+        {
+          "card": "Bonesplitter",
+          "quantity": 1
+        },
+        {
+          "card": "Basilisk Collar",
+          "quantity": 1
+        },
+        {
+          "card": "Swiftfoot Boots",
+          "quantity": 1
+        },
+        {
+          "card": "Fireshrieker",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "name": "Yargle Sacrifice and Recovery",
+      "commander": "Yargle and Multani",
+      "main": [
+        {
+          "card": "Forest",
+          "quantity": 19
+        },
+        {
+          "card": "Swamp",
+          "quantity": 18
+        },
+        {
+          "card": "Command Tower",
+          "quantity": 1
+        },
+        {
+          "card": "Evolving Wilds",
+          "quantity": 1
+        },
+        {
+          "card": "Village Rites",
+          "quantity": 1
+        },
+        {
+          "card": "Unearth",
+          "quantity": 1
+        },
+        {
+          "card": "Doomed Dissenter",
+          "quantity": 1
+        },
+        {
+          "card": "Zulaport Cutthroat",
+          "quantity": 1
+        },
+        {
+          "card": "Morbid Opportunist",
+          "quantity": 1
+        },
+        {
+          "card": "Serrated Scorpion",
+          "quantity": 1
+        },
+        {
+          "card": "Filigree Familiar",
+          "quantity": 1
+        },
+        {
+          "card": "Vampire Nighthawk",
+          "quantity": 1
+        },
+        {
+          "card": "Gifted Aetherborn",
+          "quantity": 1
+        },
+        {
+          "card": "Child of Night",
+          "quantity": 1
+        },
+        {
+          "card": "Hired Poisoner",
+          "quantity": 1
+        },
+        {
+          "card": "Noxious Groodion",
+          "quantity": 1
+        },
+        {
+          "card": "Skeleton Archer",
+          "quantity": 1
+        },
+        {
+          "card": "Kraul Stinger",
+          "quantity": 1
+        },
+        {
+          "card": "Thornweald Archer",
+          "quantity": 1
+        },
+        {
+          "card": "Elvish Visionary",
+          "quantity": 1
+        },
+        {
+          "card": "Garruk's Packleader",
+          "quantity": 1
+        },
+        {
+          "card": "Murder",
+          "quantity": 1
+        },
+        {
+          "card": "Disfigure",
+          "quantity": 1
+        },
+        {
+          "card": "Grasp of Darkness",
+          "quantity": 1
+        },
+        {
+          "card": "Last Gasp",
+          "quantity": 1
+        },
+        {
+          "card": "Beast Within",
+          "quantity": 1
+        },
+        {
+          "card": "Bite Down",
+          "quantity": 1
+        },
+        {
+          "card": "Reclamation Sage",
+          "quantity": 1
+        },
+        {
+          "card": "Heroic Intervention",
+          "quantity": 1
+        },
+        {
+          "card": "Blossoming Defense",
+          "quantity": 1
+        },
+        {
+          "card": "Snakeskin Veil",
+          "quantity": 1
+        },
+        {
+          "card": "Withstand Death",
+          "quantity": 1
+        },
+        {
+          "card": "Massive Might",
+          "quantity": 1
+        },
+        {
+          "card": "Giant Growth",
+          "quantity": 1
+        },
+        {
+          "card": "Hornet Sting",
+          "quantity": 1
+        },
+        {
+          "card": "Rampant Growth",
+          "quantity": 1
+        },
+        {
+          "card": "Llanowar Elves",
+          "quantity": 1
+        },
+        {
+          "card": "Fyndhorn Elves",
+          "quantity": 1
+        },
+        {
+          "card": "Elvish Mystic",
+          "quantity": 1
+        },
+        {
+          "card": "Wild Growth",
+          "quantity": 1
+        },
+        {
+          "card": "Llanowar Visionary",
+          "quantity": 1
+        },
+        {
+          "card": "Wall of Blossoms",
+          "quantity": 1
+        },
+        {
+          "card": "Harmonize",
+          "quantity": 1
+        },
+        {
+          "card": "Sol Ring",
+          "quantity": 1
+        },
+        {
+          "card": "Arcane Signet",
+          "quantity": 1
+        },
+        {
+          "card": "Mind Stone",
+          "quantity": 1
+        },
+        {
+          "card": "Wayfarer's Bauble",
+          "quantity": 1
+        },
+        {
+          "card": "Ornithopter of Paradise",
+          "quantity": 1
+        },
+        {
+          "card": "Hedron Archive",
+          "quantity": 1
+        },
+        {
+          "card": "Goreclaw, Terror of Qal Sisma",
+          "quantity": 1
+        },
+        {
+          "card": "Ghalta, Primal Hunger",
+          "quantity": 1
+        },
+        {
+          "card": "Thragtusk",
+          "quantity": 1
+        },
+        {
+          "card": "Yargle, Glutton of Urborg",
+          "quantity": 1
+        },
+        {
+          "card": "Alpine Grizzly",
+          "quantity": 1
+        },
+        {
+          "card": "Leatherback Baloth",
+          "quantity": 1
+        },
+        {
+          "card": "Kalonian Tusker",
+          "quantity": 1
+        },
+        {
+          "card": "Nessian Courser",
+          "quantity": 1
+        },
+        {
+          "card": "Grizzly Bears",
+          "quantity": 1
+        },
+        {
+          "card": "Bitterbow Sharpshooters",
+          "quantity": 1
+        },
+        {
+          "card": "Gigantosaurus",
+          "quantity": 1
+        },
+        {
+          "card": "Bassara Tower Archer",
+          "quantity": 1
+        },
+        {
+          "card": "War Mammoth",
+          "quantity": 1
+        },
+        {
+          "card": "Spore Swarm",
+          "quantity": 1
+        },
+        {
+          "card": "Basilisk Collar",
+          "quantity": 1
+        }
+      ]
+    }
+  ]
+}

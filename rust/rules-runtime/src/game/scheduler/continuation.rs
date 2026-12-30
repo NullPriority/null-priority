@@ -48,6 +48,9 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
         .pending
         .as_ref()
         .ok_or_else(|| invalid_state("Live game has no decision"))?;
+    if catalog.schema_version() > 1 && pending.issued_revision.is_none() {
+        return Err(invalid_state("Saved decision lacks its issuance revision"));
+    }
     validate_pending_header(state, pending)?;
     if stack(state).iter().any(|entry| entry.targets_checked)
         && (!matches!(pending.kind, PendingKind::Effect(_))
@@ -265,12 +268,13 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                     AbilityKind::Activated { activation } if matches!(activation.result, ActivationResult::Stack)
                 ),
             };
-            if !matches || ability.targets.len() != object.targets.len() {
+            let body = crate::game::actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
+            if !matches || body.targets.len() != object.targets.len() {
                 return Err(invalid_state("Stack operation does not match its artifact"));
             }
             placement::validate_stack_receipt(catalog, state, entry, ability)?;
-            validate_paid_action(state, entry, ability)?;
-            ability.instructions.len()
+            validate_paid_action(state, entry, ability, body.instructions)?;
+            body.instructions.len()
         }
         None => return Err(invalid_state("Stack object has no executable ability")),
     };
@@ -284,8 +288,9 @@ fn validate_paid_action(
     state: &State,
     entry: &StackEntry,
     ability: &crate::game::artifacts::AbilityDefinition,
+    instructions: &[crate::game::artifacts::Operation],
 ) -> Result<(), Error> {
-    use crate::game::artifacts::{Operation, cost::ObjectCost};
+    use crate::game::artifacts::{ActivationAccess, Operation, cost::ObjectCost};
     use crate::game::events::{EventKind, PaidDepartureKind};
 
     let announcement = entry
@@ -297,16 +302,21 @@ fn validate_paid_action(
         })
         .transpose()?;
     let activated_damage = entry.object.kind == StackKind::ActivatedAbility
-        && ability.instructions.iter().any(|op| {
-            matches!(
-                op,
-                Operation::Damage { .. }
-                    | Operation::DamageAmount { .. }
-                    | Operation::DamageBatch { .. }
-            )
-        });
+        && instructions.iter().any(Operation::uses_damage_source);
+    let source_cost = match &ability.kind {
+        AbilityKind::Activated { activation }
+            if activation.access == ActivationAccess::CyclingHand =>
+        {
+            Some((Zone::Hand, PaidDepartureKind::Discard))
+        }
+        AbilityKind::Activated { activation } if activation.cost.sacrifice_source => {
+            Some((Zone::Battlefield, PaidDepartureKind::Sacrifice))
+        }
+        _ => None,
+    };
+    let cycling = source_cost == Some((Zone::Hand, PaidDepartureKind::Discard));
     let Some(paid) = &entry.paid_cost else {
-        if activated_damage || ability.costs.is_some() {
+        if activated_damage || cycling || ability.costs.is_some() {
             return Err(invalid_state(
                 "Stack action requires its exact paid-cost receipt",
             ));
@@ -339,6 +349,7 @@ fn validate_paid_action(
         || paid.ability != ability.id
         || paid.mana_spent != *spent
         || activated_damage && paid.source_damage.is_none()
+        || cycling && paid.source_payment.is_none()
     {
         return Err(invalid_state(
             "Stack payment differs from its announce binding",
@@ -369,6 +380,9 @@ fn validate_paid_action(
         )?;
     }
     if let Some(payment) = paid.source_payment {
+        let (origin, kind) = source_cost.ok_or_else(|| {
+            invalid_state("Paid departure does not match an authored source cost")
+        })?;
         let receipt = events::paid_departure(
             state,
             payment.object,
@@ -376,14 +390,18 @@ fn validate_paid_action(
             paid.payer,
             &paid.ability,
             payment.slot,
-            PaidDepartureKind::Sacrifice,
+            kind,
         )?;
+        if receipt.before.origin != origin || receipt.before.definition != entry.object.program.card
+        {
+            return Err(invalid_state("Paid departure changed the source binding"));
+        }
         if paid
             .source_damage
             .is_some_and(|damage| receipt.damage_source() != Some(damage))
         {
             return Err(invalid_state(
-                "Sacrificed damage source differs from its pre-cost receipt",
+                "Paid damage source differs from its pre-cost receipt",
             ));
         }
     }

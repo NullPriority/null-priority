@@ -1,0 +1,325 @@
+//! Actual tap and untap receipts. Entering tapped does not use this path.
+
+use super::occurrences::publish_timing_subscribers;
+use super::subscriptions::{Observer, Timing};
+use super::{EventError, EventId, EventKind, TriggerContext, emit, tail};
+use crate::game::artifacts::Catalog;
+use crate::game::layers::{CharacteristicFacts, MatchContext, current_characteristics, matches};
+use crate::game::state::{ObjectRef, State, Zone};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum CommittedTapCause {
+    Effect,
+    Cost,
+    Attack,
+    UntapStep,
+    ManaCost { positive_output: bool },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TapManaScope {
+    AnyTap,
+    PaidForMana,
+    PositivePaidMana,
+}
+
+impl TapManaScope {
+    pub fn admits(self, cause: CommittedTapCause) -> bool {
+        match self {
+            Self::AnyTap => true,
+            Self::PaidForMana => matches!(cause, CommittedTapCause::ManaCost { .. }),
+            Self::PositivePaidMana => matches!(
+                cause,
+                CommittedTapCause::ManaCost {
+                    positive_output: true
+                }
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TapPlan {
+    subject: CharacteristicFacts,
+    tapped: bool,
+}
+
+impl TapPlan {
+    pub fn prepare(
+        state: &State,
+        catalog: &Catalog,
+        reference: ObjectRef,
+        tapped: bool,
+    ) -> Result<Option<Self>, EventError> {
+        let card = state.object(reference)?;
+        if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+            return Err(EventError::Invalid(
+                "tap needs a represented current battlefield object",
+            ));
+        }
+        if card.tapped == tapped {
+            return Ok(None);
+        }
+        let subject = current_characteristics(state, catalog, reference)
+            .map_err(EventError::Dependency)?
+            .ok_or(EventError::Invalid(
+                "tap has no exact current characteristics",
+            ))?;
+        Ok(Some(Self { subject, tapped }))
+    }
+
+    pub fn facts(&self) -> &CharacteristicFacts {
+        &self.subject
+    }
+}
+
+/// Called only by the state mutation coordinator that just applied this exact
+/// transition. Mana commits the tap and all lots together before calling it.
+pub(super) fn append_committed_tap(
+    state: &mut State,
+    plan: &TapPlan,
+    cause: CommittedTapCause,
+) -> Result<EventId, EventError> {
+    let current = state.object(plan.subject.reference)?;
+    if current.zone != Zone::Battlefield
+        || current.controller != plan.subject.controller
+        || current.tapped != plan.tapped
+        || current.phased_out
+        || current.face_down
+        || (!plan.tapped && matches!(cause, CommittedTapCause::ManaCost { .. }))
+    {
+        return Err(EventError::Invalid(
+            "tap receipt differs from the actual transition",
+        ));
+    }
+    emit(
+        state,
+        EventKind::TapChanged {
+            before: plan.subject.clone(),
+            tapped: plan.tapped,
+            cause,
+        },
+    )
+}
+
+fn matches_tap(
+    timing: &Timing,
+    observer: Observer,
+    facts: &CharacteristicFacts,
+    tapped: bool,
+    cause: CommittedTapCause,
+) -> bool {
+    let Timing::Tap {
+        subject,
+        predicate,
+        becomes_tapped,
+        mana_scope,
+    } = timing
+    else {
+        return false;
+    };
+    subject.matches(observer.source, facts.reference)
+        && *becomes_tapped == tapped
+        && mana_scope.admits(cause)
+        && matches(
+            facts,
+            predicate,
+            MatchContext {
+                controller: observer.controller,
+                source: Some(observer.source),
+            },
+        )
+}
+
+pub(super) fn has_tap_observers(
+    state: &State,
+    catalog: &Catalog,
+    plan: &TapPlan,
+    cause: CommittedTapCause,
+) -> Result<bool, EventError> {
+    use crate::game::artifacts::{AbilityKind, TriggerEvent};
+    for seat in state.live_seats() {
+        for &id in state.objects_in(seat, Zone::Battlefield) {
+            let card = state
+                .card(id)
+                .ok_or(EventError::Invalid("tap observer is stale"))?;
+            if card.face_down || card.phased_out {
+                continue;
+            }
+            let definition = catalog
+                .card(&card.definition)
+                .ok_or(EventError::Invalid("tap observer has no loaded definition"))?;
+            let observer = Observer {
+                source: card.reference(),
+                owner: card.owner,
+                controller: card.controller,
+                zone: Zone::Battlefield,
+            };
+            if definition.abilities.iter().any(|ability| {
+                matches!(&ability.kind, AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) }
+                    if matches_tap(&subscription.timing, observer, &plan.subject, plan.tapped, cause))
+            }) { return Ok(true); }
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn publish_tap_observers(
+    state: &mut State,
+    catalog: &Catalog,
+    event: EventId,
+    plan: &TapPlan,
+    cause: CommittedTapCause,
+) -> Result<bool, EventError> {
+    let allocated = state.events.triggers.last_id();
+    publish_timing_subscribers(
+        state,
+        catalog,
+        event,
+        &[Zone::Battlefield],
+        |subscription, observer| {
+            Ok(matches_tap(
+                &subscription.timing,
+                observer,
+                &plan.subject,
+                plan.tapped,
+                cause,
+            )
+            .then_some(TriggerContext::Tap { event }))
+        },
+    )?;
+    Ok(state.events.triggers.last_id() > allocated)
+}
+
+/// For a single accepted non-mana change.
+pub fn commit_ordinary_tap(
+    state: &mut State,
+    catalog: &Catalog,
+    object: ObjectRef,
+    tapped: bool,
+    cause: CommittedTapCause,
+) -> Result<Option<EventId>, EventError> {
+    Ok(
+        commit_ordinary_taps(state, catalog, &[object], tapped, cause)?
+            .into_iter()
+            .next(),
+    )
+}
+
+/// Stage the complete cohort before writing. All actual transitions are
+/// visible to the subscribers, including other members later in this batch.
+pub fn commit_ordinary_taps(
+    state: &mut State,
+    catalog: &Catalog,
+    objects: &[ObjectRef],
+    tapped: bool,
+    cause: CommittedTapCause,
+) -> Result<Vec<EventId>, EventError> {
+    match cause {
+        CommittedTapCause::ManaCost { .. } => {
+            return Err(EventError::Invalid(
+                "a mana tap must commit its actual production",
+            ));
+        }
+        CommittedTapCause::Cost | CommittedTapCause::Attack if !tapped => {
+            return Err(EventError::Invalid(
+                "this occurrence requires an actual tap",
+            ));
+        }
+        CommittedTapCause::UntapStep if tapped => {
+            return Err(EventError::Invalid("an untap step cannot tap an object"));
+        }
+        _ => {}
+    }
+    let mut seen = BTreeSet::new();
+    let mut plans = Vec::new();
+    for &object in objects {
+        if !seen.insert(object) {
+            return Err(EventError::Invalid("tap cohort repeats an object"));
+        }
+        if let Some(plan) = TapPlan::prepare(state, catalog, object, tapped)? {
+            plans.push(plan);
+        }
+    }
+    tail(state)
+        .0
+        .checked_add(plans.len() as u64)
+        .ok_or(EventError::Invalid("tap event allocation overflow"))?;
+    for plan in &plans {
+        state.set_tapped(plan.subject.reference, tapped)?;
+    }
+    let events = plans
+        .iter()
+        .map(|plan| append_committed_tap(state, plan, cause))
+        .collect::<Result<Vec<_>, EventError>>()?;
+    for (&event, plan) in events.iter().zip(&plans) {
+        publish_tap_observers(state, catalog, event, plan, cause)?;
+    }
+    Ok(events)
+}
+
+/// Snapshots must reproduce the exact tap and an already-admitted source
+/// subscription. Liveness can change after nomination; context is immutable.
+pub(super) fn validate_tap_subscription(
+    state: &State,
+    trigger: &super::Trigger,
+    subscription: &super::Subscription,
+    source: ObjectRef,
+) -> bool {
+    let TriggerContext::Tap { event } = trigger.context else {
+        return false;
+    };
+    if event != trigger.cause {
+        return false;
+    }
+    let Some(super::Event {
+        kind:
+            EventKind::TapChanged {
+                before,
+                tapped,
+                cause,
+            },
+        ..
+    }) = super::event_at(state, event)
+    else {
+        return false;
+    };
+    matches_tap(
+        &subscription.timing,
+        Observer {
+            source,
+            owner: trigger.controller,
+            controller: trigger.controller,
+            zone: Zone::Battlefield,
+        },
+        before,
+        *tapped,
+        *cause,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn general_tap_paid_tap_and_positive_paid_tap_are_distinct() {
+        use CommittedTapCause::{Effect, ManaCost};
+        let zero_paid = ManaCost {
+            positive_output: false,
+        };
+        let positive_paid = ManaCost {
+            positive_output: true,
+        };
+        assert!(TapManaScope::AnyTap.admits(Effect));
+        assert!(TapManaScope::AnyTap.admits(zero_paid));
+        assert!(!TapManaScope::PaidForMana.admits(Effect));
+        assert!(TapManaScope::PaidForMana.admits(zero_paid));
+        assert!(!TapManaScope::PositivePaidMana.admits(zero_paid));
+        assert!(TapManaScope::PositivePaidMana.admits(positive_paid));
+    }
+}

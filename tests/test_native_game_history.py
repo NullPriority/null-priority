@@ -1,0 +1,294 @@
+"""Private native checkpoint boundary tests for the next app cohort."""
+
+from dataclasses import asdict
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+import unittest
+
+from fastapi.testclient import TestClient
+
+from server import create_app
+from server.request_auth import COOKIE_NAME
+from tests.test_native_game_app import NATIVE_APP_INPUTS, NativeApplicationFixture
+
+from server.native_game_history import (
+    NativeBoundary,
+    NativeCheckpointPrefix,
+    paired_checkpoint,
+    policy_wire_revision,
+    read_prefix,
+    rewind_rows,
+    scheduler_policy_revision,
+)
+
+
+def library_setup_seed(catalog, contents, spell, basic, deck_index):
+    names = {row["name"]: row["id"] for row in contents["cards"]}
+    if spell not in names:
+        raise ValueError(f"The approved library pack must contain {spell}")
+    decks = [contents["decks"][deck_index], contents["decks"][1 - deck_index]]
+    players = [{"label": seat, "commanders": [deck["commander"]], "library": [
+        entry["card"] for entry in deck["main"] for _ in range(entry["quantity"])
+    ]} for seat, deck in zip("AB", decks)]
+    players[0]["library"].remove(names[basic])
+    players[0]["library"].append(names[spell])
+    for seed in range(1, 128):
+        handle = catalog.create(json.dumps({
+            "game_id": "native_choice_seed", "first_player": 0, "seed": seed,
+            "players": players, "config": {},
+        }).encode())
+        hand = json.loads(handle.observe(0))["state"]["players"]["A"]["hand"]
+        if {basic, spell} <= {row["n"] for row in hand}:
+            return seed
+    raise ValueError(f"No bounded opening seed provides both {basic} and {spell}")
+
+
+class NativeCheckpointHistoryTests(unittest.TestCase):
+    def test_recent_rewind_pages_are_descending_and_direct_lookup_ignores_page_boundaries(self):
+        prefix = tuple(NativeBoundary(index, index, 1, "A", "precombat_main", "precombat_main", "priority", "A",
+                                      f"{index:064x}") for index in range(123))
+        for offset, expected in ((0, range(122, 62, -1)), (60, range(62, 2, -1)), (120, range(2, -1, -1))):
+            with self.subTest(offset=offset):
+                self.assertEqual(list(expected), [row["command"] for row in rewind_rows(prefix, offset)])
+        self.assertEqual([], rewind_rows(prefix, 180))
+        self.assertEqual([prefix[17].public_row()], rewind_rows(prefix, command=17))
+        self.assertEqual([], rewind_rows(prefix, command=123))
+
+    def test_active_index_and_historical_blob_are_independent_and_bound(self):
+        with TemporaryDirectory() as temporary:
+            source_dir = Path(temporary).resolve() / "current"
+            source = NativeCheckpointPrefix(source_dir)
+            prepared = NativeCheckpointPrefix(Path(temporary).resolve() / "prepared")
+            data = {"game_id": "native_fixture", "catalog": "pinned", "revision": 3,
+                    "timeline": None, "local_ai": ["B"], "policy_checkpoint": "paired"}
+            original = json.dumps(data).encode()
+            first = source.stage(original)
+            later = source.stage(json.dumps({**data, "policy_checkpoint": "different"}).encode())
+            self.assertNotEqual(first, later)
+            self.assertEqual(first, source.stage(original))
+            boundary = NativeBoundary(3, 3, 1, "A", "precombat_main", "precombat_main", "priority", "A", first)
+            prefix = read_prefix([asdict(boundary)])
+            self.assertNotIn("digest", prefix[0].public_row())
+            with self.assertRaisesRegex(ValueError, "out of order"):
+                read_prefix([asdict(boundary), asdict(boundary)])
+            source.copy_prefix(prepared, prefix)
+            archived = prepared.read(boundary)
+            self.assertEqual(original, archived)
+            at = {"game_id": "native_fixture", "catalog": "pinned", "revision": 3, "timeline": None}
+            self.assertEqual(data, paired_checkpoint(archived, **at))
+            with self.assertRaisesRegex(ValueError, "different history"):
+                paired_checkpoint(archived, **{**at, "timeline": "a" * 32})
+            recovery = {**data}
+            recovery.pop("policy_checkpoint")
+            with self.assertRaisesRegex(ValueError, "missing its Local AI companion"):
+                paired_checkpoint(json.dumps(recovery).encode(), **at)
+            slot = source_dir / "rewind-checkpoints" / (first + ".json")
+            slot.write_bytes(archived + b" ")
+            with self.assertRaisesRegex(ValueError, "checkpoint seal changed"):
+                source.read(boundary)
+            self.assertEqual(original, prepared.read(boundary))
+
+    def test_priority_cas_may_share_a_rust_revision_across_distinct_timelines(self):
+        rust_revision = f"{7:032x}"
+        self.assertEqual(rust_revision, policy_wire_revision(None, rust_revision))
+        parent = policy_wire_revision("a" * 32, rust_revision)
+        child = policy_wire_revision("b" * 32, rust_revision)
+        self.assertNotEqual(parent, child)
+        self.assertEqual(rust_revision, scheduler_policy_revision("b" * 32, child))
+        with self.assertRaisesRegex(ValueError, "timeline changed"):
+            scheduler_policy_revision("b" * 32, parent)
+
+
+@unittest.skipUnless(NATIVE_APP_INPUTS, "requires the native-game extension, approved pack and its pinned card database")
+class NativePrivateApplicationTests(NativeApplicationFixture, unittest.TestCase):
+    def test_native_rewind_reopens_a_paired_boundary_with_two_humans_and_two_local_ai(self):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, observer = [self.guest(client, label) for label in ("Rewind host", "Voter", "Watcher")]
+            created = client.post("/api/v1/rooms", headers=a, json={"seed": 13, "player_count": 4, "visibility": "public"})
+            self.assertEqual(201, created.status_code, created.text)
+            room, invite = created.json()["room"]["room_id"], created.json()["invite_code"]
+            joined = client.post("/api/v1/rooms/join", headers=b, json={"invite_code": invite, "seat": "B"})
+            self.assertEqual(200, joined.status_code, joined.text)
+            for seat in "CD":
+                assigned = client.put(f"/api/v1/rooms/{room}/local-ai-seats/{seat}", headers=a, json=self.deck(1))
+                self.assertEqual(200, assigned.status_code, assigned.text)
+            self.register_deck(client, room, a, 0)
+            self.register_deck(client, room, b, 1)
+            game = self.start(client, room, a, priority=True)
+            path = f"/api/v1/games/{game}"
+            watched = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            holds = client.get(path + "/priority-holds", headers=a).json()["policy"]
+            for index, auth in enumerate((a, b)):
+                opening = self.observe(client, game, auth)
+                self.assertTrue(self.submit(client, game, auth, self.action(opening, game, "keep", f"rewind-{index}"))["ok"])
+            boundary = self.wait_for_packet(client, game, a, lambda packet: (
+                packet["view_revision"] >= 4 and packet["decision"] is not None
+            ))
+            stopped = client.post(path + "/stop", headers=a, json={"reason": "Retain the older paired position"})
+            self.assertEqual("paused", stopped.json()["game"]["status"])
+            options = client.get(path + "/rewind", headers=a)
+            self.assertEqual(200, options.status_code, options.text)
+            self.assertEqual(["A", "B"], [row["seat"] for row in options.json()["voters"]])
+            target = next(row for row in options.json()["targets"] if 3 <= row["revision"] < boundary["view_revision"])
+            requested = client.post(path + "/rewind", headers=a, json={
+                "revision": boundary["view_revision"], "command": target["command"],
+            })
+            self.assertEqual(200, requested.status_code, requested.text)
+            proposal = requested.json()["proposal"]
+            self.assertEqual("pending", proposal["status"])
+            self.assertNotIn("_electorate", proposal)
+            vote = {"proposal_id": proposal["id"], "approve": True}
+            self.assertEqual(403, client.post(path + "/rewind/vote", headers=observer, json=vote).status_code)
+            voted = client.post(path + "/rewind/vote", headers=b, json=vote)
+            self.assertEqual(200, voted.status_code, voted.text)
+            until = monotonic() + 12
+            while True:
+                restored = client.get(path + "/state?full=true", headers=a).json()
+                if restored["game"]["rewind"]["status"] in {"complete", "failed"} or monotonic() >= until:
+                    break
+                sleep(0.05)
+            self.assertEqual("complete", restored["game"]["rewind"]["status"], restored["game"])
+            self.assertEqual("paused", restored["game"]["status"])
+            self.assertEqual(proposal["id"], restored["game"]["timeline_id"])
+            self.assertEqual(target["revision"], restored["packet"]["view_revision"])
+            self.assertFalse(restored["game"]["native_pilot_recovery_required"])
+            stale_edit = {"steps": [], "preserve_empty": True, "policy": {
+                "version": 1, "expected_revision": holds["revision"], "request_id": "7" * 32,
+            }}
+            self.assertEqual(409, client.put(path + "/priority-holds", headers=a, json=stale_edit).status_code)
+            self.assertEqual(409, client.put(path + "/priority-holds", headers=a,
+                                             json={"steps": [], "preserve_empty": True}).status_code)
+
+        with TestClient(create_app(self.settings)) as client:
+            reopened = client.get(path + "/state?full=true", headers=observer).json()
+            self.assertEqual(proposal["id"], reopened["game"]["timeline_id"])
+            self.assertEqual(target["revision"], reopened["packet"]["view_revision"])
+            self.assertEqual("spectator", reopened["packet"]["principal"])
+            self.assertTrue(all("hand" not in row for row in reopened["packet"]["state"]["players"].values()))
+            resumed = client.post(path + "/resume", headers=a, json={})
+            self.assertEqual("active", resumed.json()["game"]["status"])
+            self.wait_for_packet(client, game, a, lambda packet: packet["view_revision"] > target["revision"])
+
+    def open_private_duel(self, client, spell, basic, deck_index):
+        if self.contents.get("schema_version", 1) < 4:
+            self.skipTest("requires the separately sealed V4 private-choice pack")
+        seed = library_setup_seed(self.catalog, self.contents, spell, basic, deck_index)
+        a, b, observer = [self.guest(client, label) for label in ("Library pilot", "Other pilot", "Observer")]
+        room = self.room(client, [a, b], seed)
+        for auth, deck in ((a, self.deck(deck_index, spell, replace_basic=basic)), (b, self.deck(1 - deck_index))):
+            response = client.put(f"/api/v1/rooms/{room}/deck", headers=auth, json=deck)
+            self.assertEqual(200, response.status_code, response.text)
+        watched = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": self.invite})
+        self.assertEqual(200, watched.status_code, watched.text)
+        game = self.start(client, room, a)
+        for index in range(18):
+            packet = self.observe(client, game, a)
+            if packet["state"]["turn"]["phase"] == "precombat_main":
+                return game, a, b, observer
+            for auth in (a, b):
+                packet = self.observe(client, game, auth)
+                if packet["decision"] and packet["state"]["turn"]["phase"] != "precombat_main":
+                    kind = "keep" if packet["decision"]["kind"] == "mulligan.declare" else "pass"
+                    self.assertTrue(self.submit(client, game, auth,
+                        self.action(packet, game, kind, f"library-open-{index}-{packet['principal']}"))["ok"])
+        self.fail("App did not reach the starting pilot's first main phase")
+
+    def pass_private_spell(self, client, game, a, b):
+        for index, auth in enumerate((a, b)):
+            packet = self.observe(client, game, auth)
+            self.assertTrue(self.submit(client, game, auth, self.action(packet, game, "pass", f"library-pass-{index}"))["ok"])
+
+    def test_paid_opt_private_scry_reconnects_and_draws_the_selected_top(self):
+        with TestClient(create_app(self.settings)) as client:
+            game, a, b, observer = self.open_private_duel(client, "Opt", "Island", 1)
+            for kind, label in (("play_land", "Play Island"), ("activate", "Activate Island"), ("cast", "Cast Opt")):
+                packet = self.observe(client, game, a)
+                self.assertTrue(self.submit(client, game, a, self.action(packet, game, kind, f"scry-{kind}", prefix=label))["ok"])
+            self.pass_private_spell(client, game, a, b)
+            pending = self.observe(client, game, a)
+            decision = pending["decision"]
+            self.assertEqual("scry", decision["ctx"]["operation"])
+            [preview] = decision["ctx"]["preview_cards"]
+            self.assertEqual("A", preview["artwork_seat"])
+            self.assertEqual(preview["n"], pending["state"]["players"]["A"]["known_top"][0]["n"])
+            [offer] = decision["legal_actions"]
+            self.assertEqual("ordered_partition", offer["form"]["fields"][0]["control"])
+            for auth in (b, observer):
+                foreign = self.observe(client, game, auth)
+                self.assertIsNone(foreign["decision"])
+                self.assertNotIn("known_top", foreign["state"]["players"]["A"])
+                activity = client.get(f"/api/v1/games/{game}/events", headers=auth)
+                self.assertEqual(200, activity.status_code, activity.text)
+                self.assertNotIn(preview["id"], activity.text)
+            cookie = COOKIE_NAME + "=" + a["Authorization"].removeprefix("Bearer ")
+            with client.websocket_connect(f"/api/v1/games/{game}/stream", headers={"cookie": cookie}) as stream:
+                self.assertEqual(decision, stream.receive_json()["packet"]["decision"])
+            answer = {"cards": {"top": [preview["id"]], "bottom": []}}
+            old = self.action(pending, game, "choose", "old-scry-reply", choices=answer)
+            self.assertEqual("unauthorized_capability", self.submit(client, game, b, old)["code"])
+            stopped = client.post(f"/api/v1/games/{game}/stop", headers=a, json={"reason": "Verify private scry restart"})
+            self.assertEqual("paused", stopped.json()["game"]["status"])
+
+        with TestClient(create_app(self.settings)) as client:
+            resumed = client.post(f"/api/v1/games/{game}/resume", headers=a, json={})
+            self.assertEqual("active", resumed.json()["game"]["status"])
+            reopened = self.observe(client, game, a)
+            self.assertEqual(decision["id"], reopened["decision"]["id"])
+            self.assertEqual([preview], reopened["decision"]["ctx"]["preview_cards"])
+            self.assertEqual(preview["n"], reopened["state"]["players"]["A"]["known_top"][0]["n"])
+            self.assertEqual("unauthorized_capability", self.submit(client, game, a, old)["code"])
+            duplicate = self.action(reopened, game, "choose", "invalid-scry-partition", choices={
+                "cards": {"top": [preview["id"]], "bottom": [preview["id"]]},
+            })
+            rejected = self.submit(client, game, a, duplicate)
+            self.assertEqual("invalid_choices", rejected["code"])
+            self.assertEqual(reopened["view_revision"], rejected["state_revision"])
+            accepted = self.submit(client, game, a, self.action(reopened, game, "choose", "scry-top", choices=answer))
+            self.assertTrue(accepted["ok"], accepted)
+            final = self.observe(client, game, a)
+            original_ids = {row["id"] for row in reopened["state"]["players"]["A"]["hand"]}
+            drawn = [row["n"] for row in final["state"]["players"]["A"]["hand"] if row["id"] not in original_ids]
+            self.assertEqual([preview["n"]], drawn)
+            self.assertNotIn("hand", self.observe(client, game, observer)["state"]["players"]["A"])
+
+
+    def test_private_basic_land_search_can_commit_a_tapped_land_or_fail_to_find(self):
+        for choose in (True, False):
+            with self.subTest(choose=choose), TestClient(create_app(self.settings)) as client:
+                game, a, b, observer = self.open_private_duel(client, "Evolving Wilds", "Mountain", 0)
+                for kind, label in (("play_land", "Play Evolving Wilds"), ("activate", "Activate Evolving Wilds")):
+                    packet = self.observe(client, game, a)
+                    self.assertTrue(self.submit(client, game, a,
+                        self.action(packet, game, kind, f"wilds-{kind}", prefix=label))["ok"])
+                self.assertIn("Evolving Wilds", [row["n"] for row in self.observe(client, game, b)["state"]["players"]["A"]["gy"]])
+                self.pass_private_spell(client, game, a, b)
+                pending = self.observe(client, game, a)
+                decision = pending["decision"]
+                self.assertEqual("semantic.search", decision["kind"])
+                previews = decision["ctx"]["preview_cards"]
+                self.assertTrue(previews)
+                self.assertTrue(all(row["artwork_seat"] == "A" for row in previews))
+                [field] = decision["legal_actions"][0]["form"]["fields"]
+                self.assertEqual(("search_cards", 0, 1), (field["name"], field["minimum"], field["maximum"]))
+                for auth in (b, observer):
+                    foreign = self.observe(client, game, auth)
+                    self.assertIsNone(foreign["decision"])
+                    self.assertNotIn("known_top", foreign["state"]["players"]["A"])
+                invalid = self.action(pending, game, "choose", "bad-library-alias", choices={"search_cards": ["library-unissued"]})
+                self.assertEqual("invalid_choices", self.submit(client, game, a, invalid)["code"])
+                first = pending["state"]["players"]["A"]["lib_n"]
+                chosen = previews[0]
+                order = {"search_cards": [chosen["id"]] if choose else []}
+                answer = self.action(pending, game, "choose", "pick-basic-land", choices=order)
+                self.assertTrue(self.submit(client, game, a, answer)["ok"])
+                board = self.observe(client, game, observer)["state"]["players"]["A"]
+                self.assertEqual(first - int(choose), board["lib_n"])
+                self.assertEqual([chosen["n"]] if choose else [], [row["n"] for row in board["bf"]])
+                if choose:
+                    self.assertEqual(1, board["bf"][0]["tap"])
+                public = client.get(f"/api/v1/games/{game}/events", headers=observer)
+                self.assertEqual(200, public.status_code, public.text)
+                self.assertNotIn(chosen["id"], public.text)

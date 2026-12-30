@@ -112,7 +112,7 @@ impl PreparedCardPrograms {
         Self::prepare(&state, identity, &pins)
     }
 
-    fn prepare(bytes: &[u8], fingerprint: &str, pins: &RawValue) -> io::Result<Self> {
+    pub(crate) fn prepare(bytes: &[u8], fingerprint: &str, pins: &RawValue) -> io::Result<Self> {
         let saved: SavedCatalog<'_> = serde_json::from_slice(bytes).map_err(io::Error::other)?;
         let mut programs = object(saved.programs)?;
         let cards = object(saved.card_programs)?;

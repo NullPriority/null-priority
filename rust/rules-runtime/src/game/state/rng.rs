@@ -167,25 +167,17 @@ impl State {
         }
         // Shuffling ends positional knowledge. A live reveal also has a
         // fresh incarnation, even when the same card remains on top.
+        self.library_knowledge.retain(|_, look| look.viewer != seat);
         for id in &cards {
             let card = self.cards.get(id).expect("shuffle card validated");
-            let renew = !card.revealed_to.is_empty();
-            if !renew && card.known_to.is_empty() {
-                continue;
-            }
-            let new_identity = renew.then(|| {
-                let stamp = self
-                    .next_timestamp()
-                    .expect("shuffle reveal timestamps preflighted");
-                (stamp, self.rng.reference_alias(&self.game_id, stamp))
-            });
-            let card = self.cards.get_mut(id).expect("shuffle card validated");
-            card.known_to.clear();
-            card.revealed_to.clear();
-            if let Some((stamp, alias)) = new_identity {
-                card.incarnation += 1;
-                card.timestamp = stamp;
-                card.public_ref = alias;
+            if !card.revealed_to.is_empty() {
+                self.renew_revealed_library_occurrence(*id);
+            } else if !card.known_to.is_empty() {
+                self.cards
+                    .get_mut(id)
+                    .expect("shuffle card validated")
+                    .known_to
+                    .clear();
             }
         }
         let player = self

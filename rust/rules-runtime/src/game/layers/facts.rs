@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::modifiers;
 use super::quantities::base_values;
 use super::{EffectiveCreature, definition};
+use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::{CardDefinition, CardType, Catalog, Keyword, ManaColor};
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
@@ -24,6 +25,8 @@ pub struct CharacteristicFacts {
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protection: Vec<ProtectionQuality>,
 }
 
 impl CharacteristicFacts {
@@ -75,7 +78,15 @@ fn assemble_characteristics(
         power: values.power,
         toughness: values.toughness,
         keywords: values.keywords,
+        protection: values.protection,
     }
+}
+
+/// Printed mana symbols, with X equal to zero for this printed-card read.
+pub fn printed_mana_value(definition: &CardDefinition) -> u32 {
+    definition.mana_cost.map_or(0, |cost| {
+        u32::from(cost.generic) + cost.colored.into_iter().map(u32::from).sum::<u32>()
+    })
 }
 
 /// Reuse the static sources discovered during one immutable batch of rules reads.

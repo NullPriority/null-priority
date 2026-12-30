@@ -1,6 +1,6 @@
 use super::placement;
 use super::types::{PendingDecision, PendingKind};
-use super::{invalid_state, turn};
+use super::{EFFECT_CHOICE_OFFER, invalid_state, stack, turn};
 use crate::game::actions::{self, PriorityContext};
 use crate::game::artifacts::Catalog;
 use crate::game::combat;
@@ -10,8 +10,7 @@ use crate::game::events::{
 use crate::game::sba::{self, SbaChoice, SbaSelection};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{
-    Action, ChoiceSlot, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, ErrorContext, Offer,
-    OfferId, Selection, Target,
+    Action, ChoiceSlot, ChoiceValue, Decision, Error, ErrorCode, Offer, OfferId, Selection, Target,
 };
 use std::collections::BTreeSet;
 
@@ -70,7 +69,14 @@ pub(super) fn decision_for(
             )]
         }
         PendingKind::Effect(continuation) => {
-            vec![offer(0, Action::Choose, continuation.choice_slots())]
+            if continuation.actor() != seat {
+                return Err(invalid_state("Pending effect changed its responding actor"));
+            }
+            let entry = stack(state)
+                .last()
+                .ok_or_else(|| invalid_state("Effect choice has no active stack entry"))?;
+            let choices = continuation.choice_slots(state, catalog, entry)?;
+            vec![offer(EFFECT_CHOICE_OFFER.0, Action::Choose, choices)]
         }
         PendingKind::CommanderZone { request, .. } => vec![commander_offer(request.object)],
         PendingKind::StateBased { continuation, .. } => match sba::choice(continuation) {
@@ -127,11 +133,7 @@ pub(super) fn decision_for(
         id: pending.id,
         actor: seat,
         revision: state.revision(),
-        kind: if matches!(pending.kind, PendingKind::Priority) {
-            DecisionKind::Priority
-        } else {
-            DecisionKind::Choice
-        },
+        kind: pending.kind.decision_kind(),
         offers,
     })
 }
@@ -154,47 +156,6 @@ pub(super) fn mulligan_penalty(state: &State, seat: SeatId) -> Result<usize, Err
         .effective_free_mulligans(state.players().len());
     let taken = state.player(seat)?.mulligans_taken;
     usize::try_from(taken.saturating_sub(free)).map_err(invalid_state)
-}
-
-pub(super) fn validate_selection(offer: &Offer, selection: &Selection) -> Result<(), Error> {
-    check_offered_inputs(offer, selection, true)
-}
-
-pub(super) fn validate_prefix(offer: &Offer, selection: &Selection) -> Result<(), Error> {
-    check_offered_inputs(offer, selection, false)
-}
-
-fn check_offered_inputs(offer: &Offer, selection: &Selection, complete: bool) -> Result<(), Error> {
-    let mut seen = BTreeSet::new();
-    for input in &selection.choices {
-        if !seen.insert(input.slot.as_str()) {
-            return Err(selection_error("Repeated choice slot"));
-        }
-        let slot = offer
-            .choices
-            .iter()
-            .find(|slot| slot.id == input.slot)
-            .ok_or_else(|| selection_error("Choice slot was not offered"))?;
-        if input.values.len() > usize::from(slot.max)
-            || (complete && input.values.len() < usize::from(slot.min))
-        {
-            return Err(slot_error(slot, "Invalid number of choices for slot"));
-        }
-        for (index, selected) in input.values.iter().enumerate() {
-            if input.values[..index].contains(selected) || !slot.accepts(selected) {
-                return Err(slot_error(slot, "Choice was duplicated or not offered"));
-            }
-        }
-    }
-    if complete
-        && let Some(slot) = offer
-            .choices
-            .iter()
-            .find(|slot| slot.min > 0 && !seen.contains(slot.id.as_str()))
-    {
-        return Err(slot_error(slot, "Missing required choice slot"));
-    }
-    Ok(())
 }
 
 pub(super) fn objects_for(selection: &Selection, id: &str) -> Result<Vec<ObjectRef>, Error> {
@@ -409,12 +370,6 @@ fn single_value<'a>(selection: &'a Selection, slot: &str) -> Result<&'a ChoiceVa
     }
 }
 
-fn slot_error(slot: &ChoiceSlot, detail: &str) -> Error {
-    selection_error(detail).with_context(ErrorContext {
-        slot: Some(slot.id.clone()),
-        ..ErrorContext::default()
-    })
-}
 fn selection_error(message: &str) -> Error {
     Error::new(ErrorCode::InvalidSelection, message)
 }

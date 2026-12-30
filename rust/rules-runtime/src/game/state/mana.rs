@@ -3,7 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 use super::{ManaPool, ObjectRef, Player, SeatId, State, StateError, Zone};
-use crate::game::{artifacts::AbilityId, scheduler::Step};
+use crate::game::{
+    artifacts::{AbilityId, ManaSpendRestriction},
+    scheduler::Step,
+};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +26,8 @@ pub struct ManaSourceLot {
     pub source: ObjectRef,
     pub bundle: ManaPool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restriction: Option<ManaSpendRestriction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversible: Option<ReversibleManaStamp>,
 }
 
@@ -38,7 +43,10 @@ impl State {
         seat: SeatId,
         lot: ManaSourceLot,
     ) -> Result<(), StateError> {
-        if !self.recognized_incarnation(lot.source) || lot.bundle == ManaPool::default() {
+        if !self.recognized_incarnation(lot.source)
+            || lot.bundle == ManaPool::default()
+            || lot.restriction.is_some() && lot.reversible.is_some()
+        {
             return Err(StateError::InvalidMutation(
                 "mana lot has no known source or amount",
             ));
@@ -49,6 +57,129 @@ impl State {
             player.mana_lots.iter().chain(std::iter::once(&lot)),
         )?;
         player.mana_lots.push(lot);
+        Ok(())
+    }
+
+    pub(crate) fn restricted_mana_pool(&self, seat: SeatId) -> Result<ManaPool, StateError> {
+        restricted_total(self.player(seat)?)
+    }
+
+    /// The action owner determines eligible spending. This method debits the
+    /// exact attributed and unrestricted amounts as one resource mutation.
+    pub(crate) fn spend_mana(
+        &mut self,
+        seat: SeatId,
+        total: ManaPool,
+        creature_only: ManaPool,
+    ) -> Result<(), StateError> {
+        let player = self.player(seat)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(
+                "mana spender is out of the game",
+            ));
+        }
+        let restricted = restricted_total(player)?;
+        let mut remaining = player.mana;
+        let mut ordinary = ManaPool::default();
+        for color in 0..remaining.len() {
+            let available = remaining[color];
+            let scoped = restricted[color];
+            let selected = creature_only[color];
+            ordinary[color] =
+                total[color]
+                    .checked_sub(selected)
+                    .ok_or(StateError::InvalidMutation(
+                        "restricted spend exceeds the declared payment",
+                    ))?;
+            if selected > scoped || ordinary[color] > available - scoped {
+                return Err(StateError::InvalidMutation(
+                    "payment exceeds its eligible mana tier",
+                ));
+            }
+            remaining[color] -= total[color];
+        }
+        let player = self.player_mut(seat)?;
+        trim_lots(player, ordinary, None);
+        trim_lots(
+            player,
+            creature_only,
+            Some(ManaSpendRestriction::CreatureSpellOnly),
+        );
+        player.mana = remaining;
+        Ok(())
+    }
+
+    /// Commit a prepared mana production batch with at most one paid tap.
+    /// Events validates the provider program and routes causal tap/production.
+    pub(crate) fn commit_mana_production(
+        &mut self,
+        seat: SeatId,
+        paid_tap: Option<ObjectRef>,
+        additions: &[ManaSourceLot],
+    ) -> Result<(), StateError> {
+        let player = self.player(seat)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(
+                "mana recipient is out of the game",
+            ));
+        }
+        if let Some(source) = paid_tap {
+            let card = self.object(source)?;
+            if card.zone != Zone::Battlefield
+                || card.controller != seat
+                || card.phased_out
+                || card.tapped
+            {
+                return Err(StateError::InvalidMutation(
+                    "mana cost needs an untapped controlled source",
+                ));
+            }
+        }
+        let mut balance = player.mana;
+        for lot in additions {
+            let provider = self.object(lot.source)?;
+            if provider.zone != Zone::Battlefield
+                || provider.phased_out
+                || lot.bundle == ManaPool::default()
+            {
+                return Err(StateError::InvalidMutation(
+                    "mana production lacks a live exact provider or a nonzero amount",
+                ));
+            }
+            if let Some(stamp) = &lot.reversible {
+                if additions.len() != 1
+                    || paid_tap != Some(lot.source)
+                    || stamp.before_pool != player.mana
+                    || stamp.previous_activation_turn != provider.last_activation_turn
+                    || stamp.turn_sequence != self.turn_sequence()
+                    || stamp.step != self.scheduler.turn.step
+                    || stamp.priority_epoch != self.scheduler.priority_epoch
+                    || lot.restriction.is_some()
+                {
+                    return Err(StateError::InvalidMutation(
+                        "production cannot carry this reversible grant",
+                    ));
+                }
+            }
+            for (amount, produced) in balance.iter_mut().zip(lot.bundle) {
+                *amount = amount
+                    .checked_add(produced)
+                    .ok_or(StateError::Limit("mana pool"))?;
+            }
+        }
+        if let Some(source) = paid_tap {
+            self.object_mut(source)
+                .expect("preflighted mana source")
+                .tapped = true;
+        }
+        let player = self.player_mut(seat).expect("preflighted mana recipient");
+        player.mana = balance;
+        if !additions.iter().any(|lot| lot.reversible.is_some()) {
+            for lot in &mut player.mana_lots {
+                lot.reversible = None;
+            }
+        }
+        player.mana_lots.extend_from_slice(additions);
         Ok(())
     }
 
@@ -78,6 +209,7 @@ impl State {
             "no latest reversible mana activation",
         ))?;
         if lot.source != source
+            || lot.restriction.is_some()
             || lot.reversible.as_ref() != Some(expected)
             || self.turn_sequence() != expected.turn_sequence
             || self.scheduler.turn.step != expected.step
@@ -133,7 +265,9 @@ impl State {
                     ));
                 }
                 if lot.reversible.as_ref().is_some_and(|receipt| {
-                    receipt.ability.is_empty() || receipt.turn_sequence > self.turn_sequence()
+                    receipt.ability.is_empty()
+                        || receipt.turn_sequence > self.turn_sequence()
+                        || lot.restriction.is_some()
                 }) {
                     return Err(StateError::InvalidSnapshot(
                         "invalid reversible mana receipt",
@@ -145,15 +279,14 @@ impl State {
     }
 }
 
-/// Retire attribution for ordinary unrestricted units in production order.
-/// Restricted allocations are a separate typed contract and cannot use this
-/// path until the payment planner consumes exact source units.
-pub(super) fn trim_lots(player: &mut Player, next: ManaPool) {
-    if player.mana_lots.is_empty() {
-        return;
-    }
-    let mut spent = std::array::from_fn::<_, 6, _>(|i| player.mana[i].saturating_sub(next[i]));
-    for lot in &mut player.mana_lots {
+/// Remove source attribution from the exact eligible tier in production order.
+/// Unattributed ordinary mana has no lot to trim.
+fn trim_lots(player: &mut Player, mut spent: ManaPool, restriction: Option<ManaSpendRestriction>) {
+    for lot in player
+        .mana_lots
+        .iter_mut()
+        .filter(|lot| lot.restriction == restriction)
+    {
         let mut consumed = false;
         for (amount, remaining) in lot.bundle.iter_mut().zip(&mut spent) {
             let units = (*amount).min(*remaining);
@@ -168,6 +301,31 @@ pub(super) fn trim_lots(player: &mut Player, next: ManaPool) {
     player
         .mana_lots
         .retain(|row| row.bundle != ManaPool::default());
+}
+
+fn restricted_total(player: &Player) -> Result<ManaPool, StateError> {
+    let mut restricted = ManaPool::default();
+    for lot in &player.mana_lots {
+        if lot.restriction.is_some() {
+            for (amount, tracked) in restricted.iter_mut().zip(lot.bundle) {
+                *amount = amount
+                    .checked_add(tracked)
+                    .ok_or(StateError::InvalidSnapshot(
+                        "restricted mana total overflow",
+                    ))?;
+            }
+        }
+    }
+    if restricted
+        .iter()
+        .zip(player.mana)
+        .any(|(&restricted, balance)| restricted > balance)
+    {
+        return Err(StateError::InvalidSnapshot(
+            "restricted mana exceeds the pool",
+        ));
+    }
+    Ok(restricted)
 }
 
 fn check_total<'a>(

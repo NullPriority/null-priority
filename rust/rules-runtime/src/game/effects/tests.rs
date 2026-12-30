@@ -71,6 +71,7 @@ fn fixture_definition(
             targets,
             instructions,
             costs: None,
+            modes: Vec::new(),
         }],
         source: CardProvenance {
             oracle_source_hash: pin.clone(),
@@ -429,6 +430,8 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
     mountain.subtypes = vec!["mountain".into()];
     mountain.abilities[0].kind = AbilityKind::Activated {
         activation: ActivationSpec {
+            access: Default::default(),
+            spend_restriction: None,
             timing: ActivationTiming::Priority,
             cost: ActivationCost {
                 mana: ManaCost {
@@ -939,6 +942,7 @@ fn loaded_derived_tokens_create_distinct_nonphysical_objects() {
         }],
     );
     let token = TokenDefinition {
+        instruction_path: None,
         id: token_id.clone(),
         parent_card: SPELL.into(),
         parent_ability,
@@ -1376,6 +1380,8 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
         id: format!("{CREATURE}:ability:damage"),
         kind: AbilityKind::Activated {
             activation: ActivationSpec {
+                access: Default::default(),
+                spend_restriction: None,
                 timing: ActivationTiming::Sorcery,
                 cost: ActivationCost {
                     mana: ManaCost {
@@ -1394,6 +1400,7 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
             target: 0,
         }],
         costs: None,
+        modes: Vec::new(),
     });
     let error = fixture_catalog_with_tokens(vec![creature], vec![])
         .unwrap_err()

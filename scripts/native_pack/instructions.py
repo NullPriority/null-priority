@@ -76,6 +76,18 @@ def _lower_damage(context, node, targets):
             if len(objects) != 1 or objects[0].get("kind") != "sacrifice":
                 raise PackError("paid damage requires its one declared creature sacrifice")
             return {"op": "damage_amount", "amount": lower_amount(amount, paid_slot=0), "target": 0}
+    if (_fields(node, "op", "source", "target", "amount") and node["target"] == "$controller"
+            and context is not None and context.schema_version >= 4 and not targets):
+        from .tap_subscriptions import lower as lower_tap_subscription
+
+        ability = context.current_ability
+        if (ability is None or ability.event != "permanent.tap" or ability.target_schema is not None
+                or lower_tap_subscription(context, ability) is None
+                or not {"damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki"}
+                       <= set(ability.capability_dependencies)
+                or not _positive(node["amount"])):
+            raise PackError("controller damage needs the exact committed self-tap subscription")
+        return {"op": "damage_to", "amount": node["amount"], "recipient": "controller"}
     declared_version = node.get("declared_attacker_recipient_damage")
     if (context is not None and context.current_ability is not None and not targets
             and type(declared_version) is int
@@ -151,6 +163,14 @@ def lower(context, effect, targets):
     if not isinstance(effect, dict):
         return None
     op = effect.get("op")
+    if context is not None and context.schema_version >= 4:
+        from .library import lower as lower_library
+        from .ordered import lower as lower_ordered
+
+        for lower_body in (lower_library, lower_ordered):
+            ordered = lower_body(context, effect, targets)
+            if ordered is not None:
+                return ordered
     if context is not None and context.schema_version >= 3:
         from .recipients import lower as lower_recipient
 
@@ -170,6 +190,17 @@ def lower(context, effect, targets):
     if op in ("bounce", "destroy", "exile") and _fields(effect, "op", "card"):
         if effect["card"] == "$target.0" and targets == ["creature"]:
             return {"op": "return_to_hand" if op == "bounce" else op, "target": 0}
+        if (op == "bounce" and context is not None and context.schema_version >= 4
+                and len(targets) == 1 and isinstance(targets[0], dict)
+                and targets[0].get("object", {}).get("predicate", {}).get("zones") == ["battlefield"]
+                and effect["card"] == "$target.0"):
+            return {"op": "return_to_hand", "target": 0}
+    if (op == "exile_public_graveyard_card" and context is not None and context.schema_version >= 4
+            and _spell_source(context.current_ability)
+            and _fields(effect, "op", "card") and effect["card"] == "$target.0"):
+        predicate = _target_predicate(targets, "object")
+        if isinstance(predicate, dict) and predicate.get("zones") == ["graveyard"]:
+            return {"op": "exile", "target": 0}
     if (context is not None and context.schema_version >= 3 and op == "return_graveyard_card_to_owner_hand"
             and _fields(effect, "op", "card") and effect["card"] == "$target.0"
             and _target_predicate(targets, "own_graveyard") is not None):

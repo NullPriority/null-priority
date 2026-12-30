@@ -625,13 +625,32 @@ fn mechanic_game(
     seats: u16,
     first: SeatId,
 ) -> (Arc<Catalog>, Game) {
-    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V2").expect("set the pinned M2 mechanic pack");
+    packed_game(
+        "NP_NATIVE_GAME_PACK_V2",
+        game_id,
+        cards,
+        seats,
+        first,
+        GameConfig::default(),
+    )
+}
+
+fn packed_game(
+    variable: &str,
+    game_id: &str,
+    cards: &[(&str, SeatId, Zone)],
+    seats: u16,
+    first: SeatId,
+    config: GameConfig,
+) -> (Arc<Catalog>, Game) {
+    let path = std::env::var_os(variable)
+        .unwrap_or_else(|| panic!("set {variable} to the approved real card pack"));
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
     let fixture = Fixture {
         game_id: game_id.into(),
         seed: 137,
         first_player: first,
-        config: GameConfig::default(),
+        config,
         players: (0..seats)
             .map(|seat| FixturePlayer {
                 label: format!("Seat {seat}"),
@@ -1457,4 +1476,275 @@ fn auto_pass_reaches_the_real_commander_choice_without_answering_it() {
     let after = game.observe(Viewer::Spectator).unwrap();
     assert_eq!(1, after.player(b).unwrap().graveyard.len());
     assert!(after.player(b).unwrap().command.is_empty());
+}
+
+#[test]
+#[ignore = "requires the approved NP_NATIVE_GAME_PACK_V4 artifact"]
+fn opt_holds_one_private_scry_and_does_not_draw_before_its_authorized_reply() {
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        "private-opt-continues-once",
+        &[
+            ("Opt", a, Zone::Hand),
+            ("Island", a, Zone::Battlefield),
+            ("Mountain", a, Zone::Library),
+            ("Forest", a, Zone::Library),
+        ],
+        2,
+        a,
+        GameConfig::default(),
+    );
+    let original = game.snapshot();
+    let library = original.state().objects_in(a, Zone::Library);
+    let inspected = original
+        .state()
+        .card(*library.last().unwrap())
+        .unwrap()
+        .reference();
+    let next = original
+        .state()
+        .card(library[0])
+        .unwrap()
+        .definition
+        .clone();
+
+    run(&mut game, |action| {
+        matches!(action, Action::Activate { .. })
+    });
+    cast_named(&mut game, a, "Opt", None);
+    let settled = pass_round(&mut game, [a, b]);
+    assert!(
+        !settled
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::CardDrawn { .. }))
+    );
+    assert_eq!(Some(a), game.decision_owner());
+    let prompt = decision(&game);
+    let [offer] = prompt.offers.as_slice() else {
+        panic!("one held private choice")
+    };
+    assert_eq!(Action::Choose, offer.action);
+    assert_eq!(2, offer.choices.len());
+    for id in ["scry_top", "scry_bottom"] {
+        let lane = offer.choices.iter().find(|slot| slot.id == id).unwrap();
+        assert_eq!(
+            lane.options,
+            [ChoiceValue::Target {
+                target: Target::Object { object: inspected }
+            }]
+        );
+    }
+    let public = game.observe(Viewer::Spectator).unwrap();
+    let opponent = game.observe(Viewer::Seat(b)).unwrap();
+    assert!(public.decision.is_none() && opponent.decision.is_none());
+    assert!(public.visible_card(inspected).is_none());
+    assert!(opponent.visible_card(inspected).is_none());
+
+    let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut unstamped: Value = serde_json::from_slice(&saved).unwrap();
+    unstamped["state"]["scheduler"]["pending"]
+        .as_object_mut()
+        .unwrap()
+        .remove("issued_revision")
+        .expect("V4 issues an explicit revision");
+    assert_eq!(
+        ErrorCode::InvalidState,
+        Game::restore(catalog.clone(), serde_json::from_value(unstamped).unwrap())
+            .err()
+            .unwrap()
+            .code
+    );
+    let mut game = Game::restore(catalog, serde_json::from_slice(&saved).unwrap()).unwrap();
+    game.fork_timeline(52).unwrap();
+    assert_eq!(prompt, decision(&game));
+    let mut old_incarnation = inspected;
+    old_incarnation.incarnation += 1;
+    let answer = |object| ChoiceInput {
+        slot: "scry_bottom".into(),
+        values: vec![ChoiceValue::Target {
+            target: Target::Object { object },
+        }],
+    };
+    let stale = command(
+        &game,
+        |action| *action == Action::Choose,
+        vec![answer(old_incarnation)],
+    );
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        ErrorCode::InvalidSelection,
+        game.submit(&stale).unwrap_err().code
+    );
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+    let accepted = command(
+        &game,
+        |action| *action == Action::Choose,
+        vec![answer(inspected)],
+    );
+    let mut foreign = accepted.clone();
+    foreign.pilot = b;
+    assert_eq!(
+        ErrorCode::ForeignPilot,
+        game.submit(&foreign).unwrap_err().code
+    );
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    let finished = game.submit(&accepted).unwrap();
+    assert_eq!(
+        1,
+        finished
+            .events
+            .iter()
+            .filter(|event| matches!(event.kind,
+                EventKind::CardDrawn { seat, .. } if seat == a
+            ))
+            .count()
+    );
+    let view = game.observe(Viewer::Seat(a)).unwrap();
+    assert!(view.stack.is_empty());
+    assert_eq!(Some(a), game.decision_owner());
+    let hand = &view.player(a).unwrap().hand;
+    assert_eq!(1, hand.len());
+    assert_eq!(Some(next.as_str()), hand[0].definition.as_deref());
+    let recorded = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        ErrorCode::StaleRevision,
+        game.submit(&accepted).unwrap_err().code
+    );
+    assert_eq!(recorded, serde_json::to_vec(&game.snapshot()).unwrap());
+}
+
+#[test]
+fn timeline_fork_keeps_pending_priority_and_retires_transient_controls() {
+    use _quorune_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView};
+    use _quorune_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
+
+    let a = SeatId(0);
+    let mut game = priority_control_fixture(Vec::new());
+    let pending = decision(&game);
+    let edit = PriorityEdit {
+        expected_policy_revision: 0,
+        request_id: "4".repeat(32),
+        holds: PriorityHoldView {
+            preserve_empty: true,
+            steps: vec![HoldStop::Step(PolicyStep::Upkeep)],
+            seat_steps: Vec::new(),
+            resume_turn_after: Some(1),
+            concede_on_return: true,
+        },
+    };
+    let recorded = game.edit_priority(Viewer::Seat(a), &edit).unwrap();
+    let original = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        ErrorCode::StaleRevision,
+        game.fork_timeline(0).unwrap_err().code
+    );
+    assert_eq!(original, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    game.fork_timeline(94).unwrap();
+    assert_eq!(pending, decision(&game));
+    let rebased = game.priority_status(Viewer::Seat(a)).unwrap();
+    assert_eq!(recorded.policy_revision, rebased.policy_revision);
+    assert_eq!(pending.revision, rebased.applies_after.state_revision);
+    assert!(rebased.request_id.is_none());
+    let holds = rebased.holds.unwrap();
+    assert!(holds.preserve_empty);
+    assert_eq!(edit.holds.steps, holds.steps);
+    assert_eq!(None, holds.resume_turn_after);
+    assert!(!holds.concede_on_return);
+
+    let rebased_bytes = serde_json::to_vec(&game.snapshot()).unwrap();
+    let error = game.edit_priority(Viewer::Seat(a), &edit).unwrap_err();
+    assert_eq!(ErrorCode::StaleRevision, error.code);
+    assert_eq!(rebased_bytes, serde_json::to_vec(&game.snapshot()).unwrap());
+    let mut restored =
+        Game::restore(catalog(), serde_json::from_slice(&rebased_bytes).unwrap()).unwrap();
+    assert_eq!(pending, decision(&restored));
+    assert_eq!(
+        rebased_bytes,
+        serde_json::to_vec(&restored.snapshot()).unwrap()
+    );
+    assert_eq!(
+        ErrorCode::StaleRevision,
+        restored.fork_timeline(94).unwrap_err().code
+    );
+    assert_eq!(
+        rebased_bytes,
+        serde_json::to_vec(&restored.snapshot()).unwrap()
+    );
+}
+
+#[test]
+#[ignore = "requires the approved NP_NATIVE_GAME_PACK_V4 artifact"]
+fn ordinary_mana_can_be_skipped_but_an_attached_mana_observer_keeps_the_window() {
+    use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (_, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        "priority-meaningful-mana-observer",
+        &[
+            ("Wild Growth", a, Zone::Hand),
+            ("Forest", a, Zone::Battlefield),
+            ("Forest", b, Zone::Battlefield),
+        ],
+        2,
+        a,
+        GameConfig {
+            priority_controls: true,
+            ..GameConfig::default()
+        },
+    );
+    let early = run(&mut game, |action| *action == Action::Pass);
+    assert!(
+        early
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Scheduler(
+        SchedulerEvent::PriorityOpportunity { seat, outcome: PriorityWindowOutcome::AutoEmpty, .. }
+    ) if seat == b))
+    );
+    assert_eq!(Some(a), game.decision_owner());
+    assert_eq!(Step::PostcombatMain, step(&game));
+
+    let land = game
+        .observe(Viewer::Spectator)
+        .unwrap()
+        .player(b)
+        .unwrap()
+        .battlefield[0]
+        .reference;
+    run(&mut game, |action| {
+        matches!(action, Action::Activate { .. })
+    });
+    cast_named(
+        &mut game,
+        a,
+        "Wild Growth",
+        Some(Target::Object { object: land }),
+    );
+    for _ in 0..2 {
+        if game.observe(Viewer::Spectator).unwrap().stack.is_empty() {
+            break;
+        }
+        run(&mut game, |action| *action == Action::Pass);
+    }
+    assert!(game.observe(Viewer::Spectator).unwrap().stack.is_empty());
+    assert_eq!(Some(a), game.decision_owner());
+    let held = game.snapshot();
+    assert!(!held.state().object(land).unwrap().attachments.is_empty());
+    let later = run(&mut game, |action| *action == Action::Pass);
+    assert_eq!(Some(b), game.decision_owner());
+    assert!(decision(&game).offers.iter().any(|offer| {
+        matches!(offer.action, Action::Activate { source, .. } if source == land)
+    }));
+    assert!(
+        later
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Scheduler(
+        SchedulerEvent::PriorityOpportunity { seat, outcome: PriorityWindowOutcome::Issued, .. }
+    ) if seat == b))
+    );
 }

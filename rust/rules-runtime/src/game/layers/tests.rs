@@ -6,10 +6,10 @@ use crate::game::artifacts::quantity::{
     QueryReduction,
 };
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, ActivationCost, ActivationResult, ActivationSpec,
-    ActivationTiming, CardProvenance, CardType, ContinuousModifier, ControllerRelation, ManaColor,
-    ManaCost, ManaOutput, ObjectPredicate, Operation, PowerBound, TargetRequirement,
-    fixture_catalog,
+    AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
+    ActivationSpec, ActivationTiming, CardProvenance, CardType, ContinuousModifier,
+    ControllerRelation, ManaColor, ManaCost, ManaOutput, ObjectPredicate, Operation, PowerBound,
+    TargetRequirement, fixture_catalog,
 };
 use crate::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Snapshot, State, Zone,
@@ -73,6 +73,7 @@ fn card(
             targets: Vec::new(),
             instructions: Vec::new(),
             costs: None,
+            modes: Vec::new(),
         }],
         source: CardProvenance {
             oracle_source_hash: "a".repeat(64),
@@ -108,6 +109,7 @@ fn witness_cards() -> Vec<CardDefinition> {
         targets: Vec::new(),
         instructions: Vec::new(),
         costs: None,
+        modes: Vec::new(),
     });
     let mut bears = card(
         BEARS,
@@ -163,6 +165,7 @@ fn witness_cards() -> Vec<CardDefinition> {
         targets: Vec::new(),
         instructions: Vec::new(),
         costs: None,
+        modes: Vec::new(),
     };
     vec![anthem, bears, drake, growth, forest]
 }
@@ -451,6 +454,21 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
     );
 }
 
+#[test]
+fn timed_modifier_wire_rejects_unsupported_protection_grant() {
+    let (catalog, state) = setup();
+    let entry = TimedModifier {
+        target: permanent(&state, BEARS),
+        duration: Duration::UntilEndOfTurn,
+        applied_turn: state.turn_sequence(),
+        modifier: growth(&catalog),
+    };
+    let mut unsupported = serde_json::to_value(entry).unwrap();
+    unsupported["protection"] = serde_json::json!([{"kind": "creature"}]);
+    let error = serde_json::from_value::<TimedModifier>(unsupported).unwrap_err();
+    assert!(error.to_string().contains("unknown field `protection`"));
+}
+
 fn set_fixture() -> (Catalog, State) {
     let mut cards = witness_cards();
     let mut courser = card(
@@ -507,11 +525,13 @@ fn set_fixture() -> (Catalog, State) {
             targets: Vec::new(),
             instructions: Vec::new(),
             costs: None,
+            modes: Vec::new(),
         },
         AbilityDefinition {
             id: format!("{BONESPLITTER}:fixture:equip"),
             kind: AbilityKind::Activated {
                 activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
                     timing: ActivationTiming::Sorcery,
                     cost: ActivationCost {
                         mana: ManaCost {
@@ -522,6 +542,7 @@ fn set_fixture() -> (Catalog, State) {
                         sacrifice_source: false,
                     },
                     result: ActivationResult::Stack,
+                    spend_restriction: None,
                 },
             },
             targets: vec![TargetRequirement::Object {
@@ -532,6 +553,7 @@ fn set_fixture() -> (Catalog, State) {
             }],
             instructions: vec![Operation::AttachSource { target: 0 }],
             costs: None,
+            modes: Vec::new(),
         },
     ]);
     let mut cub = card(
@@ -569,11 +591,13 @@ fn set_fixture() -> (Catalog, State) {
                     minimum: 1,
                 }),
                 quantity: None,
+                protection: Vec::new(),
             },
         },
         targets: Vec::new(),
         instructions: Vec::new(),
         costs: None,
+        modes: Vec::new(),
     });
     cards.extend([courser, baloth, blade, cub]);
     let catalog = fixture_catalog(cards).unwrap();
@@ -806,6 +830,7 @@ fn defined_power_reads_early_creature_count_and_adds_later_modifiers() {
         targets: Vec::new(),
         instructions: Vec::new(),
         costs: None,
+        modes: Vec::new(),
     });
     cards.push(adeline);
     let catalog = fixture_catalog(cards).unwrap();
@@ -969,6 +994,238 @@ fn attachment_count_and_condition_use_the_current_reciprocal_link() {
         .unwrap(),
         None
     );
+}
+
+#[test]
+fn private_hand_quantity_reads_only_the_bound_controller_count() {
+    let (catalog, mut state) = setup();
+    let hand = state
+        .cards()
+        .find(|card| card.zone == Zone::Hand)
+        .unwrap()
+        .reference();
+    let quantity = QueryQuantity {
+        domain: QueryDomain::ControllerHandCount,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Hand],
+            ..ObjectPredicate::default()
+        },
+        reduction: QueryReduction::Count,
+    };
+    let context = MatchContext {
+        controller: A,
+        source: None,
+    };
+    assert_eq!(
+        read_quantity(
+            &state,
+            &catalog,
+            &quantity,
+            context,
+            ReadStage::StablePublic
+        )
+        .unwrap(),
+        Some(1)
+    );
+    state.object_mut(hand).unwrap().definition = "unavailable private definition".into();
+    assert_eq!(
+        read_quantity(
+            &state,
+            &catalog,
+            &quantity,
+            context,
+            ReadStage::StablePublic
+        )
+        .unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        read_quantity(
+            &state,
+            &catalog,
+            &quantity,
+            MatchContext {
+                controller: B,
+                source: None
+            },
+            ReadStage::StablePublic
+        )
+        .unwrap(),
+        Some(0)
+    );
+    let filtered = QueryQuantity {
+        predicate: ObjectPredicate {
+            types_all: vec![CardType::Creature],
+            ..quantity.predicate.clone()
+        },
+        ..quantity
+    };
+    assert_eq!(
+        read_quantity(
+            &state,
+            &catalog,
+            &filtered,
+            context,
+            ReadStage::StablePublic
+        )
+        .unwrap_err()
+        .code,
+        ErrorCode::UnsupportedCapability
+    );
+}
+
+#[test]
+fn public_power_sum_uses_completed_signed_stats_for_the_selected_controller() {
+    let (catalog, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    let drake = permanent(&state, DRAKE);
+    state.change_control(drake, A).unwrap();
+    add_until_end_of_turn(
+        &mut state,
+        &catalog,
+        bears,
+        Modifier {
+            power: -5,
+            toughness: 0,
+            keywords: vec![],
+        },
+    )
+    .unwrap();
+    let quantity = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        },
+        reduction: QueryReduction::Sum(EffectiveStat::Power),
+    };
+    let context = MatchContext {
+        controller: A,
+        source: None,
+    };
+    assert_eq!(
+        read_quantity(&state, &catalog, &quantity, context, ReadStage::Complete).unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        read_quantity(
+            &state,
+            &catalog,
+            &quantity,
+            context,
+            ReadStage::StablePublic
+        )
+        .unwrap_err()
+        .code,
+        ErrorCode::UnsupportedCapability
+    );
+    state.change_control(drake, B).unwrap();
+    assert_eq!(
+        read_quantity(&state, &catalog, &quantity, context, ReadStage::Complete).unwrap(),
+        Some(-2)
+    );
+
+    expire_end_of_turn(&mut state);
+    state.change_control(drake, A).unwrap();
+    add_until_end_of_turn(
+        &mut state,
+        &catalog,
+        bears,
+        Modifier {
+            power: i32::MAX - 3,
+            toughness: 0,
+            keywords: Vec::new(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        read_quantity_wide(&state, &catalog, &quantity, context, ReadStage::Complete).unwrap(),
+        Some(i64::from(i32::MAX) + 3)
+    );
+    assert_eq!(
+        read_quantity(&state, &catalog, &quantity, context, ReadStage::Complete)
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidState
+    );
+    add_until_end_of_turn(
+        &mut state,
+        &catalog,
+        drake,
+        Modifier {
+            power: -7,
+            toughness: 0,
+            keywords: Vec::new(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        read_quantity(&state, &catalog, &quantity, context, ReadStage::Complete).unwrap(),
+        Some(i32::MAX - 4)
+    );
+}
+
+#[test]
+fn commander_and_counter_conditions_follow_current_exact_facts() {
+    let id = "befb211f-37ca-4083-98d4-9ff1f28be3f2";
+    let mut definitions = witness_cards();
+    let mut commander = card(
+        id,
+        "Goreclaw, Terror of Qal Sisma",
+        CardType::Creature,
+        ManaColor::Green,
+        3,
+        1,
+    );
+    commander.legendary = true;
+    commander.power = Some(4);
+    commander.toughness = Some(3);
+    definitions.push(commander);
+    let catalog = fixture_catalog(definitions).unwrap();
+    let mut start = fixture();
+    start.cards.push(FixtureCard {
+        definition: id.into(),
+        owner: A,
+        controller: A,
+        zone: Zone::Battlefield,
+        tapped: false,
+        commander: true,
+    });
+    let mut state = State::from_fixture(&catalog, start).unwrap();
+    let source = permanent(&state, id);
+    let context = MatchContext {
+        controller: A,
+        source: Some(source),
+    };
+    let owns_commander = PublicCondition::ControllerControlsOwnCommander;
+    let counter = PublicCondition::SourceCounterAtLeast {
+        counter: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+        minimum: 1,
+    };
+    assert!(public_condition_holds(&state, &catalog, &owns_commander, context, None).unwrap());
+    assert!(!public_condition_holds(&state, &catalog, &counter, context, None).unwrap());
+    state.add_counters(source, "+1/+1", 1).unwrap();
+    assert!(public_condition_holds(&state, &catalog, &counter, context, None).unwrap());
+    state.change_control(source, B).unwrap();
+    for controller in [A, B] {
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &owns_commander,
+                MatchContext {
+                    controller,
+                    source: Some(source)
+                },
+                None
+            )
+            .unwrap()
+        );
+    }
+    state.move_object(source, Zone::Graveyard, None).unwrap();
+    assert!(!public_condition_holds(&state, &catalog, &counter, context, None).unwrap());
 }
 
 fn submit_offer(game: &mut Game, action: Action, selection: Selection) {
@@ -1490,6 +1747,173 @@ fn native_real_glitters_counts_source_controller_after_aura_enters() {
         stats(after.state(), &catalog, permanent(after.state(), &thopter)),
         (0, 2)
     );
+}
+
+#[test]
+#[ignore = "requires the reviewed real V4 card artifact in NP_NATIVE_GAME_PACK_V4"]
+fn native_real_v4_attachments_count_their_source_controller() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("set NP_NATIVE_GAME_PACK_V4");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let id = |name: &str| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .as_str()
+    };
+    let (armor, plate, plains) = (id("Armored Ascension"), id("Empyrial Plate"), id("Plains"));
+    let mut start = fixture();
+    start.cards = [
+        (armor, A, Zone::Hand),
+        (FOREST, A, Zone::Hand),
+        (plate, A, Zone::Battlefield),
+        (BEARS, A, Zone::Battlefield),
+        (BEARS, B, Zone::Battlefield),
+        (plains, A, Zone::Battlefield),
+        (plains, A, Zone::Battlefield),
+        (plains, A, Zone::Battlefield),
+        (FOREST, A, Zone::Battlefield),
+        (FOREST, A, Zone::Battlefield),
+        (FOREST, A, Zone::Battlefield),
+        (plains, B, Zone::Battlefield),
+        (plains, B, Zone::Hand),
+        (FOREST, A, Zone::Library),
+        (FOREST, B, Zone::Library),
+    ]
+    .into_iter()
+    .map(|(definition, owner, zone)| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    })
+    .collect();
+    let mut game = Game::from_checked_fixture(catalog.clone(), start).unwrap();
+    let initial = game.snapshot();
+    let initial = initial.state();
+    let find = |definition: &str, owner, zone| {
+        initial
+            .cards()
+            .find(|card| card.definition == definition && card.owner == owner && card.zone == zone)
+            .unwrap()
+            .reference()
+    };
+    let own_bears = find(BEARS, A, Zone::Battlefield);
+    let rival_bears = find(BEARS, B, Zone::Battlefield);
+    let equipment = find(plate, A, Zone::Battlefield);
+    let aura = find(armor, A, Zone::Hand);
+    let hand_land = find(FOREST, A, Zone::Hand);
+    let equip = catalog
+        .card(plate)
+        .unwrap()
+        .abilities
+        .iter()
+        .find(|ability| {
+            ability
+                .instructions
+                .iter()
+                .any(|instruction| matches!(instruction, Operation::AttachSource { .. }))
+        })
+        .unwrap()
+        .id
+        .clone();
+    let armor_spell = catalog
+        .card(armor)
+        .unwrap()
+        .spell_ability()
+        .unwrap()
+        .id
+        .clone();
+    let tap = |game: &mut Game, land, definition, color| {
+        submit_offer(
+            game,
+            Action::Activate {
+                source: land,
+                ability: mana_ability(&catalog, definition, color),
+            },
+            Selection::default(),
+        );
+    };
+    let resolve = |game: &mut Game| {
+        submit_offer(game, Action::Pass, Selection::default());
+        submit_offer(game, Action::Pass, Selection::default());
+    };
+    let observed = |game: &Game, viewer, controller, reference| {
+        let view = game.observe(Viewer::Seat(viewer)).unwrap();
+        let player = view
+            .players
+            .into_iter()
+            .find(|row| row.seat == controller)
+            .unwrap();
+        let card = player
+            .battlefield
+            .into_iter()
+            .find(|row| row.reference == reference)
+            .unwrap();
+        (
+            card.power,
+            card.toughness,
+            card.keywords.contains(&Keyword::Flying),
+        )
+    };
+
+    assert_eq!(observed(&game, A, A, own_bears), (Some(2), Some(2), false));
+    let mut forests = initial
+        .battlefield()
+        .filter(|card| card.definition == FOREST && card.controller == A)
+        .map(|card| card.reference());
+    for land in forests.by_ref().take(2) {
+        tap(&mut game, land, FOREST, ManaColor::Green);
+    }
+    submit_offer(
+        &mut game,
+        Action::Activate {
+            source: equipment,
+            ability: equip,
+        },
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: own_bears },
+                }],
+            }],
+        },
+    );
+    assert_eq!(observed(&game, B, A, own_bears), (Some(2), Some(2), false));
+    resolve(&mut game);
+    assert_eq!(observed(&game, B, A, own_bears), (Some(4), Some(4), false));
+    let rival_view = game.observe(Viewer::Seat(B)).unwrap();
+    let public_a = rival_view.players.iter().find(|row| row.seat == A).unwrap();
+    assert_eq!(public_a.hand_count, 2);
+    assert!(public_a.hand.is_empty());
+
+    tap(&mut game, forests.next().unwrap(), FOREST, ManaColor::Green);
+    for card in initial
+        .battlefield()
+        .filter(|card| card.definition == plains && card.controller == A)
+    {
+        tap(&mut game, card.reference(), plains, ManaColor::White);
+    }
+    cast_at_object(&mut game, aura, armor_spell, rival_bears);
+    assert_eq!(observed(&game, B, A, own_bears), (Some(3), Some(3), false));
+    assert_eq!(
+        observed(&game, A, B, rival_bears),
+        (Some(2), Some(2), false)
+    );
+    resolve(&mut game);
+    assert_eq!(observed(&game, A, B, rival_bears), (Some(5), Some(5), true));
+
+    submit_offer(
+        &mut game,
+        Action::PlayLand { source: hand_land },
+        Selection::default(),
+    );
+    assert_eq!(observed(&game, B, A, own_bears), (Some(2), Some(2), false));
+    assert_eq!(observed(&game, B, B, rival_bears), (Some(5), Some(5), true));
 }
 
 #[test]

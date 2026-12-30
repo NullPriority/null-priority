@@ -86,18 +86,33 @@ impl Game {
         edit: &PriorityEdit,
     ) -> Result<PriorityEditReceipt, Error> {
         let seat = priority_actor(viewer)?;
+        self.stage_administration(|_, state| scheduler::edit_priority(state, seat, edit))
+    }
+
+    /// Rebinds temporary control authority after a trusted host restores a verified ancestor.
+    pub fn fork_timeline(&mut self, epoch: u64) -> Result<(), Error> {
+        self.stage_administration(|catalog, state| {
+            scheduler::fork_timeline(state, epoch)?;
+            scheduler::validate_restored(catalog, state)
+        })
+    }
+
+    fn stage_administration<R>(
+        &mut self,
+        apply: impl FnOnce(&Catalog, &mut State) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let revision = self.state.revision();
         let mut transaction = self.state.stage_transaction();
         let staged = transaction.state_mut();
-        let receipt = scheduler::edit_priority(staged, seat, edit)?;
+        let result = apply(&self.catalog, staged)?;
         if staged.revision() != revision {
             return Err(Error::new(
                 ErrorCode::InvalidState,
-                "Priority edit changed the game revision",
+                "Administrative update changed the game revision",
             ));
         }
         transaction.commit();
-        Ok(receipt)
+        Ok(result)
     }
 
     pub fn observe(&self, viewer: Viewer) -> Result<Observation, Error> {
@@ -147,7 +162,15 @@ impl Game {
         newest: bool,
         before: Option<u64>,
     ) -> Result<view::events::EventPage, Error> {
-        view::events::page(&self.catalog, &self.state, viewer, after, limit, newest, before)
+        view::events::page(
+            &self.catalog,
+            &self.state,
+            viewer,
+            after,
+            limit,
+            newest,
+            before,
+        )
     }
 
     pub fn submit(&mut self, command: &Command) -> Result<Transition, Error> {
@@ -214,7 +237,15 @@ impl Game {
             view::populate_tactical_advice(&self.catalog, &self.state, &mut observation)
                 .map_err(PilotError::Observation)?;
         }
-        let Some(pick) = policy.propose(&observation).map_err(PilotError::Policy)? else {
+        let pick = if policy.needs_continuation_advice() {
+            view::populate_continuation_advice(&self.catalog, &self.state, &mut observation);
+            policy.propose_with_quote(&observation, |request| {
+                self.quote_payment(Viewer::Seat(seat), request)
+            })?
+        } else {
+            policy.propose(&observation).map_err(PilotError::Policy)?
+        };
+        let Some(pick) = pick else {
             return Ok(None);
         };
         let transition = self.submit(&pick.command).map_err(PilotError::Authority)?;

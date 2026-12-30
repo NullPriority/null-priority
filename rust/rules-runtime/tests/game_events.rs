@@ -121,6 +121,7 @@ fn source(controller: SeatId) -> DamageSource {
         controller,
         keywords: Default::default(),
         colors: SourceColors::default(),
+        protection_creature: None,
     }
 }
 
@@ -501,7 +502,38 @@ fn commander_library_batch_waits_for_all_owners_then_commits_only_actual_arrival
     else {
         panic!("both options are now bound");
     };
-    let arrivals = events::commit_zone_change(&mut state, &catalog, draft.clone()).unwrap();
+    let power = events::QuantityDemand::SourceStat(
+        _quorune_rules_native::game::artifacts::quantity::EffectiveStat::Power,
+    );
+    let demand = events::DepartureDemand {
+        quantities: vec![power.clone()],
+        ..Default::default()
+    };
+    let stale = _quorune_rules_native::game::state::ObjectRef {
+        incarnation: d.incarnation + 1,
+        ..d
+    };
+    assert!(
+        events::commit_zone_change_with_demands(
+            &mut state,
+            &catalog,
+            draft.clone(),
+            std::collections::BTreeMap::from([(stale, demand.clone())]),
+        )
+        .is_err()
+    );
+    assert!(events::journal(&state).is_empty());
+    assert_eq!(state.object(d).unwrap().zone, Zone::Battlefield);
+    let arrivals = events::commit_zone_change_with_demands(
+        &mut state,
+        &catalog,
+        draft.clone(),
+        std::collections::BTreeMap::from([(d, demand)]),
+    )
+    .unwrap();
+    let prior = events::departure(&state, d).unwrap();
+    assert_eq!(prior.event, arrivals[0].event);
+    assert_eq!(prior.quantity(&power).and_then(|seal| seal.value), Some(6));
     assert_eq!(
         arrivals
             .iter()

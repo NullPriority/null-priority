@@ -1,6 +1,6 @@
 //! Shape-checked event subscriptions over the single committed event stream.
 
-use super::{EventError, EventId};
+use super::{EventError, EventId, LibraryActionKind, TapManaScope};
 use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
 use crate::game::artifacts::trigger::PlayerRelation;
 use crate::game::artifacts::{AbilityId, CardType, Catalog, ObjectPredicate, TriggerEvent};
@@ -35,7 +35,7 @@ pub enum SubjectRelation {
 }
 
 impl SubjectRelation {
-    fn matches(self, source: ObjectRef, subject: ObjectRef) -> bool {
+    pub(super) fn matches(self, source: ObjectRef, subject: ObjectRef) -> bool {
         match self {
             Self::Any => true,
             Self::Source => source == subject,
@@ -119,6 +119,40 @@ pub enum Timing {
         player: PlayerRelation,
         ordinal: Option<u32>,
     },
+    Tap {
+        subject: SubjectRelation,
+        predicate: ObjectPredicate,
+        becomes_tapped: bool,
+        mana_scope: TapManaScope,
+    },
+    Library {
+        action: LibraryTiming,
+        player: PlayerRelation,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryTiming {
+    ScryPlayer,
+    Searcher,
+    SearchedOwner,
+}
+
+impl LibraryTiming {
+    pub(super) fn actor(
+        self,
+        actor: SeatId,
+        owner: SeatId,
+        action: LibraryActionKind,
+    ) -> Option<SeatId> {
+        match (self, action) {
+            (Self::ScryPlayer, LibraryActionKind::Scry { .. }) => Some(owner),
+            (Self::Searcher, LibraryActionKind::Search { searched: true, .. }) => Some(actor),
+            (Self::SearchedOwner, LibraryActionKind::Search { searched: true, .. }) => Some(owner),
+            _ => None,
+        }
+    }
 }
 
 /// Common subscription for the new entry/departure and actual-step forms.
@@ -189,6 +223,24 @@ impl InterveningCondition {
     }
 }
 impl Subscription {
+    pub fn requires_v4(&self) -> bool {
+        let timing = match &self.timing {
+            Timing::Tap { .. } | Timing::Library { .. } => true,
+            Timing::Zone { predicate, .. } => predicate.requires_v4(),
+            Timing::Step { .. } | Timing::Draw { .. } => false,
+        };
+        timing
+            || self
+                .intervening
+                .as_ref()
+                .is_some_and(|condition| match condition {
+                    InterveningCondition::BattlefieldCountAtMost { quantity, .. }
+                    | InterveningCondition::BattlefieldCountAtLeast { quantity, .. } => {
+                        quantity.requires_v4()
+                    }
+                })
+    }
+
     pub fn validate(&self) -> Result<(), EventError> {
         if let Some(condition) = &self.intervening {
             if !matches!(self.timing, Timing::Step { .. }) {
@@ -240,6 +292,34 @@ impl Subscription {
                     ));
                 }
             }
+            Timing::Tap {
+                predicate,
+                becomes_tapped,
+                mana_scope,
+                ..
+            } => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.cardinality != Cardinality::EachMember
+                    || predicate.zones.as_slice() != [Zone::Battlefield]
+                    || (!*becomes_tapped && *mana_scope != TapManaScope::AnyTap)
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented committed tap subscription",
+                    ));
+                }
+                predicate.validate().map_err(EventError::Dependency)?;
+            }
+            Timing::Library { .. } => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented library action subscription",
+                    ));
+                }
+            }
             Timing::Draw { ordinal, .. } => {
                 if self.source != SourceRoster::Battlefield
                     || self.limit.is_some()
@@ -256,7 +336,10 @@ impl Subscription {
     pub fn window(&self) -> ObservationWindow {
         match &self.timing {
             Timing::Zone { transition, .. } => transition.window(),
-            Timing::Step { .. } | Timing::Draw { .. } => ObservationWindow::AfterCommit,
+            Timing::Step { .. }
+            | Timing::Draw { .. }
+            | Timing::Tap { .. }
+            | Timing::Library { .. } => ObservationWindow::AfterCommit,
         }
     }
 }
@@ -649,6 +732,7 @@ mod tests {
             power: Some(2),
             toughness: Some(2),
             keywords: Vec::new(),
+            protection: Vec::new(),
         }
     }
 

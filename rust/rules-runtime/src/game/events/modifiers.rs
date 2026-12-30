@@ -8,6 +8,7 @@ use crate::game::state::{ObjectRef, State, Zone};
 use serde::{Deserialize, Serialize};
 
 pub(super) const CATALOG_MODIFIER_ID: u64 = 1 << 63;
+pub(super) const PROTECTION_MODIFIER_ID: u64 = 3 << 62;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +64,7 @@ pub(super) fn gather(
                 ))?;
                 let id = CATALOG_MODIFIER_ID
                     .checked_add(modifiers.len() as u64)
+                    .filter(|id| *id < PROTECTION_MODIFIER_ID)
                     .ok_or(EventError::Invalid("too many damage replacement sources"))?;
                 let super::super::artifacts::DamageRule::AddAmount {
                     source: predicate, ..

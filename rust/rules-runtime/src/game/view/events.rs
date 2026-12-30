@@ -8,6 +8,7 @@ use crate::game::scheduler::SchedulerEvent;
 use crate::game::state::{AttachmentTarget, GameResult, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode, Viewer};
 use serde::Serialize;
+#[cfg(feature = "python")]
 use serde_json::{Value, json};
 
 #[derive(Debug, Serialize)]
@@ -38,6 +39,7 @@ struct Activity {
 }
 
 impl EventPage {
+    #[cfg(feature = "python")]
     pub(crate) fn packet_tail(self, after: u64) -> Vec<Value> {
         self.events.into_iter().rev().filter(|item| item.id > after).map(|item| {
             let mut packet = json!({"id": item.id, "c": item.code, "a": item.actor, "s": item.summary, "pub": true});
@@ -274,6 +276,38 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 0,
             )
         }
+        EventKind::TriggeredManaProduced { seat, bundle, .. } => {
+            let mana = bundle.iter().copied().map(u64::from).sum::<u64>();
+            (
+                "mana.trigger",
+                actor(*seat),
+                format!(
+                    "A triggered ability added {mana} mana for {}.",
+                    player(*seat)
+                ),
+                0,
+            )
+        }
+        EventKind::TapChanged { before, tapped, .. } => {
+            public_alias(state, before.reference)?;
+            (
+                "tap.change",
+                actor(before.controller),
+                if *tapped {
+                    "A permanent became tapped."
+                } else {
+                    "A permanent untapped."
+                }
+                .into(),
+                0,
+            )
+        }
+        EventKind::Cycled { seat, .. } => (
+            "card.cycle",
+            actor(*seat),
+            format!("{} cycled a card.", player(*seat)),
+            1,
+        ),
         EventKind::AbilityActivated { seat, .. } => (
             "stack.activate",
             actor(*seat),
@@ -396,14 +430,20 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         EventKind::ZoneChanged { .. }
         | EventKind::ZoneCohort { .. }
         | EventKind::ControlChanged { .. }
+        | EventKind::LibraryAction { .. }
         | EventKind::StateBased(_)
         | EventKind::TriggerDiscovered { .. }
         | EventKind::CounterPlaced { .. }
+        | EventKind::CounterRemoved { .. }
         | EventKind::DamageReplaced { .. }
         | EventKind::DamagePrevented { .. }
         | EventKind::DelayedTriggerFired { .. } => return None,
     };
     let (source, target) = match &event.kind {
+        EventKind::TriggeredManaProduced {
+            provider, producer, ..
+        } => (Some(*provider), Some(*producer)),
+        EventKind::TapChanged { before, .. } => (Some(before.reference), None),
         EventKind::AttachmentChanged { source, target, .. } => (Some(*source), Some(*target)),
         EventKind::StateBased(SbaEvent::Detached {
             object,

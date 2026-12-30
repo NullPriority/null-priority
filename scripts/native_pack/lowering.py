@@ -14,6 +14,34 @@ from .context import CARD_TYPES, COLORS, KEYWORDS, LoweringContext, PackError
 from .targets import ANY_TARGET, ONE_CREATURE, ONE_PLAYER
 
 
+def _represent_scry(operations):
+    for operation in operations:
+        if operation["op"] == "library" and operation["instruction"]["kind"] == "scry":
+            return True
+        if operation["op"] == "sequence" and _represent_scry(operation["body"]):
+            return True
+        if operation["op"] == "conditional" and (
+            _represent_scry(operation["then_body"]) or _represent_scry(operation["else_body"])
+        ):
+            return True
+    return False
+
+
+def _nonmana_search_land(ability):
+    activation = ability["kind"].get("activation")
+    if activation is None or ability["targets"] or ability.get("costs") or ability.get("modes"):
+        return False
+    return (activation.get("access", "battlefield_controller") == "battlefield_controller"
+            and activation["timing"] == "priority" and activation.get("spend_restriction") is None
+            and activation["result"] == {"kind": "stack"}
+            and activation["cost"] == {
+                "mana": {"generic": 0, "colored": [0] * 6}, "tap_source": True, "sacrifice_source": True,
+            }
+            and ability["instructions"] == [{
+                "op": "library", "instruction": {"kind": "search_basic_land", "destination": "battlefield_tapped"},
+            }])
+
+
 def _fixed_int(value):
     return type(value) is int and -(2**31) <= value < 2**31
 
@@ -40,10 +68,12 @@ def _lower_effect(node, targets, context=None):
     raise PackError(f"unsupported effect operation/shape {op!r}")
 
 
-def _ability_wire(key, kind, *, targets=None, instructions=None, costs=None):
+def _ability_wire(key, kind, *, targets=None, instructions=None, costs=None, modes=None):
     wire = {"id": key, "kind": kind, "targets": targets or [], "instructions": instructions or []}
     if costs is not None:
         wire["costs"] = costs
+    if modes:
+        wire["modes"] = modes
     return wire
 
 
@@ -70,8 +100,8 @@ def _lower_intrinsic_mana(ability, subtypes):
     return _ability_wire(ability.key, {"kind": "mana", "output": COLORS[symbol]})
 
 
-def _lower_keywords(ability, *, activated_keywords=False):
-    _simple_shell(ability)
+def _lower_keywords(ability, *, activated_keywords=False, v4=False, typed_protection=False):
+    _simple_shell(ability, handlers=typed_protection)
     if (ability.provenance.get("template_id") != "printed-keyword-list-v1" or ability.active_zone != "battlefield"
             or ability.effects or ability.destination is not None or not ability.capability_dependencies):
         raise PackError("unsupported empty static or keyword ability")
@@ -79,6 +109,11 @@ def _lower_keywords(ability, *, activated_keywords=False):
     normalize = {name.replace(" ", "_"): name for name in KEYWORDS}
     if activated_keywords:
         normalize["equip"] = "equip"
+    if v4:
+        normalize["cycling"] = "cycling"
+    if typed_protection:
+        normalize["protection"] = "protection"
+        coverage.discard("runtime_static_handler")
     names = {normalize.get(value.replace("-", "_").replace(" ", "_")) for value in coverage}
     if not names or None in names:
         raise PackError(f"unsupported compiled printed keyword {sorted(coverage)!r}")
@@ -132,6 +167,7 @@ def _lower_v2_ability(context, ability, types, subtypes):
     if ability.requires_arbiter or ability.trust_level != "trusted" and not structural_catalog:
         raise PackError("ability lacks current trusted runtime admission")
     v3 = context.schema_version >= 3
+    v4 = context.schema_version >= 4
     if v3:
         from . import attachments, costs, quantities
 
@@ -149,26 +185,51 @@ def _lower_v2_ability(context, ability, types, subtypes):
                 if ability.effects or ability.target_schema is not None:
                     raise PackError("entry rule cannot erase effects or targets")
                 return _ability_wire(ability.key, entry_kind), None, set()
+    if v4:
+        from . import combat_restrictions, mana_rider
+
+        for child in (mana_rider, combat_restrictions):
+            if kind := child.lower(context, ability):
+                if ability.effects or ability.target_schema is not None or ability.cost_schema is not None:
+                    raise PackError("static producer would erase executable source operands")
+                return _ability_wire(ability.key, kind), None, set()
+        if (kicker := costs.ordinary_kicker(context, ability)) is not None:
+            resolving = [candidate.key for candidate in context.program.abilities if candidate.event == "resolve"]
+            if len(resolving) != 1:
+                raise PackError("native Kicker needs its unique resolving spell source")
+            context.source_link = {"kind": "cast_cost", "ability": resolving[0], "price": kicker}
+            return None, None, {"kicker"}
+        if structural_catalog and (joined := activated_actions.verified_cycling_shadow(context, ability)):
+            if not isinstance(joined, str):
+                raise PackError("Cycling companion lacks its exact executable source slot")
+            context.source_link = {"kind": "cycling_catalog", "ability": joined}
+            return None, None, set()
     if ability.event == "continuous":
-        return None, None, _lower_keywords(ability, activated_keywords=True)
+        protection = continuous.lower_printed_protection(context, ability) if v4 else None
+        keywords = _lower_keywords(ability, activated_keywords=True, v4=v4, typed_protection=protection is not None)
+        return _ability_wire(ability.key, protection) if protection is not None else None, None, keywords
     if ability.event == "intrinsic_ability" and "land" in types:
         fixed = _lower_intrinsic_mana(ability, subtypes)
         color = next(symbol for symbol, name in COLORS.items() if name == fixed["kind"]["output"])
         return _ability_wire(ability.key, activated_actions.fixed_one(color)), None, set()
 
-    cost = None
+    cost, modes = None, None
     if ability.event == "resolve" and "land" not in types:
         spell_form = bool(types.intersection(("instant", "sorcery")))
-        if v3 and ability.cost_schema is not None:
+        if v4 or v3 and ability.cost_schema is not None:
             cost = costs.lower_spell(context, ability)
+        if v4 and isinstance(ability.target_schema, dict) and "modes" in ability.target_schema:
+            if not spell_form or ability.effects:
+                raise PackError("modal source requires its own complete authored spell branches")
+            modes = targets.fixed_mode_branches(context, ability.target_schema)
         _simple_shell(ability, target_free=not spell_form and not (v3 and "aura" in subtypes), costs=cost is not None)
         destination = "graveyard" if spell_form else "battlefield"
         if (structural_catalog or ability.active_zone != "stack" or ability.destination != destination
-                or spell_form != bool(ability.effects)):
+                or spell_form != bool(ability.effects or modes)):
             raise PackError("unsupported spell body, timing or destination")
         kind = {"kind": "spell"}
     elif ability.event == "activate":
-        if types.intersection(("instant", "sorcery")):
+        if types.intersection(("instant", "sorcery")) and not (v4 and ability.active_zone == "hand"):
             raise PackError("spell-side activated ability has no admitted source scope")
         kind = activated_actions.lower(context, ability)
     elif ability.event == "cast.cost.modify":
@@ -178,9 +239,20 @@ def _lower_v2_ability(context, ability, types, subtypes):
     elif ability.event == "damage":
         kind = damage_rules.lower(context, ability)
     else:
-        kind = triggers.lower(context, ability)
+        if v4:
+            from . import tap_subscriptions
+
+            kind = tap_subscriptions.lower(context, ability)
+        else:
+            kind = None
+        if kind is None:
+            kind = triggers.lower(context, ability)
     if kind is None:
         raise PackError(f"unsupported ability envelope for event {ability.event!r}")
+    if ability.event == "activate" and types.intersection(("instant", "sorcery")) and (
+        kind.get("activation", {}).get("access") != "cycling_hand"
+    ):
+        raise PackError("spell-side activation is outside the exact native hand Cycling scope")
 
     if structural_catalog:
         payload = activated_actions.equip_payload(context, ability)
@@ -197,7 +269,19 @@ def _lower_v2_ability(context, ability, types, subtypes):
         if attached is not None:
             target_requirements, instructions = attached
             return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions), None, set()
-    target_requirements = targets.lower(context, ability.target_schema)
+    if modes:
+        mode_wires = []
+        for mode in modes:
+            child = context.for_mode(mode["mode_id"])
+            instructions = [_lower_effect(effect, mode["targets"], child.for_instruction(index))
+                            for index, effect in enumerate(mode["authoring_effects"])]
+            mode_wires.append({"id": mode["mode_id"], "targets": mode["targets"], "instructions": instructions})
+        return _ability_wire(ability.key, kind, costs=cost, modes=mode_wires), None, set()
+
+    if v4 and isinstance(ability.target_schema, dict) and "groups" in ability.target_schema:
+        target_requirements = targets.fixed_bite_roles(context, ability.target_schema)
+    else:
+        target_requirements = targets.lower(context, ability.target_schema)
     instructions = [_lower_effect(effect, target_requirements, context.for_instruction(index))
                     for index, effect in enumerate(ability.effects)]
     return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions, costs=cost), None, set()
@@ -272,6 +356,26 @@ def inspect_abilities(record, program, *, context=None):
             finding.update(status="blocked_upstream" if upstream else "blocked_native", reason=str(error))
         else:
             finding["status"] = "lowered"
+            if context.schema_version >= 4:
+                if wire is not None and wire["kind"].get("activation", {}).get("access") == "cycling_hand":
+                    printed.add("cycling")
+                if wire is not None and any(keyword.casefold() == "scry" for keyword in record.keywords) and (
+                    _represent_scry(wire["instructions"]) or any(_represent_scry(mode["instructions"])
+                                                                for mode in wire.get("modes", ()))
+                ):
+                    printed.add("scry")
+                represented = {"keywords": sorted(KEYWORDS[word] for word in printed if word in KEYWORDS),
+                               "equip": "equip" in printed}
+                if wire is not None:
+                    kind = {"kind": "ability", **represented, "scry": "scry" in printed,
+                            "cycling": "cycling" in printed}
+                elif ability_context.source_link is not None:
+                    kind = ability_context.source_link
+                elif ability_context.aura_enchant is not None:
+                    kind = {"kind": "aura_enchant"}
+                else:
+                    kind = {"kind": "printed_keywords", **represented}
+                finding["source_slot"] = {"key": ability.key, "source_line": span.get("line"), "representation": kind}
             if wire is not None:
                 abilities.append(wire)
                 finding["native_kind"] = wire["kind"]["kind"]
@@ -307,7 +411,8 @@ def lower_card(record, program, *, inspected=None, context=None):
     if ((land and record.mana_cost) or (not land and not record.mana_cost)):
         raise PackError("unsupported empty or nonempty printed mana cost for card form")
     fixed, complex_symbols = mana_cost_to_vector(record.mana_cost, printed=True)
-    if complex_symbols or any(not 0 <= amount <= 65535 for amount in fixed.values()):
+    if (complex_symbols and not (context.schema_version == 4 and complex_symbols == ["X"])
+            or any(not 0 <= amount <= 65535 for amount in fixed.values())):
         raise PackError(f"unsupported printed mana price {record.mana_cost!r}")
     if (not set(record.color_identity) <= set(COLORS).difference(("C",))
             or context.schema_version >= 2 and not set(record.colors) <= set(record.color_identity)):
@@ -320,17 +425,33 @@ def lower_card(record, program, *, inspected=None, context=None):
             raise PackError(f"{location}: {finding['reason']}")
     printed_keywords = {keyword.casefold() for keyword in record.keywords}
     nonfunctional = {finding["nonfunctional_ability_word"] for finding in findings if "nonfunctional_ability_word" in finding}
-    if (keywords != printed_keywords - nonfunctional or keywords - {"equip", "enchant"} and "creature" not in types):
+    pseudo_keywords = {"equip", "enchant"}
+    if context.schema_version >= 4:
+        pseudo_keywords |= {"cycling", "kicker", "protection", "scry"}
+    native_keywords = keywords - pseudo_keywords
+    artifact_indestructible = context.schema_version >= 4 and "artifact" in types and native_keywords == {"indestructible"}
+    if (keywords != printed_keywords - nonfunctional
+            or native_keywords and "creature" not in types and not artifact_indestructible
+            or context.schema_version < 4 and "shroud" in keywords):
         raise PackError("printed keywords do not match the supported, compiled keyword closure")
     if "equip" in keywords and not any(
         instruction["op"] == "attach_source" for ability in abilities for instruction in ability["instructions"]
     ):
         raise PackError("printed Equip lacks its native cost, target and attach instruction")
+    if "cycling" in keywords and not any(
+        ability["kind"].get("activation", {}).get("access") == "cycling_hand" for ability in abilities
+    ):
+        raise PackError("printed Cycling lacks its source-bound hand activation")
+    if complex_symbols and not any(ability.get("costs", {}).get("x_units") == 1 for ability in abilities):
+        raise PackError("printed X lacks its exact native cost declaration")
 
     spell_count = sum(ability["kind"]["kind"] == "spell" for ability in abilities)
     mana_count = sum(ability["kind"]["kind"] == "mana" or ability["kind"]["kind"] == "activated"
                      and ability["kind"]["activation"]["result"]["kind"] == "mana" for ability in abilities)
-    if spell_count > 1 or mana_count > 1 or (land and (spell_count or mana_count != 1)) or (spell_form and spell_count != 1):
+    nonmana_land = (context.schema_version >= 4 and land and "basic" not in super_types and len(abilities) == 1
+                    and _nonmana_search_land(abilities[0]))
+    if (spell_count > 1 or mana_count > 1 or (land and (spell_count or mana_count != 1) and not nonmana_land)
+            or (spell_form and spell_count != 1)):
         raise PackError("unsupported or incomplete casting or fixed mana program inventory")
     defined = [ability["kind"]["definition"]["characteristic"] for ability in abilities if ability["kind"]["kind"] == "stat_definition"]
     if len(set(defined)) != len(defined):

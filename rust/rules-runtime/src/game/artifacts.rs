@@ -6,13 +6,20 @@ pub mod attachment;
 pub mod continuous;
 pub mod cost;
 pub mod damage_rules;
+mod derivative_address;
+pub(crate) mod effect_operands;
 pub mod entry;
 pub mod instruction;
+pub mod instruction_path;
 mod legacy;
+pub(crate) mod library;
+pub mod mana_rider;
 pub mod object_predicate;
 mod program;
+pub mod protection;
 pub mod quantity;
 pub mod recipient;
+mod source_slots;
 pub mod token;
 pub mod trigger;
 mod validation;
@@ -24,22 +31,24 @@ use std::{collections::BTreeMap, fmt};
 
 pub use action_targets::{CastCostModifier, TargetRequirement};
 pub use activation::{
-    ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaBundle,
-    ManaColorDomain, ManaOutput,
+    ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
+    ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction,
 };
 pub use attachment::AuraEnchant;
 pub use continuous::{ContinuousModifier, QualifiedContinuousModifier, RecipientBinding};
-pub use cost::CostSpec;
+pub use cost::{CostSpec, ModeId};
 pub use damage_rules::DamageRule;
 pub use entry::EntryRule;
 pub use instruction::{CounterKind, Operation, RecipientRef};
+pub use instruction_path::InstructionPath;
+pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
-pub use program::{AbilityDefinition, AbilityKind};
+pub use program::{AbilityDefinition, AbilityKind, ModeDefinition};
 pub use quantity::{DefinedStat, EffectiveStat, QueryQuantity};
 pub use token::TokenDefinition;
 pub use trigger::TriggerEvent;
 
-pub const PACK_SCHEMA_VERSION: u16 = 3;
+pub const PACK_SCHEMA_VERSION: u16 = 4;
 pub type CardId = String;
 pub type AbilityId = String;
 
@@ -127,6 +136,7 @@ pub enum Keyword {
     Lifelink,
     Menace,
     Hexproof,
+    Shroud,
     Indestructible,
 }
 
@@ -291,6 +301,10 @@ pub struct ArtifactIssue {
     pub deck: Option<String>,
     pub code: ErrorCode,
     pub capability: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instruction_path: Option<InstructionPath>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<ModeId>,
     pub detail: String,
 }
 
@@ -314,6 +328,8 @@ struct Pack {
     cards: Vec<CardDefinition>,
     decks: Vec<DeckDefinition>,
     token_definitions: Vec<TokenDefinition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_slots: Option<source_slots::SourceSlotReceipt>,
 }
 
 #[derive(Debug)]
@@ -325,8 +341,14 @@ pub struct Catalog {
     cards: Vec<CardDefinition>,
     card_index: BTreeMap<CardId, usize>,
     ability_index: BTreeMap<AbilityId, (usize, usize)>,
+    effect_index: EffectIndex,
     decks: Vec<DeckDefinition>,
 }
+
+type EffectIndex = BTreeMap<
+    AbilityId,
+    BTreeMap<Option<ModeId>, BTreeMap<InstructionPath, effect_operands::CanonicalEffect>>,
+>;
 
 impl Catalog {
     pub fn from_json(bytes: &[u8]) -> Result<Self, ArtifactError> {
@@ -334,8 +356,21 @@ impl Catalog {
     }
 
     pub fn from_json_for(bytes: &[u8], expected: CapabilityProfile) -> Result<Self, ArtifactError> {
-        let catalog = Self::decode_verified(bytes, expected)?;
-        validation::visit_issues(&catalog, |issue| Err(ArtifactError::new(issue.detail)))?;
+        let mut catalog = Self::decode_verified(bytes, expected)?;
+        let mut index = EffectIndex::new();
+        validation::visit_issues(
+            &catalog,
+            |issue| Err(ArtifactError::new(issue.detail)),
+            |ability, mode, path, effect| {
+                index
+                    .entry(ability.into())
+                    .or_default()
+                    .entry(mode)
+                    .or_default()
+                    .insert(path, effect);
+            },
+        )?;
+        catalog.effect_index = index;
         Ok(catalog)
     }
 
@@ -352,10 +387,14 @@ impl Catalog {
     ) -> Result<ArtifactAdmissionReport, ArtifactError> {
         let catalog = Self::decode_verified(bytes, expected)?;
         let mut issues = Vec::new();
-        validation::visit_issues(&catalog, |issue| {
-            issues.push(issue);
-            Ok(())
-        })?;
+        validation::visit_issues(
+            &catalog,
+            |issue| {
+                issues.push(issue);
+                Ok(())
+            },
+            |_, _, _, _| {},
+        )?;
         let derivatives_checked = catalog.cards().filter(|card| card.token).count();
         Ok(ArtifactAdmissionReport {
             fingerprint: catalog.pack_fingerprint,
@@ -376,9 +415,9 @@ impl Catalog {
         let header: Header = serde_json::from_slice(bytes).map_err(|error| {
             ArtifactError::new(format!("Invalid native card pack header: {error}"))
         })?;
-        let mut pack = match header.schema_version {
-            1 => legacy::load_v1(bytes)?,
-            2 | PACK_SCHEMA_VERSION => {
+        let (mut pack, source_wire) = match header.schema_version {
+            1 => (legacy::load_v1(bytes)?, None),
+            2 | 3 | PACK_SCHEMA_VERSION => {
                 let pack: Pack = serde_json::from_slice(bytes).map_err(|error| {
                     ArtifactError::new(format!("Invalid native card pack: {error}"))
                 })?;
@@ -386,7 +425,7 @@ impl Catalog {
                     ArtifactError::new(format!("Invalid native card pack wire: {error}"))
                 })?;
                 verify_fingerprint(&wire, &pack.fingerprint)?;
-                pack
+                (pack, (header.schema_version >= 4).then_some(wire))
             }
             version => {
                 return Err(ArtifactError::new(format!(
@@ -400,12 +439,17 @@ impl Catalog {
             return Err(profile_mismatch(expected, profile));
         }
         validation::verify_profile_receipt(&pack, profile)?;
+        source_slots::verify(&pack, profile, source_wire.as_ref())?;
         if pack.cards.is_empty() {
             return Err(ArtifactError::new(
                 "Native card pack has no card definitions",
             ));
         }
-        let token_rows = validation::materialize_tokens(&pack.cards, &pack.token_definitions)?;
+        let token_rows = validation::materialize_tokens(
+            &pack.cards,
+            &pack.token_definitions,
+            pack.schema_version,
+        )?;
         if pack.cards.iter().any(|card| card.token) {
             return Err(ArtifactError::new(
                 "Token definitions must use the derivative inventory",
@@ -443,8 +487,26 @@ impl Catalog {
             cards: pack.cards,
             card_index,
             ability_index,
+            effect_index: EffectIndex::new(),
             decks: pack.decks,
         })
+    }
+
+    pub(crate) fn normalized_effect(
+        &self,
+        ability: &str,
+        path: &InstructionPath,
+    ) -> Option<&effect_operands::CanonicalEffect> {
+        self.effect_index.get(ability)?.get(&None)?.get(path)
+    }
+
+    pub(crate) fn normalized_effect_in_mode(
+        &self,
+        ability: &str,
+        mode: ModeId,
+        path: &InstructionPath,
+    ) -> Option<&effect_operands::CanonicalEffect> {
+        self.effect_index.get(ability)?.get(&Some(mode))?.get(path)
     }
 
     pub fn card(&self, id: &str) -> Option<&CardDefinition> {
@@ -568,7 +630,7 @@ pub(super) fn fixture_catalog_with_tokens(
         }
     }
     let mut pack = Pack {
-        schema_version: PACK_SCHEMA_VERSION,
+        schema_version: 3,
         fingerprint: String::new(),
         provenance: PackProvenance {
             source_revision: "0".repeat(40),
@@ -587,6 +649,7 @@ pub(super) fn fixture_catalog_with_tokens(
         cards,
         decks: Vec::new(),
         token_definitions,
+        source_slots: None,
     };
     pack.provenance.profile_receipt = Some(ProfileReceipt {
         profile: CapabilityProfile::CommanderReview,

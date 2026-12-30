@@ -77,6 +77,8 @@ async def _priority_holds(
                 raise StoreForbidden("The game seat changed")
             if negotiated or native:
                 check_timeline(timeline)
+            if native and body is not None and runtime.rewinds.pending(game_id):
+                raise PriorityPolicyConflict("Wait for the current rewind vote before changing priority settings.")
 
         if native:
             snapshot = await runtime.native_games.priority_holds(

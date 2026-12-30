@@ -4,6 +4,7 @@ import { executableChoices, initialChoices, validateChoices } from "../src/choic
 import type { ChoiceForm } from "../src/generated/protocol.ts";
 import { clickMove, projectedPacket } from "./support/playtest";
 import { openGameMenu } from "./support/startup";
+import { createRoomAndJoinSeatB, enter } from "./support/tableAuth";
 
 type NativePack = {
   cards: { id: string; name: string }[];
@@ -212,3 +213,87 @@ test("@browser-native direct duel keeps the signed-in pilot and native priority 
   if (!await control.isVisible()) await openGameMenu(page);
   await expect(control).toHaveText(manual ? "Manual priority" : "Auto-pass empty priority");
 });
+
+if (process.env.NP_NATIVE_PRIVATE_OPT_SEED) {
+  test("@browser-native native Scry keeps the chooser's artwork scoped through reconnect", async ({ page, browser }) => {
+    const seed = Number(process.env.NP_NATIVE_PRIVATE_OPT_SEED);
+    expect(Number.isSafeInteger(seed) && seed > 0).toBe(true);
+    const pack = JSON.parse(readFileSync(process.env.MTG_NATIVE_GAME_PACK!, "utf8")) as NativePack;
+    const island = pack.cards.find(card => card.name === "Island")!;
+    const opt = pack.cards.find(card => card.name === "Opt")!;
+    const blue = pack.decks[1];
+    const a = submittedDeck({ ...pack, decks: [{ ...blue, main: [
+      ...blue.main.map(card => card.card === island.id ? { ...card, quantity: card.quantity - 1 } : card),
+      { card: opt.id, quantity: 1 },
+    ] }] }, 0);
+    const b = submittedDeck(pack, 0);
+    await enter(page, "Native Scry pilot");
+    const opponent = await browser.newContext({ baseURL: new URL(page.url()).origin });
+    try {
+      const other = await opponent.newPage();
+      await enter(other, "Scry opponent");
+      await Promise.all([page, other].map(pilot => pilot.route("**/api/v1/cards/*/image**", route => route.abort())));
+      await page.route(/\/api\/v1\/rooms$/, async route => {
+        const request = route.request();
+        await route.continue({ postData: JSON.stringify({ ...request.postDataJSON(), seed }) });
+      });
+      await createRoomAndJoinSeatB(page, other);
+      await Promise.all([useDeck(page, a), useDeck(other, b)]);
+      await page.getByRole("checkbox", { name: "Experimental native rules" }).check();
+      await page.getByRole("combobox", { name: "Starting player" }).selectOption("A");
+      await page.getByTestId("start-game").click();
+      await Promise.all([page, other].map(pilot => expect(pilot.locator(".game-shell")).toBeVisible()));
+
+      async function move(pilot: Page, kind: string, label?: string) {
+        const packet = await projectedPacket(pilot);
+        const decision = packet.decision;
+        const offer = decision?.legal_actions.find((action: { action: string; label: string }) =>
+          action.action === kind && (!label || action.label === label));
+        expect(offer, `Current offer for ${label ?? kind}`).toBeTruthy();
+        const result = await pilot.evaluate(async ({ gameId, decision, revision, offer }) => {
+          const module = "/src/api.ts";
+          const { api } = await import(module);
+          return api.command(gameId, { protocol_version: "3.0", game_id: gameId, command_id: crypto.randomUUID(),
+            decision_id: decision.id, action_id: offer, capability: decision.cap,
+            expected_view_revision: revision, choices: {} });
+        }, { gameId: packet.state.game.id, decision, revision: packet.view_revision, offer: offer.id });
+        expect(result.receipt.ok, JSON.stringify(result.receipt)).toBe(true);
+      }
+
+      await move(page, "keep");
+      await move(other, "keep");
+      for (let windows = 0; windows < 12; windows++) {
+        const turn = await projectedPacket(page);
+        if (turn.state.turn.phase === "precombat_main") break;
+        await move(turn.decision ? page : other, "pass");
+      }
+      await move(page, "play_land", "Play Island");
+      await move(page, "activate", "Activate Island");
+      await move(page, "cast", "Cast Opt");
+      await move(page, "pass");
+      await move(other, "pass");
+      const pending = await projectedPacket(page);
+      const [preview] = pending.decision.ctx.preview_cards;
+      expect(preview.artwork_seat).toBe("A");
+      expect(pending.state.players.A.known_top[0].n).toBe(preview.n);
+      const foreign = await projectedPacket(other);
+      expect(foreign.decision).toBeNull();
+      expect(foreign.state.players.A).not.toHaveProperty("known_top");
+      const scopedArtwork = await page.evaluate(async packet => {
+        const module = "/src/matchArtwork/visibleFaces.ts";
+        const { computeVisibleFaces } = await import(module);
+        return computeVisibleFaces({ state: packet.state, decision: packet.decision,
+          principal: packet.principal, packetNumber: packet.pkt }, true)
+          .get(packet.decision.ctx.preview_cards[0].id);
+      }, pending);
+      expect(scopedArtwork).toMatchObject({ seat: "A", fromPack: true, oracle: preview.cid });
+
+      await page.reload();
+      await expect.poll(async () => (await projectedPacket(page)).decision?.id).toBe(pending.decision.id);
+      await clickMove(page, page.getByRole("button", { name: "Top", exact: true }));
+      expect((await projectedPacket(page)).state.players.A.hand.some((card: { n: string }) => card.n === preview.n)).toBe(true);
+    } finally {
+      await opponent.close();
+    }
+  });
+}

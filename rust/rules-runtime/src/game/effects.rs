@@ -1,6 +1,8 @@
 //! Executes one closed card instruction within the scheduler's transaction.
 
 use super::actions;
+use super::artifacts::instruction_path::{InstructionBranch, InstructionPath, MAX_CHILD_DEPTH};
+use super::artifacts::library::LibraryInstruction;
 use super::artifacts::quantity::{AmountExpr, BoundAmountRef};
 use super::artifacts::{
     AbilityDefinition, AbilityId, AbilityKind, ActivationResult, ActivationTiming, CardId,
@@ -8,8 +10,7 @@ use super::artifacts::{
     TargetRequirement, TriggerEvent,
 };
 use super::events::{
-    self, DamageContinuation, DamageProgress, DamageProposal, DamageTarget, EventKind,
-    ZoneContinuation, ZoneProgress, ZoneProposal,
+    self, DamageContinuation, DamageProgress, ZoneContinuation, ZoneProgress, ZoneProposal,
 };
 use super::scheduler::{self, StackEntry, StackKind, TriggerReceiptId};
 use super::state::{ObjectRef, SeatId, StackId, State, Zone};
@@ -19,11 +20,20 @@ use serde::{Deserialize, Serialize};
 mod amounts;
 mod batch;
 mod bindings;
+mod library;
+pub(crate) use library::AuthorizedLibraryPrompt;
 mod modifiers;
+mod normalized;
 mod optional;
+mod path;
 mod tokens;
+mod zone_results;
 pub(crate) use optional::OptionalAnswer;
 
+#[cfg(test)]
+mod library_tests;
+#[cfg(test)]
+mod ordered_tests;
 #[cfg(test)]
 mod stateful_tests;
 #[cfg(test)]
@@ -55,6 +65,8 @@ pub struct EffectContinuation {
     pending: PendingInstruction,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     branch: Option<optional::OptionalBranch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    instruction_path: Option<InstructionPath>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -66,6 +78,8 @@ struct InstructionFrame {
     controller: SeatId,
     source: Option<ObjectRef>,
     instruction: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<super::artifacts::cost::ModeId>,
     targets: Vec<Target>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     occurrence: Option<TriggerReceiptId>,
@@ -77,6 +91,7 @@ enum PendingInstruction {
     Damage { continuation: DamageContinuation },
     Zone { continuation: ZoneContinuation },
     Optional { request: optional::OptionalRequest },
+    Library { request: library::LibraryRequest },
 }
 
 impl From<&StackEntry> for InstructionFrame {
@@ -88,6 +103,10 @@ impl From<&StackEntry> for InstructionFrame {
             controller: entry.object.controller,
             source: entry.object.source,
             instruction: entry.instruction,
+            mode: entry
+                .paid_cost
+                .as_ref()
+                .and_then(|receipt| receipt.declaration.mode),
             targets: entry.object.targets.clone(),
             occurrence: entry.trigger_occurrence,
         }
@@ -102,6 +121,11 @@ impl InstructionFrame {
             && self.controller == entry.object.controller
             && self.source == entry.object.source
             && self.instruction == entry.instruction
+            && self.mode
+                == entry
+                    .paid_cost
+                    .as_ref()
+                    .and_then(|receipt| receipt.declaration.mode)
             && self.targets == entry.object.targets
             && self.occurrence == entry.trigger_occurrence
     }
@@ -119,18 +143,53 @@ impl EffectContinuation {
         if self.branch.is_some() || !self.frame.matches_entry(entry) {
             return None;
         }
-        let parent = optional_parent(catalog, entry).ok()?;
+        let parent = if let Some(path) = &self.instruction_path {
+            let Operation::OptionalControlled { optional } =
+                path::operation_at(catalog, entry, path).ok()?
+            else {
+                return None;
+            };
+            optional
+        } else {
+            optional_parent(catalog, entry).ok()?
+        };
         request.validate(entry, parent).ok()?;
         Some(&parent.body)
     }
-    pub fn choice_slots(&self) -> Vec<ChoiceSlot> {
-        vec![match &self.pending {
+    pub fn choice_slots(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+    ) -> Result<Vec<ChoiceSlot>, Error> {
+        Ok(vec![match &self.pending {
             PendingInstruction::Damage { continuation } => {
                 scheduler::damage_replacement_slot(continuation.choice())
             }
             PendingInstruction::Zone { .. } => scheduler::zone_replacement_slot(),
             PendingInstruction::Optional { .. } => scheduler::optional_effect_slot(),
-        }]
+            PendingInstruction::Library { request } => return request.slots(state, catalog, entry),
+        }])
+    }
+
+    pub(crate) fn authorized_library_prompt<'a>(
+        &'a self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        viewer: SeatId,
+    ) -> Result<Option<AuthorizedLibraryPrompt<'a>>, Error> {
+        if !self.frame.matches_entry(entry) {
+            return Err(invalid_state(
+                "library inspection no longer belongs to the active frame",
+            ));
+        }
+        match &self.pending {
+            PendingInstruction::Library { request } => request
+                .authorized_prompt(state, catalog, entry, viewer)
+                .map(Some),
+            _ => Ok(None),
+        }
     }
 
     pub fn actor(&self) -> SeatId {
@@ -138,6 +197,7 @@ impl EffectContinuation {
             PendingInstruction::Damage { continuation } => continuation.choice().actor,
             PendingInstruction::Zone { continuation } => continuation.choice().actor,
             PendingInstruction::Optional { request } => request.actor(),
+            PendingInstruction::Library { request } => request.actor(),
         }
     }
 }
@@ -173,6 +233,18 @@ fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequ
     let creature = matches!(requirement, TargetRequirement::Creature)
         || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_creature(predicate));
     match operation {
+        Operation::TapTarget { .. } => {
+            matches!(requirement, TargetRequirement::Object { predicate }
+            if battlefield_creature(predicate) && predicate.controller == ControllerRelation::Opponent)
+        }
+        Operation::Reanimate { .. } => {
+            matches!(requirement, TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: Some(3) }
+            if predicate.zones == [Zone::Graveyard] && predicate.types_any == [CardType::Creature])
+        }
+        Operation::OptionalControlled { optional } => optional
+            .body
+            .first()
+            .is_some_and(|child| operation_target_is_supported(child, requirement)),
         Operation::Damage { .. } | Operation::DamageAmount { .. } => {
             creature
                 || matches!(
@@ -180,8 +252,15 @@ fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequ
                     TargetRequirement::Player | TargetRequirement::AnyTarget
                 )
         }
+        Operation::Exile { .. } => {
+            creature
+                || matches!(requirement, TargetRequirement::Object { predicate }
+                if predicate.zones == [Zone::Graveyard])
+        }
         Operation::ReturnToHand { .. } => {
-            creature || matches!(requirement, TargetRequirement::OwnGraveyard { .. })
+            creature
+                || matches!(requirement, TargetRequirement::OwnGraveyard { .. })
+                || matches!(requirement, TargetRequirement::Object { predicate } if predicate.zones == [Zone::Battlefield])
         }
         Operation::DestructionBatch { .. }
         | Operation::CreateToken { .. }
@@ -239,14 +318,44 @@ fn has_targeted_damage_frame(catalog: &Catalog, kind: &AbilityKind) -> bool {
             )
 }
 
+fn tapped_controller_source(kind: &AbilityKind) -> bool {
+    matches!(kind, AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) }
+        if subscription.source == events::SourceRoster::Battlefield
+            && subscription.cardinality == events::Cardinality::EachMember
+            && subscription.limit.is_none()
+            && subscription.intervening.is_none()
+            && matches!(&subscription.timing, events::Timing::Tap {
+                subject: events::SubjectRelation::Source,
+                predicate,
+                becomes_tapped: true,
+                mana_scope: events::TapManaScope::AnyTap,
+            } if predicate == &ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() }))
+}
+
 /// Check the executable operand shape after catalog indexes have been built.
 pub fn validate_ability_operations(
     catalog: &Catalog,
     ability: &AbilityDefinition,
 ) -> Result<(), Error> {
-    if ability.targets.len() > 1 {
+    validate_instruction_body(catalog, ability, &ability.targets, &ability.instructions)?;
+    for mode in &ability.modes {
+        validate_instruction_body(catalog, ability, &mode.targets, &mode.instructions)?;
+    }
+    Ok(())
+}
+
+fn validate_instruction_body(
+    catalog: &Catalog,
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    instructions: &[Operation],
+) -> Result<(), Error> {
+    let current = catalog.schema_version() >= 4;
+    let creature_damage =
+        current && matches!(instructions, [Operation::CreaturePowerDamage { .. }]);
+    if targets.len() > if creature_damage { 2 } else { 1 } {
         return Err(invalid_artifact(format!(
-            "ability {} has more than one target",
+            "ability {} has more targets than its represented body",
             ability.id
         )));
     }
@@ -254,7 +363,7 @@ pub fn validate_ability_operations(
         ability.kind,
         AbilityKind::Spell | AbilityKind::Triggered { .. }
     ) && !stack_activation(&ability.kind)
-        && (!ability.instructions.is_empty() || !ability.targets.is_empty())
+        && (!instructions.is_empty() || !targets.is_empty())
     {
         return Err(invalid_artifact(format!(
             "ability {} has instructions on a nonresolving ability",
@@ -262,7 +371,20 @@ pub fn validate_ability_operations(
         )));
     }
     let mut uses_target = false;
-    for (index, operation) in ability.instructions.iter().enumerate() {
+    for (index, operation) in instructions.iter().enumerate() {
+        validate_result_operands(catalog, ability, targets, instructions, operation)?;
+        uses_target |= matches!(operation, Operation::CreaturePowerDamage { .. });
+        if matches!(
+            operation,
+            Operation::Library { .. } | Operation::Sequence { .. } | Operation::Conditional { .. }
+        ) {
+            if catalog.schema_version() < 4 {
+                return Err(invalid_artifact(
+                    "ordered and library operands require the current artifact version",
+                ));
+            }
+            validate_v4_body(ability, targets, operation, 0)?;
+        }
         let expanded = matches!(
             operation,
             Operation::DamageAmount { .. }
@@ -286,16 +408,35 @@ pub fn validate_ability_operations(
         }
         for amount in operation.amount_operands() {
             amount.validate()?;
+            if matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                && (catalog.schema_version() < 4
+                    || !matches!(ability.kind, AbilityKind::Spell)
+                    || !ability
+                        .costs
+                        .as_ref()
+                        .is_some_and(|costs| costs.x_units > 0))
+            {
+                return Err(invalid_artifact(
+                    "X operand lacks its exact declared spell price",
+                ));
+            }
             if matches!(
                 amount,
-                AmountExpr::Captured(
-                    BoundAmountRef::AnnouncedX | BoundAmountRef::CommittedCastManaValue
-                )
+                AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue)
             ) {
                 return Err(invalid_artifact(format!(
                     "ability {} lacks the declared amount scope",
                     ability.id
                 )));
+            }
+            if matches!(
+                amount,
+                AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat { .. })
+            ) && !matches!(operation, Operation::GainLifeAmount { .. })
+            {
+                return Err(invalid_artifact(
+                    "retained zone result is outside its authorized life operand",
+                ));
             }
             if let AmountExpr::Captured(BoundAmountRef::PaidObject { slot, .. }) = amount {
                 if !ability
@@ -315,7 +456,7 @@ pub fn validate_ability_operations(
         if let Some(slot) = operation.target_controller_slot() {
             if !index
                 .checked_sub(1)
-                .and_then(|previous| ability.instructions.get(previous))
+                .and_then(|previous| instructions.get(previous))
                 .is_some_and(|previous| {
                     matches!(
                         previous,
@@ -329,14 +470,21 @@ pub fn validate_ability_operations(
             }
         }
         if let Some(slot) = operation.target_slot() {
-            let requirement = ability.targets.get(slot).ok_or_else(|| {
+            let requirement = targets.get(slot).ok_or_else(|| {
                 invalid_artifact(format!(
                     "ability {} refers to missing target slot {slot}",
                     ability.id
                 ))
             })?;
             uses_target = true;
-            if !operation_target_is_supported(operation, requirement) {
+            let graveyard_exile = matches!(operation, Operation::Exile { .. })
+                && matches!(requirement, TargetRequirement::Object { predicate } if predicate.zones == [Zone::Graveyard]);
+            if !operation_target_is_supported(operation, requirement)
+                || (graveyard_exile && (!current || !matches!(ability.kind, AbilityKind::Spell)))
+                || (!current
+                    && matches!(operation, Operation::ReturnToHand { .. })
+                    && matches!(requirement, TargetRequirement::Object { predicate } if !battlefield_creature(predicate)))
+            {
                 return Err(invalid_artifact(format!(
                     "ability {} has an incompatible target for {operation:?}",
                     ability.id
@@ -353,7 +501,24 @@ pub fn validate_ability_operations(
                     "targeted damage requires a spell, a sealed self-entry trigger, or a sealed V3 activation",
                 ));
             }
-            Operation::DamageTo { recipient, .. } if *recipient != RecipientRef::DeclaredAttack => {
+            Operation::DamageTo {
+                amount,
+                recipient: RecipientRef::Controller,
+            } if !current
+                || *amount == 0
+                || !targets.is_empty()
+                || !tapped_controller_source(&ability.kind) =>
+            {
+                return Err(invalid_artifact(
+                    "controller damage requires its exact committed self-tap subscription",
+                ));
+            }
+            Operation::DamageTo { recipient, .. }
+                if !matches!(
+                    recipient,
+                    RecipientRef::DeclaredAttack | RecipientRef::Controller
+                ) =>
+            {
                 return Err(invalid_artifact(
                     "retained damage recipient is not its declared attack",
                 ));
@@ -451,7 +616,16 @@ pub fn validate_ability_operations(
                 return Err(invalid_artifact("destruction lacks a closed permanent set"));
             }
             Operation::OptionalControlled { optional }
-                if !ability.targets.is_empty() || !optional.has_closed_body() =>
+                if !optional.has_closed_body()
+                    || (optional.body[0].target_slot().is_some() != !targets.is_empty())
+                    || (!targets.is_empty()
+                        && (!current
+                            || !matches!(
+                                ability.kind,
+                                AbilityKind::Triggered {
+                                    event: TriggerEvent::SelfEnteredBattlefield
+                                }
+                            ))) =>
             {
                 return Err(invalid_artifact(
                     "optional instruction lacks its proved controller or closed free body",
@@ -498,7 +672,7 @@ pub fn validate_ability_operations(
             }
             Operation::ModifySource { modifier } => {
                 if !modifier.is_valid()
-                    || !ability.targets.is_empty()
+                    || !targets.is_empty()
                     || !(stack_activation(&ability.kind)
                         || matches!(ability.kind, AbilityKind::Triggered { .. }))
                 {
@@ -511,17 +685,166 @@ pub fn validate_ability_operations(
         }
     }
     let aura_target = matches!(ability.kind, AbilityKind::Spell)
-        && ability.targets.len() == 1
+        && targets.len() == 1
         && catalog
             .card_for_ability(&ability.id)
             .is_some_and(|card| card.aura_enchant.is_some());
-    if !ability.targets.is_empty() && !uses_target && !aura_target {
+    if !targets.is_empty() && !uses_target && !aura_target {
         return Err(invalid_artifact(format!(
             "ability {} declares an unused target",
             ability.id
         )));
     }
     Ok(())
+}
+
+fn validate_result_operands(
+    catalog: &Catalog,
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    instructions: &[Operation],
+    operation: &Operation,
+) -> Result<(), Error> {
+    use crate::game::combat::creature_damage::CreatureDamageMode;
+    let source = matches!(ability.kind, AbilityKind::Spell);
+    let supported = match operation {
+        Operation::GainLifeAmount { .. } => {
+            source
+                && matches!(
+                    instructions,
+                    [
+                        Operation::Exile { target: 0 },
+                        Operation::GainLifeAmount {
+                            amount: AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat {
+                                slot: 0,
+                                characteristic: super::artifacts::quantity::EffectiveStat::Power
+                            }),
+                            recipient: RecipientRef::TargetController { slot: 0 }
+                        }
+                    ]
+                )
+                && (targets == [TargetRequirement::Creature]
+                    || matches!(targets, [TargetRequirement::Object { predicate }] if battlefield_creature(predicate)))
+        }
+        Operation::Reanimate { .. } => source,
+        Operation::TapTarget { .. } => matches!(
+            ability.kind,
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield
+            }
+        ),
+        Operation::CreaturePowerDamage {
+            source: striker,
+            recipient,
+            mode,
+        } => {
+            if !source || (*striker, *recipient) != (0, 1) || instructions.len() != 1 {
+                return Err(invalid_artifact(
+                    "creature damage requires two distinct authored roles in one spell",
+                ));
+            }
+            matches!(targets, [
+                TargetRequirement::Object { predicate: from },
+                TargetRequirement::Object { predicate: to },
+            ] if battlefield_creature(from)
+                && from.controller == ControllerRelation::ContextController
+                && to.zones == [Zone::Battlefield] && to.controller == ControllerRelation::Opponent
+                && match mode {
+                    CreatureDamageMode::OneSided => to.types_any == [CardType::Creature, CardType::Planeswalker],
+                    CreatureDamageMode::Fight => battlefield_creature(to),
+                })
+        }
+        _ => return Ok(()),
+    };
+    if catalog.schema_version() < 4 || !supported {
+        return Err(invalid_artifact(
+            "effect requires its exact V4 source, target roles, and ordered result body",
+        ));
+    }
+    Ok(())
+}
+
+// Check actual admitted family children, preserving legacy operand validation.
+fn validate_v4_body(
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    operation: &Operation,
+    depth: usize,
+) -> Result<(), Error> {
+    if depth > MAX_CHILD_DEPTH {
+        return Err(invalid_artifact(
+            "ordered body exceeds the admitted child path",
+        ));
+    }
+    match operation {
+        Operation::Library { instruction }
+            if instruction.is_closed()
+                && (matches!(ability.kind, AbilityKind::Spell)
+                    || stack_activation(&ability.kind)) =>
+        {
+            if matches!(instruction, LibraryInstruction::SearchBasicLand { .. })
+                && !targets.is_empty()
+            {
+                return Err(invalid_artifact(
+                    "basic-land search cannot invent another target or player",
+                ));
+            }
+        }
+        Operation::Sequence { body } if !body.is_empty() => {
+            for child in body {
+                validate_v4_body(ability, targets, child, depth + 1)?;
+            }
+        }
+        Operation::Conditional {
+            condition: super::artifacts::instruction_path::EffectCondition::PaidKicker,
+            then_body,
+            else_body,
+        } if matches!(ability.kind, AbilityKind::Spell)
+            && ability
+                .costs
+                .as_ref()
+                .is_some_and(|costs| costs.kicker.is_some())
+            && matches!(then_body.as_slice(), [Operation::Draw { amount }] if *amount > 0)
+            && else_body.is_empty() =>
+        {
+            validate_v4_body(ability, targets, &then_body[0], depth + 1)?;
+        }
+        Operation::Draw { amount } if depth > 0 && *amount > 0 => {}
+        _ => {
+            return Err(invalid_artifact(
+                "ordered child, condition, quantity, or library scope is outside the admitted shape",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Current public subjects of fixed, untargeted destruction on a publicly
+/// presented stack entry. The rules-owner selection also drives resolution.
+pub(crate) fn public_group_destruction(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Vec<ObjectRef>, Error> {
+    let Some(ability) = resolution_ability(catalog, entry)? else {
+        return Ok(Vec::new());
+    };
+    let mut affected = Vec::new();
+    let body = actions::bound_ability_body(ability, entry.paid_cost.as_ref())?.instructions;
+    for operation in body {
+        if let Operation::DestructionBatch { batch } = operation
+            && matches!(batch.recipients, RecipientRef::Battlefield { .. })
+        {
+            affected.extend(
+                batch::destruction_proposals(state, catalog, entry, batch)?
+                    .into_iter()
+                    .map(|proposal| proposal.object),
+            );
+        }
+    }
+    affected.sort_unstable();
+    affected.dedup();
+    Ok(affected)
 }
 
 fn resolution_ability<'a>(
@@ -568,13 +891,37 @@ fn target_bindings<'a>(
     ability: Option<&'a AbilityDefinition>,
     entry: &StackEntry,
 ) -> Result<&'a [TargetRequirement], Error> {
-    let requirements = ability.map_or(&[][..], |ability| ability.targets.as_slice());
+    let requirements = match ability {
+        Some(ability) => actions::bound_ability_body(ability, entry.paid_cost.as_ref())?.targets,
+        None => &[],
+    };
     if entry.object.targets.len() != requirements.len() {
         return Err(invalid_state(
             "resolving entry lost its announced target slots",
         ));
     }
     Ok(requirements)
+}
+
+/// Trusted replay diagnostics can count the legal domain of the actual top
+/// frame without exposing targets or choosing an action.
+pub fn resolution_target_count(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    index: usize,
+) -> Result<usize, Error> {
+    if scheduler::stack(state).last() != Some(entry) {
+        return Err(invalid_state(
+            "target count does not name the current stack frame",
+        ));
+    }
+    let ability = resolution_ability(catalog, entry)?;
+    let requirements = target_bindings(ability, entry)?;
+    let requirement = requirements
+        .get(index)
+        .ok_or_else(|| invalid_state("target count names an undeclared occurrence"))?;
+    actions::count_legal_targets(state, catalog, bindings::target_context(entry), requirement)
 }
 
 /// Check all announced targets once, before the first instruction may mutate state.
@@ -588,27 +935,33 @@ pub fn validate_resolution_targets(
     if requirements.is_empty() {
         return Ok(true);
     }
-    for (requirement, target) in requirements.iter().zip(&entry.object.targets) {
-        if actions::target_is_legal(
-            state,
-            catalog,
-            bindings::target_context(entry),
-            requirement,
-            target,
-        )? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(actions::surviving_targets(
+        state,
+        catalog,
+        bindings::target_context(entry),
+        requirements,
+        &entry.object.targets,
+    )?
+    .iter()
+    .any(Option::is_some))
 }
 
 fn next_operation<'a>(
     catalog: &'a Catalog,
     entry: &StackEntry,
 ) -> Result<Option<&'a Operation>, Error> {
-    let ability = resolution_ability(catalog, entry)?;
-    target_bindings(ability, entry)?;
-    let operations = ability.map_or(&[][..], |ability| ability.instructions.as_slice());
+    let operations = if let Some(ability) = resolution_ability(catalog, entry)? {
+        let body = actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
+        if body.targets.len() != entry.object.targets.len() {
+            return Err(invalid_state(
+                "resolving entry lost its announced target slots",
+            ));
+        }
+        body.instructions
+    } else {
+        target_bindings(None, entry)?;
+        &[]
+    };
     if entry.instruction > operations.len() {
         return Err(invalid_state(
             "resolving instruction cursor is out of bounds",
@@ -624,56 +977,6 @@ fn object_operand(target: Option<Target>) -> Result<ObjectRef, Error> {
             "operation needs an announced object incarnation",
         )),
     }
-}
-
-fn damage_proposals(
-    state: &State,
-    catalog: &Catalog,
-    entry: &StackEntry,
-    operation: &Operation,
-    target: Option<Target>,
-) -> Result<Vec<DamageProposal>, Error> {
-    let (amount, recipient) = match operation {
-        Operation::Damage { .. } | Operation::DamageAmount { .. } => {
-            bindings::validate_targeted_damage_source(entry)?;
-            let recipient = match target {
-                Some(Target::Player { seat }) => DamageTarget::Player(seat),
-                Some(Target::Object { object }) => DamageTarget::Object(object),
-                _ => return Err(invalid_state("damage needs an announced legal recipient")),
-            };
-            let amount = match operation {
-                Operation::Damage { amount, .. } => *amount,
-                Operation::DamageAmount { amount, .. } => {
-                    amounts::magnitude(state, catalog, entry, amount)?
-                }
-                _ => unreachable!(),
-            };
-            (amount, Some(recipient))
-        }
-        Operation::DamageTo {
-            amount,
-            recipient: RecipientRef::DeclaredAttack,
-        } => (*amount, bindings::declared_attack_recipient(state, entry)?),
-        Operation::DamageBatch { batch } => {
-            return batch::damage_proposals(state, catalog, entry, batch);
-        }
-        _ => {
-            return Err(invalid_state(
-                "damage continuation does not match the active operation",
-            ));
-        }
-    };
-    let Some(target) = recipient.filter(|_| amount != 0) else {
-        return Ok(Vec::new());
-    };
-    let source = bindings::source_facts(state, catalog, entry)?
-        .ok_or_else(|| invalid_state("damage lost its current or sealed source characteristics"))?;
-    Ok(vec![DamageProposal {
-        source,
-        target,
-        amount,
-        combat: false,
-    }])
 }
 
 fn cause(entry: &StackEntry) -> Option<events::EventId> {
@@ -707,6 +1010,7 @@ fn pending_effect(entry: &StackEntry, pending: PendingInstruction) -> EffectProg
         frame: entry.into(),
         pending,
         branch: None,
+        instruction_path: None,
     };
     EffectProgress::Pending(EffectDecision {
         actor: effect.actor(),
@@ -737,7 +1041,6 @@ fn publish_draws(
 
 fn movement_proposals(
     state: &State,
-    catalog: &Catalog,
     entry: &StackEntry,
     operation: &Operation,
     target: Option<Target>,
@@ -745,20 +1048,6 @@ fn movement_proposals(
     let destination = match operation {
         Operation::ReturnToHand { .. } => Zone::Hand,
         Operation::Exile { .. } => Zone::Exile,
-        Operation::DestructionBatch { batch } => {
-            return batch::destruction_proposals(state, catalog, entry, batch);
-        }
-        Operation::Destroy { target } => {
-            return batch::destruction_proposals(
-                state,
-                catalog,
-                entry,
-                &super::artifacts::recipient::DestructionBatch {
-                    recipients: RecipientRef::AnnouncedTarget { slot: *target },
-                    regeneration: super::artifacts::recipient::RegenerationPolicy::Allowed,
-                },
-            );
-        }
         _ => {
             return Err(invalid_state(
                 "zone continuation does not match the active operation",
@@ -767,7 +1056,7 @@ fn movement_proposals(
     };
     Ok(vec![
         ZoneProposal::for_object(state, object_operand(target)?, destination, None)
-            .map_err(invalid_state)?,
+            .map_err(|error| effect_error(entry, error))?,
     ])
 }
 
@@ -777,25 +1066,28 @@ fn start_zone_change(
     entry: &StackEntry,
     operation: &Operation,
     target: Option<Target>,
+    path: &InstructionPath,
 ) -> Result<EffectProgress, Error> {
-    let proposals = movement_proposals(state, catalog, entry, operation, target)?;
+    let proposals = movement_proposals(state, entry, operation, target)?;
     if proposals.is_empty() {
         return Ok(EffectProgress::Complete(InstructionOutcome::Skipped));
     }
     let progress = events::prepare_zone_change(state, proposals)
         .map_err(|error| effect_error(entry, error))?;
-    finish_zone_change(state, catalog, entry, progress)
+    finish_zone_change(state, catalog, entry, Some(path), progress)
 }
 
 fn finish_zone_change(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
+    path: Option<&InstructionPath>,
     progress: ZoneProgress,
 ) -> Result<EffectProgress, Error> {
     match progress {
         ZoneProgress::Complete(draft) => {
-            events::commit_zone_change(state, catalog, draft)
+            let demands = zone_results::departure_demands(catalog, entry, path)?;
+            events::commit_zone_change_with_demands(state, catalog, draft, demands)
                 .map_err(|error| effect_error(entry, error))?;
             Ok(EffectProgress::Complete(InstructionOutcome::Applied))
         }
@@ -816,6 +1108,7 @@ fn completed(applied: bool) -> EffectProgress {
 
 fn place_counters(
     state: &mut State,
+    entry: &StackEntry,
     subject: ObjectRef,
     kind: CounterKind,
     count: u32,
@@ -823,19 +1116,18 @@ fn place_counters(
     if count == 0 {
         return Ok(());
     }
-    let CounterKind::PlusOnePlusOne = kind;
-    state
-        .add_counters(subject, "+1/+1", count)
-        .map_err(invalid_state)?;
-    events::emit(
+    let prepared = events::prepare_resolved_counters(
         state,
-        EventKind::CounterPlaced {
-            subject,
-            counter: "+1/+1".into(),
+        vec![events::ResolvedCounterLeg {
+            object: subject,
+            counter: kind,
+            direction: events::CounterDirection::Place,
             amount: count,
-        },
+            cause: None,
+        }],
     )
-    .map_err(invalid_state)?;
+    .map_err(|error| effect_error(entry, error))?;
+    events::commit_counters(state, prepared).map_err(|error| effect_error(entry, error))?;
     Ok(())
 }
 
@@ -872,7 +1164,61 @@ pub fn resolve_next_instruction(
     let Some(operation) = next_operation(catalog, entry)? else {
         return Ok(EffectProgress::Complete(InstructionOutcome::Exhausted));
     };
-    execute_instruction(state, catalog, entry, operation)
+    if catalog.schema_version() >= 4 {
+        let path = InstructionPath::flat(entry.instruction)
+            .ok_or_else(|| invalid_state("effect instruction index exceeds its path"))?;
+        return execute_v4_path(state, catalog, entry, path);
+    }
+    let path = InstructionPath::flat(entry.instruction)
+        .ok_or_else(|| invalid_state("effect instruction has no stable root path"))?;
+    execute_instruction(state, catalog, entry, operation, &path)
+}
+
+// The original scalar execution function stays the one mutation dispatcher.
+// These V4 wrappers only choose and advance an immutable child.
+fn execute_v4_path(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    mut current: InstructionPath,
+) -> Result<EffectProgress, Error> {
+    loop {
+        let operation = path::operation_at(catalog, entry, &current)?;
+        let progress = match operation {
+            Operation::Sequence { .. } | Operation::Conditional { .. } => {
+                if let Some(child) = path::select_branch(catalog, entry, operation, &current)? {
+                    current = child;
+                    continue;
+                }
+                completed(false)
+            }
+            Operation::Library { instruction } => {
+                match library::begin(state, catalog, entry, current.clone(), *instruction)? {
+                    library::LibraryProgress::Complete => completed(true),
+                    library::LibraryProgress::Pending(request) => {
+                        return Ok(pending_effect(
+                            entry,
+                            PendingInstruction::Library { request },
+                        ));
+                    }
+                }
+            }
+            _ => execute_instruction(state, catalog, entry, operation, &current)?,
+        };
+        match progress {
+            EffectProgress::Pending(mut decision) => {
+                decision.continuation.instruction_path = Some(current);
+                return Ok(EffectProgress::Pending(decision));
+            }
+            EffectProgress::Complete(outcome) => {
+                if let Some(next) = path::after_child_commit(catalog, entry, &current)? {
+                    current = next;
+                } else {
+                    return Ok(EffectProgress::Complete(outcome));
+                }
+            }
+        }
+    }
 }
 
 fn execute_instruction(
@@ -880,7 +1226,11 @@ fn execute_instruction(
     catalog: &Catalog,
     entry: &StackEntry,
     operation: &Operation,
+    path: &InstructionPath,
 ) -> Result<EffectProgress, Error> {
+    if let Some(progress) = normalized::execute(state, catalog, entry, path)? {
+        return Ok(progress);
+    }
     let target = if let Some(slot) = operation
         .target_slot()
         .filter(|_| operation.target_controller_slot().is_none())
@@ -892,43 +1242,48 @@ fn execute_instruction(
     } else {
         None
     };
-    let actor = entry.object.controller;
     match operation {
         Operation::Damage { .. }
         | Operation::DamageTo { .. }
         | Operation::DamageAmount { .. }
-        | Operation::DamageBatch { .. } => {
-            let proposals = damage_proposals(state, catalog, entry, operation, target)?;
-            if proposals.is_empty() {
-                return Ok(completed(false));
-            }
-            let progress = events::prepare_damage_with_catalog(state, catalog, proposals)
-                .map_err(|error| effect_error(entry, error))?;
-            return finish_damage(state, catalog, entry, progress);
+        | Operation::DamageBatch { .. }
+        | Operation::CreaturePowerDamage { .. }
+        | Operation::GainLife { .. }
+        | Operation::GainLifeAmount { .. }
+        | Operation::LifeBatch { .. }
+        | Operation::Destroy { .. }
+        | Operation::DestructionBatch { .. } => {
+            return Err(invalid_state(
+                "normalizable instruction has no validated canonical operand",
+            ));
         }
         Operation::Draw { amount } => publish_draws(state, catalog, entry, *amount)?,
-        Operation::GainLife { amount } => {
-            let source = bindings::source_facts(state, catalog, entry)?;
-            events::apply_life_gain(state, catalog, actor, *amount, source)
-                .map_err(|error| effect_error(entry, error))?;
+        Operation::ReturnToHand { .. } | Operation::Exile { .. } => {
+            return start_zone_change(state, catalog, entry, operation, target, path);
         }
-        Operation::LifeBatch { batch } => {
-            batch::apply_life(state, catalog, entry, batch, cause(entry))?;
+        Operation::Reanimate { .. } => {
+            zone_results::reanimate(state, catalog, entry, object_operand(target)?)?;
         }
-        Operation::ReturnToHand { .. }
-        | Operation::Destroy { .. }
-        | Operation::Exile { .. }
-        | Operation::DestructionBatch { .. } => {
-            return start_zone_change(state, catalog, entry, operation, target);
+        Operation::TapTarget { .. } => {
+            let changed = events::commit_ordinary_tap(
+                state,
+                catalog,
+                object_operand(target)?,
+                true,
+                events::CommittedTapCause::Effect,
+            )
+            .map_err(|error| effect_error(entry, error))?
+            .is_some();
+            return Ok(completed(changed));
         }
         Operation::AddCounters { kind, count, .. } => {
-            place_counters(state, object_operand(target)?, *kind, *count)?;
+            place_counters(state, entry, object_operand(target)?, *kind, *count)?;
         }
         Operation::AddSourceCounters { kind, count } => {
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(false));
             };
-            place_counters(state, source, *kind, *count)?;
+            place_counters(state, entry, source, *kind, *count)?;
         }
         Operation::CreateToken {
             token,
@@ -944,6 +1299,11 @@ fn execute_instruction(
         } => {
             let count = amounts::magnitude(state, catalog, entry, amount)?;
             return create_token_for(state, catalog, entry, token, count, recipient.as_ref());
+        }
+        Operation::Library { .. } | Operation::Sequence { .. } | Operation::Conditional { .. } => {
+            return Err(invalid_state(
+                "ordered operation requires the authenticated V4 path",
+            ));
         }
         Operation::OptionalControlled { optional } => {
             let request = optional::OptionalRequest::prepare(entry, optional)?;
@@ -1019,7 +1379,7 @@ pub fn validate_continuation(
             events::validate_zone_continuation(state, continuation)
                 .map_err(|error| effect_error(entry, error))
         }
-        PendingInstruction::Optional { .. } => Ok(()),
+        PendingInstruction::Optional { .. } | PendingInstruction::Library { .. } => Ok(()),
     }
 }
 
@@ -1052,11 +1412,24 @@ fn continue_optional(
             let Some(next) = branch.committed_child(entry, parent, outcome)? else {
                 return Ok(EffectProgress::Complete(outcome));
             };
-            let progress =
-                execute_instruction(state, catalog, entry, next.instruction(entry, parent)?)?;
+            let child = legacy_optional_child_path(entry)?;
+            let progress = execute_instruction(
+                state,
+                catalog,
+                entry,
+                next.instruction(entry, parent)?,
+                &child,
+            )?;
             continue_optional(state, catalog, entry, next, progress)
         }
     }
+}
+
+fn legacy_optional_child_path(entry: &StackEntry) -> Result<InstructionPath, Error> {
+    // Original V3 admission allowed exactly one fixed child.
+    InstructionPath::flat(entry.instruction)
+        .and_then(|parent| parent.child(InstructionBranch::Optional, 0))
+        .ok_or_else(|| invalid_state("legacy optional branch has no stable authored child"))
 }
 
 fn validate_continuation_binding(
@@ -1070,12 +1443,28 @@ fn validate_continuation_binding(
             "effect continuation no longer belongs to the active instruction",
         ));
     }
-    let operation = if let Some(branch) = effect.branch {
-        branch.instruction(entry, optional_parent(catalog, entry)?)?
+    let active_path = if let PendingInstruction::Library { request } = &effect.pending {
+        if effect.branch.is_some() || effect.instruction_path.is_some() {
+            return Err(invalid_state(
+                "library continuation carries a duplicate active path",
+            ));
+        }
+        request.path().clone()
+    } else if let Some(path) = &effect.instruction_path {
+        if effect.branch.is_some() || catalog.schema_version() < 4 {
+            return Err(invalid_state(
+                "checked instruction has two incompatible cursor forms",
+            ));
+        }
+        path.clone()
+    } else if let Some(branch) = effect.branch {
+        branch.instruction(entry, optional_parent(catalog, entry)?)?;
+        legacy_optional_child_path(entry)?
     } else {
-        next_operation(catalog, entry)?
-            .ok_or_else(|| invalid_state("suspended operation is missing"))?
+        InstructionPath::flat(entry.instruction)
+            .ok_or_else(|| invalid_state("effect instruction has no stable root path"))?
     };
+    let operation = path::operation_at(catalog, entry, &active_path)?;
     let target = if let Some(slot) = operation.target_slot() {
         Some(
             bindings::current_bound_target(state, entry, slot)?
@@ -1090,9 +1479,16 @@ fn validate_continuation_binding(
             Operation::Damage { .. }
             | Operation::DamageTo { .. }
             | Operation::DamageAmount { .. }
-            | Operation::DamageBatch { .. },
+            | Operation::DamageBatch { .. }
+            | Operation::CreaturePowerDamage { .. },
         ) => {
-            let expected = damage_proposals(state, catalog, entry, operation, target)?;
+            let Some(batch::canonical::PreparedCanonicalEffect::Damage(expected)) =
+                normalized::prepare(state, catalog, entry, &active_path)?
+            else {
+                return Err(invalid_state(
+                    "suspended damage lost its normalized operand",
+                ));
+            };
             if expected.is_empty() || continuation.proposals() != expected.as_slice() {
                 return Err(invalid_state(
                     "damage continuation changed the original proposal",
@@ -1100,12 +1496,25 @@ fn validate_continuation_binding(
             }
         }
         (PendingInstruction::Zone { continuation }, operation) => {
-            let expected = movement_proposals(state, catalog, entry, operation, target)?;
+            let expected = match normalized::prepare(state, catalog, entry, &active_path)? {
+                Some(batch::canonical::PreparedCanonicalEffect::Destruction(proposals)) => {
+                    proposals
+                }
+                None => movement_proposals(state, entry, operation, target)?,
+                _ => {
+                    return Err(invalid_state(
+                        "suspended movement names an unrelated effect",
+                    ));
+                }
+            };
             if expected.is_empty() || continuation.proposals() != expected.as_slice() {
                 return Err(invalid_state(
                     "zone continuation changed the original proposal",
                 ));
             }
+        }
+        (PendingInstruction::Library { request }, Operation::Library { .. }) => {
+            request.validate(state, catalog, entry)?;
         }
         (PendingInstruction::Optional { request }, Operation::OptionalControlled { optional })
             if effect.branch.is_none() =>
@@ -1131,6 +1540,10 @@ pub fn resume_instruction(
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("effects.resume");
     validate_continuation_binding(state, catalog, entry, &effect)?;
+    let ordered = match &effect.pending {
+        PendingInstruction::Library { request } => Some(request.path().clone()),
+        _ => effect.instruction_path.clone(),
+    };
     let progress = match effect.pending {
         PendingInstruction::Damage { continuation } => {
             let selected = scheduler::decode_damage_replacement(continuation.choice(), selection)?;
@@ -1143,19 +1556,60 @@ pub fn resume_instruction(
             let selected = scheduler::decode_zone_replacement(selection)?;
             let progress = events::resume_zone_change(state, continuation, selected)
                 .map_err(|error| effect_error(entry, error))?;
-            finish_zone_change(state, catalog, entry, progress)
+            finish_zone_change(state, catalog, entry, ordered.as_ref(), progress)
+        }
+        PendingInstruction::Library { request } => {
+            request.resume(state, catalog, entry, selection)?;
+            Ok(completed(true))
         }
         PendingInstruction::Optional { request } => {
+            if let Some(active_path) = &ordered {
+                let actual = path::operation_at(catalog, entry, active_path)?;
+                let Operation::OptionalControlled { optional } = actual else {
+                    return Err(invalid_state("optional reply lost its authored parent"));
+                };
+                let reply = scheduler::decode_optional_effect(selection)?;
+                if request.choose(entry, optional, reply)?.is_some() {
+                    let child =
+                        path::enter_branch(actual, active_path, InstructionBranch::Optional)?
+                            .ok_or_else(|| invalid_state("accepted optional body has no child"))?;
+                    return execute_v4_path(state, catalog, entry, child);
+                }
+                if let Some(next) = path::after_child_commit(catalog, entry, active_path)? {
+                    return execute_v4_path(state, catalog, entry, next);
+                }
+                return Ok(completed(false));
+            }
             let parent = optional_parent(catalog, entry)?;
             let reply = scheduler::decode_optional_effect(selection)?;
             let Some(branch) = request.choose(entry, parent, reply)? else {
                 return Ok(completed(false));
             };
-            let progress =
-                execute_instruction(state, catalog, entry, branch.instruction(entry, parent)?)?;
+            let child = legacy_optional_child_path(entry)?;
+            let progress = execute_instruction(
+                state,
+                catalog,
+                entry,
+                branch.instruction(entry, parent)?,
+                &child,
+            )?;
             return continue_optional(state, catalog, entry, branch, progress);
         }
     }?;
+    if let Some(active_path) = ordered {
+        match progress {
+            EffectProgress::Pending(mut decision) => {
+                decision.continuation.instruction_path = Some(active_path);
+                return Ok(EffectProgress::Pending(decision));
+            }
+            EffectProgress::Complete(outcome) => {
+                if let Some(next) = path::after_child_commit(catalog, entry, &active_path)? {
+                    return execute_v4_path(state, catalog, entry, next);
+                }
+                return Ok(EffectProgress::Complete(outcome));
+            }
+        }
+    }
     if let Some(branch) = effect.branch {
         continue_optional(state, catalog, entry, branch, progress)
     } else {

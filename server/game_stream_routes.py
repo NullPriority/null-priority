@@ -262,7 +262,7 @@ def register_game_stream_routes(app: FastAPI, *, allowed_origins: tuple[str, ...
             guest_id = guest["guest_id"]
             membership = runtime.store.game_membership(game_id, guest_id)
             delayed = runtime.spectator_delay.requires_delayed_delivery(game_id, guest_id, membership)
-            if not delayed and not external_owner and (runtime.rewinds.public_state(game_id) or {}).get("status") == "applying":
+            if not delayed and (runtime.rewinds.public_state(game_id) or {}).get("status") == "applying":
                 await websocket.accept(subprotocol=selected_protocol)
                 accepted = True
                 await websocket.send_json({"type": "rewind_waiting"})

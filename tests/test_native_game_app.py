@@ -22,12 +22,13 @@ from server import ServerSettings, create_app
 from server.request_auth import COOKIE_NAME
 
 
-@unittest.skipUnless(
+NATIVE_APP_INPUTS = bool(
     getattr(native, "NativeGameCatalog", None) is not None
-    and os.environ.get("NP_NATIVE_CERT_PACK") and os.environ.get("MTG_CARD_DB"),
-    "requires the native-game extension, approved pack and its pinned card database",
+    and os.environ.get("NP_NATIVE_CERT_PACK") and os.environ.get("MTG_CARD_DB")
 )
-class NativeApplicationTests(unittest.TestCase):
+
+
+class NativeApplicationFixture:
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         self.pack = Path(os.environ["NP_NATIVE_CERT_PACK"])
@@ -69,13 +70,13 @@ class NativeApplicationTests(unittest.TestCase):
         registered = client.put(f"/api/v1/rooms/{room}/deck", headers=auth, json=self.deck(index, variant))
         self.assertEqual(200, registered.status_code, registered.text)
 
-    def deck(self, index, variant=None):
+    def deck(self, index, variant=None, *, replace_basic="Mountain"):
         rows = {row["id"]: row["name"] for row in self.contents["cards"]}
         deck = self.contents["decks"][index % 2]
         commander = rows[deck["commander"]]
         main = {rows[row["card"]]: row["quantity"] for row in deck["main"]}
         if variant:
-            main["Mountain"] -= 1
+            main[replace_basic] -= 1
             main[variant] = main.get(variant, 0) + 1
         decklist = "Commander:\n1 " + commander + "\n\nMainboard:\n" + "\n".join(
             f"{quantity} {name}" for name, quantity in main.items()
@@ -141,6 +142,9 @@ class NativeApplicationTests(unittest.TestCase):
                 self.fail(f"Native Local AI did not reach the expected boundary at revision {packet['view_revision']}")
             sleep(0.05)
 
+
+@unittest.skipUnless(NATIVE_APP_INPUTS, "requires the native-game extension, approved pack and its pinned card database")
+class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
     def test_native_priority_controls_and_local_ai_restart_keep_room_authority(self):
         with TestClient(create_app(self.settings)) as client:
             host = self.guest(client, "Native host")
@@ -356,6 +360,7 @@ class NativeApplicationTests(unittest.TestCase):
                     quote = client.post(quote_route, headers=a, json=preview)
                     self.assertEqual(200, quote.status_code, quote.text)
                     self.assertTrue(quote.json()["native_quote"]["can_finish"], quote.text)
+                    self.assertEqual({"generic": "0", "colored": [0, 0, 0, 1, 0, 0]}, quote.json()["native_quote"]["price"])
                     self.assertEqual(packet["state"], self.observe(client, game, a)["state"])
                 result = self.submit(client, game, a, envelope)
                 self.assertTrue(result["ok"], (name, packet))

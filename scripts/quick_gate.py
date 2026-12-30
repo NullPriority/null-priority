@@ -68,11 +68,13 @@ _NATIVE_GAME_TRIGGER_PREFIXES = (
     "scripts/native_pack/",
 )
 _NATIVE_GAME_TRIGGER_PATHS = frozenset({
+    ".agents/skills/native-migration/scripts/prepare_game_profiles.py",
     ".agents/skills/native-migration/scripts/run_paired.ps1",
     ".agents/skills/native-migration/scripts/verify-native-app.ps1",
     "rust/rules-runtime/Cargo.toml",
     "rust/rules-runtime/Cargo.lock",
     "rust/rules-runtime/src/bin/np_native.rs",
+    "rust/rules-runtime/src/lib.rs",
     "rust/rules-runtime/src/python_game.rs",
     "rust/migration/build_native.py",
     "rust/migration/verify_native_game.py",
@@ -85,6 +87,7 @@ _NATIVE_GAME_TRIGGER_PATHS = frozenset({
 })
 _NATIVE_RECORD_TRIGGER_PATHS = frozenset({
     ".agents/skills/native-migration/scripts/legacy_fixture.py",
+    ".agents/skills/native-migration/scripts/prepare_game_profiles.py",
     ".agents/skills/native-migration/scripts/run_paired.ps1",
     "rust/game-api/Cargo.lock",
     "rust/game-api/Cargo.toml",

@@ -203,6 +203,7 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
             targets,
             instructions,
             costs: None,
+            modes: Vec::new(),
         });
     }
     if statics.next().is_some() {
@@ -259,5 +260,6 @@ pub(super) fn load_v1(bytes: &[u8]) -> Result<Pack, ArtifactError> {
             .collect::<Result<_, _>>()?,
         decks: legacy.decks,
         token_definitions: Vec::new(),
+        source_slots: None,
     })
 }

@@ -1,8 +1,11 @@
 //! Combat declarations and assignment state. The scheduler owns turn timing.
 
 mod attack_events;
+pub mod creature_damage;
 mod damage;
 mod declarations;
+pub mod protection;
+pub mod restrictions;
 mod stabilization;
 
 use super::artifacts::Catalog;

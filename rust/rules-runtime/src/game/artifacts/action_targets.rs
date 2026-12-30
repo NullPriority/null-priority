@@ -11,9 +11,17 @@ pub enum TargetRequirement {
     AnyTarget,
     Creature,
     Player,
-    Object { predicate: ObjectPredicate },
-    OwnGraveyard { predicate: ObjectPredicate },
-    StackSpell { exclude_self: bool },
+    Object {
+        predicate: ObjectPredicate,
+    },
+    OwnGraveyard {
+        predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maximum_mana_value: Option<u32>,
+    },
+    StackSpell {
+        exclude_self: bool,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -41,10 +49,13 @@ impl CastCostModifier {
         }
         if let Some(quantity) = &self.quantity {
             quantity
-                .validate_stable()
+                .validate()
                 .map_err(|_| "invalid self cast reduction quantity")?;
             if quantity.domain != QueryDomain::Battlefield
-                || quantity.reduction != QueryReduction::Count
+                || !matches!(
+                    quantity.reduction,
+                    QueryReduction::Count | QueryReduction::Sum(_)
+                )
             {
                 return Err("self cast reductions require a stable battlefield count");
             }

@@ -28,6 +28,8 @@ pub struct ObjectPredicate {
     pub controller: ControllerRelation,
     pub types_all: Vec<CardType>,
     pub types_any: Vec<CardType>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub types_none: Vec<CardType>,
     pub subtypes_any: Vec<String>,
     pub colors_all: Vec<ManaColor>,
     pub legendary: Option<bool>,
@@ -46,6 +48,11 @@ impl ObjectPredicate {
             || repeated_zone
             || !unique(&self.types_all)
             || !unique(&self.types_any)
+            || !unique(&self.types_none)
+            || self
+                .types_none
+                .iter()
+                .any(|kind| self.types_all.contains(kind))
             || !unique(&self.subtypes_any)
             || !unique(&self.colors_all)
             || self.colors_all.contains(&ManaColor::Colorless)
@@ -60,5 +67,9 @@ impl ObjectPredicate {
             ));
         }
         Ok(())
+    }
+
+    pub fn requires_v4(&self) -> bool {
+        !self.types_none.is_empty()
     }
 }

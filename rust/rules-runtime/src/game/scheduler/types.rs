@@ -208,6 +208,8 @@ pub struct SchedulerState {
     pub(crate) step_occurrence: u64,
     #[serde(default, skip_serializing_if = "zero_counter")]
     pub(crate) priority_epoch: u64,
+    #[serde(default, skip_serializing_if = "zero_counter")]
+    pub(crate) timeline_generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) priority_controls: Option<PriorityControls>,
 }
@@ -276,4 +278,15 @@ pub(crate) enum PendingKind {
 
 fn zero_counter(value: &u64) -> bool {
     *value == 0
+}
+
+impl PendingKind {
+    pub(super) fn decision_kind(&self) -> crate::game::wire::DecisionKind {
+        use crate::game::wire::DecisionKind;
+        if matches!(self, Self::Priority) {
+            DecisionKind::Priority
+        } else {
+            DecisionKind::Choice
+        }
+    }
 }

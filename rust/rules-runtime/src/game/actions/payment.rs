@@ -1,5 +1,6 @@
 //! Paid-cost quotes and exact spend from the realized native pool.
 
+use super::resources::{Funds, ScopedSpend, SpendScope};
 use super::{choice_values, funding};
 use funding::{FundingGroup, FundingStep};
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,14 @@ const MANUAL: &str = "manual";
 const SPEND: [&str; 6] = [
     "spend_w", "spend_u", "spend_b", "spend_r", "spend_g", "spend_c",
 ];
+const RESTRICT: [&str; 6] = [
+    "restrict_w",
+    "restrict_u",
+    "restrict_b",
+    "restrict_r",
+    "restrict_g",
+    "restrict_c",
+];
 const RESERVE: [&str; 6] = [
     "reserve_w",
     "reserve_u",
@@ -31,6 +40,15 @@ const RESERVE: [&str; 6] = [
 pub struct PaymentQuote {
     pub next: Vec<ChoiceSlot>,
     pub can_finish: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<QuotedManaPrice>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotedManaPrice {
+    pub generic: u64,
+    pub colored: ManaPool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -54,6 +72,20 @@ impl Price {
         }
     }
 
+    pub(super) fn add_generic(self, amount: i64) -> Self {
+        Self {
+            generic: self.generic + amount,
+            ..self
+        }
+    }
+
+    pub(super) fn add_fixed(self, added: &ManaCost) -> Self {
+        Self {
+            generic: self.generic + i64::from(added.generic),
+            fixed: std::array::from_fn(|index| self.fixed[index] + i64::from(added.colored[index])),
+        }
+    }
+
     fn total(self) -> i64 {
         self.fixed.iter().sum::<i64>() + self.generic
     }
@@ -66,6 +98,11 @@ impl Price {
         }
     }
 
+    fn quote(self) -> QuotedManaPrice {
+        let (colored, generic) = self.advice();
+        QuotedManaPrice { generic, colored }
+    }
+
     pub(super) fn advice(self) -> (ManaPool, u64) {
         (self.fixed.map(|amount| amount as u32), self.generic as u64)
     }
@@ -76,20 +113,24 @@ pub(super) struct PaymentPlan {
     pub steps: Vec<FundingStep>,
     pub remaining: ManaPool,
     pub spent: ManaPool,
+    pub restricted_spent: ManaPool,
 }
 
 pub(super) struct PaymentWindow<'a> {
-    start: Pool,
+    start: Funds,
+    scope: SpendScope,
     price: Price,
     groups: Vec<&'a FundingGroup>,
     upper: Pool,
     legacy: bool,
 }
 
+#[derive(Clone, Copy)]
 struct Intent {
     manual: bool,
     reserve: Pool,
     spend: [Option<i64>; 6],
+    restrict: [Option<u32>; 6],
 }
 
 impl Intent {
@@ -102,12 +143,15 @@ impl Intent {
         };
         let mut reserve = [0; 6];
         let mut spend = [None; 6];
+        let mut restrict = [None; 6];
         for index in 0..6 {
             reserve[index] = number(selection, RESERVE[index])?.unwrap_or(0);
             spend[index] = number(selection, SPEND[index])?;
+            restrict[index] = number(selection, RESTRICT[index])?.map(|value| value as u32);
         }
         if !manual
             && (spend.iter().any(Option::is_some)
+                || restrict.iter().any(Option::is_some)
                 || !choice_values(selection, MANA_SOURCES).is_empty())
         {
             return Err(invalid(
@@ -118,11 +162,16 @@ impl Intent {
             manual,
             reserve,
             spend,
+            restrict,
         })
     }
 
     fn is_spending(&self) -> bool {
-        self.spend.iter().any(Option::is_some)
+        self.spend.iter().any(Option::is_some) || self.chooses_tier()
+    }
+
+    fn chooses_tier(&self) -> bool {
+        self.restrict.iter().any(Option::is_some)
     }
 }
 
@@ -163,18 +212,39 @@ impl<'a> PaymentWindow<'a> {
         reserved: Option<ObjectRef>,
         legacy: bool,
     ) -> Result<Self, Error> {
-        let start = start.map(i64::from);
+        Self::with_scope(
+            start,
+            [0; 6],
+            SpendScope::Other,
+            price,
+            discovered,
+            reserved,
+            legacy,
+        )
+    }
+
+    pub(super) fn with_scope(
+        start: ManaPool,
+        restricted: ManaPool,
+        scope: SpendScope,
+        price: Price,
+        discovered: &'a [FundingGroup],
+        reserved: Option<ObjectRef>,
+        legacy: bool,
+    ) -> Result<Self, Error> {
+        let start = Funds::from_pool(start, restricted)?;
         let groups: Vec<_> = discovered
             .iter()
             .filter(|group| Some(group.source) != reserved)
             .collect();
         let upper = if price.total() == 0 {
-            start
+            start.total()
         } else {
-            funding::upper_pool(start, &groups)?
+            funding::upper_pool(start.total(), &groups)?
         };
         Ok(Self {
             start,
+            scope,
             price,
             groups,
             upper,
@@ -183,7 +253,12 @@ impl<'a> PaymentWindow<'a> {
     }
 
     pub(super) fn payable(&self) -> bool {
-        funding::payable(self.start, &self.groups, self.price.demand([0; 6]))
+        funding::payable_scoped(
+            self.start,
+            &self.groups,
+            self.price.demand([0; 6]),
+            self.scope,
+        )
     }
 
     pub(super) fn slots(&self) -> Result<Vec<ChoiceSlot>, Error> {
@@ -217,6 +292,14 @@ impl<'a> PaymentWindow<'a> {
             if maximum > minimum {
                 slots.push(slot(SPEND[color], 1, vec![range(minimum, maximum)]));
             }
+            if self.scope == SpendScope::CreatureSpell
+                && (self.start.has_restricted() || funding::includes_restricted(&self.groups))
+            {
+                let limit = self.upper[color].min(minimum + self.price.generic);
+                if limit > 0 {
+                    slots.push(slot(RESTRICT[color], 1, vec![range(0, limit)]));
+                }
+            }
             if !self.legacy && self.upper[color] > minimum {
                 slots.push(slot(
                     RESERVE[color],
@@ -232,49 +315,64 @@ impl<'a> PaymentWindow<'a> {
         #[cfg(feature = "native-profile")]
         let _profile = crate::game::profile::scope("actions.payment");
         let intent = Intent::read(selection)?;
+        self.check_free_price(selection, &intent)?;
         let (pool, steps) = if intent.manual {
-            funding::manual_prefix(
+            funding::manual_prefix_scoped(
                 self.start,
                 &self.groups,
                 choice_values(selection, MANA_SOURCES),
                 self.legacy,
             )?
         } else {
-            let steps = funding::automatic(
+            let steps = funding::automatic_scoped(
                 self.start,
                 &self.groups,
                 self.price.demand(intent.reserve),
+                self.scope,
                 self.legacy,
             )?;
             let pool = steps
                 .iter()
-                .try_fold(self.start, |pool, step| step.after(pool))
+                .try_fold(self.start, |pool, step| step.after_scoped(pool))
                 .ok_or_else(|| invalid("Automatic payment lost its ordered mana input"))?;
             (pool, steps)
         };
-        let (remaining, spent) = self
+        let (remaining, allocation) = self
             .balances(pool, &intent)
             .ok_or_else(|| invalid("The payment does not cover the exact cost and reserve"))?;
         Ok(PaymentPlan {
             steps,
             remaining: checked_pool(remaining)?,
-            spent: checked_pool(spent)?,
+            spent: allocation.total,
+            restricted_spent: allocation.creature_only,
         })
     }
 
-    fn balances(&self, pool: Pool, intent: &Intent) -> Option<(Pool, Pool)> {
-        let spendable = std::array::from_fn(|index| pool[index] - intent.reserve[index]);
-        if spendable.iter().any(|&value| value < 0) {
-            return None;
+    fn check_free_price(&self, selection: &Selection, intent: &Intent) -> Result<(), Error> {
+        if self.price.total() == 0
+            && (!choice_values(selection, MANA_SOURCES).is_empty()
+                || intent.reserve != [0; 6]
+                || intent.is_spending())
+        {
+            return Err(invalid(
+                "The selected zero price does not allow a payment commitment",
+            ));
         }
-        let explicit = intent.is_spending().then(|| {
+        Ok(())
+    }
+
+    fn balances(&self, pool: Funds, intent: &Intent) -> Option<(Pool, ScopedSpend)> {
+        let spendable = pool.spendable(self.scope, intent.reserve)?;
+        let explicit = intent.spend.iter().any(Option::is_some).then(|| {
             std::array::from_fn(|index| intent.spend[index].unwrap_or(self.price.fixed[index]))
         });
-        let (remaining, spent) =
+        let (_, spent) =
             ordinary_mana_payment(spendable, self.price.fixed, self.price.generic, explicit)?;
+        let allocation = pool.allocate(self.scope, spent, intent.reserve, intent.restrict)?;
+        let total = pool.total();
         Some((
-            std::array::from_fn(|index| remaining[index] + intent.reserve[index]),
-            spent,
+            std::array::from_fn(|color| total[color] - spent[color]),
+            allocation,
         ))
     }
 
@@ -286,7 +384,15 @@ impl<'a> PaymentWindow<'a> {
         choices_complete: bool,
     ) -> Result<PaymentQuote, Error> {
         let intent = Intent::read(prefix)?;
-        let (pool, chosen) = funding::manual_prefix(
+        self.check_free_price(prefix, &intent)?;
+        if self.price.total() == 0 {
+            return Ok(PaymentQuote {
+                next,
+                can_finish: choices_complete,
+                price: Some(self.price.quote()),
+            });
+        }
+        let (pool, chosen) = funding::manual_prefix_scoped(
             self.start,
             &self.groups,
             choice_values(prefix, MANA_SOURCES),
@@ -294,10 +400,15 @@ impl<'a> PaymentWindow<'a> {
         )?;
         let remaining = funding::remaining(&self.groups, &chosen);
         let can_declare = |reserve| {
-            if intent.is_spending() {
-                spend_range(pool, self.price, reserve, &intent.spend, None).is_some()
+            if intent.chooses_tier() {
+                self.balances(pool, &Intent { reserve, ..intent }).is_some()
+            } else if intent.is_spending() {
+                pool.spendable(self.scope, reserve)
+                    .is_some_and(|available| {
+                        spend_range(available, self.price, [0; 6], &intent.spend, None).is_some()
+                    })
             } else {
-                funding::payable(pool, &remaining, self.price.demand(reserve))
+                funding::payable_scoped(pool, &remaining, self.price.demand(reserve), self.scope)
             }
         };
         if !can_declare(intent.reserve) {
@@ -337,8 +448,9 @@ impl<'a> PaymentWindow<'a> {
                         .modes
                         .iter()
                         .filter(|mode| {
-                            mode.after(pool)
-                                .is_some_and(|next| funding::payable(next, &rest, demand))
+                            mode.after_scoped(pool).is_some_and(|next| {
+                                funding::payable_scoped(next, &rest, demand, self.scope)
+                            })
                         })
                         .map(|mode| mode.choice(self.legacy))
                         .collect::<Vec<_>>()
@@ -353,10 +465,24 @@ impl<'a> PaymentWindow<'a> {
             if intent.manual
                 && intent.spend[color].is_none()
                 && offered.iter().any(|slot| slot.id == SPEND[color])
+                && let Some(available) = pool.spendable(self.scope, intent.reserve)
                 && let Some((minimum, maximum)) =
-                    spend_range(pool, self.price, intent.reserve, &intent.spend, Some(color))
+                    spend_range(available, self.price, [0; 6], &intent.spend, Some(color))
             {
                 next.push(slot(SPEND[color], 1, vec![range(minimum, maximum)]));
+            }
+            if intent.manual
+                && intent.restrict[color].is_none()
+                && offered.iter().any(|slot| slot.id == RESTRICT[color])
+                && let Some((_, paid)) = self.balances(pool, &intent)
+                && let Some((min, max)) =
+                    pool.restricted_range(self.scope, color, i64::from(paid.total[color]))
+            {
+                next.push(slot(
+                    RESTRICT[color],
+                    1,
+                    vec![range(i64::from(min), i64::from(max))],
+                ));
             }
             if choice_values(prefix, RESERVE[color]).is_empty()
                 && offered.iter().any(|slot| slot.id == RESERVE[color])
@@ -376,7 +502,11 @@ impl<'a> PaymentWindow<'a> {
                 next.push(slot(RESERVE[color], 1, vec![range(0, low)]));
             }
         }
-        Ok(PaymentQuote { next, can_finish })
+        Ok(PaymentQuote {
+            next,
+            can_finish,
+            price: Some(self.price.quote()),
+        })
     }
 }
 

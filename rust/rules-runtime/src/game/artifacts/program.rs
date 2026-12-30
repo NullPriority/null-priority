@@ -4,12 +4,14 @@ use super::AbilityId;
 use super::action_targets::{CastCostModifier, TargetRequirement};
 use super::activation::ActivationSpec;
 use super::continuous::{ContinuousModifier, QualifiedContinuousModifier};
-use super::cost::CostSpec;
+use super::cost::{CostSpec, ModeId};
 use super::damage_rules::DamageRule;
 use super::entry::EntryRule;
 use super::instruction::Operation;
+use super::mana_rider::ImmediateManaRider;
 use super::quantity::DefinedStat;
 use super::trigger::TriggerEvent;
+use crate::game::combat::restrictions::BlockerRestriction;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -40,6 +42,20 @@ pub enum AbilityKind {
     QualifiedContinuous {
         modifier: QualifiedContinuousModifier,
     },
+    ImmediateManaRider {
+        rider: ImmediateManaRider,
+    },
+    BlockerRestriction {
+        restriction: BlockerRestriction,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModeDefinition {
+    pub id: ModeId,
+    pub targets: Vec<TargetRequirement>,
+    pub instructions: Vec<Operation>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -51,4 +67,6 @@ pub struct AbilityDefinition {
     pub instructions: Vec<Operation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub costs: Option<CostSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<ModeDefinition>,
 }

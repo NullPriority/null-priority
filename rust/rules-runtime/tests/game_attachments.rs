@@ -31,7 +31,7 @@ fn definition(catalog: &Catalog, name: &str) -> String {
     catalog
         .cards()
         .find(|card| card.name == name)
-        .unwrap_or_else(|| panic!("{name} is absent from the audited M2.1 pack"))
+        .unwrap_or_else(|| panic!("{name} is absent from the audited attachment pack"))
         .id
         .clone()
 }
@@ -636,5 +636,276 @@ fn real_aura_noncast_preflight_keeps_zero_distinct_from_a_single_mandatory_choic
         }
         assert_eq!(state.object(source).unwrap().zone, Zone::Graveyard);
         assert_eq!(state.timestamp(), before);
+    }
+}
+
+fn v4_catalog() -> Arc<Catalog> {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4")
+        .expect("set the wider audited M2.2 attachment pack");
+    Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap())
+}
+
+#[test]
+#[ignore = "requires the audited V4 attachment and mana witnesses"]
+fn wild_growth_attached_to_foreign_land_adds_mana_to_the_actual_activator() {
+    let catalog = v4_catalog();
+    let mut game = Game::from_checked_fixture(
+        Arc::clone(&catalog),
+        fixture(vec![
+            card(&catalog, "Wild Growth", A, Zone::Hand),
+            card(&catalog, "Forest", A, Zone::Battlefield),
+            card(&catalog, "Island", B, Zone::Battlefield),
+            card(&catalog, "Grizzly Bears", B, Zone::Battlefield),
+        ]),
+    )
+    .unwrap();
+    let aura = object(&game, &catalog, "Wild Growth", A);
+    let forest = object(&game, &catalog, "Forest", A);
+    let island = object(&game, &catalog, "Island", B);
+    let creature = object(&game, &catalog, "Grizzly Bears", B);
+    tap_mana(&mut game, forest);
+    let wrong = command(
+        &game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == aura),
+        select_target(creature),
+    );
+    let before = bytes(&game);
+    assert_eq!(
+        game.submit(&wrong).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(bytes(&game), before);
+    cast(&mut game, aura, Some(island));
+    resolve_top(&mut game);
+    let new_aura = object(&game, &catalog, "Wild Growth", A);
+    assert_browser_attachment(&game, new_aura, "bf", Some(island));
+    pass(&mut game);
+    assert_eq!(game.decision_owner(), Some(B));
+    tap_mana(&mut game, island);
+    let visible = game.observe(Viewer::Seat(B)).unwrap();
+    assert_eq!(visible.player(B).unwrap().mana, [0, 1, 0, 0, 1, 0]);
+    assert_eq!(visible.player(A).unwrap().mana, [0; 6]);
+    assert!(scheduler::stack(game.snapshot().state()).is_empty());
+    assert_eq!(game.decision_owner(), Some(B));
+}
+
+#[test]
+#[ignore = "requires the audited V4 Glaring Aegis"]
+fn glaring_aegis_names_an_independent_opponent_creature_after_entering_attached() {
+    let catalog = v4_catalog();
+    let mut game = Game::from_checked_fixture(
+        Arc::clone(&catalog),
+        fixture(vec![
+            card(&catalog, "Glaring Aegis", A, Zone::Hand),
+            card(&catalog, "Plains", A, Zone::Battlefield),
+            card(&catalog, "Ornithopter", A, Zone::Battlefield),
+            card(&catalog, "Grizzly Bears", B, Zone::Battlefield),
+        ]),
+    )
+    .unwrap();
+    let aura = object(&game, &catalog, "Glaring Aegis", A);
+    let land = object(&game, &catalog, "Plains", A);
+    let host = object(&game, &catalog, "Ornithopter", A);
+    let opponent = object(&game, &catalog, "Grizzly Bears", B);
+    tap_mana(&mut game, land);
+    cast(&mut game, aura, Some(host));
+    resolve_top(&mut game);
+    let entered = object(&game, &catalog, "Glaring Aegis", A);
+    assert_browser_attachment(&game, entered, "bf", Some(host));
+    assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+    assert!(!game.snapshot().state().object(opponent).unwrap().tapped);
+
+    let wrong = command(
+        &game,
+        |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        select_target(host),
+    );
+    let before = bytes(&game);
+    assert_eq!(
+        game.submit(&wrong).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(bytes(&game), before);
+    let correct = command(
+        &game,
+        |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        select_target(opponent),
+    );
+    game.submit(&correct).unwrap();
+    resolve_top(&mut game);
+    let snapshot = game.snapshot();
+    assert!(snapshot.state().object(opponent).unwrap().tapped);
+    assert!(!snapshot.state().object(host).unwrap().tapped);
+    assert_browser_attachment(&game, entered, "bf", Some(host));
+}
+
+#[test]
+#[ignore = "requires the audited wider V4 Lightning Greaves witness"]
+fn lightning_greaves_shroud_blocks_your_own_equip_and_follows_only_the_current_link() {
+    let catalog = v4_catalog();
+    let mut game = Game::from_checked_fixture(
+        Arc::clone(&catalog),
+        fixture(vec![
+            card(&catalog, "Lightning Greaves", A, Zone::Battlefield),
+            card(&catalog, "Grizzly Bears", A, Zone::Battlefield),
+            card(&catalog, "Ornithopter", A, Zone::Battlefield),
+            card(&catalog, "Plains", A, Zone::Battlefield),
+            card(&catalog, "Blacksmith's Skill", A, Zone::Hand),
+        ]),
+    )
+    .unwrap();
+    let greaves = object(&game, &catalog, "Lightning Greaves", A);
+    let first = object(&game, &catalog, "Grizzly Bears", A);
+    let second = object(&game, &catalog, "Ornithopter", A);
+    let skill = object(&game, &catalog, "Blacksmith's Skill", A);
+    let land = object(&game, &catalog, "Plains", A);
+    let equip = |game: &Game, recipient| {
+        command(
+            game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == greaves),
+            select_target(recipient),
+        )
+    };
+    let first_equip = equip(&game, first);
+    game.submit(&first_equip).unwrap();
+    resolve_top(&mut game);
+    assert_browser_attachment(&game, greaves, "bf", Some(first));
+    let first_link = current_object_attachment(game.snapshot().state(), greaves)
+        .unwrap()
+        .unwrap();
+    let current_facts = |game: &Game, recipient| {
+        current_characteristics(game.snapshot().state(), &catalog, recipient)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(current_facts(&game, first).has_keyword(Keyword::Shroud));
+    assert!(current_facts(&game, first).has_keyword(Keyword::Haste));
+
+    tap_mana(&mut game, land);
+    let own_skill = |game: &Game| {
+        command(
+            game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == skill),
+            select_target(first),
+        )
+    };
+    for illegal in [equip(&game, first), own_skill(&game)] {
+        let prior = bytes(&game);
+        assert_eq!(
+            game.submit(&illegal).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(bytes(&game), prior);
+    }
+    let second_equip = equip(&game, second);
+    game.submit(&second_equip).unwrap();
+    resolve_top(&mut game);
+    assert_browser_attachment(&game, greaves, "bf", Some(second));
+    let moved_link = current_object_attachment(game.snapshot().state(), greaves)
+        .unwrap()
+        .unwrap();
+    assert_eq!(moved_link.recipient, second);
+    assert!(moved_link.timestamp.unwrap() > first_link.timestamp.unwrap());
+    assert!(current_facts(&game, second).has_keyword(Keyword::Shroud));
+    assert!(!current_facts(&game, first).has_keyword(Keyword::Shroud));
+
+    let legal = own_skill(&game);
+    game.submit(&legal).unwrap();
+    resolve_top(&mut game);
+    assert!(current_facts(&game, first).has_keyword(Keyword::Hexproof));
+}
+
+#[test]
+#[ignore = "requires the audited wider V4 Darksteel equipment witness"]
+fn darksteel_equipment_survives_destruction_and_plate_protects_only_its_current_carrier() {
+    let catalog = v4_catalog();
+    for (destroyed_target, expected_zone) in [
+        ("Darksteel Plate", Zone::Battlefield),
+        ("Darksteel Axe", Zone::Battlefield),
+        ("Bonesplitter", Zone::Graveyard),
+    ] {
+        let mut cards = vec![
+            card(&catalog, "Darksteel Plate", A, Zone::Battlefield),
+            card(&catalog, "Darksteel Axe", A, Zone::Battlefield),
+            card(&catalog, "Bonesplitter", A, Zone::Battlefield),
+            card(&catalog, "Grizzly Bears", A, Zone::Battlefield),
+            card(&catalog, "Ornithopter", A, Zone::Battlefield),
+            card(&catalog, "Reclamation Sage", A, Zone::Hand),
+        ];
+        cards.extend((0..7).map(|_| card(&catalog, "Forest", A, Zone::Battlefield)));
+        let mut game = Game::from_checked_fixture(Arc::clone(&catalog), fixture(cards)).unwrap();
+        let plate = object(&game, &catalog, "Darksteel Plate", A);
+        let sage = object(&game, &catalog, "Reclamation Sage", A);
+        let target = object(&game, &catalog, destroyed_target, A);
+        let first = object(&game, &catalog, "Grizzly Bears", A);
+        let second = object(&game, &catalog, "Ornithopter", A);
+        let lands = objects(game.snapshot().state(), &catalog, "Forest", A);
+        let indestructible = |game: &Game, source| {
+            current_characteristics(game.snapshot().state(), &catalog, source)
+                .unwrap()
+                .unwrap()
+                .has_keyword(Keyword::Indestructible)
+        };
+
+        assert!(indestructible(&game, plate));
+        assert!(!indestructible(&game, first));
+        assert!(!indestructible(&game, second));
+        for (&recipient, resources) in [first, second].iter().zip(lands[..4].chunks_exact(2)) {
+            for &land in resources {
+                tap_mana(&mut game, land);
+            }
+            let equip = command(
+                &game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == plate),
+                select_target(recipient),
+            );
+            game.submit(&equip).unwrap();
+            resolve_top(&mut game);
+            assert_browser_attachment(&game, plate, "bf", Some(recipient));
+            assert_eq!(indestructible(&game, first), recipient == first);
+            assert_eq!(indestructible(&game, second), recipient == second);
+            assert!(indestructible(&game, plate));
+        }
+
+        for &land in &lands[4..] {
+            tap_mana(&mut game, land);
+        }
+        cast(&mut game, sage, None);
+        resolve_top(&mut game);
+        let nominate = command(
+            &game,
+            |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+            select_target(target),
+        );
+        game.submit(&nominate).unwrap();
+        for _ in 0..4 {
+            if current(&game)
+                .offers
+                .iter()
+                .any(|offer| offer.action == Action::Choose)
+            {
+                break;
+            }
+            pass(&mut game);
+        }
+        let apply = command(
+            &game,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "optional_effect".into(),
+                values: vec![ChoiceValue::Option { id: "apply".into() }],
+            }],
+        );
+        game.submit(&apply).unwrap();
+        let snapshot = game.snapshot();
+        let survivor = snapshot.state().card(target.id).unwrap();
+        assert_eq!(survivor.zone, expected_zone);
+        assert_eq!(
+            survivor.reference() == target,
+            expected_zone == Zone::Battlefield
+        );
+        assert_browser_attachment(&game, plate, "bf", Some(second));
+        assert!(indestructible(&game, second));
+        assert!(!indestructible(&game, first));
     }
 }

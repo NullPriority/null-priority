@@ -2,10 +2,11 @@
 
 from quorune.characteristic_evaluation import type_parts
 from quorune.object_predicate import ObjectQuerySpec
+from quorune.cycling_abilities import CYCLING_HANDLER_ID, OrdinaryCyclingAbilitySpec
 
 from .context import COLORS, PackError
 from .predicates import lower_object_predicate
-from . import costs, quantities, targets
+from . import costs, library, quantities, targets
 ZERO = dict.fromkeys(("GENERIC", *COLORS), 0)
 CATALOG = "activation.catalog.pinned.v1"
 FIXED = "ability.activated.mana.fixed-output.v1"
@@ -52,8 +53,11 @@ def _vector(raw, symbols, maximum):
     return raw
 
 
-def _activated(cost, result, *, timing="priority"):
-    return {"kind": "activated", "activation": {"timing": timing, "cost": cost, "result": result}}
+def _activated(cost, result, *, timing="priority", restriction=None):
+    payload = {"timing": timing, "cost": cost, "result": result}
+    if restriction is not None:
+        payload["spend_restriction"] = restriction
+    return {"kind": "activated", "activation": payload}
 
 
 def _cost(mana, *, tap_source, sacrifice_source):
@@ -116,12 +120,17 @@ def _mana_result(ability, descriptor, raw, meta, mana):
     if tag == FIXED:
         raw_modes = raw.get("fixed_mana_outputs")
         output = _fixed_modes(raw_modes)
+        restriction = raw.get("mana_spend_restriction")
         expected["ability"] = {**body, "modes": raw_modes}
+        if restriction is not None:
+            expected["ability"]["spend_restriction"] = restriction
         if (descriptor != expected or raw.get("color_set_mana_output") is not None
                        or "mana.activated.fixed_output" not in authority):
             raise PackError("Fixed output and activation catalog must agree")
         return _mana(output)
     if tag == IDENTITY:
+        if raw.get("mana_spend_restriction") is not None:
+            raise PackError("Commander identity has no supported combined spending restriction")
         expected["ability"] = {**body, "relation": "commander_identity", "selection": "choose_one", "query": None}
         if (descriptor != expected or raw.get("color_set_mana_output") != expected["ability"]
                 or raw.get("fixed_mana_outputs") != []
@@ -155,15 +164,92 @@ def _canonical_equip(context, ability, descriptor, expected, raw, mana):
         and raw["target_schema"] == EQUIP_TARGET
         and raw["sorcery_speed"] is True
         and not raw["tap_source"] and not raw["sacrifice_source"]
-        and any(mana.values())
+        and (context.schema_version >= 4 or any(mana.values()))
         and ability.cost_schema is None and ability.target_schema is None and not ability.effects
     )
+
+
+def _cycling(context, ability):
+    if (context.schema_version != 4 or ability.active_zone != "hand"
+            or ability.event_condition is not None or ability.trigger_limit is not None
+            or ability.destination is not None or len(ability.handlers) != 2
+            or ability.target_schema is not None
+            or list(ability.effects) != [{"op": "draw", "count": 1, "player": "$controller", "private": True}]
+            or not {"activation.cycling.hand", "zone.draw.library_to_hand"} <= set(ability.capability_dependencies)):
+        raise PackError("Only fixed ordinary Cycling from the payer's hand is supported")
+    by_id = {row.get("handler_id"): row for row in ability.handlers}
+    if set(by_id) != {CYCLING_HANDLER_ID, CATALOG}:
+        raise PackError("Cycling requires its source and pinned ability catalog")
+    descriptor, catalog = by_id[CYCLING_HANDLER_ID], by_id[CATALOG]
+    try:
+        spec = OrdinaryCyclingAbilitySpec.from_dict(descriptor.get("ability"))
+    except (TypeError, ValueError) as error:
+        raise PackError("Invalid ordinary Cycling source operand") from error
+    encoded = spec.to_dict()
+    if set(encoded) != {"ability_id", "line_index", "oracle_line", "cost_text", "mana_cost"}:
+        raise PackError("Cycling operand adds an unsupported price or access clause")
+    if descriptor != {"handler_id": CYCLING_HANDLER_ID, "schema_version": 1, "event": "activate", "ability": encoded}:
+        raise PackError("Cycling descriptor has a changed authority envelope")
+    mana = _vector(encoded["mana_cost"], ZERO, 2**16 - 1)
+    raw = catalog.get("ability", {})
+    meta = _metadata(ability, raw)
+    expected = {
+        **CATALOG_DEFAULTS, **meta, "zones": ["hand"], "discard_source": True, "mana": mana,
+        "builtin_semantic_key": ability.key, "tap_source": False, "sacrifice_source": False,
+        "mana_ability": False, "sorcery_speed": False, "fixed_mana_outputs": [],
+        "color_set_mana_output": None, "target_schema": None,
+    }
+    expected_cost = {
+        **COMMON_COST, "discard_source": True, "mana": mana, "tap_source": False,
+        "sacrifice_source": False, "text": meta["cost_text"], "source_counter_removal_cost": None,
+    }
+    if (not any(mana.values()) or any(meta[key] != encoded[key] for key in ("ability_id", "line_index", "oracle_line", "cost_text"))
+            or ability.cost_schema != expected_cost
+            or catalog != {"handler_id": CATALOG, "schema_version": 1, "event": "activate", "ability": expected}):
+        raise PackError("Cycling's exact hand discard and fixed mana catalog disagree")
+    result = _activated(_cost(mana, tap_source=False, sacrifice_source=False), {"kind": "stack"})
+    result["activation"]["access"] = "cycling_hand"
+    return result
+
+
+def verified_cycling_shadow(context, shell):
+    """A structural catalog duplicate corroborates, never emits, the real activation."""
+    if (context.schema_version != 4 or shell.event != "activate" or shell.active_zone != "hand"
+            or shell.effects or shell.cost_schema is not None or shell.target_schema is not None
+            or shell.capability_dependencies or len(shell.handlers) != 1):
+        return None
+    row, = shell.handlers
+    alias = row.get("ability", {})
+    if row.get("handler_id") != CATALOG or alias.get("builtin_semantic_key") is not None:
+        return None
+    candidates = []
+    for ability in context.program.abilities:
+        if ability is shell or ability.active_zone != "hand":
+            continue
+        for handler in ability.handlers:
+            if handler.get("handler_id") == CATALOG and handler.get("ability", {}).get("ability_id") == alias.get("ability_id"):
+                candidates.append((ability, handler))
+    if len(candidates) != 1:
+        return None
+    ability, expected = candidates[0]
+    _cycling(context, ability)
+    price = expected["ability"]["cost_text"]
+    shadow_price = f"{price}, Discard this card"
+    carrier = {
+        **expected["ability"],
+        "builtin_semantic_key": None,
+        "cost_text": shadow_price,
+        "oracle_line": f"{shadow_price}: Draw a card.",
+    }
+    return ability.key if row == {**expected, "ability": carrier} else None
 
 
 def lower(context, ability):
     """Return the kind of a checked activation. Common lowering owns its effect order."""
     if ability.event != "activate":
         return None
+    if ability.active_zone == "hand" and context.schema_version == 4:
+        return _cycling(context, ability)
     if (ability.active_zone != "battlefield" or ability.destination is not None
             or ability.trigger_limit is not None or ability.event_condition is not None):
         raise PackError("Activation requires the ordinary battlefield window")
@@ -183,11 +269,27 @@ def lower(context, ability):
                 "target_schema": raw.get("target_schema"), "builtin_semantic_key": raw.get("builtin_semantic_key"),
                 "fixed_mana_outputs": raw.get("fixed_mana_outputs"),
                 "color_set_mana_output": raw.get("color_set_mana_output"),
+                "mana_spend_restriction": raw.get("mana_spend_restriction"),
                 **{name: raw[name] for name in names}}
+    search = raw.get("library_search_types")
+    if search != []:
+        if (context.schema_version != 4 or search != ["basic land"]
+                or raw["mana_ability"] or raw["sorcery_speed"]
+                or not raw["tap_source"] or not raw["sacrifice_source"]
+                or ability.target_schema is not None or len(ability.effects) != 1
+                or library.lower(context, ability.effects[0], []) is None):
+            raise PackError("The activation's exact typed basic-land search body was not corroborated")
+        expected["library_search_types"] = search
     expected_handler = {"handler_id": CATALOG, "schema_version": 1, "event": "activate", "ability": expected}
     if catalog != expected_handler:
         raise PackError("Activation catalog retains an unported condition, payment or handler field")
     cost = _cost(mana, tap_source=raw["tap_source"], sacrifice_source=raw["sacrifice_source"])
+    restriction = raw["mana_spend_restriction"]
+    if restriction is not None and (
+        context.schema_version != 4 or restriction != "creature_spell_only" or not raw["mana_ability"]
+        or "mana.activated.restricted_fixed_output" not in ability.capability_dependencies
+    ):
+        raise PackError("Mana restriction lacks its exact V4 creature-only producer proof")
 
     if _canonical_equip(context, ability, catalog, expected, raw, mana):
         if len(ability.handlers) != 1:
@@ -207,13 +309,17 @@ def lower(context, ability):
             raise PackError("The admitted mana source requires a closed tap price and no result rider")
         result = _mana_result(ability, authorities[0], raw, meta, mana)
         if any(mana.values()):
-            if context.schema_version != 3:
+            if context.schema_version not in {3, 4}:
                 raise PackError("Priced mana requires the current native bundle version")
             costs.check_priced_mana_input(
                 mana, tap_source=raw["tap_source"], sacrifice_source=raw["sacrifice_source"],
                 output=result["value"],
             )
-        return _activated(cost, result)
+        if restriction is not None and (any(mana.values()) or result != _mana({
+            "kind": "one_from", "value": {"kind": "fixed_colors", "value": list(COLORS.values())[:5]},
+        })):
+            raise PackError("Restricted tap requires a wholly fixed five-color output domain")
+        return _activated(cost, result, restriction=restriction)
     if (len(ability.handlers) != 1 or raw["fixed_mana_outputs"] != [] or raw["color_set_mana_output"] is not None
             or (not raw["tap_source"] and not raw["sacrifice_source"] and not any(mana.values()))
             or not ability.effects):
@@ -250,8 +356,8 @@ def equip_payload(context, ability):
 
 
 def lower_cast_cost(context, ability):
-    if context.schema_version == 3:
-        term = quantities.lower_public_count_reduction(ability)
+    if context.schema_version in {3, 4}:
+        term = quantities.lower_public_count_reduction(ability, schema_version=context.schema_version)
         if term is not None:
             return {"kind": "cast_cost", "modifier": {
                 "predicate": lower_object_predicate(ObjectQuerySpec().to_dict(), zones=["stack"]),

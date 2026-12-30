@@ -1,10 +1,11 @@
+use super::protection::{ProtectionSource, protected_from};
 use super::{
     Attack, AttackAssignment, Block, BlockAssignment, CombatError, CombatEvent, defenders, emit,
     invalid_selection, invalid_state,
 };
 use crate::game::actions::creature_can_attack_or_use_tap;
-use crate::game::artifacts::{Catalog, Keyword};
-use crate::game::layers::effective_creature;
+use crate::game::artifacts::{AbilityKind, CardType, Catalog, Keyword};
+use crate::game::layers::{CharacteristicRead, MatchContext, effective_creature, matches};
 use crate::game::state::{ObjectRef, SeatId, State};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -132,18 +133,22 @@ pub fn blocker_offers(
         ));
     }
 
+    let read = CharacteristicRead::new(state, catalog);
     let mut attacks = Vec::new();
     for attack in state
         .combat
         .attacks()
         .filter(|attack| attack.defender == actor)
     {
-        if let Some(creature) = effective_creature(state, catalog, attack.attacker)? {
-            attacks.push((
-                attack.attacker,
-                creature.has_keyword(Keyword::Flying),
-                creature.has_keyword(Keyword::Menace),
-            ));
+        if let Some(creature) = read
+            .current(attack.attacker)?
+            .filter(|facts| facts.has_type(CardType::Creature))
+        {
+            let card = state.object(attack.attacker)?;
+            let definition = catalog
+                .card(&card.definition)
+                .ok_or_else(|| invalid_state("A declared attacker is missing its definition"))?;
+            attacks.push((creature, &definition.abilities));
         }
     }
 
@@ -154,27 +159,49 @@ pub fn blocker_offers(
         .filter(|card| card.controller == actor && !card.tapped)
     {
         let blocker = card.reference();
-        let Some(creature) = effective_creature(state, catalog, blocker)? else {
+        let Some(creature) = read
+            .current(blocker)?
+            .filter(|facts| facts.has_type(CardType::Creature))
+        else {
             continue;
         };
         let reaches_flying =
             creature.has_keyword(Keyword::Flying) || creature.has_keyword(Keyword::Reach);
-        let attackers = attacks
-            .iter()
-            .filter(|(_, flying, _)| !*flying || reaches_flying)
-            .map(|(attacker, _, _)| {
-                *possible_blockers.entry(*attacker).or_default() += 1;
-                *attacker
-            })
-            .collect::<Vec<_>>();
+        let source = ProtectionSource::from_facts(&creature);
+        let mut attackers = Vec::new();
+        for (attacker, abilities) in &attacks {
+            if (attacker.has_keyword(Keyword::Flying) && !reaches_flying)
+                || protected_from(&attacker.protection, Some(source))?
+                || abilities.iter().any(|ability| match &ability.kind {
+                    AbilityKind::BlockerRestriction { restriction } => matches(
+                        &creature,
+                        &restriction.predicate,
+                        MatchContext {
+                            controller: attacker.controller,
+                            source: Some(attacker.reference),
+                        },
+                    ),
+                    _ => false,
+                })
+            {
+                continue;
+            }
+            *possible_blockers.entry(attacker.reference).or_default() += 1;
+            attackers.push(attacker.reference);
+        }
         options.push(BlockOption { blocker, attackers });
     }
     let impossible_menace: BTreeSet<ObjectRef> = attacks
         .iter()
-        .filter(|(attacker, _, menace)| {
-            *menace && possible_blockers.get(attacker).copied().unwrap_or_default() < 2
+        .filter(|(attacker, _)| {
+            attacker.has_keyword(Keyword::Menace)
+                && possible_blockers
+                    .get(&attacker.reference)
+                    .copied()
+                    .unwrap_or_default()
+                    < 2
         })
-        .map(|(attacker, _, _)| *attacker)
+        .map(|(attacker, _)| attacker.reference)
         .collect();
     for option in &mut options {
         option

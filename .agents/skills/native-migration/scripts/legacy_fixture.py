@@ -72,7 +72,7 @@ def build_reference(
                 "before_checkpoint_sha256": digest(before / "checkpoint.json"),
                 "after_checkpoint_sha256": digest(stock_after / "checkpoint.json"),
             }
-        elif case == "cast-response":
+        elif case in ("cast-response", "cast-resolution"):
             def capture(label, frames):
                 path = output / label / identity
                 game.session.save(path, include_review=False)
@@ -94,6 +94,42 @@ def build_reference(
             capture("b-mana", frames)
             game.play(1, "cast", source="Lightning Bolt", target=0)
             capture("b-cast", frames)
+            if case == "cast-resolution":
+                def pass_next(label):
+                    # ReferenceWitness.play checks the seat's actual issued Pass.
+                    active = game.session.state.priority_player
+                    if active not in game.seats:
+                        raise ValueError("the reference frame has no live priority owner")
+                    game.play(game.seats.index(active), "pass")
+                    capture(label, frames)
+
+                pass_next("pass-b-after-response")
+                pass_next("resolve-top-bolt")
+                top = game.session.state
+                if len(top.stack) != 1 or top.players["A"].life != 37 or top.players["B"].life != 40:
+                    raise ValueError("the response did not resolve above the earlier spell")
+                pass_next("pass-first-after-top")
+                pass_next("resolve-lower-bolt")
+                lower = game.session.state
+                if lower.stack or lower.players["A"].life != 37 or lower.players["B"].life != 37:
+                    raise ValueError("the earlier spell did not resolve independently")
+                pass_next("pass-first-empty")
+                pass_next("advance-empty")
+                ready = game.session.state
+                if ready.phase != "combat" or ready.step != "beginning_combat" or ready.stack:
+                    raise ValueError("the empty priority round did not begin combat")
+                seat = ready.priority_player
+                principal = f"pilot:{seat}"
+                packet = game.session.packet(principal, full=True)
+                offers = packet["decision"]["ctx"]["legal"]["actions"]
+                (concede,) = [offer for offer in offers if offer["id"] == "concede"]
+                reply = game.session.act(principal, {
+                    "action_id": concede["id"],
+                    "choices": {"confirm_concede": True},
+                })
+                if not reply.ok or not game.session.state.game_over:
+                    raise ValueError("the confirmed reference concession did not end the match")
+                capture("terminal-concession", frames)
             result = {"id": identity, "frames": frames}
         else:
             raise ValueError("unrecognized legacy fixture case")
@@ -109,7 +145,7 @@ def main() -> None:
     for option in ("repo", "pack", "db", "output", "stock-extension"):
         parser.add_argument(f"--{option}", required=True, type=Path)
     parser.add_argument("--stock-extension-sha256", required=True)
-    parser.add_argument("--case", choices=("pass", "cast-response"), default="pass")
+    parser.add_argument("--case", choices=("pass", "cast-response", "cast-resolution"), default="pass")
     args = parser.parse_args()
     receipt = build_reference(
         repo=args.repo,

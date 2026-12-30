@@ -195,13 +195,15 @@ def _register_game_lifecycle_routes(app: FastAPI) -> None:
         def admit(actor) -> None:
             runtime.game_control_access(game_id, guest_id, token, "match.pause", actor=actor)
 
+        def admit_native(live: dict[str, Any]) -> None:
+            runtime.game_control_access(game_id, guest_id, token, "match.pause", active_seats=live["active_seats"])
+            runtime.rewinds.hold(game_id)
+
         try:
             moderator = runtime.game_control_access(game_id, guest_id, token, "match.pause")
             if game_id in runtime.native_games:
                 result = await runtime.native_games.change_lifecycle(
-                    game_id, "paused", body.reason, lambda live: runtime.game_control_access(
-                        game_id, guest_id, token, "match.pause", active_seats=live["active_seats"],
-                    ),
+                    game_id, "paused", body.reason, admit_native,
                 )
                 try:
                     return {"game": runtime.describe_game(game_id, guest_id, result)}

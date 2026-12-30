@@ -833,19 +833,31 @@ class ServerRuntime:
     async def _restore_game_rewind(self, game_id: str) -> None:
         if (self.rewinds.public_state(game_id) or {}).get("status") != "applying":
             return
-        self.spectator_delay.reset(game_id)
-        await self.manager.remove(game_id)
-        directory = self.records.game_directory(game_id)
-        with self._acquire_game_writer(game_id):
-            restoring = asyncio.create_task(asyncio.to_thread(
-                self.rewinds.restore, game_id, directory, lambda: self._database_for_game(game_id),
-                rules_cache=self.records.rules_cache,
-            ))
+        native = game_id in self.native_games
+        directory = self.native_games.rewind_directory(game_id) if native else self.records.game_directory(game_id)
+
+        def exchange() -> None:
+            self.rewinds.restore(game_id, directory, lambda: self._database_for_game(game_id),
+                                 rules_cache=self.records.rules_cache,
+                                 prepare=(lambda original, prepared, vote: self.native_games.prepare_rewind(
+                                     game_id, original, prepared, vote)) if native else None,
+                                 installed=self.native_games.installed_rewind if native else None)
+
+        with ExitStack() as writer:
+            if not native:
+                self.spectator_delay.reset(game_id)
+                await self.manager.remove(game_id)
+                writer.enter_context(self._acquire_game_writer(game_id))
             try:
-                await asyncio.shield(restoring)
-            except asyncio.CancelledError:
-                await asyncio.gather(restoring, return_exceptions=True)
-                raise
+                if native:
+                    await self.native_games.exchange_rewind(game_id, exchange)
+                else:
+                    restoring = asyncio.create_task(asyncio.to_thread(exchange))
+                    try:
+                        await asyncio.shield(restoring)
+                    except asyncio.CancelledError:
+                        await asyncio.gather(restoring, return_exceptions=True)
+                        raise
             except (ValueError, OSError, sqlite3.DatabaseError):
                 logging.getLogger(__name__).exception("The approved rewind could not be installed")
                 vote = self.rewinds.public_state(game_id)
@@ -916,7 +928,10 @@ class ServerRuntime:
 
         try:
             admit()
-            await self.resume_game(game_id, admit=admit)
+            if game_id in self.native_games:
+                await self.native_games.change_lifecycle(game_id, "active", None, lambda _: admit())
+            else:
+                await self.resume_game(game_id, admit=admit)
         except (GameLifecycleConflict, StoreConflict, StoreForbidden, StoreNotFound, HTTPException,
                 GameActorUnavailable, GameActorClosed):
             # The record was restored independently. Never retry an automatic
@@ -1078,6 +1093,8 @@ class ServerRuntime:
         owner = self.projection_owner(game_id)
         if owner is None:
             raise GameActorUnavailable("The match projection owner is unavailable")
+        if owner is self.native_games and (self.rewinds.public_state(game_id) or {}).get("status") == "applying":
+            await self.apply_game_rewind(game_id)
         capture = await owner.observe(
             game_id, token, guest_id, member["seat"], cursor_key, full=full,
         )
@@ -1127,7 +1144,7 @@ class ServerRuntime:
         reconnecting = self.game_reconnects.seats_for_game(self.store, game_id) if lifecycle["status"] in {"active", "paused"} else []
         clock = self.turn_clocks.snapshot(game_id, lifecycle["turn_sequence"], lifecycle["status"])
         practice = practice_game_view(self.store, game_id, guest_id, lifecycle["state_revision"]) if control["owner"] else None
-        rewind = self.rewinds.public_state(game_id, lifecycle.get("active_seats")) if not (resident or native) else None
+        rewind = self.rewinds.public_state(game_id, lifecycle.get("active_seats")) if not resident else None
         controls = set()
         if not resident and lifecycle["status"] in {"active", "paused"}:
             with self.store._connection() as connection:
@@ -1148,7 +1165,8 @@ class ServerRuntime:
                 and (control["owner"] or control["seat"] in lifecycle.get("active_seats", ()))
             ),
             "can_rewind": (
-                not native and "player.rewind" in controls and control["seat"] in lifecycle.get("active_seats", ())
+                "player.rewind" in controls and control["seat"] in lifecycle.get("active_seats", ())
+                and (not native or lifecycle.get("native_rewind_ready"))
                 and (lifecycle["status"] == "active"
                      or (lifecycle.get("pause_reason") or {}).get("kind") == "administrative_stop")
             ),
@@ -1157,6 +1175,7 @@ class ServerRuntime:
                 and lifecycle["status"] == "paused"
                 and not self.store.matches_frozen()
                 and not self.rewinds.pending(game_id)
+                and not lifecycle.get("native_pilot_recovery_required")
                 and (lifecycle.get("pause_reason") or {}).get("kind") in BROWSER_RESUMABLE_PAUSE_KINDS
             ),
         }

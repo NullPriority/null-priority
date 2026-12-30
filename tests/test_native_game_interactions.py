@@ -61,17 +61,20 @@ class NativeInteraction(NativeAdapterWitness):
         }).encode()
 
     def public_announcement(self):
-        (row,) = [row for row in self.packet()["state"]["stack"] if row["kind"] == "trigger"]
+        (row,) = [row for row in self.packet()["state"]["stack"] if row["kind"] == "triggered_ability"]
         self.case.assertEqual(TATYOVA, row["n"])
         self.case.assertIsNotNone(row.get("source"))
+        self.case.assertEqual(row["source"], row["trace"]["source"]["ref"])
         return row["id"]
 
     def check_departed_announcement(self, announced_id):
-        (row,) = [row for row in self.packet()["state"]["stack"] if row["kind"] == "trigger"]
+        (row,) = [row for row in self.packet()["state"]["stack"] if row["kind"] == "triggered_ability"]
         self.case.assertEqual(announced_id, row["id"])
         self.case.assertEqual(TATYOVA, row["label"])
         for field in ("n", "cid", "source"):
             self.case.assertNotIn(field, row)
+        trace_source = (row.get("trace") or {}).get("source") or {}
+        self.case.assertNotIn("ref", trace_source)
 
     def held_commander(self):
         before = self.game._snapshot()

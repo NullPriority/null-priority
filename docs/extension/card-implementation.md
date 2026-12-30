@@ -162,6 +162,60 @@ copiable typed ability fragments. For a targeted token producer, use the
 existing player-target template so the selected player owns the tokens and
 supplies any applicable creation replacements.
 
+## Verify the native program for a residual
+
+Use the same CardProgram that supplies the trusted deck. Keep each
+printed clause, physical face and linked ability tied to its source span.
+The compiler may produce a well-formed empty program or omit one clause
+while other abilities survive. Check every material obligation against
+the current source preflight. An ordinary vanilla permanent can have no
+printed abilities. Intrinsic land abilities and generated tokens still
+need their own registered source relationship.
+
+Use the [native build](../../rust/rules-runtime/README.md#build-the-native-game)
+and the stock extension for the same worktree. From the root in PowerShell,
+set `$env:MTG_CARD_DB` to the pinned database and `$native` to the verified
+standalone executable. Set `$nativeDigest` and `$stockDigest` to the
+SHA-256 values in their build receipts. Use a fresh output directory
+for each comparison.
+
+```powershell
+$review = "local/native-evidence/" + [Guid]::NewGuid().ToString("N")
+$py = ".venv/Scripts/python.exe"
+& $py -B .agents/skills/native-migration/scripts/review_card_batch.py --db $env:MTG_CARD_DB --binary $native --binary-sha256 $nativeDigest --stock-extension-sha256 $stockDigest --profile commander_review --card "Unsummon" --output $review
+if ($LASTEXITCODE) { throw "Check the failed phase in $review" }
+```
+
+Repeat `--card` for every member of a batch. The helper verifies the
+binary digest and records the issuer inputs. It calls the production issuer
+once for the whole selection and runs the standalone loader on success.
+An issuer failure retains its original log and runs a diagnostic inventory
+to show which individual operations the exporter could translate.
+That diagnostic cannot establish the identity of a failed stock build.
+Read `review.json` and the corresponding phase outputs in the private
+evidence directory. The workflow requires a source-pinned compiler.
+
+Use the current schema for new work and an explicit supported
+`--pack-version` for compatibility tests.
+Keep every required definition in the first run. Record the exact failed
+ability, missing sibling and responsible owner when a step rejects the
+input. A separate diagnostic subset can help isolate the cause. Preserve
+the original rejection and make no whole-card claim from the subset.
+
+- The inventory shows which operations can be translated. The production
+  issuer checks source completeness and binds the profile, capabilities
+  and derivative definitions. The native check validates the pack
+  without executing a game.
+- Continue with the [paired verification workflow](../../.agents/skills/native-migration/SKILL.md#exercise-the-shared-core).
+  Exercise the real ability through a legal command, check a nearby
+  rejection and replay the same saved decision. Include the corresponding
+  authenticated application route when claiming native user support.
+- If an existing ability still depends on a Python predicate, registry
+  callback, generator or mutation, record that dependency with the
+  existing behavior. Extend the shared Rust operation and its typed
+  inputs before marking the native path ready. Keep the unsupported
+  branch visible during the transition.
+
 ## Verify whole-card coverage
 
 - Add a focused card fixture and compiler tests for the exact clause and a

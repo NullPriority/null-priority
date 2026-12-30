@@ -2,8 +2,10 @@
 
 pub mod archive;
 mod card_store;
+mod counters;
 pub mod legacy;
 pub mod legacy_stack;
+mod library;
 mod links;
 mod mana;
 mod objects;
@@ -406,6 +408,8 @@ pub struct State {
     players: Vec<Player>,
     cards: card_store::CardStore,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    library_knowledge: BTreeMap<ObjectId, library::LibraryKnowledge>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tombstones: BTreeMap<ObjectId, ObjectLki>,
     revision: u64,
     timestamp: u64,
@@ -427,7 +431,32 @@ pub struct Snapshot {
     state: State,
 }
 
+/// Trusted position metadata for preserving native snapshot lineage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SnapshotTimeline {
+    pub revision: u64,
+    pub turn: crate::game::scheduler::TurnState,
+    pub event: crate::game::events::EventId,
+    pub decision_id: Option<crate::game::wire::DecisionId>,
+    pub decision_owner: Option<SeatId>,
+    pub decision_kind: Option<crate::game::wire::DecisionKind>,
+    pub result: Option<GameResult>,
+}
+
 impl Snapshot {
+    pub fn timeline_anchor(&self) -> SnapshotTimeline {
+        let state = &self.state;
+        SnapshotTimeline {
+            revision: state.revision(),
+            turn: state.scheduler.turn.clone(),
+            event: crate::game::events::tail(state),
+            decision_id: state.scheduler.pending.as_ref().map(|pending| pending.id),
+            decision_owner: crate::game::scheduler::decision_owner(state),
+            decision_kind: crate::game::scheduler::decision_kind(state),
+            result: state.result(),
+        }
+    }
+
     pub fn state(&self) -> &State {
         &self.state
     }
@@ -562,6 +591,7 @@ impl State {
             config,
             players,
             cards: card_store::CardStore::default(),
+            library_knowledge: BTreeMap::new(),
             tombstones: BTreeMap::new(),
             revision: 0,
             timestamp: 0,
@@ -761,13 +791,17 @@ impl State {
     }
 
     pub(crate) fn clear_mana(&mut self, seat: SeatId) -> Result<(), StateError> {
-        self.set_mana(seat, ManaPool::default())
+        let player = self.player_mut(seat)?;
+        player.mana = ManaPool::default();
+        player.mana_lots.clear();
+        Ok(())
     }
 
     pub(crate) fn set_mana(&mut self, seat: SeatId, mana: ManaPool) -> Result<(), StateError> {
-        let player = self.player_mut(seat)?;
-        mana::trim_lots(player, mana);
-        player.mana = mana;
+        let current = self.player(seat)?.mana;
+        let debit = std::array::from_fn(|color| current[color].saturating_sub(mana[color]));
+        self.spend_mana(seat, debit, ManaPool::default())?;
+        self.player_mut(seat).expect("verified mana seat").mana = mana;
         Ok(())
     }
 

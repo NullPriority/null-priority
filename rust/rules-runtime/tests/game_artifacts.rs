@@ -23,6 +23,149 @@ fn real_pack() -> Option<Vec<u8>> {
     Some(std::fs::read(path).expect("read the exported native pack"))
 }
 
+fn real_v4_primary() -> Option<Vec<u8>> {
+    std::env::var_os("NP_NATIVE_GAME_PACK_V4_PRIMARY")
+        .map(|path| std::fs::read(path).expect("read the exact primary V4 pack"))
+}
+
+fn refresh_source_slots(payload: &mut Value) {
+    let slots = payload["source_slots"].as_object_mut().unwrap();
+    slots.remove("receipt_sha256");
+    let data = serde_json::to_vec(&*slots).unwrap();
+    let mut hex = String::new();
+    for byte in digest(&SHA256, &data).as_ref() {
+        write!(&mut hex, "{byte:02x}").unwrap();
+    }
+    slots.insert("receipt_sha256".into(), hex.into());
+}
+
+#[test]
+fn v4_primary_and_complete_witness_superset_keep_closed_definitions_and_decks() {
+    let Some(primary_bytes) = real_v4_primary() else {
+        return;
+    };
+    let superset_bytes =
+        std::fs::read(std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("V4 witness superset"))
+            .expect("read the V4 witness superset");
+    let primary = Catalog::from_json_for(&primary_bytes, CapabilityProfile::CommanderReview)
+        .expect("exact primary review admission");
+    let superset = Catalog::from_json_for(&superset_bytes, CapabilityProfile::CommanderReview)
+        .expect("exact complete witness superset review admission");
+    assert_eq!(primary.schema_version(), 4);
+    assert_eq!(superset.schema_version(), 4);
+    assert_eq!(primary.cards().filter(|card| !card.token).count(), 119);
+    assert_eq!(superset.cards().filter(|card| !card.token).count(), 126);
+    assert_eq!(primary.decks().len(), 2);
+    assert_eq!(
+        serde_json::to_value(primary.decks()).unwrap(),
+        serde_json::to_value(superset.decks()).unwrap()
+    );
+    for card in primary.cards() {
+        let counterpart = superset
+            .card(&card.id)
+            .expect("superset must retain original definition");
+        assert_eq!(
+            serde_json::to_value(card).unwrap(),
+            serde_json::to_value(counterpart).unwrap(),
+            "{}",
+            card.id
+        );
+    }
+    let primary_wire: Value = serde_json::from_slice(&primary_bytes).unwrap();
+    let superset_wire: Value = serde_json::from_slice(&superset_bytes).unwrap();
+    for row in primary_wire["source_slots"]["cards"].as_array().unwrap() {
+        assert!(
+            superset_wire["source_slots"]["cards"]
+                .as_array()
+                .unwrap()
+                .contains(row)
+        );
+    }
+    assert!(Catalog::from_json_for(&primary_bytes, CapabilityProfile::Traditional).is_err());
+}
+
+#[test]
+fn v4_receipt_rejects_missing_or_added_source_slots_and_changed_linked_price() {
+    let Some(bytes) = real_v4_primary() else {
+        return;
+    };
+    let original: Value = serde_json::from_slice(&bytes).unwrap();
+    let bears = original["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["name"] == "Grizzly Bears")
+        .unwrap();
+    let land = original["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["name"] == "Mountain")
+        .unwrap();
+    let original_slots = original["source_slots"]["cards"].as_array().unwrap();
+    let bears_slots = original_slots
+        .iter()
+        .find(|row| row["oracle_id"] == bears["id"])
+        .unwrap();
+    assert!(bears_slots["slots"].as_array().unwrap().is_empty());
+    assert_eq!(bears_slots["implicit_permanent_spell"], true);
+    let land_cell = original_slots
+        .iter()
+        .position(|row| row["oracle_id"] == land["id"])
+        .unwrap();
+    assert_eq!(
+        original_slots[land_cell]["slots"].as_array().unwrap().len(),
+        1
+    );
+
+    let mut missing = original.clone();
+    missing["source_slots"]["cards"][land_cell]["slots"] = serde_json::json!([]);
+    refresh_source_slots(&mut missing);
+    assert!(
+        Catalog::from_json(&rehash(missing))
+            .unwrap_err()
+            .to_string()
+            .contains("exact native abilities")
+    );
+
+    let mut extra = original.clone();
+    let mut unsupported = original_slots[land_cell]["slots"][0].clone();
+    unsupported["key"] =
+        format!("{}:intrinsic:counterexample", land["id"].as_str().unwrap()).into();
+    extra["source_slots"]["cards"][land_cell]["slots"]
+        .as_array_mut()
+        .unwrap()
+        .push(unsupported);
+    refresh_source_slots(&mut extra);
+    assert!(
+        Catalog::from_json(&rehash(extra))
+            .unwrap_err()
+            .to_string()
+            .contains("exact native ability")
+    );
+
+    let mut altered = original;
+    let spell = altered["cards"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|card| card["name"] == "Into the Roil")
+        .unwrap();
+    let ability = spell["abilities"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|ability| ability["costs"]["kicker"].is_object())
+        .unwrap();
+    ability["costs"].as_object_mut().unwrap().remove("kicker");
+    assert!(
+        Catalog::from_json(&rehash(altered))
+            .unwrap_err()
+            .to_string()
+            .contains("source slot")
+    );
+}
+
 #[test]
 fn emitted_real_v2_pack_resolves_typed_deck_and_ability_ids() {
     let Some(bytes) = real_pack() else { return };
@@ -112,7 +255,11 @@ fn real_v2_pack_contains_authorized_parent_bound_token_and_native_mana_bundle() 
         .iter()
         .flat_map(|ability| &ability.instructions)
         .find_map(|instruction| match instruction {
-            Operation::CreateToken { token, count: 1, recipient: None } => Some(token),
+            Operation::CreateToken {
+                token,
+                count: 1,
+                recipient: None,
+            } => Some(token),
             _ => None,
         })
         .expect("real Talrand produces a derivative");
@@ -184,6 +331,32 @@ fn diagnostics_reports_all_bad_abilities_while_strict_admission_fails_closed() {
         }));
     }
     assert!(Catalog::from_json(&invalid).is_err());
+
+    let path = std::env::temp_dir().join(format!(
+        "np-pack-admission-{}-{}.json",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    ));
+    let mut file = std::fs::File::create_new(&path).unwrap();
+    std::io::Write::write_all(&mut file, &invalid).unwrap();
+    drop(file);
+    let cli = std::process::Command::new(env!("CARGO_BIN_EXE_np_native"))
+        .args(["check-pack", "--artifact"])
+        .arg(&path)
+        .args(["--review-profile", "commander_review"])
+        .output();
+    std::fs::remove_file(path).unwrap();
+
+    let cli = cli.unwrap();
+    assert_eq!(cli.status.code(), Some(3));
+    let mut reply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    let reply_fields = reply.as_object_mut().unwrap();
+    assert_eq!(reply_fields.remove("status").unwrap(), "pack_issues");
+    assert_eq!(reply_fields.remove("profile").unwrap(), "commander_review");
+    assert_eq!(reply, serde_json::to_value(report).unwrap());
 }
 
 #[test]

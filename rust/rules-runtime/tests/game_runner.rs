@@ -40,6 +40,34 @@ fn cli_rejects_partial_roster_instead_of_adding_a_deck() {
 }
 
 #[test]
+fn cli_fixed_repetitions_require_a_trusted_start_checkpoint() {
+    let result = Command::new(env!("CARGO_BIN_EXE_np_native"))
+        .args([
+            "play",
+            "--artifact",
+            "unopened-artifact.json",
+            "--format",
+            "duel",
+            "--deck",
+            "one",
+            "--deck",
+            "two",
+            "--commands",
+            "unopened-commands.json",
+            "--repeat-fixed",
+            "2",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("--repeat-fixed requires --resume and --commands")
+    );
+}
+
+#[test]
 fn cli_cannot_override_a_checkpoint_review_profile() {
     let result = Command::new(env!("CARGO_BIN_EXE_np_native"))
         .args([
@@ -84,6 +112,68 @@ fn interactive_session_cannot_receive_a_file_of_privileged_commands() {
             .unwrap()
             .contains("--commands is unavailable")
     );
+}
+
+#[test]
+fn check_pack_accepts_only_explicit_artifact_and_profile() {
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_np_native"))
+            .args(["check-pack", "--artifact", "must-not-be-opened.json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (args, expected) in [
+        (vec![], "--review-profile is required"),
+        (
+            vec!["--review-profile", "latest"],
+            "commander_review, commander_duel or traditional",
+        ),
+        (
+            vec!["--review-profile", "commander_review", "--deck", "none"],
+            "--deck is unavailable",
+        ),
+        (
+            vec!["--review-profile", "commander_review", "--resume", "none"],
+            "--resume is unavailable",
+        ),
+    ] {
+        let result = invoke(&args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8(result.stderr).unwrap().contains(expected));
+    }
+}
+
+#[test]
+fn check_pack_admits_a_real_catalog_and_reports_wrong_profile_as_envelope_failure() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK").expect("set the reviewed V1 artifact");
+    let invoke = |profile| {
+        let result = Command::new(env!("CARGO_BIN_EXE_np_native"))
+            .args(["check-pack", "--artifact"])
+            .arg(&path)
+            .args(["--review-profile", profile])
+            .output()
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        (result.status.code(), body)
+    };
+    let (code, body) = invoke("commander_review");
+    let checked = Catalog::diagnose_json(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(code, Some(0));
+    assert_eq!(body["status"], "pack_admitted");
+    assert_eq!(body["profile"], "commander_review");
+    assert_eq!(body["fingerprint"], checked.fingerprint);
+    assert_eq!(body["cards_checked"], checked.cards_checked);
+    assert_eq!(body["issues"], serde_json::json!([]));
+    assert!(body.get("attempts").is_none());
+
+    let (code, body) = invoke("traditional");
+    assert_eq!(code, Some(4));
+    assert_eq!(body["status"], "pack_envelope_rejected");
+    assert_eq!(body["stage"], "envelope");
+    assert_eq!(body["profile"], "traditional");
+    assert!(body.get("issues").is_none());
 }
 
 const A: SeatId = SeatId(0);
@@ -653,6 +743,428 @@ fn tactics_v3_uses_the_issued_packleader_choice_with_library_safety() {
         assert!(
             after.result.is_none(),
             "declining the offered draw preserves the active player"
+        );
+    }
+}
+
+fn context_v4(seat: SeatId) -> Policy {
+    Policy::with_version(seat, 17, PolicyVersion::V4)
+}
+
+fn cast_named(view: &Observation, seat: SeatId, name: &str) -> GameCommand {
+    let hand = view.player(seat).unwrap();
+    let source = hand
+        .hand
+        .iter()
+        .find(|card| card.name.as_deref() == Some(name))
+        .unwrap()
+        .reference;
+    let offered = view.decision.as_ref().unwrap().offers.iter().find(|offer| {
+        matches!(offer.action, Action::Cast { source: candidate, .. } if candidate == source)
+    }).expect("live cast offer for named real test card");
+    command(view, offered.action.clone())
+}
+
+#[test]
+#[ignore = "requires the frozen M2.2 artifact in NP_NATIVE_GAME_PACK_V4"]
+fn context_v4_protects_creatures_from_a_real_wipe_without_redundant_cast() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        &[
+            ("Plains", A, Zone::Battlefield),
+            ("Plains", A, Zone::Battlefield),
+            ("Plains", A, Zone::Battlefield),
+            ("Plains", A, Zone::Battlefield),
+            ("Alpine Grizzly", A, Zone::Battlefield),
+            ("Wrath of God", A, Zone::Hand),
+            ("Forest", B, Zone::Battlefield),
+            ("Forest", B, Zone::Battlefield),
+            ("Forest", B, Zone::Battlefield),
+            ("Forest", B, Zone::Battlefield),
+            ("Grizzly Bears", B, Zone::Battlefield),
+            ("Heroic Intervention", B, Zone::Hand),
+            ("Heroic Intervention", B, Zone::Hand),
+        ],
+    );
+    game.submit(&cast_named(&pending(&game), A, "Wrath of God"))
+        .unwrap();
+    let offer = advance_to(&mut game, |view| view.viewer == Viewer::Seat(B));
+    let cast = cast_named(&offer, B, "Heroic Intervention");
+    let mut policy = context_v4(B);
+    let (selected, _) = game
+        .submit_pilot_with_command(B, &mut policy)
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected, cast);
+    let pre_wipe = advance_to(&mut game, |view| {
+        view.viewer == Viewer::Seat(B) && view.stack.len() == 1
+    });
+    let _ = cast_named(&pre_wipe, B, "Heroic Intervention");
+    let (selected, _) = game
+        .submit_pilot_with_command(B, &mut policy)
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected, command(&pre_wipe, Action::Pass));
+    let resolved = advance_to(&mut game, |view| view.stack.is_empty());
+    assert!(
+        resolved
+            .player(A)
+            .unwrap()
+            .graveyard
+            .iter()
+            .any(|card| card.name.as_deref() == Some("Alpine Grizzly"),)
+    );
+    assert!(
+        resolved
+            .player(B)
+            .unwrap()
+            .battlefield
+            .iter()
+            .any(|card| card.name.as_deref() == Some("Grizzly Bears"),)
+    );
+    assert_eq!(resolved.player(B).unwrap().hand_count, 1);
+}
+
+#[test]
+#[ignore = "requires the frozen M2.2 artifact in NP_NATIVE_GAME_PACK_V4"]
+fn context_v4_preserves_group_protection_for_lands_under_an_unblocked_attack() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        &[
+            ("Alpine Grizzly", A, Zone::Battlefield),
+            ("Forest", B, Zone::Battlefield),
+            ("Forest", B, Zone::Battlefield),
+            ("Heroic Intervention", B, Zone::Hand),
+        ],
+    );
+    let attackers = advance_to(&mut game, |view| {
+        view.decision.as_ref().is_some_and(|decision| {
+            decision
+                .offers
+                .iter()
+                .any(|offer| offer.action == Action::DeclareAttackers)
+        })
+    });
+    let attacker = attackers.player(A).unwrap().battlefield[0].reference;
+    let mut declaration = command(&attackers, Action::DeclareAttackers);
+    declaration.selection.choices.push(ChoiceInput {
+        slot: declaration_slot_id(attacker),
+        values: vec![ChoiceValue::Target {
+            target: Target::Player { seat: B },
+        }],
+    });
+    game.submit(&declaration).unwrap();
+    let response = advance_to(&mut game, |view| {
+        view.viewer == Viewer::Seat(B) && view.turn.step == Step::DeclareBlockers
+    });
+    assert!(response.blocks.is_empty());
+    assert!(!response.attacks.is_empty());
+    let _ = cast_named(&response, B, "Heroic Intervention");
+    let (selected, _) = game
+        .submit_pilot_with_command(B, &mut context_v4(B))
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected, command(&response, Action::Pass));
+}
+
+#[test]
+#[ignore = "requires the frozen M2.2 artifact in NP_NATIVE_GAME_PACK_V4"]
+fn context_v4_searches_only_the_scoped_basic_and_resumes_real_entry() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        &[
+            ("Forest", A, Zone::Battlefield),
+            ("Forest", A, Zone::Battlefield),
+            ("Rampant Growth", A, Zone::Hand),
+            ("Forest", A, Zone::Library),
+            ("Plains", A, Zone::Library),
+            ("Grizzly Bears", B, Zone::Library),
+        ],
+    );
+    let mut policy = context_v4(A);
+    let expected = cast_named(&pending(&game), A, "Rampant Growth");
+    let (declared, _) = game
+        .submit_pilot_with_command(A, &mut policy)
+        .unwrap()
+        .unwrap();
+    assert_eq!(declared, expected);
+    let search = advance_to(&mut game, |view| view.library_advice().is_some());
+    let advice = search.library_advice().unwrap();
+    let expected_choice = advice
+        .options
+        .iter()
+        .find(|candidate| candidate.title == "Plains")
+        .unwrap()
+        .issued
+        .clone();
+    let other = game.observe(Viewer::Seat(B)).unwrap();
+    assert!(other.library_advice().is_none() && other.decision.is_none());
+    let restored = Game::restore(
+        Arc::new(
+            Catalog::from_json(
+                &std::fs::read(std::env::var_os("NP_NATIVE_GAME_PACK_V4").unwrap()).unwrap(),
+            )
+            .unwrap(),
+        ),
+        game.snapshot(),
+    )
+    .unwrap();
+    let (selected, _) = game
+        .submit_pilot_with_command(A, &mut policy)
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected.selection.choices[0].values, [expected_choice]);
+    let mut restored = restored;
+    restored.submit(&selected).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&game.snapshot()).unwrap(),
+        serde_json::to_vec(&restored.snapshot()).unwrap()
+    );
+    let after = game.observe(Viewer::Spectator).unwrap();
+    assert!(
+        after
+            .player(A)
+            .unwrap()
+            .battlefield
+            .iter()
+            .any(|card| card.name.as_deref() == Some("Plains") && card.tapped,)
+    );
+}
+
+#[test]
+#[ignore = "requires the frozen M2.2 artifact in NP_NATIVE_GAME_PACK_V4"]
+fn context_v4_declarations_bind_real_x_and_kicker_prices() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        &[
+            ("Plains", A, Zone::Battlefield),
+            ("Plains", A, Zone::Battlefield),
+            ("Plains", A, Zone::Battlefield),
+            ("Plains", A, Zone::Battlefield),
+            ("Secure the Wastes", A, Zone::Hand),
+        ],
+    );
+    let expected = cast_named(&pending(&game), A, "Secure the Wastes");
+    let (proposed, _) = game
+        .submit_pilot_with_command(A, &mut context_v4(A))
+        .unwrap()
+        .unwrap();
+    assert_eq!(proposed.offer_id, expected.offer_id);
+    assert!(
+        proposed.selection.choices.iter().any(|input| {
+            input.slot == "x" && input.values == [ChoiceValue::Number { value: 2 }]
+        })
+    );
+
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        &[
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Into the Roil", A, Zone::Hand),
+            ("Forest", A, Zone::Library),
+            ("Forest", A, Zone::Library),
+            ("Alpine Grizzly", B, Zone::Battlefield),
+        ],
+    );
+    let expected = cast_named(&pending(&game), A, "Into the Roil");
+    let (proposed, _) = game
+        .submit_pilot_with_command(A, &mut context_v4(A))
+        .unwrap()
+        .unwrap();
+    assert_eq!(proposed.offer_id, expected.offer_id);
+    assert!(proposed.selection.choices.iter().any(|input| {
+        input.slot == "kicker" && input.values == [ChoiceValue::Option { id: "pay".into() }]
+    }));
+}
+
+#[test]
+#[ignore = "requires the frozen M2.2 artifact in NP_NATIVE_GAME_PACK_V4"]
+fn context_v4_places_only_the_opt_inspection_on_bottom_and_draws_the_next_card() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        &[
+            ("Grizzly Bears", A, Zone::Library),
+            ("Forest", A, Zone::Library),
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Opt", A, Zone::Hand),
+        ],
+    );
+    let mut policy = context_v4(A);
+    let expected = cast_named(&pending(&game), A, "Opt");
+    let (cast, _) = game
+        .submit_pilot_with_command(A, &mut policy)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cast, expected);
+
+    let inspected = advance_to(&mut game, |view| view.library_advice().is_some());
+    let scoped = inspected.library_advice().unwrap();
+    let [card] = scoped.options.as_slice() else {
+        panic!("Opt grants only the current top card");
+    };
+    assert_eq!(card.title, "Forest");
+    assert!(
+        game.observe(Viewer::Seat(B))
+            .unwrap()
+            .library_advice()
+            .is_none()
+    );
+    let (selected, _) = game
+        .submit_pilot_with_command(A, &mut policy)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        selected.selection.choices,
+        [
+            ChoiceInput {
+                slot: "scry_top".into(),
+                values: vec![]
+            },
+            ChoiceInput {
+                slot: "scry_bottom".into(),
+                values: vec![card.issued.clone()]
+            },
+        ]
+    );
+    let after = game.observe(Viewer::Seat(A)).unwrap();
+    assert_eq!(
+        after.player(A).unwrap().hand[0].name.as_deref(),
+        Some("Grizzly Bears")
+    );
+}
+
+#[test]
+#[ignore = "requires the frozen M2.2 artifact in NP_NATIVE_GAME_PACK_V4"]
+fn context_v4_uses_the_issued_hand_cycling_activation() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        &[
+            ("Swamp", A, Zone::Battlefield),
+            ("Swamp", A, Zone::Battlefield),
+            ("Forest", A, Zone::Library),
+            ("Forest", A, Zone::Library),
+            ("Unearth", A, Zone::Hand),
+        ],
+    );
+    let before = pending(&game);
+    let source = before.player(A).unwrap().hand[0].reference;
+    let offer = before
+        .decision
+        .as_ref()
+        .unwrap()
+        .offers
+        .iter()
+        .find(
+            |offer| matches!(offer.action, Action::Activate { source: card, .. } if card == source),
+        )
+        .expect("actual authorized cycling activation");
+    let (chosen, _) = game
+        .submit_pilot_with_command(A, &mut context_v4(A))
+        .unwrap()
+        .unwrap();
+    assert_eq!(chosen.offer_id, offer.id);
+    let live = pending(&game);
+    assert!(
+        live.player(A)
+            .unwrap()
+            .graveyard
+            .iter()
+            .any(|card| card.name.as_deref() == Some("Unearth"),)
+    );
+    let after = advance_to(&mut game, |view| view.stack.is_empty());
+    assert_eq!(after.player(A).unwrap().hand_count, 1);
+}
+
+#[test]
+#[ignore = "requires the frozen M2.2 witness artifact in NP_NATIVE_GAME_PACK_V4"]
+fn context_v4_quotes_only_the_useful_current_mode_and_its_targets() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V4",
+        &[
+            ("Forest", A, Zone::Battlefield),
+            ("Forest", A, Zone::Battlefield),
+            ("Return to Nature", A, Zone::Hand),
+            ("Snare Thopter", B, Zone::Battlefield),
+            ("Grizzly Bears", B, Zone::Graveyard),
+        ],
+    );
+    let view = pending(&game);
+    let live = cast_named(&view, A, "Return to Nature");
+    let artifact = view.player(B).unwrap().battlefield[0].reference;
+    let (selected, _) = game
+        .submit_pilot_with_command(A, &mut context_v4(A))
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected.offer_id, live.offer_id);
+    assert_eq!(
+        selected.selection.choices,
+        [
+            ChoiceInput {
+                slot: "mode".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "mode_0".into()
+                }]
+            },
+            ChoiceInput {
+                slot: "mode_0_target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: artifact }
+                }]
+            },
+        ]
+    );
+    let result = advance_to(&mut game, |view| view.stack.is_empty());
+    assert!(
+        result
+            .player(B)
+            .unwrap()
+            .graveyard
+            .iter()
+            .any(|card| card.name.as_deref() == Some("Snare Thopter"))
+    );
+}
+
+#[test]
+#[ignore = "requires the frozen M2.2 artifact in NP_NATIVE_GAME_PACK_V4"]
+fn context_v4_bite_requires_an_observed_beneficial_creature_pair() {
+    for (striker, lethal) in [("Llanowar Elves", false), ("Alpine Grizzly", true)] {
+        let mut game = fixture_game(
+            "NP_NATIVE_GAME_PACK_V4",
+            &[
+                ("Forest", A, Zone::Battlefield),
+                ("Forest", A, Zone::Battlefield),
+                (striker, A, Zone::Battlefield),
+                ("Bite Down", A, Zone::Hand),
+                ("Grizzly Bears", B, Zone::Battlefield),
+            ],
+        );
+        let view = pending(&game);
+        let live = cast_named(&view, A, "Bite Down");
+        let (selected, _) = game
+            .submit_pilot_with_command(A, &mut context_v4(A))
+            .unwrap()
+            .unwrap();
+        if !lethal {
+            assert_eq!(selected, command(&view, Action::Pass));
+            continue;
+        }
+        assert_eq!(selected.offer_id, live.offer_id);
+        assert_eq!(selected.selection.choices.len(), 2);
+        let resolved = advance_to(&mut game, |view| view.stack.is_empty());
+        assert!(resolved.player(B).unwrap().battlefield.is_empty());
+        assert!(
+            resolved
+                .player(A)
+                .unwrap()
+                .battlefield
+                .iter()
+                .any(|card| card.name.as_deref() == Some(striker))
         );
     }
 }

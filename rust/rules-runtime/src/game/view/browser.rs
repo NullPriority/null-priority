@@ -243,8 +243,8 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
         "id": stack_ref(item.id),
         "kind": match item.kind {
             StackKind::Spell => "spell",
-            StackKind::ActivatedAbility => "ability",
-            StackKind::TriggeredAbility => "trigger",
+            StackKind::ActivatedAbility => "activated_ability",
+            StackKind::TriggeredAbility => "triggered_ability",
         },
         "ctl": label(observation, item.controller),
         "label": item.name.as_deref().unwrap_or("Stack item"),
@@ -256,6 +256,13 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
         }
         if let Some(card) = item.source.and_then(|object| observation.visible_card(object)) {
             row["source"] = json!(card.public_ref);
+            if item.kind != StackKind::Spell
+                && !card.face_down
+                && item.definition.is_some() && item.definition == card.definition
+                && observation.players.iter().flat_map(|player| &player.battlefield).any(|entry| entry.reference == card.reference)
+            {
+                row["trace"] = json!({"source": {"ref": card.public_ref}});
+            }
         }
         row
     }).collect::<Vec<_>>();
@@ -434,6 +441,7 @@ fn keyword_label(keyword: Keyword) -> &'static str {
         Keyword::Lifelink => "Lifelink",
         Keyword::Menace => "Menace",
         Keyword::Hexproof => "Hexproof",
+        Keyword::Shroud => "Shroud",
         Keyword::Indestructible => "Indestructible",
     }
 }
@@ -486,10 +494,14 @@ pub fn quote_payment(game: &Game, pilot: SeatId, data: &[u8]) -> Result<Value, E
         prefix: selection(&observation, offer, input.choices)?,
     };
     let quote = game.quote_payment(viewer, &request)?;
-    Ok(json!({
+    let mut response = json!({
         "ok": true, "can_finish": quote.can_finish,
         "fields": quote_fields(&observation, offer, &quote.next)?,
-    }))
+    });
+    if let Some(price) = quote.price {
+        response["price"] = json!({"generic": price.generic.to_string(), "colored": price.colored});
+    }
+    Ok(response)
 }
 
 /// Apply one scoped external response through the same scheduler as a typed native command.

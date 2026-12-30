@@ -52,6 +52,12 @@ pub enum TriggerContext {
     Draw {
         event: EventId,
     },
+    Tap {
+        event: EventId,
+    },
+    Library {
+        event: EventId,
+    },
 }
 
 impl TriggerContext {
@@ -155,7 +161,11 @@ pub fn damage_source_for_object(
         return Ok(None);
     };
     let card = state.object(reference)?;
-    Ok(Some(DamageSource::from_facts(&facts, card.commander)))
+    Ok(Some(DamageSource::from_facts_for_catalog(
+        &facts,
+        card.commander,
+        catalog,
+    )))
 }
 
 /// Resolve a damage source using its present incarnation or its last
@@ -272,7 +282,7 @@ pub(super) fn enqueue_discovery(
     Ok(())
 }
 
-fn publish_timing_subscribers(
+pub(super) fn publish_timing_subscribers(
     state: &mut State,
     catalog: &Catalog,
     event: EventId,
@@ -465,6 +475,49 @@ pub fn intervening_condition_holds(
         entry.object.source,
     )
 }
+fn matches_library_timing(
+    subscription: &super::Subscription,
+    observer: Observer,
+    actor: SeatId,
+    owner: SeatId,
+    action: super::LibraryActionKind,
+) -> bool {
+    let super::Timing::Library {
+        action: timing,
+        player,
+    } = &subscription.timing
+    else {
+        return false;
+    };
+    timing
+        .actor(actor, owner, action)
+        .is_some_and(|seat| player.matches(observer.controller, seat))
+}
+
+pub(super) fn publish_library_subscribers(
+    state: &mut State,
+    catalog: &Catalog,
+    event: EventId,
+    result: super::CommittedLibraryAction,
+) -> Result<(), EventError> {
+    publish_timing_subscribers(
+        state,
+        catalog,
+        event,
+        &[Zone::Battlefield],
+        |subscription, observer| {
+            Ok(matches_library_timing(
+                subscription,
+                observer,
+                result.actor,
+                result.library_owner,
+                result.kind,
+            )
+            .then_some(TriggerContext::Library { event }))
+        },
+    )
+}
+
 fn bound_timing_subscription(
     state: &State,
     trigger: &Trigger,
@@ -472,6 +525,24 @@ fn bound_timing_subscription(
     source: ObjectRef,
 ) -> Result<bool, EventError> {
     let event = trigger.cause;
+    if matches!(trigger.context, TriggerContext::Tap { .. }) {
+        return Ok(super::tap::validate_tap_subscription(
+            state,
+            trigger,
+            subscription,
+            source,
+        ));
+    }
+    if let TriggerContext::Library { event: bound } = trigger.context {
+        return Ok(bound == event
+            && matches!(event_kind(state, event),
+                Some(EventKind::LibraryAction { actor, owner, action }) if matches_library_timing(
+                    subscription,
+                    Observer { source, controller: trigger.controller, owner: trigger.controller, zone: Zone::Battlefield },
+                    *actor, *owner, *action
+                )
+            ));
+    }
     let zone = match subscription.source {
         super::SourceRoster::Battlefield => Zone::Battlefield,
         super::SourceRoster::Graveyard => Zone::Graveyard,
@@ -530,6 +601,36 @@ pub fn publish_action_event(
     catalog: &Catalog,
     mut kind: EventKind,
 ) -> Result<EventId, EventError> {
+    if let EventKind::Cycled {
+        seat,
+        source,
+        ability,
+        discard_event,
+    } = &kind
+    {
+        let paid = super::paid_departure(
+            state,
+            *source,
+            *discard_event,
+            *seat,
+            ability,
+            crate::game::artifacts::cost::CostSlotId::SOURCE,
+            super::PaidDepartureKind::Discard,
+        )?;
+        let source_program = catalog
+            .card(&paid.before.definition)
+            .and_then(|card| card.abilities.iter().find(|program| program.id == *ability));
+        if !matches!(source_program.map(|program| &program.kind),
+            Some(AbilityKind::Activated { activation })
+                if activation.access == crate::game::artifacts::ActivationAccess::CyclingHand)
+        {
+            return Err(EventError::Invalid(
+                "cycle receipt did not pay the exact ordinary Cycling ability",
+            ));
+        }
+        let parent = *discard_event;
+        return emit_caused(state, parent, kind);
+    }
     let cast = if let EventKind::SpellCast {
         source,
         seat,

@@ -82,18 +82,8 @@ pub struct LegacyStackRegion {
     pub spells: Vec<LegacyOrdinaryStackSpell>,
 }
 
-/// Kept by the checked record writer only as wire identity/paid attribution
-/// for the input rows across this one submission. It cannot resolve effects,
-/// issue grants, or debit mana. New casts have a native committed receipt.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LegacyStackWireRow {
-    pub identity: LegacyStackIdentity,
-    pub paid: LegacySettledCast,
-}
-
 struct PreparedStackRegion {
     entries: Vec<StackEntry>,
-    wire: Vec<LegacyStackWireRow>,
     next_stack: u64,
 }
 
@@ -106,7 +96,7 @@ impl LegacyStackRegion {
         state: &mut State,
         catalog: &Catalog,
         authority: LegacyPriorityAuthority,
-    ) -> Result<Vec<LegacyStackWireRow>, StateError> {
+    ) -> Result<(), StateError> {
         authority.validate_for(state)?;
         let prepared = self.prepare(state, catalog)?;
         state.scheduler.next_stack = prepared.next_stack;
@@ -122,7 +112,7 @@ impl LegacyStackRegion {
             kind: PendingKind::Priority,
             priority_grant: None,
         });
-        Ok(prepared.wire)
+        Ok(())
     }
 
     fn prepare(self, state: &State, catalog: &Catalog) -> Result<PreparedStackRegion, StateError> {
@@ -136,7 +126,6 @@ impl LegacyStackRegion {
         let mut ids = BTreeSet::new();
         let mut physical_stack = BTreeSet::new();
         let mut entries = Vec::with_capacity(self.spells.len());
-        let mut wire = Vec::with_capacity(self.spells.len());
         let mut earlier_stack = BTreeSet::new();
         for spell in self.spells {
             let identity = &spell.identity;
@@ -187,10 +176,6 @@ impl LegacyStackRegion {
             });
             previous = identity.ordinal.0;
             earlier_stack.insert(identity.ordinal);
-            wire.push(LegacyStackWireRow {
-                identity: spell.identity,
-                paid: spell.paid,
-            });
         }
         if state
             .cards()
@@ -202,7 +187,6 @@ impl LegacyStackRegion {
         }
         Ok(PreparedStackRegion {
             entries,
-            wire,
             next_stack: self.next_stack,
         })
     }

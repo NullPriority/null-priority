@@ -125,6 +125,7 @@ mod opponent_power_treasure;
 mod opponent_total_free_cast;
 #[cfg(feature = "python")]
 mod ordered_upkeep_power_results;
+#[cfg(any(feature = "python", test))]
 mod other_attacker_power;
 #[cfg(feature = "python")]
 mod own_turn_life_price;
@@ -134,6 +135,7 @@ mod owned_subtype_turn_death;
 mod paid_graveyard_artifact_copy;
 #[cfg(any(feature = "python", test))]
 mod paired_land_search;
+#[cfg(any(feature = "python", test))]
 mod planar_vote;
 #[cfg(feature = "python")]
 mod poison_private_exile;
@@ -167,6 +169,7 @@ mod saga_lore_reward;
 mod same_turn_occurrence_draw;
 #[cfg(feature = "python")]
 mod spare_creature_destruction;
+#[cfg(any(feature = "python", test))]
 mod storage_mana;
 #[cfg(feature = "python")]
 mod tap_mill_turn_play_grammar;
@@ -203,10 +206,12 @@ mod control_layer;
 mod convoked_connive;
 mod counter_power_tax;
 mod delayed_death_returns;
+#[cfg(any(feature = "python", test))]
 mod event_player_draw_templates;
 pub mod experience_quantities;
 pub mod experience_wards;
 mod first_cast_cascade;
+#[cfg(any(feature = "python", test))]
 mod fixed_damage_life_sequences;
 #[allow(unused_parens)]
 pub mod generated_rules;
@@ -216,6 +221,7 @@ mod graveyard_arrival_batch;
 mod graveyard_subtype_play;
 mod harness;
 mod hybrid_warp;
+#[cfg(any(feature = "python", test))]
 mod impulse_access_templates;
 pub mod layer_order;
 mod legendary_play_draw_life;
@@ -252,7 +258,9 @@ mod python_mana_solver;
 #[cfg(feature = "python")]
 mod qualified_zone_event_bindings;
 mod reanimation_qualities;
+#[cfg(any(feature = "python", test))]
 mod receiver_union_queries;
+#[cfg(any(feature = "python", test))]
 mod recruit_rules;
 #[cfg(feature = "python")]
 mod revealed_land_or_draw;
@@ -269,11 +277,13 @@ mod source_power_legendary_search;
 #[cfg(feature = "python")]
 mod source_threshold_cast_counter;
 pub mod stat_operations;
+#[cfg(any(feature = "python", test))]
 mod stat_untap_templates;
 pub mod state_based;
 #[cfg(any(feature = "python", test))]
 mod stun_removal_permission;
 pub mod target_matching;
+#[cfg(any(feature = "python", test))]
 mod target_player_sequences;
 #[cfg(feature = "python")]
 mod terminal_spell_move;

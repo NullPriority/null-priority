@@ -367,10 +367,28 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
         Step::Opening => Err(invalid_state("Opening cannot execute as a turn step")),
         Step::Untap => {
             if live(state, active) {
-                for object in zone_refs(state, active, Zone::Battlefield)? {
-                    let card = state.object(object)?;
-                    if card.tapped && !card.phased_out {
-                        state.set_tapped(object, false)?;
+                let battlefield = zone_refs(state, active, Zone::Battlefield)?;
+                if catalog.schema_version() >= 4 {
+                    let mut untapping = Vec::new();
+                    for object in battlefield {
+                        let card = state.object(object)?;
+                        if card.tapped && !card.phased_out {
+                            untapping.push(object);
+                        }
+                    }
+                    events::commit_ordinary_taps(
+                        state,
+                        catalog,
+                        &untapping,
+                        false,
+                        events::CommittedTapCause::UntapStep,
+                    )?;
+                } else {
+                    for object in battlefield {
+                        let card = state.object(object)?;
+                        if card.tapped && !card.phased_out {
+                            state.set_tapped(object, false)?;
+                        }
                     }
                 }
             }
@@ -585,7 +603,7 @@ fn finish_instruction(
         .scheduler
         .stack
         .last_mut()
-        .filter(|live| live.id == entry.id && live.instruction == entry.instruction)
+        .filter(|live| &**live == entry)
         .ok_or_else(|| invalid_state("Effect parent changed while resolving"))?;
     match progress {
         EffectProgress::Complete(InstructionOutcome::Exhausted) => {
@@ -598,10 +616,17 @@ fn finish_instruction(
                 .ok_or_else(|| invalid_state("Instruction cursor exhausted"))?;
             Ok(Work::Resolve)
         }
-        EffectProgress::Pending(decision) => Ok(Work::Issue(
-            decision.continuation.actor(),
-            PendingKind::Effect(Box::new(decision.continuation)),
-        )),
+        EffectProgress::Pending(decision) => {
+            if decision.actor != decision.continuation.actor() {
+                return Err(invalid_state(
+                    "Suspended effect disagrees with its choice actor",
+                ));
+            }
+            Ok(Work::Issue(
+                decision.actor,
+                PendingKind::Effect(Box::new(decision.continuation)),
+            ))
+        }
     }
 }
 
@@ -611,7 +636,7 @@ fn finish_resolution(
     entry: &StackEntry,
     resolved: bool,
 ) -> Result<Work, Error> {
-    if stack(state).last().map(|item| item.id) != Some(entry.id) {
+    if stack(state).last() != Some(entry) {
         return Err(invalid_state("Only the top item can finish resolving"));
     }
     if entry.object.kind == StackKind::Spell {

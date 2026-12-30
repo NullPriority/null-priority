@@ -535,7 +535,7 @@ pub fn damage_proposals(
                 })
                 .ok_or_else(|| invalid_state("A combat damage source is no longer present"))?;
             Ok(DamageProposal {
-                source: DamageSource::from_facts(&facts, card.commander),
+                source: DamageSource::from_facts_for_catalog(&facts, card.commander, catalog),
                 target: row.target,
                 amount: row.amount,
                 combat: true,

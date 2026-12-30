@@ -3,15 +3,18 @@
 from quorune.characteristic_evaluation import type_parts
 from quorune.object_predicate import ObjectQuerySpec
 
-from .context import KEYWORDS, PackError
+from .context import COLORS, PackError
 from .predicates import lower_object_predicate
-from .quantities import lower_conditional_receiver, lower_public_condition, lower_quantified_modifier
+from .quantities import (
+    lower_conditional_receiver, lower_modifier_keywords, lower_public_condition, lower_quantified_modifier,
+)
 
 
 _EVENT = "characteristics.evaluate"
 _ANTHEM = "continuous.anthem.fixed-query.v2"
 _ATTACHED = "continuous.attached.fixed-characteristics.v1"
 _CONDITIONAL = "continuous.characteristics.fixed-public-state.v1"
+_PRINTED_PROTECTION = "ability.static.protection.v1"
 _BARE_CREATURE = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)).to_dict()
 _CONTROLLER = {
     "any": "any",
@@ -19,7 +22,6 @@ _CONTROLLER = {
     "source_opponents": "opponent",
 }
 _ATTACHMENT_DEFAULTS = {
-    "add_ability_fragments": [],
     "add_rules_text": [],
     "base_power": None,
     "base_toughness": None,
@@ -41,8 +43,8 @@ def _fields(value, names):
     return isinstance(value, dict) and value.keys() == set(names)
 
 
-def _modifier(power, toughness, keywords):
-    if not _fixed_i32(power) or not _fixed_i32(toughness) or not (power or toughness or keywords):
+def _modifier(power, toughness, keywords, *, protection=()):
+    if not _fixed_i32(power) or not _fixed_i32(toughness) or not (power or toughness or keywords or protection):
         raise PackError("continuous modifier requires a fixed nonempty stat or keyword change")
     return {"power": power, "toughness": toughness, "keywords": keywords}
 
@@ -59,6 +61,7 @@ def _anthem(context, ability, condition, modifier):
     if context.schema_version >= 3:
         predicate, guard = lower_conditional_receiver(
             condition["predicate"], controller=controller, exclude_source=condition["exclude_source"],
+            schema_version=context.schema_version,
         )
     else:
         predicate = lower_object_predicate(
@@ -76,28 +79,58 @@ def _anthem(context, ability, condition, modifier):
     )
 
 
-def _envelope(recipients, modifier, *, condition=None, quantity=None):
+def _envelope(recipients, modifier, *, condition=None, quantity=None, protection=()):
     base = {"recipients": recipients, "modifier": modifier}
-    if condition is None and quantity is None:
+    if condition is None and quantity is None and not protection:
         return {"kind": "continuous", "modifier": base}
     qualified = {"base": base}
     if condition is not None:
         qualified["condition"] = condition
     if quantity is not None:
         qualified["quantity"] = quantity
+    if protection:
+        qualified["protection"] = protection
     return {"kind": "qualified_continuous", "modifier": qualified}
 
 
-def _keywords(values):
-    if not isinstance(values, list):
-        raise PackError("continuous grant requires its typed keyword list")
-    result = []
-    for value in values:
-        keyword = KEYWORDS.get(value.casefold()) if type(value) is str else None
-        if keyword is None or keyword in result:
-            raise PackError("unsupported or repeated continuous keyword")
-        result.append(keyword)
-    return result
+def _protection_quality(fragment):
+    if not _fields(fragment, ("kind", "value")) or fragment["kind"] != "protection":
+        raise PackError("unsupported continuous granted ability fragment")
+    value = fragment["value"]
+    if _fields(value, ("quality", "quality_kind", "schema_version")):
+        if type(value["schema_version"]) is int and value["schema_version"] == 1:
+            quality = value["quality"]
+            if value["quality_kind"] == "card_type" and quality == "creature":
+                return {"kind": "creature"}
+            if value["quality_kind"] == "color" and type(quality) is str and quality in COLORS and quality != "C":
+                return {"kind": "color", "color": COLORS[quality]}
+    if (_fields(value, ("quality", "quality_kind", "schema_version", "source_predicate"))
+            and value["quality"] is None and value["quality_kind"] == "predicate"
+            and type(value["schema_version"]) is int and value["schema_version"] == 2
+            and value["source_predicate"] == {
+                "color_count": "multicolored", "excluded_subtypes": [], "minimum_mana_value": None,
+                "subtypes_all": [], "supertypes_all": [], "types_all": [],
+            }):
+        return {"kind": "multicolored"}
+    raise PackError("protection quality is outside the fixed native source predicates")
+
+
+def _attached_grants(modifier, *, schema_version):
+    keywords = modifier["add_abilities"]
+    fragments = modifier["add_ability_fragments"]
+    if type(keywords) is not list or type(fragments) is not list:
+        raise PackError("continuous grant requires typed keywords and ability fragments")
+    protection = []
+    if fragments or "Protection" in keywords:
+        if schema_version < 4 or keywords.count("Protection") != 1 or not fragments:
+            raise PackError("continuous protection marker must match a typed V4 grant")
+        for fragment in fragments:
+            quality = _protection_quality(fragment)
+            if quality in protection:
+                raise PackError("continuous grant repeats a protection quality")
+            protection.append(quality)
+        keywords = [keyword for keyword in keywords if keyword != "Protection"]
+    return lower_modifier_keywords(keywords, schema_version=schema_version), protection
 
 
 def _attachment(context, ability, handler):
@@ -110,17 +143,15 @@ def _attachment(context, ability, handler):
     recipients = {"kind": "attached_object", "predicate": lower_object_predicate(_BARE_CREATURE)}
     modifier = handler["modifier"]
     if context.schema_version >= 3 and isinstance(modifier, dict) and modifier.get("quantity") is not None:
-        return _envelope(
-            recipients, {"power": 0, "toughness": 0, "keywords": []},
-            quantity=lower_quantified_modifier(handler),
-        )
-    if (not _fields(modifier, (*_ATTACHMENT_DEFAULTS, "add_abilities", "power", "toughness"))
+        base, quantity = lower_quantified_modifier(handler, schema_version=context.schema_version)
+        return _envelope(recipients, base, quantity=quantity)
+    if (not _fields(modifier, (*_ATTACHMENT_DEFAULTS, "add_abilities", "add_ability_fragments", "power", "toughness"))
             or any(type(modifier[key]) is not type(value) or modifier[key] != value
                    for key, value in _ATTACHMENT_DEFAULTS.items())):
         raise PackError("unsupported additional attached modifier")
-    return _envelope(
-        recipients, _modifier(modifier["power"], modifier["toughness"], _keywords(modifier["add_abilities"])),
-    )
+    keywords, protection = _attached_grants(modifier, schema_version=context.schema_version)
+    return _envelope(recipients, _modifier(modifier["power"], modifier["toughness"], keywords, protection=protection),
+                     protection=protection)
 
 
 def _conditional(context, ability, handler):
@@ -137,9 +168,41 @@ def _conditional(context, ability, handler):
     recipients = {"kind": "source_object", "predicate": lower_object_predicate(_BARE_CREATURE)}
     modifier = handler["modifier"]
     return _envelope(
-        recipients, _modifier(modifier["power"], modifier["toughness"], _keywords(modifier["add_abilities"])),
-        condition=lower_public_condition(handler["source_condition"]),
+        recipients, _modifier(
+            modifier["power"], modifier["toughness"],
+            lower_modifier_keywords(modifier["add_abilities"], schema_version=context.schema_version),
+        ),
+        condition=lower_public_condition(handler["source_condition"], schema_version=context.schema_version),
     )
+
+
+def lower_printed_protection(context, ability):
+    """Lower the fixed intrinsic qualities, leaving sibling printed keywords to their owner."""
+    if context.schema_version < 4 or ability.event != "continuous":
+        return None
+    handlers = ability.handlers
+    if not any(isinstance(handler, dict) and handler.get("handler_id") == _PRINTED_PROTECTION for handler in handlers):
+        return None
+    if (ability.active_zone != "battlefield" or ability.effects or ability.destination is not None
+            or ability.event_condition is not None or ability.target_schema is not None
+            or ability.cost_schema is not None or ability.trigger_limit is not None
+            or "protection.typed.debt" not in ability.capability_dependencies):
+        raise PackError("unsupported printed protection source scope or additional operands")
+    protection = []
+    for handler in handlers:
+        if (not _fields(handler, ("event", "fragment", "handler_id", "schema_version"))
+                or handler["handler_id"] != _PRINTED_PROTECTION or handler["event"] != "continuous"
+                or type(handler["schema_version"]) is not int or handler["schema_version"] != 1):
+            raise PackError("printed protection carries an additional semantic handler")
+        quality = _protection_quality(handler["fragment"])
+        if quality in protection:
+            raise PackError("printed protection repeats a protection quality")
+        protection.append(quality)
+    recipients = {
+        "kind": "source_object",
+        "predicate": lower_object_predicate(ObjectQuerySpec(zones=("battlefield",)).to_dict()),
+    }
+    return _envelope(recipients, _modifier(0, 0, [], protection=protection), protection=protection)
 
 
 def lower(context, ability):

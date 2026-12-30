@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::CardType;
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
+use super::protection::ProtectionQuality;
 use super::quantity::{PublicCondition, QuantityModifier};
 use crate::game::layers::{Modifier, RecipientSelector, StaticModifier};
 use crate::game::state::Zone;
@@ -35,6 +36,10 @@ pub struct ContinuousModifier {
 }
 
 impl ContinuousModifier {
+    pub fn requires_v4(&self) -> bool {
+        self.recipients.predicate().requires_v4() || self.modifier.requires_v4()
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         if matches!(self.recipients, RecipientBinding::SourceObject { .. }) {
             return Err(Error::new(
@@ -42,15 +47,14 @@ impl ContinuousModifier {
                 "source recipient requires a qualified continuous modifier",
             ));
         }
-        self.validate_inner(false)
+        self.validate_inner(false, false)
     }
 
-    fn validate_inner(&self, quantified: bool) -> Result<(), Error> {
+    fn validate_inner(&self, quantified: bool, protected: bool) -> Result<(), Error> {
         let predicate = self.recipients.predicate();
         predicate.validate()?;
         let fixed_stats = self.modifier.power != 0 || self.modifier.toughness != 0;
-        let empty_base = !fixed_stats && self.modifier.keywords.is_empty();
-        if !(self.modifier.is_valid() || quantified && empty_base)
+        if !(self.modifier.is_valid() || (quantified || protected) && self.modifier.is_empty())
             || predicate.zones.as_slice() != [Zone::Battlefield]
         {
             return Err(Error::new(
@@ -77,7 +81,7 @@ impl ContinuousModifier {
     }
 }
 
-/// V3 continuous source with an earlier-stage guard or checked additive count.
+/// Continuous source with an earlier-stage guard, checked additive count, or fixed protection.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct QualifiedContinuousModifier {
@@ -86,25 +90,54 @@ pub struct QualifiedContinuousModifier {
     pub condition: Option<PublicCondition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quantity: Option<QuantityModifier>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protection: Vec<ProtectionQuality>,
 }
 
 impl QualifiedContinuousModifier {
+    pub fn requires_v4(&self) -> bool {
+        self.base.requires_v4()
+            || !self.protection.is_empty()
+            || self
+                .condition
+                .as_ref()
+                .is_some_and(PublicCondition::requires_v4)
+            || self
+                .quantity
+                .as_ref()
+                .is_some_and(|quantity| quantity.quantity.requires_v4())
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
-        if self.condition.is_none() && self.quantity.is_none() {
+        if self.condition.is_none() && self.quantity.is_none() && self.protection.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "qualified modifier has no qualifier",
             ));
         }
-        self.base.validate_inner(self.quantity.is_some())?;
+        self.base
+            .validate_inner(self.quantity.is_some(), !self.protection.is_empty())?;
         if let Some(condition) = &self.condition {
             condition.validate()?;
         }
         if let Some(quantity) = &self.quantity {
             quantity.validate()?;
         }
-        Ok(())
+        validate_protection_grants(&self.protection)
     }
+}
+
+fn validate_protection_grants(qualities: &[ProtectionQuality]) -> Result<(), Error> {
+    for (index, quality) in qualities.iter().enumerate() {
+        quality.validate()?;
+        if qualities[..index].contains(quality) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "duplicate protection quality",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Called only after verification of the original V1 wire and digest.

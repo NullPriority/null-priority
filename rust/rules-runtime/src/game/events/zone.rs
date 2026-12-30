@@ -1,6 +1,9 @@
 use super::departures::{DepartureRequests, capture_batch, record_captured};
 use super::entry::{commit_entry, prepare_entry};
 use super::occurrences::{capture_entry, capture_zone_before, publish_zone_subscriptions};
+use super::replacement_order::{
+    self, Candidate, EventPath, IntrinsicRule, ReplacementClass, RuleOccurrence,
+};
 use super::{DepartureCause, DepartureDemand};
 use super::{EventError, EventId, EventKind, emit, tail};
 use crate::game::artifacts::attachment::AuraEnchant;
@@ -137,27 +140,54 @@ impl ZoneBasis {
         Ok(Self { prior, apnap })
     }
 
-    fn ordered_choices(&self, proposals: &[ZoneProposal]) -> Vec<ZoneChoice> {
-        // Different objects have independent choices. Ask owners in APNAP
-        // order, and retain the producer's occurrence order within an owner.
-        self.apnap
-            .iter()
-            .flat_map(|seat| {
-                proposals
-                    .iter()
-                    .zip(&self.prior)
-                    .filter_map(move |(proposal, prior)| {
-                        (prior.owner == *seat
-                            && prior.commander.is_some()
-                            && matches!(proposal.destination, Zone::Hand | Zone::Library))
-                        .then_some(ZoneChoice {
-                            actor: *seat,
-                            object: prior.object,
-                            destination: proposal.destination,
-                        })
-                    })
-            })
-            .collect()
+    fn ordered_choices(&self, proposals: &[ZoneProposal]) -> Result<Vec<ZoneChoice>, EventError> {
+        let mut candidates = Vec::new();
+        for (index, (proposal, prior)) in proposals.iter().zip(&self.prior).enumerate() {
+            if prior.commander.is_none()
+                || !self.apnap.contains(&prior.owner)
+                || !matches!(proposal.destination, Zone::Hand | Zone::Library)
+            {
+                continue;
+            }
+            candidates.push(Candidate {
+                application: replacement_order::Application {
+                    event: EventPath {
+                        root: EventId(index as u64 + 1),
+                        members: Vec::new(),
+                    },
+                    rule: RuleOccurrence::Intrinsic {
+                        subject: prior.object,
+                        rule: IntrinsicRule::CommanderDestination,
+                    },
+                },
+                affected: prior.owner,
+                class: ReplacementClass::Other,
+                optional: true,
+                shared_use: None,
+            });
+        }
+
+        let mut applied = BTreeSet::new();
+        let mut choices = Vec::new();
+        while let Some(offer) =
+            replacement_order::next_offer(candidates.iter().cloned(), &self.apnap, &applied)?
+        {
+            let application = offer
+                .choices
+                .first()
+                .ok_or(EventError::Invalid("zone replacement has no choice"))?
+                .application
+                .clone();
+            let proposal = &proposals[application.event.root.0 as usize - 1];
+            choices.push(ZoneChoice {
+                actor: offer.actor,
+                object: proposal.object,
+                destination: proposal.destination,
+            });
+            // Redirecting or declining one commander does not affect the other members.
+            applied.insert(application);
+        }
+        Ok(choices)
     }
 }
 
@@ -309,7 +339,7 @@ pub fn prepare_zone_change(
     proposals: Vec<ZoneProposal>,
 ) -> Result<ZoneProgress, EventError> {
     let basis = ZoneBasis::capture(state, &proposals)?;
-    let choices = basis.ordered_choices(&proposals);
+    let choices = basis.ordered_choices(&proposals)?;
     Ok(progress(proposals, basis, Vec::new(), &choices))
 }
 
@@ -323,7 +353,7 @@ fn rebind_zone_choice(
             "zone departure facts changed during the decision",
         ));
     }
-    let choices = basis.ordered_choices(&continuation.proposals);
+    let choices = basis.ordered_choices(&continuation.proposals)?;
     check_prefix(&choices, &continuation.accepted)?;
     if choices.get(continuation.accepted.len()) != Some(&continuation.choice) {
         return Err(EventError::Invalid(
@@ -480,7 +510,29 @@ pub fn commit_zone_change(
     catalog: &Catalog,
     draft: ZoneDraft,
 ) -> Result<Vec<ZoneArrival>, EventError> {
-    commit_zone_change_inner(state, catalog, draft, BTreeMap::new(), None)
+    commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
+}
+
+/// Capture the exact demanded prior operands of the same ordinary ZoneDraft
+/// immediately before its resolved batch mutates the active state.
+pub fn commit_zone_change_with_demands(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: ZoneDraft,
+    demands: BTreeMap<ObjectRef, DepartureDemand>,
+) -> Result<Vec<ZoneArrival>, EventError> {
+    let requests = demands
+        .into_iter()
+        .map(|(object, demand)| (object, (DepartureCause::Move, demand)))
+        .collect();
+    commit_zone_change_inner(
+        state,
+        catalog,
+        draft,
+        requests,
+        None,
+        super::EntryRequirement::Normal,
+    )
 }
 
 fn commit_zone_change_inner(
@@ -489,6 +541,7 @@ fn commit_zone_change_inner(
     draft: ZoneDraft,
     requests: DepartureRequests,
     attachment: Option<(&AuraEnchant, PreparedAuraAttachment)>,
+    entry_requirement: super::EntryRequirement,
 ) -> Result<Vec<ZoneArrival>, EventError> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("events.zone_commit");
@@ -554,6 +607,15 @@ fn commit_zone_change_inner(
             true,
         )?);
     }
+    if entry_requirement == super::EntryRequirement::Tapped
+        && publications
+            .iter()
+            .any(|row| row.destination != Zone::Battlefield)
+    {
+        return Err(EventError::Invalid(
+            "tapped entry requires an actual battlefield arrival",
+        ));
+    }
     reserve_publications(state, &publications)?;
     let mut observations = capture_zone_before(state, catalog, &draft.basis.prior)?;
     let mut captures = capture_batch(state, catalog, &draft.basis.prior, requests)?;
@@ -569,6 +631,9 @@ fn commit_zone_change_inner(
     }
     for (&object, &entry) in arrived.iter().zip(&entry_rules) {
         commit_entry(state, object, entry)?;
+        if entry_requirement == super::EntryRequirement::Tapped {
+            state.set_tapped(object, true)?;
+        }
     }
     crate::game::layers::prune_stale_modifiers(state);
 
@@ -612,6 +677,7 @@ pub fn commit_zone_change_attached(
         draft,
         BTreeMap::new(),
         Some((enchant, prepared)),
+        super::EntryRequirement::Normal,
     )?
     .pop()
     .ok_or(EventError::Invalid(
@@ -652,12 +718,37 @@ pub fn move_zone_for_cost(
         ));
     };
     let requests = BTreeMap::from([(proposal.object, (cause, demand))]);
-    commit_zone_change_inner(state, catalog, draft, requests, None)?
+    commit_zone_change_inner(
+        state,
+        catalog,
+        draft,
+        requests,
+        None,
+        super::EntryRequirement::Normal,
+    )?
+    .pop()
+    .ok_or(EventError::Invalid(
+        "paid zone transaction did not produce an arrival",
+    ))
+}
+pub(super) fn move_zone_with_entry(
+    state: &mut State,
+    catalog: &Catalog,
+    proposal: ZoneProposal,
+    entry: super::EntryRequirement,
+) -> Result<ZoneArrival, EventError> {
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, vec![proposal])? else {
+        return Err(EventError::Unsupported(
+            "library arrival still requires its zone choice",
+        ));
+    };
+    commit_zone_change_inner(state, catalog, draft, BTreeMap::new(), None, entry)?
         .pop()
         .ok_or(EventError::Invalid(
-            "paid zone transaction did not produce an arrival",
+            "library arrival has no committed object",
         ))
 }
+
 /// Apply a known non-interactive batch. The caller must route an optional
 /// commander move through the typed continuation instead of declining it.
 pub fn move_zones(

@@ -340,7 +340,7 @@ impl CastBoundary<'_> {
     }
 }
 
-fn cast_types(types: &[CardType]) -> io::Result<Vec<&'static str>> {
+pub(super) fn cast_types(types: &[CardType]) -> io::Result<Vec<&'static str>> {
     match types {
         [CardType::Instant] => Ok(vec!["instant"]),
         [CardType::Sorcery] => Ok(vec!["sorcery"]),

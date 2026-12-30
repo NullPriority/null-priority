@@ -282,9 +282,9 @@ impl CapturedDeparture {
         } else {
             None
         };
-        let damage = if demand.damage && !demand.effective {
+        let damage = if demand.damage && (!demand.effective || catalog.schema_version() >= 4) {
             full.as_ref()
-                .map(|facts| DamageSource::from_facts(facts, before.commander))
+                .map(|facts| DamageSource::from_facts_for_catalog(facts, before.commander, catalog))
         } else {
             None
         };

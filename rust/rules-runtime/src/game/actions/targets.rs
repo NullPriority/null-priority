@@ -2,7 +2,8 @@
 
 use super::choice_values;
 use crate::game::artifacts::{AbilityDefinition, CardType, Catalog, Keyword, TargetRequirement};
-use crate::game::layers::{CharacteristicRead, MatchContext, matches};
+use crate::game::combat::protection::{ProtectionSource, protected_from};
+use crate::game::layers::{CharacteristicRead, MatchContext, matches, printed_mana_value};
 use crate::game::scheduler::{StackKind, stack};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
@@ -39,7 +40,7 @@ pub fn target_is_legal(
     )
 }
 
-fn target_is_legal_in(
+pub(super) fn target_is_legal_in(
     frame: &CharacteristicRead<'_>,
     context: TargetContext,
     requirement: &TargetRequirement,
@@ -72,10 +73,39 @@ fn target_is_legal_in(
                 return Ok(false);
             };
             if card.zone == Zone::Battlefield
-                && context.actor != card.controller
-                && facts.has_keyword(Keyword::Hexproof)
+                && (facts.has_keyword(Keyword::Shroud)
+                    || context.actor != card.controller && facts.has_keyword(Keyword::Hexproof))
             {
                 return Ok(false);
+            }
+            if card.zone == Zone::Battlefield && !facts.protection.is_empty() {
+                let source = match context.source {
+                    Some(reference) => match frame.current(reference)? {
+                        Some(source) => Some(ProtectionSource::from_facts(&source)),
+                        None => crate::game::events::departure(state, reference)
+                            .and_then(|receipt| receipt.effective())
+                            .map(ProtectionSource::from_facts),
+                    },
+                    None => None,
+                };
+                if protected_from(&facts.protection, source)? {
+                    return Ok(false);
+                }
+            }
+            if let TargetRequirement::OwnGraveyard {
+                maximum_mana_value: Some(maximum),
+                ..
+            } = requirement
+            {
+                let printed = frame.catalog().card(&card.definition).ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Missing own-graveyard card definition",
+                    )
+                })?;
+                if printed_mana_value(printed) > *maximum {
+                    return Ok(false);
+                }
             }
             Ok(match requirement {
                 TargetRequirement::AnyTarget => {
@@ -93,7 +123,7 @@ fn target_is_legal_in(
                     false
                 }
                 TargetRequirement::Object { predicate }
-                | TargetRequirement::OwnGraveyard { predicate } => matches(
+                | TargetRequirement::OwnGraveyard { predicate, .. } => matches(
                     &facts,
                     predicate,
                     MatchContext {
@@ -172,6 +202,32 @@ fn candidates<'a>(
     }
 }
 
+fn legal_candidates<'a>(
+    frame: &'a CharacteristicRead<'_>,
+    context: TargetContext,
+    requirement: &'a TargetRequirement,
+) -> impl Iterator<Item = Result<Target, Error>> + 'a {
+    candidates(frame.state(), requirement, context.actor).filter_map(move |target| {
+        match target_is_legal_in(frame, context, requirement, &target) {
+            Ok(true) => Some(Ok(target)),
+            Ok(false) => None,
+            Err(error) => Some(Err(error)),
+        }
+    })
+}
+
+/// Counts the current legal resolution domain without disclosing its members.
+pub(crate) fn count_legal_targets(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    requirement: &TargetRequirement,
+) -> Result<usize, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    legal_candidates(&frame, context, requirement)
+        .try_fold(0, |count, target| target.map(|_| count + 1))
+}
+
 pub(crate) fn target_slots(
     state: &State,
     catalog: &Catalog,
@@ -186,16 +242,21 @@ pub(super) fn target_slots_in(
     context: TargetContext,
     ability: &AbilityDefinition,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    requirement_slots_in(frame, context, &ability.targets)
+}
+
+pub(super) fn requirement_slots_in(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    requirements: &[TargetRequirement],
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("actions.targets");
-    let mut slots = Vec::with_capacity(ability.targets.len());
-    for (index, requirement) in ability.targets.iter().enumerate() {
-        let mut options = Vec::new();
-        for target in candidates(frame.state(), requirement, context.actor) {
-            if target_is_legal_in(frame, context, requirement, &target)? {
-                options.push(ChoiceValue::Target { target });
-            }
-        }
+    let mut slots = Vec::with_capacity(requirements.len());
+    for (index, requirement) in requirements.iter().enumerate() {
+        let options = legal_candidates(frame, context, requirement)
+            .map(|candidate| candidate.map(|target| ChoiceValue::Target { target }))
+            .collect::<Result<Vec<_>, _>>()?;
         if options.is_empty() {
             return Ok(None);
         }
@@ -216,9 +277,19 @@ pub(crate) fn announced_targets(
     ability: &AbilityDefinition,
     selection: &Selection,
 ) -> Result<Vec<Target>, Error> {
+    announced_requirements(state, catalog, context, &ability.targets, selection)
+}
+
+pub(super) fn announced_requirements(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    requirements: &[TargetRequirement],
+    selection: &Selection,
+) -> Result<Vec<Target>, Error> {
     let frame = CharacteristicRead::new(state, catalog);
-    let mut targets = Vec::with_capacity(ability.targets.len());
-    for (index, requirement) in ability.targets.iter().enumerate() {
+    let mut targets = Vec::with_capacity(requirements.len());
+    for (index, requirement) in requirements.iter().enumerate() {
         let [ChoiceValue::Target { target }] = choice_values(selection, &target_slot_id(index))
         else {
             return Err(Error::new(

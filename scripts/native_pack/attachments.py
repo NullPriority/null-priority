@@ -1,4 +1,4 @@
-"""Lower exact creature Enchant and targeted Equipment attachment operands."""
+"""Lower exact Enchant and targeted Equipment attachment operands."""
 
 from quorune.characteristic_evaluation import type_parts
 from quorune.object_predicate import ObjectQuerySpec
@@ -49,7 +49,7 @@ def lower_enchant(context, ability):
 
     types, subtypes, _ = type_parts(context.record.type_line)
     if (
-        context.schema_version != 3
+        context.schema_version not in {3, 4}
         or types != {"enchantment"}
         or "aura" not in subtypes
         or subtypes.intersection({"equipment", "fortification"})
@@ -68,14 +68,16 @@ def lower_enchant(context, ability):
         or set(ability.coverage) != _ENCHANT_COVERAGE
         or set(ability.capability_dependencies) != {_ENCHANT_CAPABILITY}
     ):
-        raise PackError("Aura requires one exact source-bound creature Enchant fragment")
+        raise PackError("Aura requires one exact source-bound Enchant fragment")
 
     handler = handlers[0]
     fragment = handler.get("fragment")
     value = fragment.get("value") if isinstance(fragment, dict) else None
     relation = value.get("controller_relation") if isinstance(value, dict) else None
+    subject = value.get("object_kind") if isinstance(value, dict) else None
     if (
-        type(relation) is not str
+        not (subject == "creature" or subject == "land" and context.schema_version == 4)
+        or type(relation) is not str
         or relation not in _ENCHANT_CONTROLLERS
         or not _version_one(handler.get("schema_version"))
         or not _version_one(value.get("schema_version"))
@@ -85,11 +87,11 @@ def lower_enchant(context, ability):
             "event": "continuous",
             "fragment": {
                 "kind": "enchant",
-                "value": {"schema_version": 1, "object_kind": "creature", "controller_relation": relation},
+                "value": {"schema_version": 1, "object_kind": subject, "controller_relation": relation},
             },
         }
     ):
-        raise PackError("Enchant restriction is outside the admitted creature domain")
+        raise PackError("Enchant restriction is outside the admitted creature or land domain")
 
     target = ability.target_schema
     if (
@@ -102,13 +104,13 @@ def lower_enchant(context, ability):
             "controller": relation,
             "zones": ["battlefield"],
             "categories": ["permanent"],
-            "types_all": ["creature"],
+            "types_all": [subject],
         }
     ):
         raise PackError("The Aura target does not match its compiled Enchant restriction")
 
     predicate = lower_object_predicate(
-        ObjectQuerySpec(types_all=("creature",)).to_dict(),
+        ObjectQuerySpec(types_all=(subject,)).to_dict(),
         zones=["battlefield"],
         controller=_ENCHANT_CONTROLLERS[relation],
         exclude_source=True,
@@ -128,7 +130,7 @@ def lower_attachment_trigger(context, ability):
     types, subtypes, _ = type_parts(context.record.type_line)
     target = ability.target_schema
     if (
-        context.schema_version != 3
+        context.schema_version not in {3, 4}
         or types != {"artifact"}
         or "equipment" not in subtypes
         or subtypes.intersection({"aura", "fortification"})

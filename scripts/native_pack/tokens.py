@@ -45,12 +45,18 @@ def lower_fixed_creature_token(context, effect):
         return None
     if version != 1 or type(values["type_line"]) is not str:
         return None
-    types, subtypes, supertypes = type_parts(values["type_line"])
+    type_line = values["type_line"]
+    if (context.schema_version >= 4 and type_line.startswith("Token Creature \ufffd ")
+            and type_line.count("\ufffd") == 1):
+        # The pinned declared-amount compiler uses this separator in otherwise
+        # complete literal token type lines. Keep the source and exact suffix.
+        type_line = type_line.replace(" \ufffd ", " \u2014 ", 1)
+    types, subtypes, supertypes = type_parts(type_line)
     if types != {"creature"} or not subtypes or supertypes - {"token"}:
         return None
     # The ordinary type-line helper intentionally ignores unknown left-hand words.
     # A closed derivative accepts only its known ordinary creature type.
-    head = values["type_line"].replace("–", "—").partition("—")[0].casefold().split()
+    head = type_line.replace("\u2013", "\u2014").partition("\u2014")[0].casefold().split()
     if head != ["token", "creature"]:
         return None
     power = _printed_integer(values["power"])
@@ -62,7 +68,7 @@ def lower_fixed_creature_token(context, effect):
 
     parent_ability = context.current_ability.key
     card_id = context.record.oracle_id
-    token_id = f"token:{parent_ability}:{context.current_instruction_index}"
+    token_id, path = context.token_scope()
     definition = {
         "id": token_id,
         "parent_card": card_id,
@@ -76,6 +82,8 @@ def lower_fixed_creature_token(context, effect):
         "keywords": keywords,
         "abilities": [],
     }
+    if path is not None:
+        definition["instruction_path"] = path
     payload = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     definition["definition_sha256"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     context.add_token(definition)
@@ -89,7 +97,11 @@ def lower_creature_token(context, effect):
     if context is None or context.schema_version < 3:
         return None
     amount = lower_amount(quantity)
-    if not set(amount) <= {"source_stat", "public_query"}:
+    if amount == {"captured": "announced_x"}:
+        from .amount_binding import require_announced_x
+
+        require_announced_x(context)
+    elif not set(amount) <= {"source_stat", "public_query"}:
         raise PackError("token quantity needs current source or a represented public query")
     binding = amount_binding_id(quantity)
     if binding is not None and sum(

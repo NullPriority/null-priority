@@ -40,9 +40,14 @@ The standalone runner consumes the core and prebuilt card artifacts.
 cargo build --release --locked --no-default-features --features native-game --bin np_native --manifest-path rust/rules-runtime/Cargo.toml
 ```
 
-Run the pinned native tests with the
-[paired verification helper](../../.agents/skills/native-migration/scripts/run_paired.ps1).
-It accepts the pack inputs, pinned database, Cargo target and a new evidence directory.
+Use the [profile preparation helper](../../.agents/skills/native-migration/scripts/prepare_game_profiles.py)
+to emit the approved catalog versions and stock replay fixtures from one pinned
+database and verified stock extension. The helper seals the artifacts in a
+`game-profiles.json` receipt. Its `test` command and the local
+[PowerShell wrapper](../../.agents/skills/native-migration/scripts/run_paired.ps1)
+use that same receipt for both strict native and record tests. See the
+[native migration workflow](../../.agents/skills/native-migration/SKILL.md)
+for the exact commands and explicit-input compatibility.
 
 To build the opt-in Python adapter to the same core, select `--native-game`
 with the same private interpreter. The builder records explicit `python` and
@@ -60,8 +65,8 @@ checkpoint.
 
 Historical Game Record compatibility uses the separate game-api manifest.
 The opt-in reader verifies the record and maps its admitted state to the same
-native snapshot contract. Supply `-LegacyFixture` to the paired verification
-helper to exercise the record test alongside the standalone suite.
+native snapshot contract. Select `--suite record` for that boundary alone or
+`--suite both` to include the standalone suite.
 
 To build the instrumented standalone runner, select `native-profile`. Keep
 its measurements and build identity with the profile. Use the ordinary

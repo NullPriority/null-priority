@@ -43019,13 +43019,17 @@
     {
       "id": "native-gameplay",
       "patterns": [
+        ".agents/skills/native-migration/assets/continuation-controls.json",
+        ".agents/skills/native-migration/assets/continuation-roster.json",
         ".agents/skills/native-migration/assets/development-decks.json",
+        ".agents/skills/native-migration/assets/interaction-decks.json",
         ".agents/skills/native-migration/assets/interaction-roster.json",
         ".agents/skills/native-migration/assets/mechanic-roster.json",
         ".agents/skills/native-migration/assets/profile-roster.json",
         ".agents/skills/native-migration/assets/stateful-roster.json",
         ".agents/skills/native-migration/scripts/benchmark_native.py",
         ".agents/skills/native-migration/scripts/legacy_fixture.py",
+        ".agents/skills/native-migration/scripts/prepare_game_profiles.py",
         ".agents/skills/native-migration/scripts/profile_native.py",
         ".agents/skills/native-migration/scripts/run_paired.ps1",
         ".agents/skills/native-migration/scripts/verify-native-app.ps1",
@@ -43212,8 +43216,10 @@
     {
       "id": "authoritative-state-and-protocol-sources",
       "patterns": [
+        ".agents/skills/native-migration/assets/continuation-controls.json",
         ".agents/skills/native-migration/assets/*-roster.json",
         ".agents/skills/native-migration/assets/development-decks.json",
+        ".agents/skills/native-migration/assets/interaction-decks.json",
         "rust/game-api/src/native_record*.rs",
         "rust/game-api/src/native_record/**",
         "rust/game-api/src/record_state.rs",

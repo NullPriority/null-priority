@@ -12,7 +12,9 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path,
     [string]$Python,
-    [string]$SourceMap
+    [string]$SourceMap,
+    [ValidatePattern('^tests\.test_native_game_(app|history)(\.[A-Za-z_][A-Za-z_0-9]*)+$')][string[]]$HttpCase,
+    [switch]$PrivateOpt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +65,7 @@ $scratch = (New-Item -Path (Join-Path $outputDir 'runtime') -ItemType Directory)
 $browserState = Join-Path $Repo ('local/native-app-proof-' + [guid]::NewGuid().ToString('N'))
 $envValues = @{
     NP_VERIFIED_NATIVE_APP_ADAPTER = $Adapter
+    NP_NATIVE_PRIVATE_OPT_SEED = $null
     NP_NATIVE_CERT_PACK = $Pack
     MTG_NATIVE_GAME_PACK = $Pack
     MTG_CARD_DB = $CardDatabase
@@ -91,6 +94,7 @@ $log = Join-Path $outputDir 'suite.log'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $code = 1
 $leftover = @()
+$optSeed = $null
 try {
     foreach ($name in $envValues.Keys) {
         $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -114,8 +118,28 @@ if Path(native.__file__).resolve() != expected or not hasattr(native, "NativeGam
         & $Python -B -P -c 'import _quorune_rules_native as n; print(n.__file__)' | Tee-Object -FilePath $log
         if ($LASTEXITCODE -ne 0) { throw 'The isolated native extension did not load.' }
         if ($Suite -eq 'Http') {
-            & $Python -B -P -m unittest discover -s tests -p 'test_native_game_app.py' -v 2>&1 | Tee-Object -FilePath $log -Append
+            if ($HttpCase) {
+                & $Python -B -P -m unittest -v @HttpCase 2>&1 | Tee-Object -FilePath $log -Append
+            } else {
+                & $Python -B -P -m unittest discover -s tests -p 'test_native_game_app.py' -v 2>&1 | Tee-Object -FilePath $log -Append
+            }
         } else {
+            if ($PrivateOpt) {
+                $optSeed = & $Python -B -P -c @'
+from pathlib import Path
+import json, os
+from _quorune_rules_native import NativeGameCatalog
+from tests.test_native_game_history import library_setup_seed
+
+data = Path(os.environ["MTG_NATIVE_GAME_PACK"]).read_bytes()
+pack = json.loads(data)
+if pack["schema_version"] < 4:
+    raise SystemExit("The browser Scry control requires a sealed V4 pack")
+print(library_setup_seed(NativeGameCatalog(data), pack, "Opt", "Island", 1))
+'@
+                if ($LASTEXITCODE -ne 0 -or "$optSeed" -notmatch '^[1-9][0-9]*$') { throw 'No verified opening seed was available.' }
+                [Environment]::SetEnvironmentVariable('NP_NATIVE_PRIVATE_OPT_SEED', "$optSeed", 'Process')
+            }
             Set-Location (Join-Path $Repo 'web')
             npm run e2e -- tests/native-game.spec.ts --project=chromium --workers=1 --output (Join-Path $outputDir 'playwright-artifacts') 2>&1 | Tee-Object -FilePath $log -Append
         }
@@ -142,7 +166,8 @@ if Path(native.__file__).resolve() != expected or not hasattr(native, "NativeGam
         }
     }
     [ordered]@{
-        suite = $Suite; source_commit = $SourceCommit; source_map_sha256 = $(if ($SourceMap) { Get-ByteSeal $SourceMap })
+        suite = $Suite; http_cases = $HttpCase; private_opt_seed = $optSeed
+        source_commit = $SourceCommit; source_map_sha256 = $(if ($SourceMap) { Get-ByteSeal $SourceMap })
         adapter_sha256 = $AdapterSha256; pack_sha256 = $PackSha256; database_sha256 = $CardDatabaseSha256
         elapsed_seconds = $clock.Elapsed.TotalSeconds; test_exit = $code; remaining_ports = $leftover
         log_sha256 = $(if (Test-Path -LiteralPath $log) { Get-ByteSeal $log })

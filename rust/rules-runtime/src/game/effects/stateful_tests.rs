@@ -13,8 +13,8 @@ use crate::game::wire::{
 };
 use std::sync::Arc;
 
-const A: SeatId = SeatId(0);
-const B: SeatId = SeatId(1);
+pub(super) const A: SeatId = SeatId(0);
+pub(super) const B: SeatId = SeatId(1);
 const C: SeatId = SeatId(2);
 const D: SeatId = SeatId(3);
 
@@ -33,7 +33,7 @@ fn definition(catalog: &Catalog, name: &str) -> CardId {
         .clone()
 }
 
-fn fixture_card(
+pub(super) fn fixture_card(
     catalog: &Catalog,
     name: &str,
     owner: SeatId,
@@ -50,7 +50,7 @@ fn fixture_card(
     }
 }
 
-fn game(catalog: &Arc<Catalog>, players: u16, cards: Vec<FixtureCard>) -> Game {
+pub(super) fn game(catalog: &Arc<Catalog>, players: u16, cards: Vec<FixtureCard>) -> Game {
     Game::from_checked_fixture(
         catalog.clone(),
         Fixture {
@@ -70,7 +70,13 @@ fn game(catalog: &Arc<Catalog>, players: u16, cards: Vec<FixtureCard>) -> Game {
     .unwrap()
 }
 
-fn object(game: &Game, catalog: &Catalog, seat: SeatId, zone: Zone, name: &str) -> ObjectRef {
+pub(super) fn object(
+    game: &Game,
+    catalog: &Catalog,
+    seat: SeatId,
+    zone: Zone,
+    name: &str,
+) -> ObjectRef {
     let id = definition(catalog, name);
     game.state
         .objects_in(seat, zone)
@@ -81,7 +87,7 @@ fn object(game: &Game, catalog: &Catalog, seat: SeatId, zone: Zone, name: &str) 
         .reference()
 }
 
-fn command(
+pub(super) fn command(
     game: &Game,
     seat: SeatId,
     filter: impl Fn(&Action) -> bool,
@@ -106,7 +112,7 @@ fn command(
     }
 }
 
-fn target(target: Target) -> Selection {
+pub(super) fn target(target: Target) -> Selection {
     Selection {
         choices: vec![ChoiceInput {
             slot: "target_0".into(),
@@ -115,7 +121,7 @@ fn target(target: Target) -> Selection {
     }
 }
 
-fn named_option(slot: &str, option: &str) -> Selection {
+pub(super) fn named_option(slot: &str, option: &str) -> Selection {
     Selection {
         choices: vec![ChoiceInput {
             slot: slot.into(),
@@ -124,7 +130,7 @@ fn named_option(slot: &str, option: &str) -> Selection {
     }
 }
 
-fn pass(game: &mut Game) -> Transition {
+pub(super) fn pass(game: &mut Game) -> Transition {
     let seat = game.decision_owner().expect("live priority");
     let answer = command(
         game,
@@ -135,7 +141,7 @@ fn pass(game: &mut Game) -> Transition {
     game.submit(&answer).unwrap()
 }
 
-fn pass_round(game: &mut Game) -> Transition {
+pub(super) fn pass_round(game: &mut Game) -> Transition {
     let seats = game.state.live_seats().count();
     for _ in 1..seats {
         pass(game);
@@ -143,7 +149,7 @@ fn pass_round(game: &mut Game) -> Transition {
     pass(game)
 }
 
-fn tap(game: &mut Game, seat: SeatId, source: ObjectRef) {
+pub(super) fn tap(game: &mut Game, seat: SeatId, source: ObjectRef) {
     let answer = command(
         game,
         seat,
@@ -153,7 +159,12 @@ fn tap(game: &mut Game, seat: SeatId, source: ObjectRef) {
     game.submit(&answer).unwrap();
 }
 
-fn cast(game: &mut Game, seat: SeatId, source: ObjectRef, chosen: Option<Target>) -> Transition {
+pub(super) fn cast(
+    game: &mut Game,
+    seat: SeatId,
+    source: ObjectRef,
+    chosen: Option<Target>,
+) -> Transition {
     let answer = command(
         game,
         seat,
@@ -173,7 +184,7 @@ fn playground(catalog: &Arc<Catalog>, rows: &[(&str, SeatId, Zone)]) -> Game {
     )
 }
 
-fn rejected(game: &mut Game, command: &Command) -> Error {
+pub(super) fn rejected(game: &mut Game, command: &Command) -> Error {
     let before = serde_json::to_vec(&game.snapshot()).unwrap();
     let error = game.submit(command).unwrap_err();
     assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), before);

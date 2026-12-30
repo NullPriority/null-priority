@@ -1,12 +1,16 @@
 //! Fixed and selectable mana producers grouped by their one-use physical source.
 
-use std::collections::{BTreeMap, HashSet};
+use super::resources::{Funds, SpendScope};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::{activation, definition, payment::MANA_SOURCES, reject};
 use crate::game::artifacts::{
-    AbilityId, AbilityKind, ActivationResult, Catalog, ManaBundle, ManaColor,
+    AbilityId, AbilityKind, ActivationResult, Catalog, ManaBundle, ManaColor, ManaSpendRestriction,
 };
-use crate::game::state::{ObjectRef, Player, State, Zone};
+use crate::game::events::{
+    ManaLotSpec, ManaProductionProposal, mana_modes, prepare_mana_production,
+};
+use crate::game::state::{ObjectRef, Player, SeatId, State, Zone};
 use crate::game::wire::{ChoiceValue, Error, ErrorCode, ErrorContext, ManaModeId};
 use crate::mana_search::{Pool, select_unit_sources};
 use crate::mana_solver::{
@@ -20,7 +24,9 @@ pub(super) struct FundingStep {
     pub ability: AbilityId,
     pub mode: ManaModeId,
     pub input: Option<ManaColor>,
+    pub restriction: Option<ManaSpendRestriction>,
     pub bundle: ManaBundle,
+    pub quoted_lots: Option<Vec<ManaLotSpec>>,
 }
 
 impl FundingStep {
@@ -45,15 +51,65 @@ impl FundingStep {
             }
         }
     }
-    pub(super) fn after(&self, mut pool: Pool) -> Option<Pool> {
-        if let Some(color) = self.input {
-            let available = &mut pool[color.index()];
-            if *available <= 0 {
-                return None;
-            }
-            *available -= 1;
+    pub(super) fn after_scoped(&self, pool: Funds) -> Option<Funds> {
+        pool.after(self.input, self.output_lots())
+    }
+
+    pub(super) fn after(&self, pool: Pool) -> Option<Pool> {
+        self.after_scoped(Funds::ordinary(pool)).map(Funds::total)
+    }
+
+    fn output_lots(&self) -> impl Iterator<Item = (ManaBundle, Option<ManaSpendRestriction>)> + '_ {
+        self.quoted_lots
+            .iter()
+            .flat_map(|lots| lots.iter().map(|lot| (lot.bundle, lot.restriction)))
+            .chain(
+                self.quoted_lots
+                    .is_none()
+                    .then_some((self.bundle, self.restriction)),
+            )
+    }
+
+    fn gross(&self, color: usize) -> i64 {
+        self.output_lots()
+            .map(|(bundle, _)| i64::from(bundle[color]))
+            .sum()
+    }
+
+    fn special_output(&self) -> bool {
+        self.restriction.is_some()
+            || self
+                .quoted_lots
+                .as_ref()
+                .is_some_and(|lots| match lots.as_slice() {
+                    [] => self.bundle != [0; 6],
+                    [lot] => lot.bundle != self.bundle || lot.restriction.is_some(),
+                    _ => true,
+                })
+    }
+
+    pub(super) fn input_bundle(&self) -> Option<ManaBundle> {
+        self.input.map(|color| {
+            let mut input = [0; 6];
+            input[color.index()] = 1;
+            input
+        })
+    }
+
+    pub(super) fn proposal(
+        &self,
+        actor: SeatId,
+        paid_input: Option<ManaBundle>,
+    ) -> ManaProductionProposal {
+        ManaProductionProposal {
+            actor,
+            source: self.source,
+            ability: self.ability.clone(),
+            paid_tap: true,
+            replaced_bundle: self.bundle,
+            input_spent: self.input_bundle().or(paid_input),
+            restriction: self.restriction,
         }
-        Some(plus(pool, self.bundle))
     }
 
     fn solver_price(&self) -> Option<(Pool, i64)> {
@@ -94,14 +150,16 @@ pub(super) fn discover(
             if !activation::available(state, catalog, player, card, spec, None)? {
                 continue;
             }
-            let outputs = activation::mana_modes(state, catalog, player.id, output)?;
+            let outputs = mana_modes(state, catalog, player.id, output)?;
             for (mode, bundle) in outputs {
                 let step = FundingStep {
                     source,
                     ability: ability.id.clone(),
                     mode,
                     input: None,
+                    restriction: spec.spend_restriction,
                     bundle,
+                    quoted_lots: None,
                 };
                 if spec.cost.costs_mana() {
                     // Loader admits only one generic for a fixed two-unit
@@ -138,6 +196,18 @@ pub(super) fn discover(
                 "Mutually exclusive multi-unit bundles are outside the closed funding family",
             ));
         }
+        if catalog.schema_version() >= 4 {
+            for step in &mut modes {
+                let production = prepare_mana_production(
+                    state,
+                    catalog,
+                    &step.proposal(player.id, None),
+                    &BTreeSet::new(),
+                )
+                .map_err(Error::from)?;
+                step.quoted_lots = Some(production.lots().to_vec());
+            }
+        }
         groups.push(FundingGroup { source, modes });
     }
     Ok(groups)
@@ -155,15 +225,14 @@ pub(super) fn plus(pool: Pool, bundle: ManaBundle) -> Pool {
 pub(super) fn upper_pool(start: Pool, groups: &[&FundingGroup]) -> Result<Pool, Error> {
     let mut upper = start;
     for group in groups {
-        let maxima = std::array::from_fn(|idx| {
-            group
+        for (index, amount) in upper.iter_mut().enumerate() {
+            *amount += group
                 .modes
                 .iter()
-                .map(|mode| mode.bundle[idx])
+                .map(|mode| mode.gross(index))
                 .max()
-                .unwrap_or_default()
-        });
-        upper = plus(upper, maxima);
+                .unwrap_or_default();
+        }
     }
     if upper.iter().any(|&quantity| quantity > i64::from(u32::MAX)) {
         return Err(Error::new(
@@ -184,7 +253,7 @@ pub(super) fn payable(start: Pool, groups: &[&FundingGroup], demand: SolverDeman
         .iter()
         .any(|group| group.modes.iter().any(|mode| mode.input.is_some()))
     {
-        return exact_ordered(start, groups, demand).is_some();
+        return exact_ordered(Funds::ordinary(start), groups, demand, SpendScope::Other).is_some();
     }
     free_payable(start, groups, demand)
 }
@@ -235,6 +304,16 @@ pub(super) fn manual_prefix(
     choices: &[ChoiceValue],
     legacy: bool,
 ) -> Result<(Pool, Vec<FundingStep>), Error> {
+    manual_prefix_scoped(Funds::ordinary(start), groups, choices, legacy)
+        .map(|(pool, steps)| (pool.total(), steps))
+}
+
+pub(super) fn manual_prefix_scoped(
+    start: Funds,
+    groups: &[&FundingGroup],
+    choices: &[ChoiceValue],
+    legacy: bool,
+) -> Result<(Funds, Vec<FundingStep>), Error> {
     let mut chosen = Vec::<FundingStep>::with_capacity(choices.len());
     let mut used = std::collections::BTreeSet::new();
     let mut pool = start;
@@ -271,7 +350,7 @@ pub(super) fn manual_prefix(
         if !used.insert(source) {
             return Err(invalid_step("A physical source cannot fund the cost twice"));
         }
-        pool = mode.after(pool).ok_or_else(|| {
+        pool = mode.after_scoped(pool).ok_or_else(|| {
             invalid_step("The chosen mana source input is unavailable at this step")
         })?;
         chosen.push(mode.clone());
@@ -393,19 +472,23 @@ fn rated_plan(
 // Equal price/output tables are interchangeable for feasibility because the
 // admitted producers have a tap-only source cost and no attachment or result
 // riders. Keep their identities in deterministic order for the actual plan.
-type ModeTable = Vec<(Option<ManaColor>, ManaBundle)>;
+type ModeTable = Vec<(
+    Option<ManaColor>,
+    Vec<(ManaBundle, Option<ManaSpendRestriction>)>,
+)>;
 
 fn exact_ordered(
-    start: Pool,
+    start: Funds,
     groups: &[&FundingGroup],
     demand: SolverDemand,
+    scope: SpendScope,
 ) -> Option<Vec<FundingStep>> {
     let mut by_table: BTreeMap<ModeTable, Vec<&FundingGroup>> = BTreeMap::new();
     for group in groups {
         let mut shape = group
             .modes
             .iter()
-            .map(|mode| (mode.input, mode.bundle))
+            .map(|mode| (mode.input, mode.output_lots().collect()))
             .collect::<Vec<_>>();
         shape.sort_unstable();
         by_table.entry(shape).or_default().push(group);
@@ -417,6 +500,7 @@ fn exact_ordered(
     ordered_visit(
         start,
         demand,
+        scope,
         &classes,
         &mut used,
         &mut visited,
@@ -426,14 +510,15 @@ fn exact_ordered(
 }
 
 fn ordered_visit(
-    pool: Pool,
+    pool: Funds,
     demand: SolverDemand,
+    scope: SpendScope,
     classes: &[Vec<&FundingGroup>],
     used: &mut [usize],
-    visited: &mut HashSet<(Vec<usize>, Pool)>,
+    visited: &mut HashSet<(Vec<usize>, Funds)>,
     witness: &mut Vec<FundingStep>,
 ) -> bool {
-    if demand.satisfied_by(pool) {
+    if pool.satisfies(scope, demand) {
         return true;
     }
     if !visited.insert((used.to_vec(), pool)) {
@@ -441,14 +526,14 @@ fn ordered_visit(
     }
     // Gross positive outputs are an optimistic bound. Spending a price
     // first cannot improve the bound; legality always uses after().
-    let mut upper = pool;
+    let mut upper = pool.total();
     for (class, &used) in classes.iter().zip(used.iter()) {
         if let Some(group) = class.get(used) {
             for (color, quantity) in upper.iter_mut().enumerate() {
                 let max = group
                     .modes
                     .iter()
-                    .map(|mode| i64::from(mode.bundle[color]))
+                    .map(|mode| mode.gross(color))
                     .max()
                     .unwrap_or(0);
                 *quantity += max * (class.len() - used) as i64;
@@ -463,12 +548,12 @@ fn ordered_visit(
             continue;
         };
         for mode in &group.modes {
-            let Some(next_pool) = mode.after(pool) else {
+            let Some(next_pool) = mode.after_scoped(pool) else {
                 continue;
             };
             used[index] += 1;
             witness.push(mode.clone());
-            if ordered_visit(next_pool, demand, classes, used, visited, witness) {
+            if ordered_visit(next_pool, demand, scope, classes, used, visited, witness) {
                 return true;
             }
             witness.pop();
@@ -476,6 +561,46 @@ fn ordered_visit(
         }
     }
     false
+}
+
+pub(super) fn includes_restricted(groups: &[&FundingGroup]) -> bool {
+    groups
+        .iter()
+        .any(|group| group.modes.iter().any(|mode| mode.restriction.is_some()))
+}
+
+pub(super) fn payable_scoped(
+    pool: Funds,
+    groups: &[&FundingGroup],
+    demand: SolverDemand,
+    scope: SpendScope,
+) -> bool {
+    if pool.has_restricted()
+        || groups
+            .iter()
+            .any(|group| group.modes.iter().any(FundingStep::special_output))
+    {
+        return exact_ordered(pool, groups, demand, scope).is_some();
+    }
+    payable(pool.total(), groups, demand)
+}
+
+pub(super) fn automatic_scoped(
+    pool: Funds,
+    groups: &[&FundingGroup],
+    demand: SolverDemand,
+    scope: SpendScope,
+    legacy: bool,
+) -> Result<Vec<FundingStep>, Error> {
+    if pool.has_restricted()
+        || groups
+            .iter()
+            .any(|group| group.modes.iter().any(FundingStep::special_output))
+    {
+        return exact_ordered(pool, groups, demand, scope)
+            .ok_or_else(|| reject("Not enough eligible ordered mana for this cost and reserve"));
+    }
+    automatic(pool.total(), groups, demand, legacy)
 }
 
 pub(super) fn automatic(
@@ -493,7 +618,7 @@ pub(super) fn automatic(
             .any(|group| group.modes.iter().any(|mode| mode.input.is_some()))
     {
         return rated_plan(pool, groups, demand)
-            .or_else(|| exact_ordered(pool, groups, demand))
+            .or_else(|| exact_ordered(Funds::ordinary(pool), groups, demand, SpendScope::Other))
             .ok_or_else(|| reject("Not enough ordered mana for this cost and reserve"));
     }
     if !free_payable(pool, groups, demand) {
@@ -564,7 +689,9 @@ mod tests {
                     ability: format!("source-{id}:{}", color.index()),
                     mode: ManaModeId::Color(color),
                     input: None,
+                    restriction: None,
                     bundle,
+                    quoted_lots: None,
                 }
             })
             .collect();
@@ -629,7 +756,9 @@ mod priced_tests {
                 ability: format!("priced:{id}"),
                 mode: ManaModeId::Fixed,
                 input: Some(input),
+                restriction: None,
                 bundle: [0, 1, 0, 0, 1, 0],
+                quoted_lots: None,
             })
             .collect();
         FundingGroup { source, modes }

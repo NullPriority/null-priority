@@ -1,10 +1,11 @@
 //! Timing, prospective spell facts and frozen total cost.
 
 use super::payment::Price;
+use super::resources::SpendScope;
 use super::{PriorityContext, definition};
 use crate::game::artifacts::{AbilityDefinition, CardDefinition, CardType, Catalog};
 use crate::game::layers::{
-    CastingSubject, MatchContext, ReadStage, casting_characteristics, matches, read_quantity,
+    CastingSubject, MatchContext, ReadStage, casting_characteristics, matches, read_quantity_wide,
 };
 use crate::game::state::{Card, CommanderDesignationId, Player, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
@@ -12,6 +13,9 @@ use crate::game::wire::{Error, ErrorCode};
 pub(super) struct CastQuote<'a> {
     pub ability: &'a AbilityDefinition,
     pub price: Price,
+    pub before_reduction: Price,
+    pub reduction: i64,
+    pub spend_scope: SpendScope,
     pub commander: Option<CommanderDesignationId>,
 }
 
@@ -53,10 +57,14 @@ pub(super) fn cast_quote<'a>(
         .mana_cost
         .as_ref()
         .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell price"))?;
-    let reduction = generic_reduction(state, catalog, card, player)?;
+    let (reduction, spend_scope) = generic_reduction(state, catalog, card, player)?;
+    let before_reduction = Price::new(cost, prior);
     Ok(Some(CastQuote {
         ability,
-        price: Price::new(cost, prior).reduce_generic(reduction),
+        price: before_reduction.reduce_generic(reduction),
+        before_reduction,
+        reduction,
+        spend_scope,
         commander,
     }))
 }
@@ -66,8 +74,27 @@ fn generic_reduction(
     catalog: &Catalog,
     card: &Card,
     player: &Player,
-) -> Result<i64, Error> {
-    let mut subject = None;
+) -> Result<(i64, SpendScope), Error> {
+    let casting = || {
+        casting_characteristics(
+            state,
+            catalog,
+            CastingSubject {
+                source: card.reference(),
+                actor: player.id,
+                origin: card.zone,
+            },
+        )
+    };
+    let mut subject = (catalog.schema_version() >= 4).then(casting).transpose()?;
+    let spend_scope = if subject
+        .as_ref()
+        .is_some_and(|facts| facts.has_type(CardType::Creature))
+    {
+        SpendScope::CreatureSpell
+    } else {
+        SpendScope::Other
+    };
     let mut total = 0i64;
     let ambient = state
         .battlefield()
@@ -79,15 +106,7 @@ fn generic_reduction(
                 continue;
             }
             if subject.is_none() {
-                subject = Some(casting_characteristics(
-                    state,
-                    catalog,
-                    CastingSubject {
-                        source: card.reference(),
-                        actor: player.id,
-                        origin: card.zone,
-                    },
-                )?);
+                subject = Some(casting()?);
             }
             let facts = subject
                 .as_ref()
@@ -99,23 +118,28 @@ fn generic_reduction(
             if matches(facts, &modifier.predicate, context) {
                 let units = match &modifier.quantity {
                     Some(quantity) => {
-                        read_quantity(state, catalog, quantity, context, ReadStage::StablePublic)?
-                            .ok_or_else(|| {
-                            Error::new(
-                                ErrorCode::InvalidArtifact,
-                                "Cast reduction count is unavailable",
-                            )
-                        })?
+                        let stage = if quantity.needs_completed_stats() {
+                            ReadStage::Complete
+                        } else {
+                            ReadStage::StablePublic
+                        };
+                        read_quantity_wide(state, catalog, quantity, context, stage)?.ok_or_else(
+                            || {
+                                Error::new(
+                                    ErrorCode::InvalidArtifact,
+                                    "Cast reduction count is unavailable",
+                                )
+                            },
+                        )?
                     }
                     None => 1,
                 };
-                total = total
-                    .checked_add(i64::from(modifier.generic_reduction) * i64::from(units))
-                    .ok_or_else(|| {
-                        Error::new(ErrorCode::InvalidState, "Cast price reduction overflow")
-                    })?;
+                // No generic price represented by Price can exceed i64::MAX.
+                // Capping a larger discount preserves the same final floor.
+                let reduction = i64::from(modifier.generic_reduction).saturating_mul(units.max(0));
+                total = total.saturating_add(reduction);
             }
         }
     }
-    Ok(total)
+    Ok((total, spend_scope))
 }

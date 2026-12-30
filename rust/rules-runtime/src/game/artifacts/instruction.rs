@@ -1,11 +1,14 @@
 //! Closed operands for the one native instruction executor.
 
-use super::quantity::AmountExpr;
+use super::instruction_path::EffectCondition;
+use super::library::LibraryInstruction;
+use super::quantity::{AmountExpr, BoundAmountRef};
 pub use super::recipient::RecipientRef;
 use super::recipient::{
     CompanionGain, DamageBatch, DestructionBatch, LifeBatch, OptionalControlled,
 };
 use super::{CardId, ObjectPredicate};
+use crate::game::combat::creature_damage::CreatureDamageMode;
 use crate::game::layers::Modifier;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +39,21 @@ pub enum Operation {
     },
     Exile {
         target: u8,
+    },
+    GainLifeAmount {
+        amount: AmountExpr,
+        recipient: RecipientRef,
+    },
+    Reanimate {
+        target: u8,
+    },
+    TapTarget {
+        target: u8,
+    },
+    CreaturePowerDamage {
+        source: u8,
+        recipient: u8,
+        mode: CreatureDamageMode,
     },
     AddCounters {
         target: u8,
@@ -78,6 +96,17 @@ pub enum Operation {
     OptionalControlled {
         optional: OptionalControlled,
     },
+    Sequence {
+        body: Vec<Operation>,
+    },
+    Conditional {
+        condition: EffectCondition,
+        then_body: Vec<Operation>,
+        else_body: Vec<Operation>,
+    },
+    Library {
+        instruction: LibraryInstruction,
+    },
     CounterStackTarget {
         target: u8,
     },
@@ -100,6 +129,47 @@ pub enum Operation {
 }
 
 impl Operation {
+    /// Inspect the versioned instruction envelope before executable use.
+    pub(crate) fn requires_v4(&self) -> bool {
+        let has_new_operand = match self {
+            Self::Sequence { .. }
+            | Self::Conditional { .. }
+            | Self::Library { .. }
+            | Self::GainLifeAmount { .. }
+            | Self::Reanimate { .. }
+            | Self::TapTarget { .. }
+            | Self::CreaturePowerDamage { .. } => true,
+            Self::OptionalControlled { optional } => {
+                optional.body.first().and_then(Self::target_slot).is_some()
+            }
+            Self::DamageTo {
+                recipient: RecipientRef::Controller,
+                ..
+            } => true,
+            Self::ModifyTarget {
+                modifier,
+                condition,
+                ..
+            } => {
+                modifier.keywords.contains(&super::Keyword::Shroud)
+                    || condition.as_ref().is_some_and(ObjectPredicate::requires_v4)
+            }
+            Self::ModifySource { modifier } => modifier.keywords.contains(&super::Keyword::Shroud),
+            Self::ModifySelection {
+                predicate,
+                modifier,
+            } => predicate.requires_v4() || modifier.keywords.contains(&super::Keyword::Shroud),
+            Self::DamageBatch { batch } => batch.recipients.iter().any(requires_v4_recipient),
+            Self::DestructionBatch { batch } => requires_v4_recipient(&batch.recipients),
+            _ => false,
+        };
+        has_new_operand
+            || self.amount_operands().any(|amount| {
+                amount.requires_v4()
+                    || matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+            })
+    }
+
     pub fn target_slot(&self) -> Option<usize> {
         match self {
             Self::Damage { target, .. }
@@ -107,6 +177,8 @@ impl Operation {
             | Self::ReturnToHand { target }
             | Self::Destroy { target }
             | Self::Exile { target }
+            | Self::Reanimate { target }
+            | Self::TapTarget { target }
             | Self::AddCounters { target, .. }
             | Self::CounterStackTarget { target }
             | Self::AttachSource { target }
@@ -115,6 +187,10 @@ impl Operation {
                 recipient.as_ref().and_then(RecipientRef::announced_slot)
             }
             Self::DestructionBatch { batch } => batch.recipients.announced_slot(),
+            Self::GainLifeAmount { recipient, .. } => recipient.announced_slot(),
+            Self::OptionalControlled { optional } => {
+                optional.body.first().and_then(Self::target_slot)
+            }
             _ => None,
         }
     }
@@ -135,15 +211,24 @@ impl Operation {
             Self::OptionalControlled { optional } => {
                 optional.body.iter().any(Self::uses_damage_source)
             }
+            Self::Sequence { body } => body.iter().any(Self::uses_damage_source),
+            Self::Conditional {
+                then_body,
+                else_body,
+                ..
+            } => then_body
+                .iter()
+                .chain(else_body)
+                .any(Self::uses_damage_source),
             _ => false,
         }
     }
 
     pub fn amount_operands(&self) -> impl Iterator<Item = &AmountExpr> {
         let (first, second) = match self {
-            Self::DamageAmount { amount, .. } | Self::CreateTokenAmount { amount, .. } => {
-                (Some(amount), None)
-            }
+            Self::DamageAmount { amount, .. }
+            | Self::CreateTokenAmount { amount, .. }
+            | Self::GainLifeAmount { amount, .. } => (Some(amount), None),
             Self::DamageBatch { batch } => (Some(&batch.amount), None),
             Self::LifeBatch { batch } => (
                 Some(&batch.amount),
@@ -170,4 +255,8 @@ impl Operation {
             _ => None,
         }
     }
+}
+
+fn requires_v4_recipient(recipient: &RecipientRef) -> bool {
+    matches!(recipient, RecipientRef::Battlefield { predicate } if predicate.requires_v4())
 }

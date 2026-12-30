@@ -16,14 +16,17 @@ use super::wire::{Error, ErrorCode};
 pub(crate) use facts::CharacteristicRead;
 pub use facts::{
     CastingSubject, CharacteristicFacts, casting_characteristics, current_characteristics,
-    effective_creature,
+    effective_creature, printed_mana_value,
 };
 pub use modifiers::{
     Duration, Modifier, TimedModifier, add_until_end_of_turn, add_until_end_of_turn_set,
     expire_end_of_turn, prune_stale_modifiers, validate_journal,
 };
 pub use predicates::{MatchContext, matches, matches_source_facts, select_battlefield};
-pub use quantities::{ReadStage, public_condition_holds, read_quantity, read_source_stat};
+pub use quantities::{
+    ReadStage, public_condition_holds, read_quantity, read_quantity_wide, read_source_stat,
+    read_target_stat,
+};
 
 /// Original V1 pack value, converted after verifying that wire's digest.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

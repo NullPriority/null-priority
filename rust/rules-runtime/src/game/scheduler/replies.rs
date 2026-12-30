@@ -1,0 +1,347 @@
+//! Shape validation for a reply to the current authoritative offer.
+//!
+//! Transport verifies actor, revision and grant before calling this owner.
+//! The existing issued slots provide the domain for both quote and submit.
+
+use crate::game::state::ObjectRef;
+use crate::game::wire::{ChoiceValue, Error, ErrorCode, ErrorContext, Offer, Selection, Target};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReplyCompleteness {
+    /// An authenticated read-only quote may leave required slots incomplete.
+    Prefix,
+    Complete,
+}
+
+pub(crate) fn validate_reply(
+    offer: &Offer,
+    selection: &Selection,
+    completeness: ReplyCompleteness,
+) -> Result<(), Error> {
+    for (index, slot) in offer.choices.iter().enumerate() {
+        if slot.min > slot.max
+            || offer.choices[..index]
+                .iter()
+                .any(|prior| prior.id == slot.id)
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Issued choice slots are inconsistent",
+            ));
+        }
+    }
+    let complete = completeness == ReplyCompleteness::Complete;
+    let mut seen = BTreeSet::new();
+    for input in &selection.choices {
+        let slot = offer
+            .choices
+            .iter()
+            .find(|slot| slot.id == input.slot)
+            .ok_or_else(|| {
+                Error::new(ErrorCode::InvalidSelection, "Choice slot was not offered")
+            })?;
+        if !seen.insert(input.slot.as_str()) {
+            return Err(slot_error(&slot.id, "Repeated choice slot"));
+        }
+        if input.values.len() > usize::from(slot.max)
+            || (complete && input.values.len() < usize::from(slot.min))
+        {
+            return Err(slot_error(&slot.id, "Invalid number of choices for slot"));
+        }
+        for (index, selected) in input.values.iter().enumerate() {
+            if input.values[..index].contains(selected) || !slot.accepts(selected) {
+                return Err(slot_error(&slot.id, "Choice was duplicated or not offered"));
+            }
+        }
+    }
+    if complete
+        && let Some(slot) = offer
+            .choices
+            .iter()
+            .find(|slot| slot.min > 0 && !seen.contains(slot.id.as_str()))
+    {
+        return Err(slot_error(&slot.id, "Missing required choice slot"));
+    }
+    Ok(())
+}
+
+pub(crate) const SCRY_TOP: &str = "scry_top";
+pub(crate) const SCRY_BOTTOM: &str = "scry_bottom";
+pub(crate) const SEARCH_CARDS: &str = "search_cards";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct OrderedLibraryPartition {
+    /// Next card to draw first.
+    pub top: Vec<ObjectRef>,
+    /// Nearest the bottom first.
+    pub bottom: Vec<ObjectRef>,
+}
+
+/// The same issued observed-prefix domain is used for both lanes. Retain
+/// their independent meaningful order while enforcing one exact partition.
+pub(crate) fn decode_scry_partition(
+    selection: &Selection,
+    observed_top: &[ObjectRef],
+) -> Result<OrderedLibraryPartition, Error> {
+    let allowed = exact_domain(observed_top)?;
+    let mut seen = BTreeSet::new();
+    let mut output = OrderedLibraryPartition {
+        top: Vec::new(),
+        bottom: Vec::new(),
+    };
+    let mut top_received = false;
+    let mut bottom_received = false;
+    for choice in &selection.choices {
+        let output_lane = match choice.slot.as_str() {
+            SCRY_TOP if !top_received => {
+                top_received = true;
+                &mut output.top
+            }
+            SCRY_BOTTOM if !bottom_received => {
+                bottom_received = true;
+                &mut output.bottom
+            }
+            SCRY_TOP => return Err(slot_error(SCRY_TOP, "Repeated scry lane")),
+            SCRY_BOTTOM => return Err(slot_error(SCRY_BOTTOM, "Repeated scry lane")),
+            _ => {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Unexpected scry slot",
+                ));
+            }
+        };
+        append_objects(
+            output_lane,
+            &mut seen,
+            &allowed,
+            &choice.values,
+            &choice.slot,
+        )?;
+    }
+    if seen.len() != allowed.len() {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Scry lanes must partition every observed card",
+        ));
+    }
+    Ok(output)
+}
+
+/// Eligibility and fail-to-find bounds are determined by the rules owner
+/// when minting the private offer. An empty answer is valid only if allowed.
+pub(crate) fn decode_search_cards(
+    selection: &Selection,
+    offered: &[ObjectRef],
+    min: usize,
+    max: usize,
+) -> Result<Vec<ObjectRef>, Error> {
+    let allowed = exact_domain(offered)?;
+    if min > max || min > allowed.len() {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Issued search domain and bounds are inconsistent",
+        ));
+    }
+    let values = match selection.choices.as_slice() {
+        [] => &[][..],
+        [choice] if choice.slot == SEARCH_CARDS => choice.values.as_slice(),
+        _ => return Err(slot_error(SEARCH_CARDS, "Invalid search reply slots")),
+    };
+    if !(min..=max).contains(&values.len()) {
+        return Err(slot_error(
+            SEARCH_CARDS,
+            "Invalid number of search selections",
+        ));
+    }
+    let mut found = Vec::with_capacity(values.len());
+    append_objects(
+        &mut found,
+        &mut BTreeSet::new(),
+        &allowed,
+        values,
+        SEARCH_CARDS,
+    )?;
+    Ok(found)
+}
+
+fn exact_domain(domain: &[ObjectRef]) -> Result<BTreeSet<ObjectRef>, Error> {
+    let objects: BTreeSet<_> = domain.iter().copied().collect();
+    if objects.len() != domain.len() {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Issued private choice contains duplicate incarnations",
+        ));
+    }
+    Ok(objects)
+}
+
+fn append_objects(
+    output: &mut Vec<ObjectRef>,
+    seen: &mut BTreeSet<ObjectRef>,
+    allowed: &BTreeSet<ObjectRef>,
+    values: &[ChoiceValue],
+    slot: &str,
+) -> Result<(), Error> {
+    for value in values {
+        let ChoiceValue::Target {
+            target: Target::Object { object },
+        } = value
+        else {
+            return Err(slot_error(slot, "Expected an offered object"));
+        };
+        if !allowed.contains(object) || !seen.insert(*object) {
+            return Err(slot_error(
+                slot,
+                "Object was duplicated or outside the current offer",
+            ));
+        }
+        output.push(*object);
+    }
+    Ok(())
+}
+
+fn slot_error(slot: &str, detail: &str) -> Error {
+    Error::new(ErrorCode::InvalidSelection, detail).with_context(ErrorContext {
+        slot: Some(slot.into()),
+        ..ErrorContext::default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::ObjectId;
+    use crate::game::wire::{Action, ChoiceInput, ChoiceSlot, OfferId};
+
+    fn object(id: u64, incarnation: u32) -> ObjectRef {
+        ObjectRef {
+            id: ObjectId(id),
+            incarnation,
+        }
+    }
+
+    fn choices(slot: &str, objects: &[ObjectRef]) -> ChoiceInput {
+        ChoiceInput {
+            slot: slot.into(),
+            values: objects
+                .iter()
+                .copied()
+                .map(|object| ChoiceValue::Target {
+                    target: Target::Object { object },
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn funding_prefix_and_commit_share_the_same_issued_domain() {
+        let target = object(3, 2);
+        let offered = choices("target_0", &[target]).values;
+        let offer = Offer {
+            id: OfferId(11),
+            action: Action::Choose,
+            choices: vec![
+                ChoiceSlot {
+                    id: "target_0".into(),
+                    min: 1,
+                    max: 1,
+                    options: offered.clone(),
+                },
+                ChoiceSlot {
+                    id: "target_1".into(),
+                    min: 1,
+                    max: 1,
+                    options: offered,
+                },
+                ChoiceSlot {
+                    id: "reserve_u".into(),
+                    min: 0,
+                    max: 1,
+                    options: vec![ChoiceValue::NumberRange {
+                        minimum: 0,
+                        maximum: 2,
+                        suggested: Some(1),
+                    }],
+                },
+            ],
+        };
+        let prefix = Selection::default();
+        assert!(validate_reply(&offer, &prefix, ReplyCompleteness::Prefix).is_ok());
+        let error = validate_reply(&offer, &prefix, ReplyCompleteness::Complete).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidSelection);
+        assert_eq!(error.context.unwrap().slot.as_deref(), Some("target_0"));
+        let mut reply = Selection {
+            choices: vec![
+                choices("target_0", &[target]),
+                choices("target_1", &[target]),
+            ],
+        };
+        // Specific rule ownership, rather than the slot parser, decides
+        // whether the same object can occupy two distinct target groups.
+        assert!(validate_reply(&offer, &reply, ReplyCompleteness::Complete).is_ok());
+        reply.choices.push(ChoiceInput {
+            slot: "reserve_u".into(),
+            values: vec![ChoiceValue::Number { value: 3 }],
+        });
+        for kind in [ReplyCompleteness::Prefix, ReplyCompleteness::Complete] {
+            let error = validate_reply(&offer, &reply, kind).unwrap_err();
+            assert_eq!(error.context.unwrap().slot.as_deref(), Some("reserve_u"));
+        }
+        let stale = Selection {
+            choices: vec![choices("target_0", &[object(3, 1)])],
+        };
+        assert!(validate_reply(&offer, &stale, ReplyCompleteness::Prefix).is_err());
+    }
+
+    #[test]
+    fn scry_keeps_independent_lane_orders_and_rejects_stale_or_repeated_members() {
+        let [a, b, c, d] = [object(1, 1), object(2, 1), object(3, 2), object(4, 1)];
+        let issued = [a, b, c, d];
+        let mut reply = Selection {
+            choices: vec![choices(SCRY_BOTTOM, &[c, a]), choices(SCRY_TOP, &[d, b])],
+        };
+        assert_eq!(
+            decode_scry_partition(&reply, &issued).unwrap(),
+            OrderedLibraryPartition {
+                top: vec![d, b],
+                bottom: vec![c, a]
+            },
+        );
+        reply.choices[1] = choices(SCRY_TOP, &[d, object(2, 0)]);
+        assert!(decode_scry_partition(&reply, &issued).is_err());
+        reply.choices[1] = choices(SCRY_TOP, &[d, c]);
+        assert!(decode_scry_partition(&reply, &issued).is_err());
+        reply.choices[1] = choices(SCRY_TOP, &[d]);
+        assert!(decode_scry_partition(&reply, &issued).is_err());
+        reply.choices[1] = choices("unissued", &[d, b]);
+        assert!(decode_scry_partition(&reply, &issued).is_err());
+    }
+
+    #[test]
+    fn search_allows_fail_to_find_only_with_the_issued_lower_bound() {
+        let [first, second] = [object(1, 9), object(2, 3)];
+        let offered = [first, second];
+        let empty = Selection::default();
+        assert_eq!(decode_search_cards(&empty, &offered, 0, 1).unwrap(), vec![]);
+        assert!(decode_search_cards(&empty, &offered, 1, 1).is_err());
+        let reverse = Selection {
+            choices: vec![choices(SEARCH_CARDS, &[second, first])],
+        };
+        assert_eq!(
+            decode_search_cards(&reverse, &offered, 0, 2).unwrap(),
+            vec![second, first]
+        );
+        assert!(decode_search_cards(&reverse, &offered, 0, 1).is_err());
+        let stale = Selection {
+            choices: vec![choices(SEARCH_CARDS, &[object(1, 8)])],
+        };
+        assert!(decode_search_cards(&stale, &offered, 0, 1).is_err());
+        assert_eq!(
+            decode_search_cards(&empty, &[first, first], 0, 2)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidState
+        );
+    }
+}

@@ -3,6 +3,7 @@
 use super::Observation;
 use super::browser::label;
 use super::forms::{choice_field, options};
+use super::library::{LibraryChoice, unscoped_candidate};
 use crate::game::scheduler::Step;
 use crate::game::state::ObjectRef;
 use crate::game::wire::{Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode};
@@ -14,6 +15,7 @@ pub(super) fn project_decision(
     let mut actions = Vec::with_capacity(decision.offers.len());
     let mut allow = Vec::new();
     let mut context = json!({});
+    let mut private_kind = None;
     if decision.kind == DecisionKind::Priority && observation.manual_active_main {
         context["manual_main_priority"] = json!(true);
     }
@@ -61,6 +63,14 @@ pub(super) fn project_decision(
                     _ => {}
                 }
             }
+        } else if let Some(advice) = observation.library_advice()
+            && let Some(choice) = LibraryChoice::for_offer(decision.id, offer, advice)?
+        {
+            let artwork_seat = label(observation, decision.actor).ok_or_else(unscoped_candidate)?;
+            let (form, private_context) = choice.project(artwork_seat)?;
+            private_kind = Some(choice.decision_kind());
+            context = private_context;
+            row["form"] = form;
         } else if !offer.choices.is_empty() {
             let mut fields = offer
                 .choices
@@ -102,7 +112,9 @@ pub(super) fn project_decision(
         }
         actions.push(row);
     }
-    let kind = if decision.kind == DecisionKind::Priority {
+    let kind = if let Some(kind) = private_kind {
+        kind
+    } else if decision.kind == DecisionKind::Priority {
         "priority"
     } else if allow.contains(&"order") {
         "trigger.order"
@@ -133,8 +145,9 @@ fn trigger_context(
                 .and_then(|(_, reference)| observation.visible_card(*reference));
             let label = if let Some(card) = source
                 && let (Some(definition), Some(name)) = (&card.definition, &card.name)
+                && let Some(artwork_seat) = label(observation, card.owner)
             {
-                previews.push(json!({"id": alias, "cid": definition.chars().take(8).collect::<String>(), "n": name}));
+                previews.push(json!({"id": alias, "cid": definition.chars().take(8).collect::<String>(), "n": name, "artwork_seat": artwork_seat}));
                 format!("{name} trigger")
             } else {
                 generic.clone()

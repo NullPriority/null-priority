@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use super::{
-    AbilityId, ActivationCost, CardType, ControllerRelation, ManaBundle, ManaOutput,
+    AbilityId, ActivationCost, CardType, ControllerRelation, ManaBundle, ManaCost, ManaOutput,
     ObjectPredicate,
 };
 use crate::game::events::{DamageSource, EventId};
@@ -16,6 +16,11 @@ use crate::game::wire::{Error, ErrorCode};
 #[serde(transparent)]
 pub struct CostSlotId(pub u16);
 
+/// Stable normalized mode ordinal, never inferred from a selected target or price.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(transparent)]
+pub struct ModeId(pub u16);
+
 impl CostSlotId {
     /// Reserved for a printed cost paid with the ability's own source.
     pub const SOURCE: Self = Self(u16::MAX);
@@ -26,7 +31,19 @@ impl CostSlotId {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CostSpec {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ObjectCost>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub x_units: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicker: Option<ManaCost>,
+}
+
+fn is_zero(value: &u16) -> bool {
+    *value == 0
+}
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -40,13 +57,19 @@ pub enum ObjectCost {
 
 impl CostSpec {
     pub fn validate(&self) -> Result<(), Error> {
-        let [object] = self.objects.as_slice() else {
+        if self.objects.len() > 1
+            || self.objects.is_empty() && self.x_units == 0 && self.kicker.is_none()
+            || self.x_units > 0 && self.kicker.is_some()
+            || self
+                .kicker
+                .is_some_and(|cost| cost.colored == [0; 6] && cost.generic == 0)
+        {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
-                "Additional object prices require one exact supported payment",
+                "This combination of object, X or optional mana prices is not admitted",
             ));
-        };
-        if let ObjectCost::Sacrifice { predicate } = object {
+        }
+        if let [ObjectCost::Sacrifice { predicate }] = self.objects.as_slice() {
             predicate.validate()?;
             let expected = ObjectPredicate {
                 zones: vec![Zone::Battlefield],
@@ -93,6 +116,12 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
 #[serde(deny_unknown_fields)]
 pub struct CostDeclaration {
     pub objects: Vec<ObjectCostChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub announced_x: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub kicker_paid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<ModeId>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -108,7 +137,9 @@ impl CostDeclaration {
     pub fn validate_for(&self, cost: Option<&CostSpec>) -> Result<(), Error> {
         let required = cost.map_or(0, |spec| spec.objects.len());
         let mut physical_sources = BTreeSet::new();
-        if self.objects.len() != required
+        if self.announced_x.is_some() != cost.is_some_and(|spec| spec.x_units > 0)
+            || self.kicker_paid && !cost.is_some_and(|spec| spec.kicker.is_some())
+            || self.objects.len() != required
             || self.objects.iter().enumerate().any(|(index, choice)| {
                 usize::from(choice.slot.0) != index || !physical_sources.insert(choice.object.id)
             })

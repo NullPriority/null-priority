@@ -93,6 +93,8 @@ type Holds = HoldSettings<SeatId, OfferKey>;
 struct SeatControls {
     holds: Option<Holds>,
     accepted: Option<(PriorityEdit, PriorityEditReceipt)>,
+    #[serde(skip_serializing_if = "zero_revision")]
+    revision_floor: u64,
     yielded: Option<Consent>,
     draws: u64,
     action_changes: u64,
@@ -131,18 +133,24 @@ fn status_boundary(state: &State, seat: SeatId) -> PriorityBoundary {
     }
 }
 
-fn scope(seat: SeatId) -> ControlScope<SeatId> {
-    // Ordinary native matches currently have one registered pilot per seat.
-    // The authenticated host pins membership for the life of the match.
+fn scope_at(seat: SeatId, timeline_generation: u64) -> ControlScope<SeatId> {
+    // Ordinary native matches pin one authenticated occupant per seat.
     ControlScope {
         seat,
         actor: seat,
-        timeline_generation: 0,
+        timeline_generation,
         occupant_generation: 0,
         control_generation: 0,
     }
 }
 
+fn scope(state: &State, seat: SeatId) -> ControlScope<SeatId> {
+    scope_at(seat, state.scheduler.timeline_generation)
+}
+
+fn zero_revision(value: &u64) -> bool {
+    *value == 0
+}
 pub(crate) fn manual_active_main(state: &State, seat: SeatId) -> bool {
     turn(state).active == seat && clock_step(state).main_phase() && stack(state).is_empty()
 }
@@ -154,29 +162,71 @@ pub(crate) fn priority_status(state: &State, seat: SeatId) -> Result<PrioritySta
             "Priority settings require a live seat",
         ));
     }
-    if let Some(receipt) = state
+    let policy = state
         .scheduler
         .priority_controls
         .as_ref()
-        .and_then(|controls| controls.seats.get(&seat))
-        .and_then(|seat| seat.accepted.as_ref())
-        .map(|(_, receipt)| receipt)
-    {
+        .and_then(|controls| controls.seats.get(&seat));
+    if let Some((_, receipt)) = policy.and_then(|policy| policy.accepted.as_ref()) {
         return Ok(receipt.clone());
     }
     let enabled = state.config().priority_controls;
     Ok(PriorityStatus {
         enabled,
         seat,
-        policy_revision: 0,
+        policy_revision: policy.map_or(0, |policy| policy.revision_floor),
         request_id: None,
         applies_after: status_boundary(state, seat),
-        holds: None,
+        holds: policy
+            .and_then(|policy| policy.holds.as_ref())
+            .map(view_holds),
         auto_pass_empty: enabled,
         manual_active_main: enabled && manual_active_main(state, seat),
     })
 }
 
+fn view_holds(holds: &Holds) -> PriorityHoldView {
+    PriorityHoldView {
+        preserve_empty: holds.preserve_empty,
+        steps: holds.stops.clone(),
+        seat_steps: holds.seat_stops.clone(),
+        resume_turn_after: holds.pass_turn.as_ref().map(|pass| pass.resume_after_turn),
+        concede_on_return: holds
+            .pass_turn
+            .as_ref()
+            .is_some_and(|pass| pass.concede_on_return),
+    }
+}
+
+/// Rebase trusted match-control lineage without resolving or reissuing a
+/// gameplay choice. The outer match owner rotates the transport grants.
+pub(crate) fn fork_timeline(state: &mut State, epoch: u64) -> Result<(), Error> {
+    if epoch == 0 || epoch == state.scheduler.timeline_generation {
+        return Err(Error::new(
+            ErrorCode::StaleRevision,
+            "Expected a fresh native timeline",
+        ));
+    }
+    state.scheduler.timeline_generation = epoch;
+    if let Some(controls) = state.scheduler.priority_controls.as_mut() {
+        for (&seat, policy) in &mut controls.seats {
+            policy.yielded = None;
+            if let Some((_, receipt)) = policy.accepted.take() {
+                policy.revision_floor = policy.revision_floor.max(receipt.policy_revision);
+            }
+            if let Some(holds) = &mut policy.holds {
+                holds.scope = scope_at(seat, epoch);
+                holds.pass_turn = None;
+            }
+        }
+    }
+    if let Some(pending) = &mut state.scheduler.pending
+        && let Some(grant) = &mut pending.priority_grant
+    {
+        grant.scope = scope_at(pending.actor, epoch);
+    }
+    Ok(())
+}
 pub(crate) fn edit_priority(
     state: &mut State,
     seat: SeatId,
@@ -240,7 +290,7 @@ pub(crate) fn edit_priority(
         .and_then(|old| old.holds.as_ref())
         .and_then(|holds| holds.pass_turn.as_ref());
     let holds = Holds {
-        scope: scope(seat),
+        scope: scope(state, seat),
         preserve_empty: edit.holds.preserve_empty,
         stops: edit.holds.steps.clone(),
         seat_stops: edit.holds.seat_steps.clone(),
@@ -393,45 +443,74 @@ fn refresh_epochs(state: &mut State) -> Result<(), Error> {
     Ok(())
 }
 
-fn classify(catalog: &Catalog, offer: &Offer) -> OfferMeaning<OfferKey> {
-    match &offer.action {
+fn uses_stack(ability: &crate::game::artifacts::AbilityDefinition) -> bool {
+    matches!(&ability.kind, AbilityKind::Activated { activation }
+        if activation.result == ActivationResult::Stack)
+}
+
+fn waivable_activation(catalog: &Catalog, offer: &Offer) -> bool {
+    matches!(&offer.action, Action::Activate { ability, .. }
+        if catalog.ability(ability).is_some_and(uses_stack))
+}
+
+fn classify(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    offer: &Offer,
+) -> Result<OfferMeaning<OfferKey>, Error> {
+    Ok(match &offer.action {
         Action::Pass => OfferMeaning::Pass,
         Action::Concede => OfferMeaning::Concede,
         Action::Activate { ability, .. } => {
             let Some(ability) = catalog.ability(ability) else {
-                return OfferMeaning::Unknown;
+                return Ok(OfferMeaning::Unknown);
             };
-            if matches!(&ability.kind, AbilityKind::Activated { activation }
-                if activation.result == ActivationResult::Stack)
+            if uses_stack(ability) {
+                OfferMeaning::WaivableActivation(OfferKey::from(offer))
+            } else if catalog.schema_version() >= 4
+                && crate::game::actions::can_ignore_ordinary_mana(state, catalog, actor, offer)?
             {
-                return OfferMeaning::WaivableActivation(OfferKey::from(offer));
+                OfferMeaning::OrdinaryMana
+            } else {
+                OfferMeaning::Meaningful
             }
-            // Mana alternatives, tap-dependent and priced sources remain
-            // meaningful until Actions certifies an ignorable fixed source.
-            OfferMeaning::Meaningful
         }
         _ => OfferMeaning::Meaningful,
-    }
+    })
 }
 
-fn offer_facts(catalog: &Catalog, offers: &[Offer]) -> Vec<OfferFact<OfferId, OfferKey>> {
+fn offer_facts(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    offers: &[Offer],
+) -> Result<Vec<OfferFact<OfferId, OfferKey>>, Error> {
     offers
         .iter()
-        .map(|offer| OfferFact {
-            id: offer.id,
-            meaning: classify(catalog, offer),
+        .map(|offer| {
+            Ok(OfferFact {
+                id: offer.id,
+                meaning: classify(state, catalog, actor, offer)?,
+            })
         })
         .collect()
 }
 
-fn action_stamp(offers: &[Offer]) -> Vec<OfferKey> {
+fn action_stamp(offers: &[Offer], facts: &[OfferFact<OfferId, OfferKey>]) -> Vec<OfferKey> {
+    // The facts are derived from this exact ordered issued catalog.
     offers
         .iter()
-        .filter(|offer| !matches!(offer.action, Action::Pass | Action::Concede))
-        .map(OfferKey::from)
+        .zip(facts)
+        .filter(|(_, fact)| {
+            !matches!(
+                fact.meaning,
+                OfferMeaning::Pass | OfferMeaning::Concede | OfferMeaning::OrdinaryMana
+            )
+        })
+        .map(|(offer, _)| OfferKey::from(offer))
         .collect()
 }
-
 fn stack_stamp(entries: &[StackEntry]) -> Vec<StackKey> {
     entries
         .iter()
@@ -451,7 +530,7 @@ fn yield_window<'a>(
     let controls = state.scheduler.priority_controls.as_ref();
     let seat = controls.and_then(|controls| controls.seats.get(&actor));
     Ok(YieldWindow {
-        scope: scope(actor),
+        scope: scope(state, actor),
         time: priority_window_clock(state),
         active_player: Some(turn(state).active),
         holder_on_active_turn: turn(state).active == actor,
@@ -496,8 +575,8 @@ pub(super) fn open_priority(
         priority_grant: None,
     };
     let offered = decision_for(catalog, state, &decision)?.offers;
-    let facts = offer_facts(catalog, &offered);
-    let signature = action_stamp(&offered);
+    let facts = offer_facts(state, catalog, actor, &offered)?;
+    let signature = action_stamp(&offered, &facts);
     let stack = stack_stamp(stack(state));
     let [members, active] = [[actor], [turn(state).active]];
     let next = super::turn::directed_from(state, turn(state).active, false);
@@ -569,7 +648,7 @@ pub(super) fn open_priority(
     )?;
     if let Some(decision) = decision_id {
         let grant = OpenGrant {
-            scope: scope(actor),
+            scope: scope(state, actor),
             decision,
             active_player: Some(turn(state).active),
             issued_at: priority_window_clock(state),
@@ -613,12 +692,7 @@ pub(super) fn append_pass_choices(
     }];
     let possible: Vec<_> = offers
         .iter()
-        .filter(|offer| {
-            matches!(
-                classify(catalog, offer),
-                OfferMeaning::WaivableActivation(_)
-            )
-        })
+        .filter(|offer| waivable_activation(catalog, offer))
         .map(|offer| option(offer.id.0.to_string()))
         .collect();
     if !possible.is_empty() {
@@ -674,8 +748,6 @@ pub(super) fn apply_pass_controls(
         return Ok(());
     }
     let grant = grant.ok_or_else(|| invalid_state("Priority pass has no scoped grant"))?;
-    let signature = action_stamp(offers);
-    let stack = stack_stamp(stack(state));
     let mode = match selected_options(selection, "yield")?.as_slice() {
         [] | ["none"] => YieldMode::None,
         ["until_public_change"] => YieldMode::UntilPublicChange,
@@ -687,21 +759,6 @@ pub(super) fn apply_pass_controls(
                 "Unrecognized yield mode",
             ));
         }
-    };
-    let consent = if mode == YieldMode::None {
-        None
-    } else {
-        let position = yield_window(state, actor, &signature, &stack)?;
-        Some(
-            YieldConsent::issue(
-                grant,
-                &position,
-                mode,
-                None,
-                "Pilot-issued priority yield".into(),
-            )
-            .map_err(|error| invalid_state(format!("Unbound priority yield: {error:?}")))?,
-        )
     };
     let ignored = selected_options(selection, "ignored_activation_ids")?;
     let pass_turn_stamp = selected_options(selection, "pass_turn_sequence")?;
@@ -715,6 +772,28 @@ pub(super) fn apply_pass_controls(
             "Pass Turn waiver does not match this turn",
         ));
     }
+    let facts = if mode == YieldMode::None && ignored.is_empty() {
+        Vec::new()
+    } else {
+        offer_facts(state, catalog, actor, offers)?
+    };
+    let consent = if mode == YieldMode::None {
+        None
+    } else {
+        let signature = action_stamp(offers, &facts);
+        let stack = stack_stamp(stack(state));
+        let position = yield_window(state, actor, &signature, &stack)?;
+        Some(
+            YieldConsent::issue(
+                grant,
+                &position,
+                mode,
+                None,
+                "Pilot-issued priority yield".into(),
+            )
+            .map_err(|error| invalid_state(format!("Unbound priority yield: {error:?}")))?,
+        )
+    };
     let waiver = if ignored.is_empty() {
         None
     } else {
@@ -738,20 +817,14 @@ pub(super) fn apply_pass_controls(
                     .map_err(|_| Error::new(ErrorCode::InvalidSelection, "Invalid activation ID"))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        window::capture_pass_turn_waiver(
-            &grant,
-            &grant,
-            holds,
-            &offer_facts(catalog, offers),
-            &pass.id,
-            &refs,
-        )
-        .map_err(|_| {
-            Error::new(
-                ErrorCode::InvalidSelection,
-                "Activation waiver was not offered",
-            )
-        })?
+        window::capture_pass_turn_waiver(&grant, &grant, holds, &facts, &pass.id, &refs).map_err(
+            |_| {
+                Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Activation waiver was not offered",
+                )
+            },
+        )?
     };
     let controls = state
         .scheduler
@@ -793,7 +866,7 @@ pub(super) fn validate_restored(state: &State) -> Result<(), Error> {
         && let Some(grant) = &pending.priority_grant
     {
         let issued = grant.issued_at;
-        if grant.scope != scope(pending.actor)
+        if grant.scope != scope(state, pending.actor)
             || grant.decision != pending.id
             || grant.active_player != Some(turn(state).active)
             || issued.revision != time.revision
@@ -816,7 +889,7 @@ pub(super) fn validate_restored(state: &State) -> Result<(), Error> {
     for (&seat, saved) in &controls.seats {
         state.player(seat)?;
         if let Some(holds) = &saved.holds {
-            if holds.scope != scope(seat)
+            if holds.scope != scope(state, seat)
                 || holds
                     .seat_stops
                     .iter()
@@ -828,7 +901,8 @@ pub(super) fn validate_restored(state: &State) -> Result<(), Error> {
                 .map_err(|_| invalid_state("Saved priority holds are invalid"))?;
         }
         if let Some((edit, receipt)) = &saved.accepted {
-            if receipt.seat != seat
+            if edit.expected_policy_revision < saved.revision_floor
+                || receipt.seat != seat
                 || Some(receipt.policy_revision) != edit.expected_policy_revision.checked_add(1)
                 || receipt.request_id.as_deref() != Some(edit.request_id.as_str())
                 || receipt.holds.as_ref() != Some(&edit.holds)

@@ -113,11 +113,16 @@ pub struct OptionalControlled {
 }
 
 impl OptionalControlled {
-    /// The initial free yes/no carrier has no payer and either exactly one
-    /// ordinary private draw or exactly one positive fixed life gain.
+    /// A free controller choice executes one closed child through ordinary resolution.
     pub fn has_closed_body(&self) -> bool {
         self.actor == RecipientRef::Controller
-            && matches!(self.body.as_slice(),
-                [Operation::Draw { amount } | Operation::GainLife { amount }] if *amount > 0)
+            && match self.body.as_slice() {
+                [Operation::Draw { amount } | Operation::GainLife { amount }] => *amount > 0,
+                [Operation::DestructionBatch { batch }] => {
+                    batch.recipients == RecipientRef::AnnouncedTarget { slot: 0 }
+                        && batch.regeneration == RegenerationPolicy::Allowed
+                }
+                _ => false,
+            }
     }
 }

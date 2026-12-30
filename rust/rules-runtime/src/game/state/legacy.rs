@@ -7,9 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::legacy_stack::{
-    HistoricalObjectOccurrence, LegacyPriorityAuthority, LegacyStackRegion, LegacyStackWireRow,
-};
+use super::legacy_stack::{HistoricalObjectOccurrence, LegacyPriorityAuthority, LegacyStackRegion};
 use super::{
     CardId, Catalog, CommanderDesignationId, FixtureCard, GameConfig, ManaPool, ObjectKind, SeatId,
     Snapshot, State, StateError, Zone,
@@ -108,10 +106,7 @@ pub struct LegacyPriorityCandidate {
 }
 
 impl LegacyPriorityCandidate {
-    pub fn into_native_snapshot(
-        self,
-        catalog: &Catalog,
-    ) -> Result<(Snapshot, Vec<LegacyStackWireRow>), StateError> {
+    pub fn into_native_snapshot(self, catalog: &Catalog) -> Result<Snapshot, StateError> {
         let Self {
             game_id,
             revision,
@@ -127,7 +122,12 @@ impl LegacyPriorityCandidate {
         if authority.turn == 0
             || !matches!(
                 authority.step,
-                Step::PrecombatMain | Step::PostcombatMain | Step::Upkeep | Step::Draw | Step::End
+                Step::PrecombatMain
+                    | Step::PostcombatMain
+                    | Step::Upkeep
+                    | Step::Draw
+                    | Step::End
+                    | Step::BeginningCombat
             )
         {
             return Err(StateError::Unsupported(
@@ -260,17 +260,21 @@ impl LegacyPriorityCandidate {
                     super::ManaSourceLot {
                         source: source.reference(),
                         bundle: lot.bundle,
+                        restriction: None,
                         reversible: lot.reversible,
                     },
                 )?;
             }
         }
-        let wire = stack.install(&mut state, catalog, authority)?;
+        if authority.step == Step::BeginningCombat {
+            crate::game::combat::begin_combat(&mut state);
+        }
+        stack.install(&mut state, catalog, authority)?;
         state
             .events
             .install_verified_prefix(event_through)
             .map_err(|_| StateError::InvalidSnapshot("invalid verified historical event prefix"))?;
-        Ok((state.into_snapshot(catalog.fingerprint()), wire))
+        Ok(state.into_snapshot(catalog.fingerprint()))
     }
 }
 

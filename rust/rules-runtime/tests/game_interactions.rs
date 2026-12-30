@@ -16,6 +16,9 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "game_interactions/cohort_interactions.rs"]
+mod cohort_interactions;
+
 const A: SeatId = SeatId(0);
 const B: SeatId = SeatId(1);
 const MOUNTAIN: &str = "a3fb7228-e76b-4e96-a40e-20b5fed75685";

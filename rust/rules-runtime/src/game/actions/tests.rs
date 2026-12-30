@@ -65,6 +65,7 @@ fn card(id: &str, name: &str, kind: CardType, color: ManaColor) -> CardDefinitio
             targets: Vec::new(),
             instructions: Vec::new(),
             costs: None,
+            modes: Vec::new(),
         }],
         source: CardProvenance {
             oracle_source_hash: pin.clone(),
@@ -124,6 +125,7 @@ fn setup_with(seats: u16, cards: Vec<FixtureCard>, more: Vec<CardDefinition>) ->
         targets: Vec::new(),
         instructions: Vec::new(),
         costs: None,
+        modes: Vec::new(),
     });
     let mut definitions = vec![
         card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
@@ -497,6 +499,8 @@ fn activated(
         id: format!("{source}:{label}"),
         kind: AbilityKind::Activated {
             activation: ActivationSpec {
+                access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                spend_restriction: None,
                 timing: ActivationTiming::Priority,
                 cost,
                 result,
@@ -505,6 +509,7 @@ fn activated(
         targets: Vec::new(),
         instructions,
         costs: None,
+        modes: Vec::new(),
     }
 }
 
@@ -922,6 +927,7 @@ fn qualifying_prospective_creature_gets_generic_reduction_and_keeps_colored_cost
         targets: vec![],
         instructions: vec![],
         costs: None,
+        modes: Vec::new(),
     });
     let mut big = card(BIG, "Rumbling Baloth", CardType::Creature, ManaColor::Green);
     big.power = Some(4);
@@ -1055,11 +1061,14 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
         targets: Vec::new(),
         instructions: Vec::new(),
         costs: None,
+        modes: Vec::new(),
     });
     axe.abilities.push(AbilityDefinition {
         id: format!("{AXE}:equip"),
         kind: AbilityKind::Activated {
             activation: ActivationSpec {
+                access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                spend_restriction: None,
                 timing: ActivationTiming::Sorcery,
                 cost: ActivationCost {
                     mana: fixed_cost(1),
@@ -1077,6 +1086,7 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
         }],
         instructions: vec![Operation::AttachSource { target: 0 }],
         costs: None,
+        modes: Vec::new(),
     });
     let mut game = setup_with(
         2,

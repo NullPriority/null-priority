@@ -34,7 +34,8 @@ fn first_difference(actual: &Value, reference: &Value, path: &str) -> Option<Str
     match (actual, reference) {
         (Value::Object(actual), Value::Object(reference)) => {
             for key in actual.keys().chain(reference.keys()) {
-                let label = if key.len() <= 24
+                let label = if key.len() <= 64
+                    && (key.len() <= 24 || key.contains('_'))
                     && key
                         .bytes()
                         .all(|byte| byte.is_ascii_alphabetic() || byte == b'_')
@@ -126,15 +127,6 @@ fn verified_game_record_v3_pass_matches_stock_checkpoint_and_rejects_foreign_act
         panic!("first differing deterministic command path: {path}");
     }
 
-    let checkpoint_bytes = fs::read(copy.join("checkpoint.json")).unwrap();
-    let closing =
-        submit_priority_pass(&mut imported, Arc::clone(&catalog), "B", revision + 1).unwrap_err();
-    assert_eq!(closing.kind(), io::ErrorKind::Unsupported);
-    assert_eq!(
-        fs::read(copy.join("checkpoint.json")).unwrap(),
-        checkpoint_bytes
-    );
-
     // Correct canonical hashes alone cannot authorize unrecognized state.
     let mut draft = verified_after.draft();
     draft
@@ -176,71 +168,71 @@ struct CastResponseFixture {
     frames: std::collections::BTreeMap<String, CastFrame>,
 }
 
+fn copy_record(source: &std::path::Path, into: &std::path::Path, id: &str) -> GameRecordDirectory {
+    let directory = into.join(id);
+    fs::create_dir(&directory).unwrap();
+    for entry in fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_file() {
+            fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+        }
+    }
+    GameRecordDirectory::open(into, id).unwrap()
+}
+
+fn compare(
+    actual: &GameRecordDirectory,
+    actual_path: &std::path::Path,
+    expected_path: &std::path::Path,
+    id: &str,
+) {
+    let actual = actual.read_verified_checkpoint().unwrap();
+    let frame = expected_path
+        .parent()
+        .and_then(std::path::Path::file_name)
+        .and_then(|name| name.to_str())
+        .unwrap_or("fixture");
+    let expected = GameRecordDirectory::open(expected_path.parent().unwrap(), id)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap();
+    for member in expected.state_member_names() {
+        let left: Value = serde_json::from_str(actual.state_member(member).unwrap().get()).unwrap();
+        let right: Value =
+            serde_json::from_str(expected.state_member(member).unwrap().get()).unwrap();
+        if let Some(path) = first_difference(&left, &right, member) {
+            panic!("first differing v3 checkpoint at {frame}: {path}");
+        }
+    }
+    assert_eq!(actual.state_hash(), expected.state_hash());
+    for file in ["commands.jsonl", "events.jsonl", "opportunities.jsonl"] {
+        let read = |path: &std::path::Path| {
+            fs::read_to_string(path.join(file))
+                .unwrap()
+                .lines()
+                .map(|line| {
+                    let mut row: Value = serde_json::from_str(line).unwrap();
+                    if file == "commands.jsonl" {
+                        row.as_object_mut().unwrap().remove("capability_id");
+                    }
+                    row
+                })
+                .collect::<Vec<_>>()
+        };
+        if let Some(path) = first_difference(
+            &Value::Array(read(actual_path)),
+            &Value::Array(read(expected_path)),
+            file,
+        ) {
+            panic!("first differing v3 journal at {frame}: {path}");
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires isolated stock cast-response Game Record v3 fixture"]
 fn historical_cast_and_response_restore_nonempty_stack_and_match_stock() {
     use null_priority_game_api::native_record::{NativeRecordAction, submit_ordinary};
-
-    fn copy_record(
-        source: &std::path::Path,
-        into: &std::path::Path,
-        id: &str,
-    ) -> GameRecordDirectory {
-        let directory = into.join(id);
-        fs::create_dir(&directory).unwrap();
-        for entry in fs::read_dir(source).unwrap() {
-            let entry = entry.unwrap();
-            if entry.file_type().unwrap().is_file() {
-                fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
-            }
-        }
-        GameRecordDirectory::open(into, id).unwrap()
-    }
-
-    fn compare(
-        actual: &GameRecordDirectory,
-        actual_path: &std::path::Path,
-        expected_path: &std::path::Path,
-        id: &str,
-    ) {
-        let actual = actual.read_verified_checkpoint().unwrap();
-        let expected = GameRecordDirectory::open(expected_path.parent().unwrap(), id)
-            .unwrap()
-            .read_verified_checkpoint()
-            .unwrap();
-        for member in expected.state_member_names() {
-            let left: Value =
-                serde_json::from_str(actual.state_member(member).unwrap().get()).unwrap();
-            let right: Value =
-                serde_json::from_str(expected.state_member(member).unwrap().get()).unwrap();
-            if let Some(path) = first_difference(&left, &right, member) {
-                panic!("first differing cast-response v3 path: {path}");
-            }
-        }
-        assert_eq!(actual.state_hash(), expected.state_hash());
-        for file in ["commands.jsonl", "events.jsonl", "opportunities.jsonl"] {
-            let read = |path: &std::path::Path| {
-                fs::read_to_string(path.join(file))
-                    .unwrap()
-                    .lines()
-                    .map(|line| {
-                        let mut row: Value = serde_json::from_str(line).unwrap();
-                        if file == "commands.jsonl" {
-                            row.as_object_mut().unwrap().remove("capability_id");
-                        }
-                        row
-                    })
-                    .collect::<Vec<_>>()
-            };
-            if let Some(path) = first_difference(
-                &Value::Array(read(actual_path)),
-                &Value::Array(read(expected_path)),
-                file,
-            ) {
-                panic!("first differing cast-response journal path: {path}");
-            }
-        }
-    }
 
     let receipt = std::env::var_os("NP_NATIVE_LEGACY_STACK_FIXTURE")
         .expect("stock cast-response fixture receipt");
@@ -374,6 +366,91 @@ fn historical_cast_and_response_restore_nonempty_stack_and_match_stock() {
         &response,
         &response_root.path().join(&fixture.id),
         &fixture.frames["b-cast"].directory,
+        &fixture.id,
+    );
+}
+
+#[test]
+#[ignore = "requires isolated stock cast-resolution Game Record v3 fixture"]
+fn historical_closing_passes_resolve_both_spells_and_enter_combat() {
+    use null_priority_game_api::native_record::{NativeRecordAction, submit_ordinary};
+    let reference = std::env::var_os("NP_NATIVE_LEGACY_RESOLUTION_FIXTURE")
+        .expect("stock cast-resolution fixture receipt");
+    let fixture: CastResponseFixture =
+        serde_json::from_slice(&fs::read(reference).unwrap()).unwrap();
+    let pack = std::env::var_os("NP_NATIVE_GAME_PACK_V3").expect("proved native V3 pack");
+    let catalog = Arc::new(Catalog::from_json(&fs::read(pack).unwrap()).unwrap());
+    let root = tempfile::tempdir().unwrap();
+    let mut directory = copy_record(
+        &fixture.frames["b-cast"].directory,
+        root.path(),
+        &fixture.id,
+    );
+    let path = root.path().join(&fixture.id);
+    let mut revision = directory.read_verified_checkpoint().unwrap().revision();
+    let unchanged = fs::read(path.join("checkpoint.json")).unwrap();
+    let invalid =
+        submit_priority_pass(&mut directory, Arc::clone(&catalog), "A", revision).unwrap_err();
+    assert_eq!(invalid.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read(path.join("checkpoint.json")).unwrap(), unchanged);
+    let stale =
+        submit_priority_pass(&mut directory, Arc::clone(&catalog), "B", revision - 1).unwrap_err();
+    assert_eq!(stale.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(fs::read(path.join("checkpoint.json")).unwrap(), unchanged);
+    for (actor, label) in [
+        ("B", "pass-b-after-response"),
+        ("A", "resolve-top-bolt"),
+        ("A", "pass-first-after-top"),
+        ("B", "resolve-lower-bolt"),
+        ("A", "pass-first-empty"),
+        ("B", "advance-empty"),
+    ] {
+        revision = submit_priority_pass(&mut directory, Arc::clone(&catalog), actor, revision)
+            .unwrap_or_else(|error| panic!("native {label}: {error}"))
+            .revision;
+        compare(
+            &directory,
+            &path,
+            &fixture.frames[label].directory,
+            &fixture.id,
+        );
+    }
+    let terminal = submit_ordinary(
+        &mut directory,
+        Arc::clone(&catalog),
+        "A",
+        revision,
+        NativeRecordAction::Concede,
+    )
+    .unwrap_or_else(|error| panic!("native terminal_concession: {error}"));
+    assert_eq!(terminal.winner.as_deref(), Some("B"));
+    assert!(terminal.next_priority.is_empty());
+    compare(
+        &directory,
+        &path,
+        &fixture.frames["terminal-concession"].directory,
+        &fixture.id,
+    );
+    let final_bytes = fs::read(path.join("checkpoint.json")).unwrap();
+    let denied = submit_priority_pass(&mut directory, Arc::clone(&catalog), "B", terminal.revision)
+        .unwrap_err();
+    assert_eq!(denied.kind(), io::ErrorKind::Unsupported);
+    assert_eq!(fs::read(path.join("checkpoint.json")).unwrap(), final_bytes);
+
+    // Start independently from the original verified stock nonempty stack at
+    // the closing holder, rather than relying on the first Rust export.
+    let stock_root = tempfile::tempdir().unwrap();
+    let mut stock = copy_record(
+        &fixture.frames["pass-b-after-response"].directory,
+        stock_root.path(),
+        &fixture.id,
+    );
+    let stock_revision = stock.read_verified_checkpoint().unwrap().revision();
+    submit_priority_pass(&mut stock, catalog, "A", stock_revision).unwrap();
+    compare(
+        &stock,
+        &stock_root.path().join(&fixture.id),
+        &fixture.frames["resolve-top-bolt"].directory,
         &fixture.id,
     );
 }

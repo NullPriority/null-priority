@@ -7,32 +7,36 @@
 mod activate;
 mod cast;
 pub(crate) mod dialect;
+mod provenance;
+mod resolve;
 pub(crate) mod stack;
+mod terminal;
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{self, BufRead};
 use std::sync::Arc;
 
-use _quorune_rules_native::game::{
-    Game,
-    artifacts::{
-        AbilityKind, ActivationResult, Catalog, ManaColor, ManaCost, ManaOutput, TargetRequirement,
+use _quorune_rules_native::{
+    game::{
+        Game,
+        artifacts::{
+            AbilityKind, ActivationResult, Catalog, ManaColor, ManaCost, ManaOutput,
+            TargetRequirement,
+        },
+        state::{ObjectRef, SeatId, Snapshot, State, Zone},
+        wire::{
+            Action, ChoiceInput, ChoiceValue, Command, Decision, DecisionId, DecisionKind, Offer,
+            Selection, Target, Transition, Viewer,
+        },
     },
-    events::EventKind,
-    scheduler::SchedulerEvent,
-    state::{ObjectRef, State, Zone},
-    wire::{
-        Action, ChoiceInput, ChoiceValue, Command, Decision, DecisionKind, Selection, Target,
-        Viewer,
-    },
+    priority::yield_policy::WindowTime,
 };
 use serde::Serialize;
 use serde_json::{Value, json, value::to_raw_value};
 
 use crate::{
-    GameRecordDirectory, JournalUpdate, PriorityControl, PriorityDecisions, PriorityFrame,
-    RecordUpdate, WindowOutcome,
+    EncodedCheckpoint, GameRecordDirectory, JournalUpdate, PriorityControl, PriorityDecisions,
+    PriorityFrame, RecordUpdate, VerifiedCheckpoint, WindowOutcome,
     checkpoint_io::sha256_hex,
     fingerprint::write_value,
     native_record_state::{decode, malformed, optional_member, raw_member, unsupported},
@@ -43,6 +47,8 @@ use crate::{
 pub struct NativeRecordHandoff {
     pub revision: u64,
     pub next_priority: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub winner: Option<String>,
     pub before_hash: String,
     pub after_hash: String,
 }
@@ -71,6 +77,7 @@ pub enum NativeRecordAction<'a> {
     Pass,
     CastPlayer { source: &'a str, target: &'a str },
     ActivateMana { source: &'a str },
+    Concede,
 }
 
 /// Authorize through the restored Game. The verified v3 record is only an
@@ -83,17 +90,37 @@ pub fn submit_ordinary(
     action: NativeRecordAction<'_>,
 ) -> io::Result<NativeRecordHandoff> {
     let _writer = directory.acquire_native_writer()?;
+    let (record, game) = admit_record(directory, &catalog, actor, expected_revision)?;
+    let issued =
+        bind_ordinary_command(&game, &catalog, record.priority, expected_revision, action)?;
+    let committed = apply_ordinary(game, &catalog, issued)?;
+    write_ordinary(directory, &catalog, actor, record, committed)
+}
+
+struct VerifiedOrdinaryRecord {
+    verified: VerifiedCheckpoint,
+    manifest: Value,
+    dialect: dialect::LegacyDialect,
+    config: Value,
+    priority: SeatId,
+}
+
+fn admit_record(
+    directory: &GameRecordDirectory,
+    catalog: &Arc<Catalog>,
+    actor: &str,
+    expected_revision: u64,
+) -> io::Result<(VerifiedOrdinaryRecord, Game)> {
     let verified = directory.read_verified_checkpoint()?;
-    let mut manifest = directory.read_manifest()?;
+    let manifest = directory.read_manifest()?;
     if manifest.get("final_state_hash").and_then(Value::as_str) != Some(verified.state_hash()) {
         return Err(malformed("manifest/checkpoint binding"));
     }
     if verified.revision() != expected_revision {
         return Err(malformed("stale checkpoint revision"));
     }
-    let candidate = decode(&verified, &catalog)?;
+    let (candidate, dialect, config) = decode(&verified, catalog)?;
     let priority = candidate.authority.actor;
-    let prior_passes = candidate.authority.passes.len();
     if candidate
         .players
         .get(usize::from(priority.0))
@@ -105,19 +132,38 @@ pub fn submit_ordinary(
             "priority belongs to another authenticated pilot",
         ));
     }
-    if matches!(action, NativeRecordAction::Pass) && prior_passes + 1 >= candidate.players.len() {
-        return Err(unsupported(
-            "closing priority pass may execute unconverted historical work",
-        ));
-    }
-    let legacy_config: Value = raw_member(&verified, "config")?;
-    if legacy_config.get("trace_level").and_then(Value::as_str) != Some("standard") {
+    if config.get("trace_level").and_then(Value::as_str) != Some("standard") {
         return Err(unsupported("trace_level"));
     }
-    let (snapshot, _stack_wire) = candidate
-        .into_native_snapshot(&catalog)
+    let snapshot = candidate
+        .into_native_snapshot(catalog)
         .map_err(io::Error::other)?;
-    let mut game = Game::restore(Arc::clone(&catalog), snapshot).map_err(io::Error::other)?;
+    let game = Game::restore(Arc::clone(catalog), snapshot).map_err(io::Error::other)?;
+    Ok((
+        VerifiedOrdinaryRecord {
+            verified,
+            manifest,
+            dialect,
+            config,
+            priority,
+        },
+        game,
+    ))
+}
+
+struct IssuedOrdinaryCommand {
+    command: Command,
+    offer: Offer,
+    offered_wire: Value,
+}
+
+fn bind_ordinary_command(
+    game: &Game,
+    catalog: &Catalog,
+    priority: SeatId,
+    expected_revision: u64,
+    action: NativeRecordAction<'_>,
+) -> io::Result<IssuedOrdinaryCommand> {
     let predecessor = game.trusted_state();
     let decision = game
         .observe(Viewer::Seat(priority))
@@ -144,6 +190,33 @@ pub fn submit_ordinary(
             .offers
             .iter()
             .find(|offer| matches!(offer.action, Action::Pass)),
+        NativeRecordAction::Concede => {
+            let recognized = decision
+                .offers
+                .iter()
+                .find(|offer| offer.action == Action::Concede);
+            if let Some(offer) = recognized {
+                let [slot] = offer.choices.as_slice() else {
+                    return Err(unsupported(
+                        "native concession has an unconverted confirmation form",
+                    ));
+                };
+                let value = ChoiceValue::Option {
+                    id: "confirm".into(),
+                };
+                if slot.id != "concede" || !slot.accepts(&value) {
+                    return Err(unsupported(
+                        "native concession has no current confirmation option",
+                    ));
+                }
+                selection.choices.push(ChoiceInput {
+                    slot: slot.id.clone(),
+                    values: vec![value],
+                });
+            }
+            recognized
+        }
+
         NativeRecordAction::CastPlayer { source, target } => {
             let target = predecessor
                 .players()
@@ -181,126 +254,250 @@ pub fn submit_ordinary(
         }
     }
     .ok_or_else(|| malformed("historical request is not a current native offer"))?;
-    let single_offer = Decision {
-        offers: vec![offer.clone()],
-        ..decision.clone()
-    };
-    let (old_offers, _) = project_offers(&single_offer, predecessor, &catalog)?;
+    let (old_offers, _) =
+        project_offers(&decision, std::slice::from_ref(offer), predecessor, catalog)?;
     let offered_wire = old_offers["actions"]
         .as_array()
         .and_then(|offers| offers.first())
-        .ok_or_else(|| unsupported("the native offer has no canonical v3 projection"))?;
-    let transition = game
-        .submit(&Command {
+        .ok_or_else(|| unsupported("the native offer has no canonical v3 projection"))?
+        .clone();
+    Ok(IssuedOrdinaryCommand {
+        command: Command {
             pilot: priority,
             expected_revision,
             decision_id: decision.id,
             offer_id: offer.id,
             selection,
-        })
-        .map_err(io::Error::other)?;
-    if matches!(action, NativeRecordAction::Pass) {
-        let [passed] = transition.events.as_slice() else {
-            return Err(unsupported(
-                "native pass emitted additional legacy-incompatible events",
-            ));
-        };
-        if !matches!(&passed.kind, EventKind::Scheduler(SchedulerEvent::PriorityPassed { seat, .. }) if *seat == priority)
-        {
-            return Err(malformed("native pass occurrence"));
-        }
-    }
-    let next = game
-        .decision_owner()
-        .ok_or_else(|| malformed("native pass produced no next priority owner"))?;
-    let next_decision = game
-        .observe(Viewer::Seat(next))
-        .map_err(io::Error::other)?
-        .decision
-        .ok_or_else(|| malformed("missing successor decision"))?;
-    let clock = game.priority_clock();
-    let snapshot = game.into_snapshot();
-    let state = snapshot.state();
-    if next_decision.kind != DecisionKind::Priority
-        || next_decision.actor != next
-        || next_decision.revision != transition.revision
-    {
-        return Err(malformed("native successor priority"));
-    }
+        },
+        offer: offer.clone(),
+        offered_wire,
+    })
+}
 
+struct CommittedOrdinaryWindow {
+    previous_decision: DecisionId,
+    offer: Offer,
+    offered_wire: Value,
+    transition: Transition,
+    pass: Option<resolve::PassOutcome>,
+    next_decision: Option<Decision>,
+    clock: WindowTime,
+    after: Snapshot,
+}
+
+fn apply_ordinary(
+    mut game: Game,
+    catalog: &Catalog,
+    issued: IssuedOrdinaryCommand,
+) -> io::Result<CommittedOrdinaryWindow> {
+    let IssuedOrdinaryCommand {
+        command,
+        offer,
+        offered_wire,
+    } = issued;
+    let pass_anchor = if matches!(offer.action, Action::Pass) {
+        Some(resolve::PassAnchor::capture(game.trusted_state(), catalog)?)
+    } else {
+        None
+    };
+    let transition = game.submit(&command).map_err(io::Error::other)?;
+    let pass = pass_anchor
+        .map(|anchor| anchor.classify(command.pilot, game.trusted_state(), &transition))
+        .transpose()?;
+    let next_decision = if let Some(next) = game.decision_owner() {
+        let decision = game
+            .observe(Viewer::Seat(next))
+            .map_err(io::Error::other)?
+            .decision
+            .ok_or_else(|| malformed("missing successor decision"))?;
+        if decision.kind != DecisionKind::Priority
+            || decision.actor != next
+            || decision.revision != transition.revision
+        {
+            return Err(unsupported(
+                "native successor awaits an unconverted decision kind",
+            ));
+        }
+        Some(decision)
+    } else if game.is_over() {
+        None
+    } else {
+        return Err(malformed(
+            "native transition lost its authorized decision or result",
+        ));
+    };
+    let clock = game.priority_clock();
+    let after = game.into_snapshot();
+
+    Ok(CommittedOrdinaryWindow {
+        previous_decision: command.decision_id,
+        offer,
+        offered_wire,
+        transition,
+        pass,
+        next_decision,
+        clock,
+        after,
+    })
+}
+
+enum CommittedWireAction {
+    Pass,
+    Resolved(resolve::ResolutionProjection),
+    EnteredCombat(resolve::CombatProjection),
+    Cast(cast::CommittedCast),
+    Mana(activate::CommittedMana),
+}
+
+fn write_ordinary(
+    directory: &mut GameRecordDirectory,
+    catalog: &Catalog,
+    actor: &str,
+    record: VerifiedOrdinaryRecord,
+    committed: CommittedOrdinaryWindow,
+) -> io::Result<NativeRecordHandoff> {
+    let VerifiedOrdinaryRecord {
+        ref verified,
+        manifest,
+        ref dialect,
+        ref config,
+        priority,
+    } = record;
+    let CommittedOrdinaryWindow {
+        previous_decision,
+        offer,
+        offered_wire,
+        transition,
+        pass,
+        next_decision,
+        clock,
+        after,
+    } = committed;
+    let state = after.state();
+    let Some(next_decision) = next_decision else {
+        if offer.action != Action::Concede {
+            return Err(unsupported(
+                "legacy renderer does not yet support this terminal cause",
+            ));
+        }
+        let projection =
+            terminal::encode_concession(verified, state, priority, &transition, offered_wire)?;
+        let (before_hash, after_hash) = publish_record(
+            directory,
+            verified,
+            manifest,
+            projection.checkpoint,
+            WireCommand {
+                action: "concede",
+                template: "concede".into(),
+                actor: actor.into(),
+                payload: projection.payload,
+                selected: Vec::new(),
+                targets: Vec::new(),
+                revision: transition.revision,
+                decision: previous_decision,
+                shuffle_counts: projection.shuffle_counts,
+                program_use: None,
+            },
+            projection.trace,
+            None,
+        )?;
+        return Ok(NativeRecordHandoff {
+            revision: transition.revision,
+            next_priority: String::new(),
+            winner: Some(projection.winner),
+            before_hash,
+            after_hash,
+        });
+    };
+    let next = next_decision.actor;
     let next_player = state.player(next).map_err(io::Error::other)?;
-    let states: Value = raw_member(&verified, "players")?;
+    let states: Value = raw_member(verified, "players")?;
     let mut states = states
         .as_object()
         .cloned()
         .ok_or_else(|| malformed("players"))?;
-    let old_revision = verified.revision();
     let previous_opportunities =
-        optional_member::<u64>(&verified, "opportunity_sequence")?.unwrap_or_default();
-    // The stock ordinary pass/cast frames each include an internal response
-    // and one public/suppressed action occurrence under standard trace.
-    let event_sequence = raw_member::<u64>(&verified, "event_sequence")?
-        .checked_add(2)
+        optional_member::<u64>(verified, "opportunity_sequence")?.unwrap_or_default();
+    let event_width = match &pass {
+        Some(resolve::PassOutcome::Resolved(_)) => 4,
+        Some(resolve::PassOutcome::EnteredCombat) => 3,
+        _ => 2,
+    };
+    let event_sequence = raw_member::<u64>(verified, "event_sequence")?
+        .checked_add(event_width)
         .ok_or_else(|| malformed("legacy event id exhausted"))?;
-    let stock_flags: BTreeMap<String, Box<serde_json::value::RawValue>> =
-        raw_member(&verified, "config")?;
-    let dialect = dialect::LegacyDialect::decode(&verified, &stock_flags)?;
-    let old_stack: Vec<Value> = raw_member(&verified, "stack")?;
-    let cast = match action {
-        NativeRecordAction::CastPlayer { .. } => Some(
+    let old_stack: Vec<Value> = raw_member(verified, "stack")?;
+    let effect = match &offer.action {
+        Action::Pass => {
+            match pass.ok_or_else(|| malformed("committed pass has no typed outcome"))? {
+                resolve::PassOutcome::Handoff => CommittedWireAction::Pass,
+                resolve::PassOutcome::Resolved(actual) => {
+                    CommittedWireAction::Resolved(resolve::encode_resolution(
+                        verified,
+                        state,
+                        catalog,
+                        &actual,
+                        &old_stack,
+                        &mut states,
+                        transition.revision,
+                        event_sequence,
+                    )?)
+                }
+                resolve::PassOutcome::EnteredCombat => CommittedWireAction::EnteredCombat(
+                    resolve::encode_combat_entry(verified, state)?,
+                ),
+            }
+        }
+        Action::Cast { .. } => CommittedWireAction::Cast(
             cast::CastBoundary {
-                verified: &verified,
-                catalog: &catalog,
+                verified,
+                catalog,
                 state,
                 transition: &transition,
                 acting_seat: priority,
-                offer,
-                offered_wire,
-                dialect: &dialect,
+                offer: &offer,
+                offered_wire: &offered_wire,
+                dialect,
                 event_sequence,
                 prior_stack: &old_stack,
             }
             .encode(&mut states)?,
         ),
-        NativeRecordAction::ActivateMana { .. } | NativeRecordAction::Pass => None,
-    };
-    let activation = if matches!(action, NativeRecordAction::ActivateMana { .. }) {
-        let Action::Activate { source, .. } = offer.action else {
-            return Err(malformed("selected native activation"));
-        };
-        if !next_decision.offers.iter().any(
-            |offer| matches!(offer.action, Action::UndoMana { source: issued } if issued == source),
-        ) {
-            return Err(unsupported(
-                "legacy mana activation requires an actually issued native UndoMana option",
-            ));
-        }
-        Some(
-            activate::ManaBoundary {
-                verified: &verified,
-                catalog: &catalog,
-                state,
-                transition: &transition,
-                acting_seat: priority,
-                offer,
-                offered_wire,
-                event_sequence,
+        Action::Activate { source, .. } => {
+            if !next_decision.offers.iter().any(
+                |offer| matches!(offer.action, Action::UndoMana { source: issued } if issued == *source),
+            ) {
+                return Err(unsupported(
+                    "legacy mana activation requires an actually issued native UndoMana option",
+                ));
             }
-            .encode(&mut states)?,
-        )
-    } else {
-        None
+            CommittedWireAction::Mana(
+                activate::ManaBoundary {
+                    verified,
+                    catalog,
+                    state,
+                    transition: &transition,
+                    acting_seat: priority,
+                    offer: &offer,
+                    offered_wire: &offered_wire,
+                    event_sequence,
+                }
+                .encode(&mut states)?,
+            )
+        }
+        _ => return Err(unsupported("no v3 codec for the committed native action")),
     };
-    let projected_stack = cast
-        .as_ref()
-        .map_or(old_stack.as_slice(), |cast| cast.stack.as_slice());
+    let projected_stack = match &effect {
+        CommittedWireAction::Cast(cast) => cast.stack.as_slice(),
+        CommittedWireAction::Resolved(resolve) => resolve.stack.as_slice(),
+        _ => old_stack.as_slice(),
+    };
     let next_state = states
         .get_mut(&next_player.label)
         .ok_or_else(|| malformed("next player state"))?;
-    let config = legacy_config
-        .as_object()
-        .ok_or_else(|| malformed("config"))?;
-    let mut refs: serde_json::Map<String, Value> = raw_member(&verified, "ref_counters")?;
+    let config = config.as_object().ok_or_else(|| malformed("config"))?;
+    let mut refs: serde_json::Map<String, Value> = raw_member(verified, "ref_counters")?;
     let revision = transition.revision;
     let next_name = &next_player.label;
     let actor_name = state
@@ -308,8 +505,13 @@ pub fn submit_ordinary(
         .map_err(io::Error::other)?
         .label
         .clone();
-    if let Some(change) = &cast {
+    if let CommittedWireAction::Cast(change) = &effect {
         refs.insert("S".into(), json!(change.new_stack_counter));
+    }
+    if matches!(
+        effect,
+        CommittedWireAction::Cast(_) | CommittedWireAction::Resolved(_)
+    ) {
         let count = refs
             .get("yield_change:stack")
             .and_then(Value::as_u64)
@@ -323,18 +525,27 @@ pub fn submit_ordinary(
             ),
         );
     }
+    let (phase, step) = if let CommittedWireAction::EnteredCombat(combat) = &effect {
+        refs.insert("CD".into(), json!(combat.sequence));
+        ("combat".to_owned(), "beginning_combat".to_owned())
+    } else {
+        (
+            raw_member::<String>(verified, "phase")?,
+            raw_member::<String>(verified, "step")?,
+        )
+    };
     let epoch = |key: &str| refs.get(key).and_then(Value::as_u64).unwrap_or_default();
     let mut frame: PriorityFrame = serde_json::from_value(json!({
         "seat": next_name, "revision": revision, "event_sequence": event_sequence,
         "opportunity_sequence": previous_opportunities, "turn_sequence": state.turn_sequence(),
         "priority_epoch": clock.priority_epoch,
-        "active_player": raw_member::<String>(&verified,"active_player")?,
-        "phase": raw_member::<String>(&verified, "phase")?,
-        "step": raw_member::<String>(&verified, "step")?,
+        "active_player": raw_member::<String>(verified,"active_player")?,
+        "phase": phase,
+        "step": step,
         "held": false, "auto_pass_empty": false,
         "manual_main": config.get("manual_active_main_phase").and_then(Value::as_bool).unwrap_or_default(),
         "special_actions": config.get("priority_special_actions_version").and_then(Value::as_u64)==Some(1),
-        "shared_rooms": optional_member::<u64>(&verified,"split_permanent_face_values_version")?==Some(2),
+        "shared_rooms": optional_member::<u64>(verified,"split_permanent_face_values_version")?==Some(2),
         "land_plays_remaining": next_player.land_plays_remaining,
         "epochs": {"stack": epoch("yield_change:stack"), "draw": epoch(&format!("yield_change:draw:{next_name}")),
             "action": epoch(&format!("yield_change:action:{next_name}")), "public":epoch("yield_change:public")},
@@ -342,9 +553,13 @@ pub fn submit_ordinary(
         "yield_policy": next_state["yield_policy"],
         "optimization": next_state["stats"].get("decision_optimization").cloned().unwrap_or_else(|| json!({})),
     })).map_err(io::Error::other)?;
-    let (mut offers, target_candidates) = project_offers(&next_decision, state, &catalog)?;
-    if activation.is_some() {
-        preserve_unchanged_activation_diagnostics(&verified, actor, &mut offers)?;
+    let (mut offers, target_candidates) =
+        project_offers(&next_decision, &next_decision.offers, state, catalog)?;
+    if matches!(effect, CommittedWireAction::Mana(_)) {
+        preserve_unchanged_activation_diagnostics(verified, actor, &mut offers)?;
+    }
+    if matches!(effect, CommittedWireAction::Resolved(_)) && projected_stack.is_empty() {
+        preserve_reopened_command_diagnostic(verified, state, &next_decision, &mut offers)?;
     }
     let generated = frame
         .optimization
@@ -361,7 +576,7 @@ pub fn submit_ordinary(
             actor_in_game: true,
             controller: None,
         },
-        &PriorityDecisions::new(decision.id.0),
+        &PriorityDecisions::new(previous_decision.0),
     )
     .map_err(|failure| io::Error::other(format!("legacy priority projection: {failure:?}")))?;
     let pending = rendered
@@ -377,8 +592,8 @@ pub fn submit_ordinary(
     }
     next_state["stats"]["decision_optimization"] = json!(rendered.optimization);
     refs.insert("decision".into(), json!(next_decision.id.0));
-    let pass_names = if matches!(action, NativeRecordAction::Pass) {
-        let mut passes = raw_member::<Vec<String>>(&verified, "priority_passes")?;
+    let pass_names = if matches!(effect, CommittedWireAction::Pass) {
+        let mut passes = raw_member::<Vec<String>>(verified, "priority_passes")?;
         passes.push(actor_name.clone());
         passes
     } else {
@@ -386,38 +601,125 @@ pub fn submit_ordinary(
     };
     let mut draft = verified.draft();
     draft.set("players", &states)?;
-    if let Some(change) = &cast {
-        change.apply(&mut draft)?;
-    }
-    if let Some(change) = &activation {
-        change.apply(&mut draft)?;
+    match &effect {
+        CommittedWireAction::Cast(change) => change.apply(&mut draft)?,
+        CommittedWireAction::Mana(change) => change.apply(&mut draft)?,
+        CommittedWireAction::Resolved(change) => change.apply(&mut draft)?,
+        CommittedWireAction::EnteredCombat(change) => {
+            change.apply(&mut draft)?;
+            draft.set("phase", &phase)?;
+            draft.set("step", &step)?;
+            draft.set("phase_index", &clock.turn.step_occurrence)?;
+        }
+        CommittedWireAction::Pass => {}
     }
     draft.set("revision", &revision)?;
     draft.set("priority_epoch", &clock.priority_epoch)?;
     draft.set("event_sequence", &event_sequence)?;
     draft.set("priority_player", next_name)?;
     draft.set("priority_passes", &pass_names)?;
-    let pending_wire = legacy_decision_wire(&verified, pending, frame.shared_rooms)?;
+    let pending_wire = legacy_decision_wire(verified, pending, frame.shared_rooms)?;
     draft.set("pending_decision", &pending_wire)?;
     draft.set("opportunity_sequence", &rendered.opportunity["sequence"])?;
     draft.set("ref_counters", &refs)?;
     draft.append_opportunity(&rendered.opportunity)?;
     let encoded = draft.encode_with_capabilities(&rendered.decisions.checkpoint_capabilities())?;
-    let before_hash = verified.state_hash().to_owned();
-    drop(verified);
-    let after_hash = encoded.state_hash;
-    manifest["final_state_hash"] = json!(after_hash);
-    let registry = manifest["semantics_fingerprint"]
-        .as_str()
-        .ok_or_else(|| malformed("semantics_fingerprint"))?;
-    let (command_bytes, command_count) = journal_position(directory, "commands.jsonl")?;
-    let (decision_bytes, _) = journal_position(directory, "decisions.jsonl")?;
-    let (opportunity_bytes, _) = journal_position(directory, "opportunities.jsonl")?;
-    let sequence = command_count
-        .checked_add(1)
-        .ok_or_else(|| malformed("legacy command id exhausted"))?;
-    let decision_id = format!("D{}", decision.id.0);
-    let shuffle_counts: serde_json::Map<String, Value> = states
+    let shuffle_counts = shuffle_counts(&states);
+    let (action_name, action_template, payload, selected, targets) = match &effect {
+        CommittedWireAction::Cast(change) => {
+            let mut selected = vec![change.previous_source.clone()];
+            selected.extend(change.targets.iter().cloned());
+            (
+                "cast",
+                format!("cast:{}", change.previous_source),
+                change.payload.clone(),
+                selected,
+                change.targets.clone(),
+            )
+        }
+        CommittedWireAction::Mana(change) => {
+            let template = offered_wire["id"]
+                .as_str()
+                .ok_or_else(|| malformed("legacy activation offer id"))?;
+            (
+                "activate",
+                template.into(),
+                change.payload.clone(),
+                vec![change.source_ref.clone()],
+                Vec::new(),
+            )
+        }
+        CommittedWireAction::Pass
+        | CommittedWireAction::Resolved(_)
+        | CommittedWireAction::EnteredCombat(_) => (
+            "pass",
+            "pass".into(),
+            json!({"label":"Pass priority"}),
+            Vec::new(),
+            Vec::new(),
+        ),
+    };
+    let trace = match &effect {
+        CommittedWireAction::Cast(cast) => vec![cast.trace_event()],
+        CommittedWireAction::Mana(mana) => vec![mana.event_row.clone()],
+        CommittedWireAction::Resolved(change) => change.events.to_vec(),
+        CommittedWireAction::Pass | CommittedWireAction::EnteredCombat(_) => Vec::new(),
+    };
+    let program_use = match &effect {
+        CommittedWireAction::Resolved(change) => Some(provenance::resolved_fixed_damage(
+            directory,
+            &manifest,
+            catalog,
+            &change.program,
+        )?),
+        _ => None,
+    };
+    let (before_hash, after_hash) = publish_record(
+        directory,
+        verified,
+        manifest,
+        encoded,
+        WireCommand {
+            action: action_name,
+            template: action_template,
+            actor: actor_name,
+            payload,
+            selected,
+            targets,
+            revision,
+            decision: previous_decision,
+            shuffle_counts,
+            program_use,
+        },
+        trace,
+        Some(rendered.opportunity),
+    )?;
+    Ok(NativeRecordHandoff {
+        revision,
+        next_priority: next_name.clone(),
+        winner: None,
+        before_hash,
+        after_hash,
+    })
+}
+
+struct WireCommand {
+    action: &'static str,
+    template: String,
+    actor: String,
+    payload: Value,
+    selected: Vec<String>,
+    targets: Vec<String>,
+    revision: u64,
+    decision: DecisionId,
+    shuffle_counts: serde_json::Map<String, Value>,
+    program_use: Option<provenance::ProgramUse>,
+}
+
+pub(super) fn shuffle_counts(
+    states: &serde_json::Map<String, Value>,
+) -> serde_json::Map<String, Value> {
+    states
         .iter()
         .map(|(seat, entry)| {
             (
@@ -428,37 +730,49 @@ pub fn submit_ordinary(
                     .unwrap_or_else(|| json!(0)),
             )
         })
-        .collect();
-    let (action_name, action_template, payload, selected, targets) = if let Some(change) = &cast {
-        let mut selected = vec![change.previous_source.clone()];
-        selected.extend(change.targets.iter().cloned());
-        (
-            "cast",
-            format!("cast:{}", change.previous_source),
-            change.payload.clone(),
-            selected,
-            change.targets.clone(),
-        )
-    } else if let Some(change) = &activation {
-        let template = offered_wire["id"]
-            .as_str()
-            .ok_or_else(|| malformed("legacy activation offer id"))?;
-        (
-            "activate",
-            template.into(),
-            change.payload.clone(),
-            vec![change.source_ref.clone()],
-            Vec::new(),
-        )
-    } else {
-        (
-            "pass",
-            "pass".into(),
-            json!({"label":"Pass priority"}),
-            Vec::new(),
-            Vec::new(),
-        )
-    };
+        .collect()
+}
+
+fn publish_record(
+    directory: &mut GameRecordDirectory,
+    verified: &VerifiedCheckpoint,
+    mut manifest: Value,
+    encoded: EncodedCheckpoint,
+    command: WireCommand,
+    trace: Vec<Value>,
+    opportunity: Option<Value>,
+) -> io::Result<(String, String)> {
+    let WireCommand {
+        action: action_name,
+        template: action_template,
+        actor: actor_name,
+        payload,
+        selected,
+        targets,
+        revision,
+        decision,
+        shuffle_counts,
+        program_use,
+    } = command;
+    let before_hash = verified.state_hash().to_owned();
+    let after_hash = encoded.state_hash;
+    manifest["final_state_hash"] = json!(after_hash);
+    let registry = manifest["semantics_fingerprint"]
+        .as_str()
+        .ok_or_else(|| malformed("semantics_fingerprint"))?;
+    let (command_bytes, command_count) = journal_position(directory, "commands.jsonl")?;
+    let (decision_bytes, _) = journal_position(directory, "decisions.jsonl")?;
+    let sequence = command_count
+        .checked_add(1)
+        .ok_or_else(|| malformed("legacy command id exhausted"))?;
+    let decision_id = format!("D{}", decision.0);
+    let old_revision = verified.revision();
+    let mut semantics = json!({"card_program_schema_version":2,"card_programs_used":{},"programs_used":[],
+        "registry_hash":registry,"registry_schema_version":1});
+    if let Some(used) = program_use {
+        semantics["card_programs_used"] = json!({(used.card):used.card_fingerprint});
+        semantics["programs_used"] = json!([used.execution]);
+    }
     let command = as_jsonl(&json!({
         "action":action_name,"action_template_id":action_template,"actor":actor_name,"after_state_hash":after_hash,
         "before_state_hash":before_hash,"client_command_id":null,"command_id":format!("C{sequence}"),
@@ -466,8 +780,7 @@ pub fn submit_ordinary(
         "normalized_payload":payload,"payload":payload,"principal":format!("pilot:{actor_name}"),
         "rng":{"consumed":false,"results":{},"shuffle_counts_after":shuffle_counts,"shuffle_counts_before":shuffle_counts},
         "selected_costs":{},"selected_object_refs":selected,
-        "semantics":{"card_program_schema_version":2,"card_programs_used":{},"programs_used":[],
-            "registry_hash":registry,"registry_schema_version":1},
+        "semantics":semantics,
         "semantics_fingerprint":registry,"sequence":sequence,"targets":targets,"x":null,
     }))?;
     let audit = as_jsonl(&json!({
@@ -476,18 +789,24 @@ pub fn submit_ordinary(
         "decision_id":decision_id,"principal":format!("pilot:{actor_name}"),"sequence":sequence,
         "revision_before":old_revision,"revision_after":revision,"execution":"external_decision",
     }))?;
-    let opportunity = as_jsonl(&rendered.opportunity)?;
-    let trace = if let Some(cast) = &cast {
-        Some(as_jsonl(&cast.trace_event())?)
-    } else if let Some(mana) = &activation {
-        Some(as_jsonl(&mana.event_row)?)
+    let events = trace
+        .iter()
+        .try_fold(Vec::new(), |mut bytes, row| -> io::Result<Vec<u8>> {
+            bytes.extend(as_jsonl(row)?);
+            Ok(bytes)
+        })?;
+    let opportunity = opportunity.as_ref().map(as_jsonl).transpose()?;
+    let event_update = if events.is_empty() {
+        JournalUpdate::Unchanged
     } else {
-        None
+        JournalUpdate::Append {
+            previous_bytes: journal_position(directory, "events.jsonl")?.0,
+            suffix: &events,
+        }
     };
-    let (event_bytes, _) = journal_position(directory, "events.jsonl")?;
-    let event_update = match &trace {
+    let opportunity_update = match &opportunity {
         Some(suffix) => JournalUpdate::Append {
-            previous_bytes: event_bytes,
+            previous_bytes: journal_position(directory, "opportunities.jsonl")?.0,
             suffix,
         },
         None => JournalUpdate::Unchanged,
@@ -506,18 +825,10 @@ pub fn submit_ordinary(
                 previous_bytes: decision_bytes,
                 suffix: &audit,
             },
-            JournalUpdate::Append {
-                previous_bytes: opportunity_bytes,
-                suffix: &opportunity,
-            },
+            opportunity_update,
         ],
     })?;
-    Ok(NativeRecordHandoff {
-        revision,
-        next_priority: next_name.clone(),
-        before_hash,
-        after_hash,
-    })
+    Ok((before_hash, after_hash))
 }
 
 fn journal_position(directory: &GameRecordDirectory, name: &str) -> io::Result<(u64, u64)> {
@@ -643,6 +954,7 @@ fn cost_label(cost: ManaCost) -> String {
 
 fn project_offers(
     decision: &Decision,
+    offered: &[Offer],
     state: &State,
     catalog: &Catalog,
 ) -> io::Result<(Value, u64)> {
@@ -666,7 +978,7 @@ fn project_offers(
     let mut casts = Vec::new();
     let mut mana = Vec::new();
     let mut target_candidates = 0u64;
-    for offer in &decision.offers {
+    for offer in offered {
         let revision = decision.revision;
         match &offer.action {
             Action::Pass => actions.push(json!({"action":"pass","id":"pass","label":"Pass priority"})),
@@ -836,5 +1148,66 @@ fn preserve_unchanged_activation_diagnostics(
             .cloned(),
     );
     offers["diagnostic"]["unpayable"] = json!(denied);
+    Ok(())
+}
+
+/// Reuse the same earlier observed stock diagnostic after a confirmed return
+/// to the initial command occurrence in active main. This is wire metadata;
+/// the current native decision is consulted before any denial is reproduced.
+fn preserve_reopened_command_diagnostic(
+    verified: &VerifiedCheckpoint,
+    state: &State,
+    decision: &Decision,
+    offers: &mut Value,
+) -> io::Result<()> {
+    use _quorune_rules_native::game::scheduler::{Step, turn};
+    let player = state.player(decision.actor).map_err(io::Error::other)?;
+    let phase = match turn(state).step {
+        Step::PrecombatMain => "precombat_main",
+        Step::PostcombatMain => "postcombat_main",
+        _ => return Ok(()),
+    };
+    if state.active_player() != decision.actor
+        || player.mana != [0; 6]
+        || decision
+            .offers
+            .iter()
+            .any(|offer| matches!(offer.action, Action::Cast { .. } | Action::Activate { .. }))
+    {
+        return Ok(());
+    }
+    let [id] = state.objects_in(decision.actor, Zone::Command) else {
+        return Ok(());
+    };
+    let commander = state
+        .card(*id)
+        .ok_or_else(|| malformed("reopened command occurrence"))?;
+    if commander.commander.is_none()
+        || commander.incarnation != 0
+        || commander.owner != decision.actor
+    {
+        return Ok(());
+    }
+    let reference = legacy_ref(state, commander.reference())?;
+    let exact = json!({"card":reference,"from":"command","id":format!("cast:{reference}"),
+        "kind":"cast","reason":"mandatory_cost_unpayable","status":"unpayable"});
+    let prior: Vec<Value> = raw_member(verified, "action_opportunities")?;
+    if let Some(confirmed) = prior
+        .iter()
+        .rev()
+        .filter(|row| {
+            row["seat"] == player.label
+                && row["phase"] == phase
+                && row["turn_sequence"].as_u64() == Some(state.turn_sequence())
+        })
+        .filter_map(|row| row["diagnostic"]["unpayable"].as_array())
+        .flatten()
+        .find(|hint| **hint == exact)
+    {
+        offers["diagnostic"]["unpayable"]
+            .as_array_mut()
+            .ok_or_else(|| malformed("reopened command diagnostic wire shape"))?
+            .insert(0, confirmed.clone());
+    }
     Ok(())
 }

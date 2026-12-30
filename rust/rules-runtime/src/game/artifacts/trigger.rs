@@ -57,6 +57,16 @@ pub enum LifeDirection {
 }
 
 impl TriggerEvent {
+    pub fn requires_v4(&self) -> bool {
+        match self {
+            Self::Subscription(subscription) => subscription.requires_v4(),
+            Self::EnteredBattlefield { predicate }
+            | Self::SpellCast { predicate }
+            | Self::Attacked { predicate } => predicate.requires_v4(),
+            _ => false,
+        }
+    }
+
     pub fn is_closed(&self) -> bool {
         use crate::game::state::Zone;
         match self {

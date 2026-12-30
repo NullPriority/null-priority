@@ -17,6 +17,8 @@ EQUIP_CREATURE = {"categories": ["permanent"], "controller": "you", "count": 1,
 def lower(context, schema):
     if schema is None:
         return []
+    if isinstance(schema, dict) and "groups" in schema and context.schema_version == 4:
+        return fixed_bite_roles(context, schema)
     if not isinstance(schema, dict) or type(schema.get("count")) is not int or schema["count"] != 1:
         raise PackError("Targeted action requires one exact declared occurrence")
     if schema == ANY_TARGET:
@@ -32,7 +34,7 @@ def lower(context, schema):
                                            zones=["battlefield"], controller="context_controller")
         return [{"object": {"predicate": predicate}}]
     fields = {"categories", "count", "zones"}
-    optional = {"types_any", "controller", "controller_relation", "owner_relation"}
+    optional = {"types_any", "types_none", "controller", "controller_relation", "owner_relation", "mana_value_max"}
     owner = schema.get("owner_relation", "any")
     relation = schema.get("controller_relation", schema.get("controller", "any"))
     actual = set(schema)
@@ -44,18 +46,72 @@ def lower(context, schema):
     zones = schema["zones"]
     categories = schema["categories"]
     types = schema.get("types_any", [])
+    excluded = schema.get("types_none", [])
+    maximum = schema.get("mana_value_max")
+    available_types = CARD_TYPES | {"planeswalker"} if context.schema_version == 4 else CARD_TYPES
+    if "types_none" in schema and (context.schema_version != 4 or excluded != ["land"] or zones != ["battlefield"]):
+        raise PackError("Only exact nonland battlefield exclusion is admitted")
+    if "mana_value_max" in schema and (
+        context.schema_version != 4 or owner != "you" or zones != ["graveyard"]
+        or types != ["creature"] or type(maximum) is not int or not 0 <= maximum < 2**32
+    ):
+        raise PackError("Printed mana-value ceiling requires a checked own-graveyard creature")
     if ((zones, categories) not in ((["battlefield"], ["permanent"]), (["graveyard"], ["card"]), (["exile"], ["card"]))
             or not isinstance(types, list)
-            or any(type(kind) is not str or kind not in CARD_TYPES for kind in types)
+            or any(type(kind) is not str or kind not in available_types for kind in types)
             or len(set(types)) != len(types)):
         raise PackError("Target domain is outside the admitted independent object groups")
     controller = {"any": "any", "you": "context_controller", "opponent": "opponent"}[relation]
     if zones != ["battlefield"] and controller != "any":
         raise PackError("No controller relation in this target zone")
-    predicate = lower_object_predicate(ObjectQuerySpec(types_any=tuple(types)).to_dict(),
-                                       zones=zones, controller=controller)
+    predicate = lower_object_predicate(ObjectQuerySpec(types_any=tuple(types), excluded_types=tuple(excluded)).to_dict(),
+                                       zones=zones, controller=controller, schema_version=context.schema_version)
     if owner == "you":
-        if context.schema_version != 3 or zones != ["graveyard"] or controller != "any":
+        if context.schema_version not in {3, 4} or zones != ["graveyard"] or controller != "any":
             raise PackError("Relative-owner targets require one own-graveyard slot")
-        return [{"own_graveyard": {"predicate": predicate}}]
+        target = {"predicate": predicate}
+        if maximum is not None:
+            target["maximum_mana_value"] = maximum
+        return [{"own_graveyard": target}]
     return [{"object": {"predicate": predicate}}]
+
+
+def fixed_mode_branches(context, schema):
+    """Offline decomposition only. Result nodes still go through Effects' compiler."""
+    if (context.schema_version != 4 or not isinstance(schema, dict)
+            or set(schema) != {"mode_count", "modes"} or type(schema["mode_count"]) is not int
+            or schema["mode_count"] != 1 or not isinstance(schema["modes"], dict)
+            or len(schema["modes"]) < 2 or len(schema["modes"]) > 16):
+        raise PackError("Native mode entry requires one declared mode from a bounded domain")
+    modes = schema["modes"]
+    if set(modes) != {f"mode_{ordinal}" for ordinal in range(1, len(modes) + 1)}:
+        raise PackError("Native mode declaration lost its exact source order")
+    branches = []
+    for ordinal in range(1, len(modes) + 1):
+        mode = modes[f"mode_{ordinal}"]
+        if (not isinstance(mode, dict) or type(mode.get("effects")) is not list or not mode["effects"]
+                or type(mode.get("mechanics")) is not list or not mode["mechanics"]
+                or any(type(name) is not str or not name for name in mode["mechanics"])):
+            raise PackError("Mode result is outside the exact ordered authoring shape")
+        target = {field: value for field, value in mode.items() if field not in {"effects", "mechanics"}}
+        branches.append({
+            "mode_id": ordinal - 1,
+            "targets": lower(context, target or None),
+            "authoring_effects": mode["effects"],
+        })
+    return branches
+
+
+def fixed_bite_roles(context, schema):
+    """Normalize the exact two independent Bite Down roles without dropping a type."""
+    source = {"id": "fighter", "count": 1, "categories": ["permanent"], "zones": ["battlefield"],
+              "controller_relation": "you", "types_any": ["creature"]}
+    recipient = {"id": "recipient", "count": 1, "categories": ["permanent"], "zones": ["battlefield"],
+                 "controller_relation": "opponent", "types_any": ["creature", "planeswalker"]}
+    if context.schema_version != 4 or schema != {"groups": [source, recipient]}:
+        raise PackError("The grouped native damage requires its two exact declared roles")
+    return [
+        target
+        for group in (source, recipient)
+        for target in lower(context, {key: value for key, value in group.items() if key != "id"})
+    ]

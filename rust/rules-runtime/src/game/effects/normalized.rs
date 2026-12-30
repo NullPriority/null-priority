@@ -1,0 +1,75 @@
+//! Drive the Catalog-normalized subset through the ordinary event owners.
+
+use super::{
+    EffectProgress, batch::canonical, cause, completed, effect_error, finish_damage,
+    finish_zone_change, invalid_state,
+};
+use crate::game::artifacts::Catalog;
+use crate::game::artifacts::instruction_path::InstructionPath;
+use crate::game::events;
+use crate::game::scheduler::StackEntry;
+use crate::game::state::State;
+use crate::game::wire::Error;
+
+pub(super) fn prepare(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+) -> Result<Option<canonical::PreparedCanonicalEffect>, Error> {
+    let ability = super::resolution_ability(catalog, entry)?
+        .ok_or_else(|| invalid_state("normalized instruction has no exact ability identity"))?;
+    let body = crate::game::actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
+    let ability = &ability.id;
+    let mode = body.mode;
+    let effect = match mode {
+        Some(mode) => catalog.normalized_effect_in_mode(ability, mode, path),
+        None => catalog.normalized_effect(ability, path),
+    }
+    .ok_or_else(|| {
+        invalid_state("normalized instruction is absent from the authenticated catalog path")
+    })?;
+    canonical::prepare(state, catalog, entry, effect, cause(entry))
+}
+
+pub(super) fn execute(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+) -> Result<Option<EffectProgress>, Error> {
+    use canonical::PreparedCanonicalEffect::{Damage, Destruction, Life};
+
+    Ok(match prepare(state, catalog, entry, path)? {
+        Some(Damage(proposals)) => {
+            if proposals.is_empty() {
+                Some(completed(false))
+            } else {
+                let progress = events::prepare_damage_with_catalog(state, catalog, proposals)
+                    .map_err(|error| effect_error(entry, error))?;
+                Some(finish_damage(state, catalog, entry, progress)?)
+            }
+        }
+        Some(Destruction(proposals)) => {
+            if proposals.is_empty() {
+                Some(completed(false))
+            } else {
+                let progress = events::prepare_zone_change(state, proposals)
+                    .map_err(|error| effect_error(entry, error))?;
+                Some(finish_zone_change(
+                    state,
+                    catalog,
+                    entry,
+                    Some(path),
+                    progress,
+                )?)
+            }
+        }
+        Some(Life(plan)) => {
+            events::apply_life_batch(state, catalog, plan)
+                .map_err(|error| effect_error(entry, error))?;
+            Some(completed(true))
+        }
+        None => None,
+    })
+}

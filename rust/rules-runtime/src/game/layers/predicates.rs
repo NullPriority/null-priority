@@ -56,6 +56,10 @@ impl<'a> PredicateFacts<'a> {
                     .types_any
                     .iter()
                     .any(|option| self.types.contains(option)))
+            && query
+                .types_none
+                .iter()
+                .all(|excluded| !self.types.contains(excluded))
             && (query.subtypes_any.is_empty()
                 || query.subtypes_any.iter().any(|option| {
                     self.subtypes
@@ -121,6 +125,7 @@ pub fn matches_source_facts(
     query.zones.is_empty()
         && query.types_all.is_empty()
         && query.types_any.is_empty()
+        && query.types_none.is_empty()
         && query.subtypes_any.is_empty()
         && query.legendary.is_none()
         && query.power.is_none()

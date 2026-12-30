@@ -367,6 +367,9 @@ impl State {
         let (known_to, revealed_to) = self.visibility(destination, owner);
         self.detach_for_departure(reference);
         self.index_remove(source_seat, origin, reference.id);
+        if origin == Zone::Library {
+            self.library_knowledge.remove(&reference.id);
+        }
         let card = self
             .cards
             .get_mut(&reference.id)
@@ -669,6 +672,7 @@ impl State {
     }
 
     pub(crate) fn validate(&self, catalog: &Catalog) -> Result<(), StateError> {
+        self.validate_library_knowledge()?;
         self.config.check()?;
         catalog
             .require_profile(self.config.review_profile)

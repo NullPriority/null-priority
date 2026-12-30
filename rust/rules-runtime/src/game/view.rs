@@ -4,13 +4,16 @@ pub mod browser;
 mod decision;
 pub mod events;
 mod forms;
+mod library;
 
 use std::{collections::BTreeMap, sync::Arc};
 
 use super::actions::{self, ActionAdvice};
 use super::artifacts::continuous::RecipientBinding;
+use super::artifacts::cost::ModeId;
 use super::artifacts::object_predicate::ObjectPredicate;
-use super::artifacts::{CardId, CardType, Catalog, Keyword, Operation};
+use super::artifacts::protection::ProtectionQuality;
+use super::artifacts::{CardId, CardType, Catalog, Keyword, ManaColor, Operation};
 use super::combat::{AttackAssignment, BlockAssignment};
 use super::layers::{CharacteristicRead, MatchContext, matches};
 use super::scheduler::{self, StackKind, TurnState};
@@ -18,6 +21,7 @@ use super::state::{AttachmentTarget, Card, GameResult, ObjectRef, SeatId, StackI
 use super::wire::{
     Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, OfferId, Target, Viewer,
 };
+pub use library::{LibraryAdvice, LibraryCandidateView};
 
 #[derive(Clone, Debug)]
 pub struct Observation {
@@ -45,6 +49,30 @@ pub struct Observation {
     equipment_advice: BTreeMap<OfferId, EquipmentAdvice>,
     stack_target_advice: Vec<StackTargetAdvice>,
     conditional_advice: BTreeMap<(OfferId, usize, Target), bool>,
+    library_advice: Option<LibraryAdvice>,
+    group_modifiers: BTreeMap<OfferId, Vec<GroupModifierAdvice>>,
+    group_threats: Vec<GroupThreatAdvice>,
+    mode_effects: BTreeMap<(OfferId, ModeId), Arc<[Operation]>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GroupModifierAdvice {
+    pub reference: ObjectRef,
+    pub power: i32,
+    pub toughness: i32,
+    pub keywords: Vec<Keyword>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GroupThreatKind {
+    Destroy,
+    LethalDamage,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct GroupThreatAdvice {
+    pub reference: ObjectRef,
+    pub kind: GroupThreatKind,
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +129,9 @@ pub struct CardView {
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
     pub(crate) attached_to: Option<ObjectRef>,
+    pub colors: Vec<ManaColor>,
+    pub protection: Vec<ProtectionQuality>,
+    current_characteristics: bool,
     pub(crate) counters: BTreeMap<String, u32>,
     pub(crate) marked_damage: u32,
 }
@@ -149,6 +180,22 @@ impl Observation {
         self.offer_effects.get(&offer).map(AsRef::as_ref)
     }
 
+    pub fn library_advice(&self) -> Option<&LibraryAdvice> {
+        self.library_advice.as_ref()
+    }
+
+    pub fn group_modifiers(&self, offer: OfferId) -> &[GroupModifierAdvice] {
+        self.group_modifiers.get(&offer).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn group_threats(&self) -> &[GroupThreatAdvice] {
+        &self.group_threats
+    }
+
+    pub fn mode_effects(&self, offer: OfferId, mode: ModeId) -> Option<&[Operation]> {
+        self.mode_effects.get(&(offer, mode)).map(AsRef::as_ref)
+    }
+
     pub fn player(&self, seat: SeatId) -> Option<&PlayerView> {
         self.players.iter().find(|player| player.seat == seat)
     }
@@ -167,6 +214,27 @@ impl Observation {
             .flatten()
             .find(|row| row.reference == reference)
         })
+    }
+
+    pub fn protection_blocks_creature_damage(
+        &self,
+        from: ObjectRef,
+        to: ObjectRef,
+    ) -> Option<bool> {
+        let current = |reference| {
+            self.players
+                .iter()
+                .flat_map(|player| &player.battlefield)
+                .find(|card| card.reference == reference && card.current_characteristics)
+        };
+        let source = current(from)?;
+        let recipient = current(to)?;
+        let colors = super::events::SourceColors::from_colors(&source.colors);
+        let source = super::combat::protection::ProtectionSource::new(
+            source.card_types.contains(&CardType::Creature),
+            colors,
+        );
+        super::combat::protection::protected_from(&recipient.protection, Some(source)).ok()
     }
 }
 
@@ -191,6 +259,11 @@ pub fn observe(
         Viewer::Spectator => None,
     };
     let viewer = viewer_seat.map_or(Viewer::Spectator, Viewer::Seat);
+    let decision = decision.filter(|decision| Some(decision.actor) == viewer_seat);
+    let library_prompt = match decision.as_ref() {
+        Some(decision) => scheduler::library_prompt(catalog, state, decision.actor)?,
+        None => None,
+    };
     let characteristics = CharacteristicRead::new(state, catalog);
     let mut players = Vec::new();
     for player in state.players() {
@@ -202,12 +275,23 @@ pub fn observe(
             .filter(|card| authorized(card))
             .map(project);
         let library = state.objects_in(seat, Zone::Library);
+        let temporary_top = library_prompt
+            .as_ref()
+            .and_then(|(_, prompt)| {
+                (prompt.owner == seat
+                    && matches!(
+                        prompt.instruction,
+                        super::artifacts::library::LibraryInstruction::Scry { .. }
+                    ))
+                .then_some(prompt.observed)
+            })
+            .unwrap_or_default();
         let known_library_top = library
             .iter()
             .rev()
             .map_while(|id| state.card(*id))
-            .take_while(|card| authorized(card))
-            .map(project);
+            .take_while(|card| authorized(card) || temporary_top.contains(&card.reference()))
+            .map(|card| card_view(&characteristics, card, true));
         let mut exile = zone(Zone::Exile)
             .map(project)
             .collect::<Result<Vec<_>, _>>()?;
@@ -253,7 +337,7 @@ pub fn observe(
         combat_damage_step,
         first_strike_step,
         result: state.result(),
-        decision: decision.filter(|decision| Some(decision.actor) == viewer_seat),
+        decision,
         priority_controls: state.config().priority_controls,
         manual_active_main: state.config().priority_controls
             && viewer_seat.is_some_and(|seat| scheduler::manual_active_main(state, seat)),
@@ -265,7 +349,54 @@ pub fn observe(
         equipment_advice: BTreeMap::new(),
         stack_target_advice: Vec::new(),
         conditional_advice: BTreeMap::new(),
+        library_advice: None,
+        group_modifiers: BTreeMap::new(),
+        group_threats: Vec::new(),
+        mode_effects: BTreeMap::new(),
     };
+    if let Some(decision) = observation.decision.as_ref()
+        && let Some((id, prompt)) = library_prompt
+    {
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| offer.id == id)
+            .ok_or_else(library::unscoped_candidate)?;
+        let observed: std::collections::BTreeSet<_> = prompt.observed.iter().copied().collect();
+        let options = library::domain(prompt.instruction, offer)?
+            .iter()
+            .map(|issued| {
+                let ChoiceValue::Target {
+                    target: Target::Object { object },
+                } = issued
+                else {
+                    return Err(library::unscoped_candidate());
+                };
+                if !observed.contains(object) {
+                    return Err(library::unscoped_candidate());
+                }
+                let card = state
+                    .library_candidate(prompt.owner, *object)
+                    .map_err(|_| library::unscoped_candidate())?;
+                let definition = catalog
+                    .card(&card.definition)
+                    .ok_or_else(library::unscoped_candidate)?;
+                Ok(LibraryCandidateView {
+                    issued: issued.clone(),
+                    title: definition.name.clone(),
+                    definition: definition.id.clone(),
+                    card_types: definition.card_types.clone(),
+                    mana_cost: definition.mana_cost,
+                    color_identity: definition.color_identity.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        observation.library_advice = Some(LibraryAdvice {
+            offer: id,
+            kind: prompt.instruction,
+            options,
+        });
+    }
     observation.stack = scheduler::stack(state)
         .iter()
         .map(|entry| {
@@ -328,6 +459,11 @@ pub fn observe(
                     .entry(&ability.id)
                     .or_insert_with(|| Arc::from(ability.instructions.clone()));
                 effects.insert(offer.id, Arc::clone(operations));
+                for mode in actions::offered_modal_branches(offer, ability) {
+                    observation
+                        .mode_effects
+                        .insert((offer.id, mode.id), Arc::from(mode.instructions.as_slice()));
+                }
             }
         }
         observation.offer_effects = effects;
@@ -487,6 +623,83 @@ pub(crate) fn populate_tactical_advice(
     Ok(())
 }
 
+pub(crate) fn populate_continuation_advice(
+    catalog: &Catalog,
+    state: &State,
+    observation: &mut Observation,
+) {
+    let Some(decision) = observation.decision.as_ref() else {
+        return;
+    };
+    let actor = decision.actor;
+    if observation.viewer != Viewer::Seat(actor) {
+        return;
+    }
+    let visible = |reference| {
+        observation
+            .visible_card(reference)
+            .is_some_and(|card| card.definition.is_some() && card.controller == actor)
+    };
+    let mut threats = Vec::new();
+    for entry in scheduler::stack(state)
+        .iter()
+        .filter(|entry| entry.object.controller != actor)
+    {
+        if scheduler::public_stack_card(catalog, state, entry).is_none() {
+            continue;
+        }
+        if let Ok(recipients) = super::effects::public_group_destruction(state, catalog, entry) {
+            threats.extend(
+                recipients
+                    .into_iter()
+                    .filter(|&reference| visible(reference))
+                    .map(|reference| GroupThreatAdvice {
+                        reference,
+                        kind: GroupThreatKind::Destroy,
+                    }),
+            );
+        }
+    }
+    let mut modifiers = BTreeMap::new();
+    for offer in &decision.offers {
+        let (Action::Cast { source, .. } | Action::Activate { source, .. }) = offer.action else {
+            continue;
+        };
+        for operation in observation.offer_effects(offer.id).into_iter().flatten() {
+            let Operation::ModifySelection {
+                predicate,
+                modifier,
+            } = operation
+            else {
+                continue;
+            };
+            if let Ok(recipients) = super::layers::select_battlefield(
+                state,
+                catalog,
+                predicate,
+                MatchContext {
+                    controller: actor,
+                    source: Some(source),
+                },
+            ) {
+                modifiers.entry(offer.id).or_insert_with(Vec::new).extend(
+                    recipients
+                        .into_iter()
+                        .filter(|&reference| visible(reference))
+                        .map(|reference| GroupModifierAdvice {
+                            reference,
+                            power: modifier.power,
+                            toughness: modifier.toughness,
+                            keywords: modifier.keywords.clone(),
+                        }),
+                );
+            }
+        }
+    }
+    observation.group_threats = threats;
+    observation.group_modifiers = modifiers;
+}
+
 fn simple_equipment_advice(
     catalog: &Catalog,
     state: &State,
@@ -546,6 +759,7 @@ fn hidden_visible(state: &State, card: &Card, viewer: Option<SeatId>) -> bool {
     }
     viewer.is_some_and(|seat| {
         card.known_to.contains(&seat)
+            || (card.zone == Zone::Library && state.library_known_to(seat, card.reference()))
             || (!card.face_down && card.zone == Zone::Hand && card.owner == seat)
             || (card.face_down && card.zone == Zone::Battlefield && card.controller == seat)
     })
@@ -576,6 +790,9 @@ fn card_view(
         toughness: None,
         keywords: Vec::new(),
         attached_to: None,
+        colors: Vec::new(),
+        protection: Vec::new(),
+        current_characteristics: false,
         counters: if visible || card.zone == Zone::Battlefield {
             card.counters.clone()
         } else {
@@ -614,6 +831,9 @@ fn card_view(
                 view.power = facts.power;
                 view.toughness = facts.toughness;
                 view.keywords = facts.keywords;
+                view.colors = facts.colors;
+                view.protection = facts.protection;
+                view.current_characteristics = true;
             }
         } else if card.zone != Zone::Battlefield {
             view.power = definition.power;
@@ -659,6 +879,7 @@ mod tests {
                 targets: Vec::new(),
                 instructions: Vec::new(),
                 costs: None,
+                modes: Vec::new(),
             }],
             source: CardProvenance {
                 oracle_source_hash: "0".repeat(64),

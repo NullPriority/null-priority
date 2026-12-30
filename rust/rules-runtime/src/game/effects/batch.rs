@@ -1,13 +1,11 @@
 //! Bind scoped operands and pass proposed changes to their canonical owner.
 
-use super::{amounts, bindings, effect_error, invalid_state};
-use crate::game::artifacts::recipient::{
-    CompanionGain, DamageBatch, DestructionBatch, LifeBatch, RecipientRef,
-};
-use crate::game::artifacts::{CardType, Catalog};
-use crate::game::events::{
-    self, DamageProposal, DamageSource, DamageTarget, LifeGainPlan, ZoneProposal,
-};
+pub(super) mod canonical;
+
+use super::{bindings, effect_error, invalid_state};
+use crate::game::artifacts::Catalog;
+use crate::game::artifacts::recipient::{DestructionBatch, RecipientRef};
+use crate::game::events::{self, DamageSource, DamageTarget, ZoneProposal};
 use crate::game::layers::{self, MatchContext};
 use crate::game::scheduler::{self, StackEntry};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
@@ -153,119 +151,6 @@ impl<'a> Binding<'a> {
             _ => Err(invalid_state("instruction requires one player recipient")),
         }
     }
-}
-
-pub(super) fn damage_proposals(
-    state: &State,
-    catalog: &Catalog,
-    entry: &StackEntry,
-    batch: &DamageBatch,
-) -> Result<Vec<DamageProposal>, Error> {
-    if !batch.has_closed_groups() {
-        return Err(invalid_state(
-            "damage groups lack an independent supported recipient shape",
-        ));
-    }
-    let binding = Binding {
-        state,
-        catalog,
-        entry,
-    };
-    let amount = amounts::magnitude(state, catalog, entry, &batch.amount)?;
-    if amount == 0 {
-        return Ok(Vec::new());
-    }
-    let mut targets = Vec::new();
-    for group in &batch.recipients {
-        for recipient in binding.bind(group)? {
-            targets.push(match recipient {
-                Recipient::Player(seat) => DamageTarget::Player(seat),
-                Recipient::Object(object) => {
-                    let facts = layers::current_characteristics(state, catalog, object)?
-                        .ok_or_else(|| {
-                            invalid_state("damage recipient lacks current characteristics")
-                        })?;
-                    if !facts.has_type(CardType::Creature) {
-                        return Err(binding.unsupported(
-                            "damage.result.noncreature",
-                            "declared recipient requires an unsupported damage result",
-                        ));
-                    }
-                    DamageTarget::Object(object)
-                }
-            });
-        }
-    }
-    if targets.is_empty() {
-        return Ok(Vec::new());
-    }
-    let source = binding.source()?;
-    Ok(targets
-        .into_iter()
-        .map(|target| DamageProposal {
-            source,
-            target,
-            amount,
-            combat: false,
-        })
-        .collect())
-}
-
-pub(super) fn apply_life(
-    state: &mut State,
-    catalog: &Catalog,
-    entry: &StackEntry,
-    batch: &LifeBatch,
-    cause: Option<events::EventId>,
-) -> Result<(), Error> {
-    if !batch.has_closed_recipients() {
-        return Err(invalid_state(
-            "life batch lacks a supported affected-player scope",
-        ));
-    }
-    let binding = Binding {
-        state,
-        catalog,
-        entry,
-    };
-    let amount = amounts::magnitude(state, catalog, entry, &batch.amount)?;
-    let losses = binding
-        .bind(&batch.losers)?
-        .into_iter()
-        .map(|recipient| match recipient {
-            Recipient::Player(seat) => Ok((seat, amount)),
-            Recipient::Object(_) => Err(invalid_state("life loss does not affect an object")),
-        })
-        .collect::<Result<_, _>>()?;
-    let gain = match &batch.gain {
-        CompanionGain::None => LifeGainPlan::None,
-        CompanionGain::Simultaneous { amount, recipient } => {
-            let amount = amounts::magnitude(state, catalog, entry, amount)?;
-            binding
-                .controller(recipient)?
-                .map_or(LifeGainPlan::None, |seat| LifeGainPlan::Fixed {
-                    seat,
-                    amount,
-                })
-        }
-        CompanionGain::CommittedLoss { recipient } => binding
-            .controller(recipient)?
-            .map_or(LifeGainPlan::None, |seat| LifeGainPlan::ActualLossSum {
-                seat,
-            }),
-    };
-    let source = Some(binding.source()?);
-    events::apply_life_batch(
-        state,
-        catalog,
-        events::LifeBatch {
-            source,
-            losses,
-            gain,
-            cause,
-        },
-    )
-    .map_err(|error| effect_error(entry, error))
 }
 
 pub(super) fn destruction_proposals(

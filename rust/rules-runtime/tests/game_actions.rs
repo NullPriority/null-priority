@@ -783,3 +783,992 @@ fn real_owner_relative_trigger_recovers_rites_and_pays_its_own_creature_cost() {
         Zone::Graveyard
     );
 }
+
+#[test]
+#[ignore = "requires the reviewed real-card V4 pack in NP_NATIVE_GAME_PACK_V4"]
+fn real_printed_x_issues_an_exact_bound_and_seals_the_value_through_restore() {
+    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, zone| FixtureCard {
+        definition: definition(name),
+        owner: A,
+        controller: A,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-2-real-declared-x".into(),
+            seed: 41,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                card("Secure the Wastes", Zone::Hand),
+                card("Plains", Zone::Battlefield),
+                card("Forest", Zone::Battlefield),
+                card("Forest", Zone::Battlefield),
+            ],
+        },
+    )
+    .unwrap();
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let wanted = |action: &Action| matches!(action, Action::Cast { .. });
+    let offer = decision
+        .offers
+        .iter()
+        .find(|row| wanted(&row.action))
+        .unwrap();
+    let x = offer.choices.iter().find(|slot| slot.id == "x").unwrap();
+    assert!(matches!(
+        x.options.as_slice(),
+        [ChoiceValue::NumberRange {
+            minimum: 0,
+            maximum: 2,
+            ..
+        }]
+    ));
+    let partial = game
+        .quote_payment(
+            Viewer::Seat(A),
+            &PaymentQuoteRequest {
+                expected_revision: decision.revision,
+                decision_id: decision.id,
+                offer_id: offer.id,
+                prefix: Selection::default(),
+            },
+        )
+        .unwrap();
+    assert!(!partial.can_finish);
+    assert!(partial.next.iter().any(|slot| slot.id == "x"));
+
+    let bad = command(
+        &game,
+        A,
+        wanted,
+        vec![choose("x", ChoiceValue::Number { value: 3 })],
+    );
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        game.submit(&bad).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    let mut zero = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    let mut zero_journal = Vec::new();
+    let zero_command = command(
+        &zero,
+        A,
+        wanted,
+        vec![choose("x", ChoiceValue::Number { value: 0 })],
+    );
+    apply(&mut zero, &mut zero_journal, zero_command);
+    assert_eq!(
+        stack(zero.snapshot().state())[0]
+            .paid_cost
+            .as_ref()
+            .unwrap()
+            .mana_spent,
+        [1, 0, 0, 0, 0, 0]
+    );
+    pass(&mut zero, &mut zero_journal, A);
+    pass(&mut zero, &mut zero_journal, B);
+    assert!(
+        !zero
+            .snapshot()
+            .state()
+            .battlefield()
+            .any(|card| card.physical.is_none())
+    );
+
+    let chosen = command(
+        &game,
+        A,
+        wanted,
+        vec![choose("x", ChoiceValue::Number { value: 2 })],
+    );
+    let mut journal = Vec::new();
+    apply(&mut game, &mut journal, chosen);
+    let held = game.snapshot();
+    let receipt = stack(held.state())[0].paid_cost.as_ref().unwrap();
+    assert_eq!(receipt.declaration.announced_x, Some(2));
+    assert_eq!(receipt.mana_spent, [1, 0, 0, 0, 2, 0]);
+
+    let mut replay = Game::restore(catalog, held).unwrap();
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    for command in &journal[1..] {
+        replay.submit(command).unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&game.snapshot()).unwrap(),
+        serde_json::to_vec(&replay.snapshot()).unwrap()
+    );
+    let final_state = game.snapshot();
+    let tokens = final_state
+        .state()
+        .battlefield()
+        .filter(|card| card.controller == A && card.physical.is_none())
+        .count();
+    assert_eq!(tokens, 2);
+}
+
+#[test]
+#[ignore = "requires the reviewed real-card V4 pack in NP_NATIVE_GAME_PACK_V4"]
+fn real_kicker_is_paid_only_when_selected_before_the_stack_and_no_land_is_a_target() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, seat, zone| FixtureCard {
+        definition: definition(name),
+        owner: seat,
+        controller: seat,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-2-real-kicker".into(),
+            seed: 37,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                card("Into the Roil", A, Zone::Hand),
+                card("Plains", A, Zone::Library),
+                card("Island", A, Zone::Battlefield),
+                card("Island", A, Zone::Battlefield),
+                card("Forest", A, Zone::Battlefield),
+                card("Forest", A, Zone::Battlefield),
+                card("Mountain", B, Zone::Battlefield),
+                card("Sol Ring", B, Zone::Battlefield),
+            ],
+        },
+    )
+    .unwrap();
+    let land = source(&game, &definition("Mountain"));
+    let artifact = source(&game, &definition("Sol Ring"));
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    let selection = |object| {
+        vec![
+            choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Object { object },
+                },
+            ),
+            choose("kicker", ChoiceValue::Option { id: "pay".into() }),
+        ]
+    };
+    let bad = command(&game, A, cast, selection(land));
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        game.submit(&bad).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+    let mut base = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    let mut base_journal = Vec::new();
+    let base_command = command(
+        &base,
+        A,
+        cast,
+        vec![choose(
+            "target_0",
+            ChoiceValue::Target {
+                target: Target::Object { object: artifact },
+            },
+        )],
+    );
+    apply(&mut base, &mut base_journal, base_command);
+    assert!(
+        !stack(base.snapshot().state())[0]
+            .paid_cost
+            .as_ref()
+            .unwrap()
+            .declaration
+            .kicker_paid
+    );
+    pass(&mut base, &mut base_journal, A);
+    pass(&mut base, &mut base_journal, B);
+    assert!(base.snapshot().state().objects_in(A, Zone::Hand).is_empty());
+
+    let kicked = command(&game, A, cast, selection(artifact));
+    let mut journal = Vec::new();
+    apply(&mut game, &mut journal, kicked);
+    let held = game.snapshot();
+    let receipt = stack(held.state())[0].paid_cost.as_ref().unwrap();
+    assert!(receipt.declaration.kicker_paid);
+    assert_eq!(receipt.mana_spent, [0, 2, 0, 0, 2, 0]);
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    let final_state = game.snapshot();
+    assert_eq!(
+        final_state.state().card(artifact.id).unwrap().zone,
+        Zone::Hand
+    );
+    assert_eq!(final_state.state().objects_in(A, Zone::Hand).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the reviewed restricted-mana V4 pack in NP_NATIVE_GAME_PACK_V4"]
+fn real_creature_only_mana_cannot_seed_signet_before_a_creature_cast() {
+    use _quorune_rules_native::game::artifacts::{ManaColor, ManaSpendRestriction};
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, zone| FixtureCard {
+        definition: definition(name),
+        owner: A,
+        controller: A,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-2-real-restricted".into(),
+            seed: 94,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                card("Ancient Ziggurat", Zone::Battlefield),
+                card("Simic Signet", Zone::Battlefield),
+                card("Llanowar Elves", Zone::Hand),
+            ],
+        },
+    )
+    .unwrap();
+    let land = source(&game, &definition("Ancient Ziggurat"));
+    let signet = source(&game, &definition("Simic Signet"));
+    let elf = source(&game, &definition("Llanowar Elves"));
+    let tap = command(
+        &game,
+        A,
+        |action| matches!(action,Action::Activate{source,..} if *source==land),
+        vec![choose(
+            "mana_output",
+            ChoiceValue::ManaOutput {
+                mode: ManaModeId::Color(ManaColor::Green),
+            },
+        )],
+    );
+    let mut journal = Vec::new();
+    let events = apply(&mut game, &mut journal, tap);
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event,EventKind::ManaProduced {
+        source,bundle:[0,0,0,0,1,0],restriction:Some(ManaSpendRestriction::CreatureSpellOnly),..
+    } if *source==land))
+    );
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    assert!(
+        !decision
+            .offers
+            .iter()
+            .any(|offer| matches!(offer.action,Action::Activate{source,..} if source==signet))
+    );
+    let cast = |action: &Action| matches!(action,Action::Cast{source,..} if *source==elf);
+    let wrong = command(
+        &game,
+        A,
+        cast,
+        vec![
+            choose(
+                "payment",
+                ChoiceValue::Option {
+                    id: "manual".into(),
+                },
+            ),
+            choose("restrict_g", ChoiceValue::Number { value: 0 }),
+        ],
+    );
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        game.submit(&wrong).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+    let approved = command(
+        &game,
+        A,
+        cast,
+        vec![
+            choose(
+                "payment",
+                ChoiceValue::Option {
+                    id: "manual".into(),
+                },
+            ),
+            choose("restrict_g", ChoiceValue::Number { value: 1 }),
+        ],
+    );
+    apply(&mut game, &mut journal, approved);
+    assert_eq!(game.snapshot().state().player(A).unwrap().mana, [0; 6]);
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    assert_eq!(
+        game.snapshot().state().card(elf.id).unwrap().zone,
+        Zone::Battlefield
+    );
+}
+
+#[test]
+#[ignore = "requires the reviewed real-card V4 pack in NP_NATIVE_GAME_PACK_V4"]
+fn real_unearth_limits_printed_graveyard_value_and_cycles_through_a_paid_hand_departure() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-2-real-unearth-cycling".into(),
+            seed: 27,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                card("Unearth", A, Zone::Hand),
+                card("Mountain", A, Zone::Library),
+                card("Swamp", A, Zone::Battlefield),
+                card("Swamp", A, Zone::Battlefield),
+                card("Llanowar Elves", A, Zone::Graveyard),
+                card("Ghalta, Primal Hunger", A, Zone::Graveyard),
+                card("Grizzly Bears", B, Zone::Graveyard),
+            ],
+        },
+    )
+    .unwrap();
+    let spell = source(&game, &definition("Unearth"));
+    let elf = source(&game, &definition("Llanowar Elves"));
+    let costly = source(&game, &definition("Ghalta, Primal Hunger"));
+    let foreign = source(&game, &definition("Grizzly Bears"));
+    let cast = |action: &Action| matches!(action,Action::Cast{source,..} if *source==spell);
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let options = &decision
+        .offers
+        .iter()
+        .find(|row| cast(&row.action))
+        .unwrap()
+        .choices
+        .iter()
+        .find(|slot| slot.id == "target_0")
+        .unwrap()
+        .options;
+    assert_eq!(
+        options,
+        &[ChoiceValue::Target {
+            target: Target::Object { object: elf }
+        }]
+    );
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    for object in [costly, foreign] {
+        let bad = command(
+            &game,
+            A,
+            cast,
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Object { object },
+                },
+            )],
+        );
+        assert_eq!(
+            game.submit(&bad).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+    }
+    let mut cast_game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    let ordinary = command(
+        &cast_game,
+        A,
+        cast,
+        vec![choose(
+            "target_0",
+            ChoiceValue::Target {
+                target: Target::Object { object: elf },
+            },
+        )],
+    );
+    let mut cast_log = Vec::new();
+    apply(&mut cast_game, &mut cast_log, ordinary);
+    pass(&mut cast_game, &mut cast_log, A);
+    pass(&mut cast_game, &mut cast_log, B);
+    assert_eq!(
+        cast_game.snapshot().state().card(elf.id).unwrap().zone,
+        Zone::Battlefield
+    );
+
+    let cycle = command(
+        &game,
+        A,
+        |action| matches!(action,Action::Activate{source,..} if *source==spell),
+        vec![],
+    );
+    let mut journal = Vec::new();
+    let emitted = apply(&mut game, &mut journal, cycle);
+    assert!(
+        emitted
+            .iter()
+            .any(|event| matches!(event,EventKind::Cycled{seat:A,source,..} if *source==spell))
+    );
+    let held = game.snapshot();
+    let entry = &stack(held.state())[0];
+    assert_eq!(
+        entry
+            .paid_cost
+            .as_ref()
+            .unwrap()
+            .source_payment
+            .unwrap()
+            .object,
+        spell
+    );
+    assert_eq!(held.state().card(spell.id).unwrap().zone, Zone::Graveyard);
+    let mut missing_discard = serde_json::to_value(&held).unwrap();
+    missing_discard["state"]["scheduler"]["stack"][0]["paid_cost"]
+        .as_object_mut()
+        .unwrap()
+        .remove("source_payment")
+        .unwrap();
+    assert_eq!(
+        Game::restore(
+            catalog.clone(),
+            serde_json::from_value(missing_discard).unwrap(),
+        )
+        .err()
+        .unwrap()
+        .code,
+        ErrorCode::InvalidState
+    );
+    let mut restored = Game::restore(catalog, held).unwrap();
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    for action in &journal[1..] {
+        restored.submit(action).unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&game.snapshot()).unwrap(),
+        serde_json::to_vec(&restored.snapshot()).unwrap()
+    );
+    assert_eq!(game.snapshot().state().objects_in(A, Zone::Hand).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the reviewed grouped-target V4 pack in NP_NATIVE_GAME_PACK_V4"]
+fn real_bite_down_preserves_two_target_roles_and_cannot_use_a_replaced_source() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-2-real-bite-roles".into(),
+            seed: 28,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                card("Bite Down", A, Zone::Hand),
+                card("Forest", A, Zone::Battlefield),
+                card("Forest", A, Zone::Battlefield),
+                card("Llanowar Elves", A, Zone::Battlefield),
+                card("Grizzly Bears", B, Zone::Battlefield),
+                card("Island", B, Zone::Battlefield),
+                card("Unsummon", B, Zone::Hand),
+            ],
+        },
+    )
+    .unwrap();
+    let elf = source(&game, &definition("Llanowar Elves"));
+    let bear = source(&game, &definition("Grizzly Bears"));
+    let choose_target = |slot, object| {
+        choose(
+            slot,
+            ChoiceValue::Target {
+                target: Target::Object { object },
+            },
+        )
+    };
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    let bad = command(
+        &game,
+        A,
+        cast,
+        vec![
+            choose_target("target_0", bear),
+            choose_target("target_1", elf),
+        ],
+    );
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        game.submit(&bad).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    let chosen = command(
+        &game,
+        A,
+        cast,
+        vec![
+            choose_target("target_0", elf),
+            choose_target("target_1", bear),
+        ],
+    );
+    let mut control = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    let mut control_log = Vec::new();
+    apply(&mut control, &mut control_log, chosen.clone());
+    pass(&mut control, &mut control_log, A);
+    pass(&mut control, &mut control_log, B);
+    assert_eq!(
+        control
+            .snapshot()
+            .state()
+            .object(bear)
+            .unwrap()
+            .marked_damage,
+        1
+    );
+
+    let mut journal = Vec::new();
+    apply(&mut game, &mut journal, chosen);
+    pass(&mut game, &mut journal, A);
+    let response = command(&game, B, cast, vec![choose_target("target_0", elf)]);
+    apply(&mut game, &mut journal, response);
+    pass(&mut game, &mut journal, B);
+    pass(&mut game, &mut journal, A);
+    assert!(game.snapshot().state().object(elf).is_err());
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    assert_eq!(
+        game.snapshot().state().object(bear).unwrap().marked_damage,
+        0
+    );
+}
+#[test]
+#[ignore = "requires the reviewed real-card V4 pack in NP_NATIVE_GAME_PACK_V4"]
+fn real_v4_total_cost_freezes_power_sum_and_all_creature_count() {
+    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    for spell in ["Ghalta, Primal Hunger", "Blasphemous Act"] {
+        let ghalta = spell == "Ghalta, Primal Hunger";
+        let land = if ghalta { "Forest" } else { "Mountain" };
+        let mut cards = vec![
+            card(spell, A, Zone::Hand),
+            card("Grizzly Bears", A, Zone::Battlefield),
+            card("Wind Drake", A, Zone::Battlefield),
+            card("Canopy Baloth", B, Zone::Battlefield),
+            card("Ornithopter", B, Zone::Battlefield),
+            card("Sol Ring", A, Zone::Battlefield),
+            card("Mind Stone", A, Zone::Battlefield),
+            card(land, A, Zone::Battlefield),
+            card(land, A, Zone::Battlefield),
+        ];
+        if ghalta {
+            cards.extend([
+                card(land, A, Zone::Battlefield),
+                card("Giant Growth", A, Zone::Hand),
+            ]);
+        }
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: format!("m2-2-real-price-{spell}"),
+                seed: 112,
+                first_player: A,
+                config: GameConfig::default(),
+                players: [A, B]
+                    .into_iter()
+                    .map(|seat| FixturePlayer {
+                        label: format!("Pilot {}", seat.0),
+                        life: 40,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap();
+        let spell_ref = source(&game, &definition(spell));
+        let bears = source(&game, &definition("Grizzly Bears"));
+        let cast_spell =
+            |action: &Action| matches!(action, Action::Cast { source, .. } if *source == spell_ref);
+        let initial = game.snapshot();
+        let land_id = definition(land);
+        let lands: Vec<_> = initial
+            .state()
+            .battlefield()
+            .filter(|card| card.controller == A && card.definition == land_id)
+            .map(|card| card.reference())
+            .collect();
+        let mut journal = Vec::new();
+        let tap = |game: &mut Game, journal: &mut Vec<Command>, object| {
+            let next = command(
+                game,
+                A,
+                |action| matches!(action, Action::Activate { source, .. } if *source == object),
+                Vec::new(),
+            );
+            apply(game, journal, next);
+        };
+        let mut unused_lands = lands.into_iter();
+        if ghalta {
+            let open = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+            assert!(!open.offers.iter().any(|offer| cast_spell(&offer.action)));
+            tap(&mut game, &mut journal, unused_lands.next().unwrap());
+            let growth = source(&game, &definition("Giant Growth"));
+            let pump = command(
+                &game,
+                A,
+                |action| matches!(action, Action::Cast { source, .. } if *source == growth),
+                vec![choose(
+                    "target_0",
+                    ChoiceValue::Target {
+                        target: Target::Object { object: bears },
+                    },
+                )],
+            );
+            apply(&mut game, &mut journal, pump);
+            pass(&mut game, &mut journal, A);
+            pass(&mut game, &mut journal, B);
+        }
+        for land in unused_lands {
+            tap(&mut game, &mut journal, land);
+        }
+        for name in ["Sol Ring", "Mind Stone"] {
+            let mana_source = source(&game, &definition(name));
+            tap(&mut game, &mut journal, mana_source);
+        }
+        let cast = command(&game, A, cast_spell, Vec::new());
+        let request = PaymentQuoteRequest {
+            expected_revision: cast.expected_revision,
+            decision_id: cast.decision_id,
+            offer_id: cast.offer_id,
+            prefix: Selection::default(),
+        };
+        let price = game
+            .quote_payment(Viewer::Seat(A), &request)
+            .unwrap()
+            .price
+            .unwrap();
+        let (generic, fixed, spent) = if ghalta {
+            (3, [0, 0, 0, 0, 2, 0], [0, 0, 0, 0, 2, 3])
+        } else {
+            (4, [0, 0, 0, 1, 0, 0], [0, 0, 0, 2, 0, 3])
+        };
+        assert_eq!((price.generic, price.colored), (generic, fixed));
+        assert_eq!(
+            game.quote_payment(Viewer::Seat(B), &request)
+                .unwrap_err()
+                .code,
+            ErrorCode::ForeignPilot
+        );
+        apply(&mut game, &mut journal, cast);
+        let held = game.snapshot();
+        let receipt = stack(held.state())[0].paid_cost.as_ref().unwrap();
+        assert_eq!(receipt.mana_spent, spent);
+        assert_eq!(held.state().player(A).unwrap().mana, [0; 6]);
+        let mut replay = Game::restore(catalog.clone(), held).unwrap();
+        let before = journal.len();
+        pass(&mut game, &mut journal, A);
+        pass(&mut game, &mut journal, B);
+        for command in &journal[before..] {
+            replay.submit(command).unwrap();
+        }
+        let resolved = game.snapshot();
+        assert_eq!(
+            serde_json::to_vec(&resolved).unwrap(),
+            serde_json::to_vec(&replay.snapshot()).unwrap()
+        );
+        let state = resolved.state();
+        if ghalta {
+            assert_eq!(state.card(spell_ref.id).unwrap().zone, Zone::Battlefield);
+        } else {
+            assert_eq!(state.card(spell_ref.id).unwrap().zone, Zone::Graveyard);
+            assert_eq!(state.card(bears.id).unwrap().zone, Zone::Graveyard);
+            assert_eq!(state.objects_in(B, Zone::Graveyard).len(), 2);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the reviewed Return to Nature V4 diagnostic pack"]
+fn real_modal_return_to_nature_keeps_branch_targets_and_receipt_exact() {
+    use _quorune_rules_native::game::artifacts::cost::ModeId;
+    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+
+    let path =
+        std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("reviewed V4 modal diagnostic pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "m2-2-v4-modal-return-to-nature".into(),
+            seed: 64,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .into_iter()
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                card("Return to Nature", A, Zone::Hand),
+                card("Forest", A, Zone::Battlefield),
+                card("Forest", A, Zone::Battlefield),
+                card("Sol Ring", B, Zone::Battlefield),
+                card("Grizzly Bears", B, Zone::Graveyard),
+            ],
+        },
+    )
+    .unwrap();
+
+    let artifact = source(&game, &definition("Sol Ring"));
+    let graveyard = source(&game, &definition("Grizzly Bears"));
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = decision
+        .offers
+        .iter()
+        .find(|offer| cast(&offer.action))
+        .unwrap();
+    let modes = &offer
+        .choices
+        .iter()
+        .find(|slot| slot.id == "mode")
+        .unwrap()
+        .options;
+    assert_eq!(
+        modes,
+        &[
+            ChoiceValue::Option {
+                id: "mode_0".into()
+            },
+            ChoiceValue::Option {
+                id: "mode_2".into()
+            },
+        ],
+    );
+
+    let choose_exile = || {
+        choose(
+            "mode",
+            ChoiceValue::Option {
+                id: "mode_2".into(),
+            },
+        )
+    };
+    let target_object = |slot, object| {
+        choose(
+            slot,
+            ChoiceValue::Target {
+                target: Target::Object { object },
+            },
+        )
+    };
+    let quote = game
+        .quote_payment(
+            Viewer::Seat(A),
+            &PaymentQuoteRequest {
+                expected_revision: decision.revision,
+                decision_id: decision.id,
+                offer_id: offer.id,
+                prefix: Selection {
+                    choices: vec![choose_exile()],
+                },
+            },
+        )
+        .unwrap();
+    assert!(!quote.can_finish);
+    let target = quote
+        .next
+        .iter()
+        .find(|slot| slot.id == "mode_2_target_0")
+        .unwrap();
+    assert_eq!(
+        target.options,
+        vec![ChoiceValue::Target {
+            target: Target::Object { object: graveyard }
+        }]
+    );
+    assert!(!quote.next.iter().any(|slot| slot.id == "mode_0_target_0"));
+
+    let cross_mode = command(
+        &game,
+        A,
+        cast,
+        vec![choose_exile(), target_object("mode_0_target_0", artifact)],
+    );
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(
+        game.submit(&cross_mode).unwrap_err().code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), before);
+    let actual = command(
+        &game,
+        A,
+        cast,
+        vec![choose_exile(), target_object("mode_2_target_0", graveyard)],
+    );
+    let mut journal = Vec::new();
+    apply(&mut game, &mut journal, actual);
+    let held = game.snapshot();
+    let entry = &stack(held.state())[0];
+    assert_eq!(
+        entry.paid_cost.as_ref().unwrap().declaration.mode,
+        Some(ModeId(2))
+    );
+    assert_eq!(
+        entry.object.targets,
+        vec![Target::Object { object: graveyard }]
+    );
+    let mut replay = Game::restore(catalog, held).unwrap();
+    pass(&mut game, &mut journal, A);
+    pass(&mut game, &mut journal, B);
+    for command in &journal[1..] {
+        replay.submit(command).unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&game.snapshot()).unwrap(),
+        serde_json::to_vec(&replay.snapshot()).unwrap()
+    );
+    assert_eq!(
+        game.snapshot().state().card(graveyard.id).unwrap().zone,
+        Zone::Exile
+    );
+    assert_eq!(
+        game.snapshot().state().object(artifact).unwrap().zone,
+        Zone::Battlefield
+    );
+}

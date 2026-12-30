@@ -120,8 +120,13 @@ pub(super) fn declare(
     source: ObjectRef,
     spec: Option<&CostSpec>,
     selection: &Selection,
+    terms: super::declaration::Terms,
 ) -> Result<CostDeclaration, Error> {
-    let mut declaration = CostDeclaration::default();
+    let mut declaration = CostDeclaration {
+        announced_x: terms.announced_x,
+        kicker_paid: terms.kicker_paid,
+        ..CostDeclaration::default()
+    };
     if let Some(spec) = spec {
         for (position, cost) in spec.objects.iter().enumerate() {
             let slot = index(position)?;

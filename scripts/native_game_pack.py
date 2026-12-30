@@ -20,21 +20,17 @@ from quorune.card_programs.validation import card_source_hashes
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.oracle_ir import ORACLE_COMPILER_VERSION
-from quorune.preflight import semantic_preflight
+from quorune.preflight import PREFLIGHT_SCHEMA_VERSION, semantic_preflight
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.native_pack.lowering import PackError, lower_card
-from scripts.native_pack.context import LoweringContext
+from scripts.native_pack.lowering import PackError, inspect_abilities, lower_card
+from scripts.native_pack.context import LoweringContext, canonical_json
 
 
 PACK_SCHEMA_VERSION = 1
 PROFILE = "commander_review"
 AUTHORING_PROFILES = ("traditional", "commander_duel", PROFILE)
 AUTHORING_INPUTS = ("quorune", "rules", "mechanics", "schemas", "pyproject.toml")
-
-
-def canonical_json(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
 def _unique_object(pairs):
@@ -168,6 +164,37 @@ def _trusted_card(db, record, row, program, capabilities, profile):
         raise PackError("compiled program identity, source/rulings hashes or printed types do not match the pinned card")
 
 
+def _checked_source_slots(record, program, assessed, checked, card, findings):
+    if (checked is None or checked.fingerprint != assessed["card_program_fingerprint"]
+            or checked.oracle_id != program.oracle_id
+            or checked.oracle_source_hash != program.oracle_source_hash
+            or checked.rulings_source_hash != program.rulings_source_hash
+            or tuple(face.face_id for face in checked.faces) != tuple(face.face_id for face in program.faces)):
+        raise PackError("assessed stock-source program does not bind the same original Oracle card and face scope")
+    direct_body, stock_body = program.to_dict(), checked.to_dict()
+    if direct_body["abilities"] != stock_body["abilities"] or direct_body["residuals"] != stock_body["residuals"]:
+        raise PackError("assessed stock-source and direct printed programs differ in bound ability slots or residuals")
+    by_key = {ability["semantic_key"]: ability for ability in direct_body["abilities"]}
+    native = {ability["id"]: ability for ability in card["abilities"]}
+    slots = []
+    for finding in findings:
+        slot = finding["source_slot"]
+        slot["face_id"] = by_key[slot["key"]]["face_id"]
+        if slot["representation"]["kind"] == "ability":
+            slot["representation"]["wire_sha256"] = hashlib.sha256(canonical_json(native[slot["key"]])).hexdigest()
+        slots.append(slot)
+    native_keys = {slot["key"] for slot in slots if slot["representation"]["kind"] == "ability"}
+    implicit = any(ability["kind"]["kind"] == "spell" and ability["id"] not in native_keys
+                   for ability in card["abilities"])
+    return {
+        "oracle_id": record.oracle_id,
+        "card_program_fingerprint": program.fingerprint,
+        "stock_preflight_program_fingerprint": checked.fingerprint,
+        "implicit_permanent_spell": implicit,
+        "slots": slots,
+    }
+
+
 def _provenance(source_revision, snapshot, metadata, capabilities, *, pack_version=1, profile=PROFILE):
     if not capabilities.evidence_fingerprint:
         raise PackError("verified capability evidence is required for a native pack")
@@ -209,12 +236,14 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
         metadata = _check_database(db, snapshot)
         records = _lookup_records(db, names)
         packed_decks, _ = _check_decks(db, decks, records)
+        checked_programs = {} if pack_version >= 4 else None
         report = semantic_preflight(
             db, DeckDefinition("Native pack roster", [DeckEntry(name) for name in names], []),
-            capability_profile=profile, collect_source_diagnostics=True,
+            capability_profile=profile, collect_source_diagnostics=True, checked_card_programs=checked_programs,
         )
         rows = {row["oracle_id"]: row for row in report["cards"]}
         packed_cards, witness, errors, tokens = [], [], [], []
+        source_slots = []
         capabilities = load_default_capability_registry()
         registry = SemanticRegistry()
         for record in records.values():
@@ -225,7 +254,14 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
                 )
                 _trusted_card(db, record, row, program, capabilities, profile)
                 context = LoweringContext(record, program, capabilities, pack_version)
-                card = lower_card(record, program, context=context)
+                if checked_programs is None:
+                    card = lower_card(record, program, context=context)
+                else:
+                    inspected = inspect_abilities(record, program, context=context)
+                    card = lower_card(record, program, context=context, inspected=inspected)
+                    source_slots.append(_checked_source_slots(
+                        record, program, row, checked_programs.get(record.oracle_id), card, inspected[3],
+                    ))
             except ValueError as error:
                 errors.append(f"{record.name} ({record.oracle_id}): {error}")
                 continue
@@ -251,6 +287,13 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
         payload["token_definitions"] = tokens
     if pack_version >= 3:
         payload["provenance"]["profile_receipt"] = _profile_receipt(profile, packed_cards)
+    if pack_version >= 4:
+        source_receipt = {
+            "schema_version": 1, "stock_preflight_schema_version": PREFLIGHT_SCHEMA_VERSION,
+            "profile": profile, "cards": source_slots,
+        }
+        source_receipt["receipt_sha256"] = hashlib.sha256(canonical_json(source_receipt)).hexdigest()
+        payload["source_slots"] = source_receipt
     payload["fingerprint"] = hashlib.sha256(canonical_json(payload)).hexdigest()
     return payload, witness
 
@@ -308,7 +351,7 @@ def main():
     cli.add_argument("--db", type=Path, required=True)
     cli.add_argument("--input", type=Path, required=True, help="JSON object containing cards and decks arrays")
     cli.add_argument("--include-input", type=Path, action="append", default=[], help="Merge an exact additional cards/decks input (repeatable)")
-    cli.add_argument("--pack-version", type=int, choices=(1, 2, 3), default=PACK_SCHEMA_VERSION)
+    cli.add_argument("--pack-version", type=int, choices=(1, 2, 3, 4), default=PACK_SCHEMA_VERSION)
     cli.add_argument("--profile", choices=AUTHORING_PROFILES, default=PROFILE, help="Exact stock capability profile for compilation and binding")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--receipt", type=Path, help="Write the source/V2/ability coverage evidence separately")

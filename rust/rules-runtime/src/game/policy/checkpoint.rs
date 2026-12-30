@@ -99,6 +99,8 @@ impl Policy {
             mulligans: checkpoint.mulligans,
             activation_turn: checkpoint.activation_turn,
             activations: checkpoint.activations,
+            decision_counts: (checkpoint.preset == PolicyVersion::V4)
+                .then(|| Box::new(super::DecisionCounts::default())),
         })
     }
 }

@@ -6,18 +6,27 @@ use super::wire::Target;
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 
+mod counters;
 mod damage;
 mod departures;
 mod entry;
 mod history;
+mod library_results;
 mod life;
+mod mana_production;
 mod modifiers;
 mod occurrences;
 mod owner;
+mod replacement_order;
 mod subscriptions;
+mod tap;
 mod triggers;
 mod zone;
 
+pub use counters::{
+    CounterAmountUpdate, CounterDirection, CounterReceipt, PreparedCounters, ResolvedCounterLeg,
+    commit_counters, counter_name, prepare_resolved_counters,
+};
 pub use damage::{
     DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
     DamageProgress, DamageProposal, DamageScope, DamageSource, DamageTarget, ModifierId,
@@ -33,7 +42,16 @@ pub use departures::{
 };
 pub(crate) use departures::{capture_elimination_departures, publish_elimination_departures};
 pub use history::event_at;
+pub use library_results::{
+    CommittedLibraryAction, EntryRequirement, LibraryActionKind, move_zone_search_result,
+    publish_library_result,
+};
 pub use life::{LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain};
+pub(crate) use mana_production::mana_modes;
+pub use mana_production::{
+    ManaLotSpec, ManaProductionProposal, ManaProductionReceipt, PreparedManaProduction,
+    commit_mana_production, commit_mana_production_with_undo, prepare_mana_production,
+};
 pub use occurrences::{
     TriggerContext, TriggerReceiptId, attack_recipient_for_trigger, damage_source_for_object,
     damage_source_for_resolution, has_waiting_triggers, intervening_condition_holds,
@@ -45,6 +63,7 @@ pub use subscriptions::{
     BoundMember, Cardinality, DrawFacts, DrawMode, InterveningCondition, SourceRoster, StepPlayer,
     SubjectRelation, Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
+pub use tap::{CommittedTapCause, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
     advance_delays, next_triggers, order_triggers, schedule_trigger, validate_trigger_order,
@@ -53,9 +72,10 @@ pub use triggers::{
 pub(crate) use zone::ResolvedZoneMoves;
 pub use zone::{
     ZoneArrival, ZoneChoice, ZoneContinuation, ZoneDeparture, ZoneDraft, ZoneProgress,
-    ZoneProposal, ZoneSelection, commit_zone_change, commit_zone_change_attached, move_zone,
-    move_zone_attached, move_zone_for_cost, move_zones, prepare_zone_change, publish_token_entries,
-    publish_token_entry, publish_zone_change, resume_zone_change, validate_zone_continuation,
+    ZoneProposal, ZoneSelection, commit_zone_change, commit_zone_change_attached,
+    commit_zone_change_with_demands, move_zone, move_zone_attached, move_zone_for_cost, move_zones,
+    prepare_zone_change, publish_token_entries, publish_token_entry, publish_zone_change,
+    resume_zone_change, validate_zone_continuation,
 };
 
 #[derive(Debug)]
@@ -132,12 +152,37 @@ pub enum EventKind {
         bundle: [u32; 6],
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_spent: Option<crate::game::artifacts::ManaBundle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restriction: Option<crate::game::artifacts::ManaSpendRestriction>,
+    },
+    TriggeredManaProduced {
+        seat: SeatId,
+        producer: ObjectRef,
+        provider: ObjectRef,
+        ability: AbilityId,
+        bundle: crate::game::artifacts::ManaBundle,
+    },
+    TapChanged {
+        before: CharacteristicFacts,
+        tapped: bool,
+        cause: CommittedTapCause,
+    },
+    LibraryAction {
+        actor: SeatId,
+        owner: SeatId,
+        action: LibraryActionKind,
     },
     ManaUndone {
         seat: SeatId,
         source: ObjectRef,
         ability: AbilityId,
         bundle: crate::game::artifacts::ManaBundle,
+    },
+    Cycled {
+        seat: SeatId,
+        source: ObjectRef,
+        ability: AbilityId,
+        discard_event: EventId,
     },
     AbilityActivated {
         seat: SeatId,
@@ -198,6 +243,11 @@ pub enum EventKind {
         source: ObjectRef,
         target: ObjectRef,
         previous: Option<ObjectRef>,
+    },
+    CounterRemoved {
+        subject: ObjectRef,
+        counter: String,
+        amount: u32,
     },
     CounterPlaced {
         subject: ObjectRef,
