@@ -1070,3 +1070,1017 @@ fn v6_sweep2_mana_rider_snow_amount_and_basic_only_matching() {
     };
     assert!(chosen_zero.validate().is_err());
 }
+
+fn build_pack_bytes_with_version(
+    schema_version: u16,
+    cards: Vec<serde_json::Value>,
+    token_definitions: Vec<serde_json::Value>,
+) -> Vec<u8> {
+    use serde_json::{Value, json};
+
+    let pin = "1".repeat(64);
+    let programs: Vec<Value> = cards
+        .iter()
+        .map(|card| {
+            json!([
+                card["id"].clone(),
+                card["source"]["card_program_fingerprint"].clone()
+            ])
+        })
+        .collect();
+    let mut program_bytes = Vec::new();
+    v6_canonical_json(
+        &json!({ "profile": "commander_review", "programs": programs }),
+        &mut program_bytes,
+    );
+    let card_programs_sha256 = v6_sha256_hex(&program_bytes);
+
+    let slot_cards: Vec<Value> = cards
+        .iter()
+        .map(|card| {
+            let id = card["id"].as_str().unwrap();
+            let mut slots = Vec::new();
+            for ability in card["abilities"].as_array().unwrap() {
+                let mut raw = Vec::new();
+                v6_canonical_json(ability, &mut raw);
+                slots.push(json!({
+                    "key": ability["id"].clone(),
+                    "face_id": "front",
+                    "source_line": Value::Null,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": false,
+                        "cycling": false,
+                        "wire_sha256": v6_sha256_hex(&raw)
+                    }
+                }));
+            }
+            if let Some(enchant) = card.get("aura_enchant") {
+                slots.push(json!({
+                    "key": enchant["ability"].clone(),
+                    "face_id": "front",
+                    "source_line": Value::Null,
+                    "representation": { "kind": "aura_enchant" }
+                }));
+            }
+            json!({
+                "oracle_id": id,
+                "card_program_fingerprint": card["source"]["card_program_fingerprint"].clone(),
+                "stock_preflight_program_fingerprint": pin,
+                "implicit_permanent_spell": false,
+                "slots": slots
+            })
+        })
+        .collect();
+    let mut source_slots = json!({
+        "schema_version": 1,
+        "stock_preflight_schema_version": 3,
+        "profile": "commander_review",
+        "cards": slot_cards
+    });
+    let mut slot_bytes = Vec::new();
+    v6_canonical_json(&source_slots, &mut slot_bytes);
+    source_slots["receipt_sha256"] = json!(v6_sha256_hex(&slot_bytes));
+
+    let mut pack = json!({
+        "schema_version": schema_version,
+        "provenance": {
+            "source_revision": "0".repeat(40),
+            "compiler_version": "oracle-ir-v60",
+            "card_program_schema_version": 2,
+            "profile": "commander_review",
+            "rules_source_sha256": pin,
+            "oracle_source_sha256": pin,
+            "rulings_source_sha256": pin,
+            "capability_registry_fingerprint": pin,
+            "capability_evidence_fingerprint": pin,
+            "authoring_inputs_sha256": pin,
+            "producer_extension_sha256": pin,
+            "profile_receipt": {
+                "profile": "commander_review",
+                "card_programs_sha256": card_programs_sha256
+            }
+        },
+        "cards": cards,
+        "decks": [],
+        "token_definitions": token_definitions,
+        "source_slots": source_slots
+    });
+    let mut pack_bytes = Vec::new();
+    v6_canonical_json(&pack, &mut pack_bytes);
+    pack["fingerprint"] = json!(v6_sha256_hex(&pack_bytes));
+    serde_json::to_vec(&pack).unwrap()
+}
+
+fn stamp_token_value(
+    mut token: _np_rules_native::game::artifacts::TokenDefinition,
+) -> serde_json::Value {
+    let mut value = serde_json::to_value(&token).unwrap();
+    value.as_object_mut().unwrap().remove("definition_sha256");
+    let mut canonical = Vec::new();
+    v6_canonical_json(&value, &mut canonical);
+    token.definition_sha256 = v6_sha256_hex(&canonical);
+    serde_json::to_value(&token).unwrap()
+}
+
+#[test]
+fn v6_restricted_mana_spends_on_creature_and_rejects_noncreature_with_mixed_pool() {
+    use _np_rules_native::game::artifacts::{ManaColor, ManaSpendRestriction};
+    use _np_rules_native::game::wire::ManaModeId;
+    use serde_json::json;
+
+    let pin = "1".repeat(64);
+    let cavern_id = "60000000-0000-4000-8000-000000000101";
+    let forest_id = "60000000-0000-4000-8000-000000000102";
+    let creature_id = "60000000-0000-4000-8000-000000000103";
+    let sorcery_id = "60000000-0000-4000-8000-000000000104";
+    let catalog = build_v6_catalog(vec![
+        v6_land_def(
+            cavern_id,
+            "Restricted Land",
+            &[],
+            false,
+            json!({
+                "timing": "priority",
+                "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+                "spend_restriction": "creature_spell_only",
+                "result": {
+                    "kind": "mana",
+                    "value": {
+                        "kind": "one_from",
+                        "value": { "kind": "fixed_colors", "value": ["white", "blue", "black", "red", "green"] }
+                    }
+                }
+            }),
+        ),
+        v6_land_def(
+            forest_id,
+            "Forest",
+            &["forest"],
+            false,
+            json!({
+                "timing": "priority",
+                "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+                "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } }
+            }),
+        ),
+        json!({
+            "id": creature_id,
+            "name": "Green Bear",
+            "card_types": ["creature"],
+            "legendary": false,
+            "basic": false,
+            "token": false,
+            "subtypes": [],
+            "power": 2,
+            "toughness": 2,
+            "keywords": [],
+            "colors": ["green"],
+            "color_identity": ["green"],
+            "mana_cost": { "generic": 0, "colored": [0, 0, 0, 0, 1, 0] },
+            "abilities": [{
+                "id": format!("{creature_id}:spell:front"),
+                "kind": { "kind": "spell" },
+                "targets": [],
+                "instructions": []
+            }],
+            "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+        }),
+        json!({
+            "id": sorcery_id,
+            "name": "Green Sorcery",
+            "card_types": ["sorcery"],
+            "legendary": false,
+            "basic": false,
+            "token": false,
+            "subtypes": [],
+            "power": null,
+            "toughness": null,
+            "keywords": [],
+            "colors": ["green"],
+            "color_identity": ["green"],
+            "mana_cost": { "generic": 0, "colored": [0, 0, 0, 0, 1, 0] },
+            "abilities": [{
+                "id": format!("{sorcery_id}:spell:front"),
+                "kind": { "kind": "spell" },
+                "targets": [],
+                "instructions": [{ "op": "gain_life", "amount": 1 }]
+            }],
+            "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+        }),
+    ]);
+
+    let mut game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (cavern_id, A, Zone::Battlefield),
+            (forest_id, A, Zone::Hand),
+            (creature_id, A, Zone::Hand),
+            (sorcery_id, A, Zone::Hand),
+        ],
+    );
+    let cavern = object(&game, A, "Restricted Land");
+    let forest_in_hand = object(&game, A, "Forest");
+    let creature = object(&game, A, "Green Bear");
+    let sorcery = object(&game, A, "Green Sorcery");
+
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == cavern),
+        |_| Selection {
+            choices: vec![ChoiceInput {
+                slot: "mana_output".into(),
+                values: vec![ChoiceValue::ManaOutput {
+                    mode: ManaModeId::Color(ManaColor::Green),
+                }],
+            }],
+        },
+    );
+    let after_restricted = serde_json::to_vec(&game.snapshot()).unwrap();
+    let restricted_decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    assert!(restricted_decision.offers.iter().any(|offer| {
+        matches!(offer.action, Action::Cast { source, .. } if source == creature)
+    }));
+    assert!(!restricted_decision.offers.iter().any(|offer| {
+        matches!(offer.action, Action::Cast { source, .. } if source == sorcery)
+    }));
+
+    // Branch 1: spend restricted {G} directly on the creature spell.
+    let mut creature_branch =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&after_restricted).unwrap())
+            .unwrap();
+    issue(
+        &mut creature_branch,
+        |action| matches!(action, Action::Cast { source, .. } if *source == creature),
+        |_| Selection::default(),
+    );
+    assert_eq!(
+        creature_branch.snapshot().state().player(A).unwrap().mana,
+        [0; 6]
+    );
+    assert!(
+        creature_branch
+            .snapshot()
+            .state()
+            .mana_source_lots(A)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(creature_branch.observe(Viewer::Spectator).unwrap().stack.len(), 1);
+
+    // Branch 2: play and tap Forest to add unrestricted {G}; casting the noncreature sorcery
+    // must spend only the unrestricted lot and leave the restricted {G} lot intact for the creature.
+    let mut mixed_branch =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&after_restricted).unwrap())
+            .unwrap();
+    issue(
+        &mut mixed_branch,
+        |action| matches!(action, Action::PlayLand { source } if *source == forest_in_hand),
+        |_| Selection::default(),
+    );
+    let forest = object(&mixed_branch, A, "Forest");
+    issue(
+        &mut mixed_branch,
+        |action| matches!(action, Action::Activate { source, .. } if *source == forest),
+        |_| Selection::default(),
+    );
+    assert_eq!(
+        mixed_branch.snapshot().state().mana_source_lots(A).unwrap().len(),
+        2
+    );
+    issue(
+        &mut mixed_branch,
+        |action| matches!(action, Action::Cast { source, .. } if *source == sorcery),
+        |_| Selection::default(),
+    );
+    pass(&mut mixed_branch);
+    pass(&mut mixed_branch);
+    assert_eq!(mixed_branch.snapshot().state().player(A).unwrap().life, 41);
+    assert_eq!(
+        mixed_branch.snapshot().state().player(A).unwrap().mana,
+        [0, 0, 0, 0, 1, 0]
+    );
+    let mixed_branch_snap = mixed_branch.snapshot();
+    let remaining_lots = mixed_branch_snap.state().mana_source_lots(A).unwrap();
+    assert_eq!(remaining_lots.len(), 1);
+    assert_eq!(remaining_lots[0].source, cavern);
+    assert_eq!(
+        remaining_lots[0].restriction,
+        Some(ManaSpendRestriction::CreatureSpellOnly)
+    );
+    issue(
+        &mut mixed_branch,
+        |action| matches!(action, Action::Cast { source, .. } if *source == creature),
+        |_| Selection::default(),
+    );
+    assert_eq!(
+        mixed_branch.snapshot().state().player(A).unwrap().mana,
+        [0; 6]
+    );
+    assert!(
+        mixed_branch
+            .snapshot()
+            .state()
+            .mana_source_lots(A)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn v6_mana_self_damage_carve_out_admitted_in_v6_and_rejected_in_v5() {
+    use _np_rules_native::game::artifacts::AbilityKind;
+    use _np_rules_native::game::events::{
+        ManaProductionProposal, commit_mana_production, prepare_mana_production,
+    };
+    use serde_json::json;
+    use std::collections::BTreeSet;
+
+    let forest_id = "60000000-0000-4000-8000-000000000201";
+    let pain_id = "60000000-0000-4000-8000-000000000202";
+    let plain_forest = v6_land_def(
+        forest_id,
+        "Forest",
+        &["forest"],
+        false,
+        json!({
+            "timing": "priority",
+            "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+            "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } }
+        }),
+    );
+    let pain_land = v6_land_def(
+        pain_id,
+        "Pain Land",
+        &[],
+        false,
+        json!({
+            "timing": "priority",
+            "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+            "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } },
+            "requirements": { "mana_self_damage": 1 }
+        }),
+    );
+
+    // Control: schema v5 loads ordinary mana land cleanly.
+    let v5_ok = build_pack_bytes_with_version(5, vec![plain_forest], Vec::new());
+    assert!(Catalog::from_json(&v5_ok).is_ok());
+
+    // Schema v5 must reject mana_self_damage.
+    let v5_pain = build_pack_bytes_with_version(5, vec![pain_land.clone()], Vec::new());
+    let err = Catalog::from_json(&v5_pain).unwrap_err();
+    assert!(
+        err.to_string().contains("schema-v6"),
+        "unexpected v5 rejection error: {err}"
+    );
+
+    // Schema v6 admits the carve-out and commits both mana and noncombat self-damage.
+    let v6_pain = build_pack_bytes_with_version(6, vec![pain_land], Vec::new());
+    let catalog = Arc::new(Catalog::from_json(&v6_pain).unwrap());
+    let ability_id = format!("{pain_id}:mana:front:0");
+    let AbilityKind::Activated { activation } = &catalog.ability(&ability_id).unwrap().kind else {
+        panic!("expected activated mana ability");
+    };
+    assert!(activation.requires_v6());
+    assert!(activation.is_mana_self_damage());
+    assert!(activation.validate(None).is_ok());
+
+    let game = v6_game(Arc::clone(&catalog), &[(pain_id, A, Zone::Battlefield)]);
+    let land = object(&game, A, "Pain Land");
+    let mut state = game.snapshot().restore(&catalog).unwrap();
+    let prepared = prepare_mana_production(
+        &state,
+        &catalog,
+        &ManaProductionProposal {
+            actor: A,
+            source: land,
+            ability: ability_id,
+            paid_tap: true,
+            replaced_bundle: [0, 0, 0, 0, 1, 0],
+            input_spent: None,
+            restriction: None,
+        },
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
+    assert_eq!(state.player(A).unwrap().mana, [0, 0, 0, 0, 1, 0]);
+    assert_eq!(state.player(A).unwrap().life, 39);
+    assert!(_np_rules_native::game::events::journal(&state).iter().any(|row| {
+        row.cause == Some(receipt.base)
+            && matches!(
+                row.kind,
+                EventKind::Damage {
+                    source,
+                    target: DamageTarget::Player(A),
+                    dealt: 1,
+                    combat: false,
+                    ..
+                } if source.object == Some(land)
+            )
+    }));
+}
+
+#[test]
+fn v6_snow_mana_funding_allocates_snow_lot_and_preserves_non_snow_lot() {
+    use _np_rules_native::game::artifacts::activation_requirements::{
+        ActivationPriceOption, PriceOptionId,
+    };
+    use _np_rules_native::game::artifacts::ManaCost;
+    use serde_json::json;
+
+    let pin = "1".repeat(64);
+    let snow_id = "60000000-0000-4000-8000-000000000301";
+    let plain_id = "60000000-0000-4000-8000-000000000302";
+    let relic_id = "60000000-0000-4000-8000-000000000303";
+    let mana_spec = json!({
+        "timing": "priority",
+        "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+        "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } }
+    });
+    let snow_price = ActivationPriceOption {
+        id: PriceOptionId(0),
+        mana: ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        },
+        life: 0,
+        snow: 1,
+    };
+    let catalog = build_v6_catalog(vec![
+        v6_land_def(snow_id, "Snow-Covered Forest", &["forest"], true, mana_spec.clone()),
+        v6_land_def(plain_id, "Forest", &["forest"], false, mana_spec),
+        json!({
+            "id": relic_id,
+            "name": "Snow Relic",
+            "card_types": ["artifact"],
+            "legendary": false,
+            "basic": false,
+            "token": false,
+            "subtypes": [],
+            "power": null,
+            "toughness": null,
+            "keywords": [],
+            "colors": [],
+            "color_identity": [],
+            "mana_cost": { "generic": 1, "colored": [0, 0, 0, 0, 0, 0] },
+            "abilities": [
+                {
+                    "id": format!("{relic_id}:spell:front"),
+                    "kind": { "kind": "spell" },
+                    "targets": [],
+                    "instructions": []
+                },
+                {
+                    "id": format!("{relic_id}:ab:snow"),
+                    "kind": {
+                        "kind": "activated",
+                        "activation": {
+                            "timing": "priority",
+                            "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": false, "sacrifice_source": false },
+                            "result": { "kind": "stack" },
+                            "requirements": {
+                                "price_options": [snow_price]
+                            }
+                        }
+                    },
+                    "targets": [],
+                    "instructions": [{ "op": "gain_life", "amount": 1 }]
+                }
+            ],
+            "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+        }),
+    ]);
+
+    // Non-snow mana alone cannot fund the {S} activation.
+    let non_snow_only = v6_game(
+        Arc::clone(&catalog),
+        &[(plain_id, A, Zone::Battlefield), (relic_id, A, Zone::Battlefield)],
+    );
+    let relic = object(&non_snow_only, A, "Snow Relic");
+    let decision = non_snow_only.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    assert!(!decision.offers.iter().any(|offer| {
+        matches!(&offer.action, Action::Activate { source, .. } if *source == relic)
+    }));
+
+    // With both snow and non-snow {G} in the pool, paying {S} must consume the snow
+    // lot and preserve the non-snow lot.
+    let mut mixed = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (snow_id, A, Zone::Battlefield),
+            (plain_id, A, Zone::Battlefield),
+            (relic_id, A, Zone::Battlefield),
+        ],
+    );
+    let snow_land = object(&mixed, A, "Snow-Covered Forest");
+    let plain_land = object(&mixed, A, "Forest");
+    let relic = object(&mixed, A, "Snow Relic");
+    issue(
+        &mut mixed,
+        |action| matches!(action, Action::Activate { source, .. } if *source == snow_land),
+        |_| Selection::default(),
+    );
+    issue(
+        &mut mixed,
+        |action| matches!(action, Action::Activate { source, .. } if *source == plain_land),
+        |_| Selection::default(),
+    );
+    assert_eq!(mixed.snapshot().state().player(A).unwrap().mana, [0, 0, 0, 0, 2, 0]);
+    assert_eq!(mixed.snapshot().state().mana_source_lots(A).unwrap().len(), 2);
+
+    issue(
+        &mut mixed,
+        |action| matches!(action, Action::Activate { source, ability } if *source == relic && ability.ends_with(":ab:snow")),
+        |_| Selection {
+            choices: vec![ChoiceInput {
+                slot: "price_option".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "price_0".into(),
+                }],
+            }],
+        },
+    );
+    pass(&mut mixed);
+    pass(&mut mixed);
+    assert_eq!(mixed.snapshot().state().player(A).unwrap().life, 41);
+    assert_eq!(mixed.snapshot().state().player(A).unwrap().mana, [0, 0, 0, 0, 1, 0]);
+    let mixed_snap = mixed.snapshot();
+    let remaining = mixed_snap.state().mana_source_lots(A).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert!(!remaining[0].snow);
+    assert_eq!(remaining[0].source, plain_land);
+
+    let saved = serde_json::to_vec(&mixed.snapshot()).unwrap();
+    let reopened = Game::restore(catalog, serde_json::from_slice(&saved).unwrap()).unwrap();
+    assert_eq!(
+        reopened.snapshot().state().mana_source_lots(A).unwrap(),
+        remaining
+    );
+}
+
+#[test]
+fn v6_gold_token_sacrifice_only_five_color_profile_and_runtime_gap() {
+    use _np_rules_native::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
+        ActivationResult, ActivationSpec, ActivationTiming, CardType, ManaColor, ManaColorDomain,
+        ManaCost, ManaOutput, Operation, TokenDefinition,
+    };
+    use _np_rules_native::game::events::{
+        EventError, ManaProductionProposal, prepare_mana_production,
+    };
+    use _np_rules_native::game::state::ObjectKind;
+    use serde_json::json;
+    use std::collections::BTreeSet;
+
+    let pin = "1".repeat(64);
+    let maker_id = "60000000-0000-4000-8000-000000000401";
+    let spell_id = format!("{maker_id}:spell:front");
+    let token_id = format!("token:{spell_id}:0");
+    let ability_id = format!("{token_id}:mana:0");
+
+    let gold_token = TokenDefinition {
+        id: token_id.clone(),
+        parent_card: maker_id.into(),
+        parent_ability: spell_id.clone(),
+        instruction_path: None,
+        definition_sha256: String::new(),
+        name: "Gold Token".into(),
+        card_types: vec![CardType::Artifact],
+        subtypes: vec!["gold".into()],
+        colors: Vec::new(),
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        abilities: vec![AbilityDefinition {
+            id: ability_id.clone(),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: true,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::OneFrom(
+                        ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+                    )),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }],
+    };
+    assert!(!gold_token.validate_for_pack(4));
+    assert!(gold_token.validate_for_pack(5));
+    assert!(gold_token.validate_for_pack(6));
+
+    let create_op = serde_json::to_value(Operation::CreateToken {
+        token: token_id.clone(),
+        count: 1,
+        recipient: None,
+        tapped: false,
+        attacking: false,
+        cleanup: None,
+    })
+    .unwrap();
+    let maker_card = json!({
+        "id": maker_id,
+        "name": "Make Gold",
+        "card_types": ["sorcery"],
+        "legendary": false,
+        "basic": false,
+        "token": false,
+        "subtypes": [],
+        "power": null,
+        "toughness": null,
+        "keywords": [],
+        "colors": [],
+        "color_identity": [],
+        "mana_cost": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+        "abilities": [{
+            "id": spell_id,
+            "kind": { "kind": "spell" },
+            "targets": [],
+            "instructions": [create_op]
+        }],
+        "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+    });
+    let bytes = build_pack_bytes_with_version(6, vec![maker_card], vec![stamp_token_value(gold_token)]);
+    let catalog = Arc::new(Catalog::from_json(&bytes).unwrap());
+    let loaded = catalog.token(&token_id).unwrap();
+    assert!(loaded.token);
+    assert!(catalog.validate_deck(&[loaded.id.clone()], &[]).is_err());
+    let AbilityKind::Activated { activation } = &loaded.abilities[0].kind else {
+        panic!("Gold token must carry its activated mana ability");
+    };
+    assert!(activation.is_tap_sacrifice_mana());
+    assert!(!activation.cost.tap_source);
+    assert!(activation.cost.sacrifice_source);
+    assert!(matches!(
+        &activation.result,
+        ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+            if colors.as_slice() == &ManaColor::ALL[..5]
+    ));
+
+    let mut game = v6_game(Arc::clone(&catalog), &[(maker_id, A, Zone::Hand)]);
+    let make_gold = object(&game, A, "Make Gold");
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == make_gold),
+        |_| Selection::default(),
+    );
+    pass(&mut game);
+    pass(&mut game);
+    let state = game.snapshot().restore(&catalog).unwrap();
+    let gold = state
+        .cards()
+        .find(|card| {
+            card.owner == A
+                && card.zone == Zone::Battlefield
+                && card.kind == ObjectKind::Token
+                && card.definition == token_id
+        })
+        .unwrap()
+        .reference();
+
+    // Gold (`tap_source: false, sacrifice_source: true`) succeeds with `paid_tap: false`
+    // and still fails closed with `Unsupported` if the caller falsely claims `paid_tap: true`.
+    let prepared = prepare_mana_production(
+        &state,
+        &catalog,
+        &ManaProductionProposal {
+            actor: A,
+            source: gold,
+            ability: ability_id.clone(),
+            paid_tap: false,
+            replaced_bundle: [0, 0, 0, 0, 1, 0],
+            input_spent: None,
+            restriction: None,
+        },
+        &BTreeSet::new(),
+    )
+    .expect("gold token sacrifice-only mana production should succeed");
+    assert_eq!(prepared.recipient(), A);
+    assert!(!prepared.can_ignore_in_priority());
+    assert_eq!(prepared.lots().len(), 1);
+    let lot = &prepared.lots()[0];
+    assert_eq!(lot.provider, gold);
+    assert_eq!(lot.ability, ability_id);
+    assert_eq!(lot.bundle, [0, 0, 0, 0, 1, 0]);
+    assert_eq!(lot.restriction, None);
+    assert!(!lot.snow);
+    assert!(!lot.treasure);
+
+    let err = prepare_mana_production(
+        &state,
+        &catalog,
+        &ManaProductionProposal {
+            actor: A,
+            source: gold,
+            ability: ability_id.clone(),
+            paid_tap: true,
+            replaced_bundle: [0, 0, 0, 0, 1, 0],
+            input_spent: None,
+            restriction: None,
+        },
+        &BTreeSet::new(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, EventError::Unsupported(_)));
+}
+
+#[test]
+fn v6_mana_observer_resolution_payment_and_cold_save_reopen_consistency() {
+    use _np_rules_native::game::artifacts::{
+        ManaColor, ManaCost, ManaSpendRestriction, Operation, TargetRequirement,
+    };
+    use _np_rules_native::game::events;
+    use _np_rules_native::game::scheduler::{SchedulerEvent, stack};
+    use _np_rules_native::game::wire::ManaModeId;
+    use serde_json::json;
+
+    let pin = "1".repeat(64);
+    let cavern_id = "60000000-0000-4000-8000-000000000501";
+    let snow_id = "60000000-0000-4000-8000-000000000502";
+    let island_id = "60000000-0000-4000-8000-000000000503";
+    let bear_id = "60000000-0000-4000-8000-000000000504";
+    let counter_id = "60000000-0000-4000-8000-000000000505";
+
+    let stack_target = serde_json::to_value(TargetRequirement::StackSpell {
+        exclude_self: true,
+        predicate: None,
+    })
+    .unwrap();
+    let counter_op = serde_json::to_value(Operation::CounterUnlessPaid {
+        target: 0,
+        price: ManaCost {
+            generic: 1,
+            colored: [0; 6],
+        },
+    })
+    .unwrap();
+
+    let catalog = build_v6_catalog(vec![
+        v6_land_def(
+            cavern_id,
+            "Restricted Land",
+            &[],
+            false,
+            json!({
+                "timing": "priority",
+                "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+                "spend_restriction": "creature_spell_only",
+                "result": {
+                    "kind": "mana",
+                    "value": {
+                        "kind": "one_from",
+                        "value": { "kind": "fixed_colors", "value": ["white", "blue", "black", "red", "green"] }
+                    }
+                }
+            }),
+        ),
+        v6_land_def(
+            snow_id,
+            "Snow-Covered Forest",
+            &["forest"],
+            true,
+            json!({
+                "timing": "priority",
+                "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+                "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } }
+            }),
+        ),
+        v6_land_def(
+            island_id,
+            "Island",
+            &["island"],
+            false,
+            json!({
+                "timing": "priority",
+                "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+                "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 1, 0, 0, 0, 0] } }
+            }),
+        ),
+        json!({
+            "id": bear_id,
+            "name": "Zero Bear",
+            "card_types": ["creature"],
+            "legendary": false,
+            "basic": false,
+            "token": false,
+            "subtypes": [],
+            "power": 1,
+            "toughness": 1,
+            "keywords": [],
+            "colors": ["green"],
+            "color_identity": ["green"],
+            "mana_cost": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+            "abilities": [{
+                "id": format!("{bear_id}:spell:front"),
+                "kind": { "kind": "spell" },
+                "targets": [],
+                "instructions": []
+            }],
+            "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+        }),
+        json!({
+            "id": counter_id,
+            "name": "Tax Counter",
+            "card_types": ["instant"],
+            "legendary": false,
+            "basic": false,
+            "token": false,
+            "subtypes": [],
+            "power": null,
+            "toughness": null,
+            "keywords": [],
+            "colors": ["blue"],
+            "color_identity": ["blue"],
+            "mana_cost": { "generic": 0, "colored": [0, 1, 0, 0, 0, 0] },
+            "abilities": [{
+                "id": format!("{counter_id}:spell:front"),
+                "kind": { "kind": "spell" },
+                "targets": [stack_target],
+                "instructions": [counter_op]
+            }],
+            "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+        }),
+    ]);
+
+    let mut game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (cavern_id, A, Zone::Battlefield),
+            (snow_id, A, Zone::Battlefield),
+            (bear_id, A, Zone::Hand),
+            (island_id, B, Zone::Battlefield),
+            (counter_id, B, Zone::Hand),
+        ],
+    );
+    let cavern = object(&game, A, "Restricted Land");
+    let snow_land = object(&game, A, "Snow-Covered Forest");
+    let bear = object(&game, A, "Zero Bear");
+    let counter = object(&game, B, "Tax Counter");
+
+    // Hold a restricted {G} lot in A's pool while casting Zero Bear; Tax Counter's
+    // resolution payment must not spend it and must instead tap Snow-Covered Forest.
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == cavern),
+        |_| Selection {
+            choices: vec![ChoiceInput {
+                slot: "mana_output".into(),
+                values: vec![ChoiceValue::ManaOutput {
+                    mode: ManaModeId::Color(ManaColor::Green),
+                }],
+            }],
+        },
+    );
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == bear),
+        |_| Selection::default(),
+    );
+    let bear_stack = stack(game.snapshot().state())[0].id;
+    pass(&mut game);
+    assert_eq!(game.decision_owner(), Some(B));
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == counter),
+        |offer| {
+            let value = ChoiceValue::Target {
+                target: Target::Stack { stack: bear_stack },
+            };
+            let slot = offer
+                .choices
+                .iter()
+                .find(|slot| slot.accepts(&value))
+                .unwrap();
+            Selection {
+                choices: vec![ChoiceInput {
+                    slot: slot.id.clone(),
+                    values: vec![value],
+                }],
+            }
+        },
+    );
+    pass(&mut game);
+    pass(&mut game);
+    assert_eq!(game.decision_owner(), Some(A));
+
+    let held = serde_json::to_vec(&game.snapshot()).unwrap();
+    let expected_decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+
+    // Branch 1: decline after cold save/reopen; Zero Bear is countered and restricted {G} stays.
+    let mut declined =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&held).unwrap()).unwrap();
+    assert_eq!(
+        declined.observe(Viewer::Seat(A)).unwrap().decision.unwrap(),
+        expected_decision
+    );
+    let decline_transition = issue(
+        &mut declined,
+        |action| *action == Action::Choose,
+        |_| Selection {
+            choices: vec![ChoiceInput {
+                slot: "resolution_payment".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "decline".into(),
+                }],
+            }],
+        },
+    );
+    assert!(decline_transition.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::Scheduler(SchedulerEvent::StackCountered { stack, .. }) if stack == bear_stack
+    )));
+    assert_eq!(
+        declined.snapshot().state().card(bear.id).unwrap().zone,
+        Zone::Graveyard
+    );
+    let declined_snap = declined.snapshot();
+    let declined_lots = declined_snap.state().mana_source_lots(A).unwrap();
+    assert_eq!(declined_lots.len(), 1);
+    assert_eq!(declined_lots[0].source, cavern);
+    assert_eq!(
+        declined_lots[0].restriction,
+        Some(ManaSpendRestriction::CreatureSpellOnly)
+    );
+
+    // Branch 2: pay after cold save/reopen; Snow-Covered Forest pays {1}, restricted {G} stays,
+    // and a second cold save/reopen stays byte-for-byte consistent.
+    let mut paid =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&held).unwrap()).unwrap();
+    let pay_transition = issue(
+        &mut paid,
+        |action| *action == Action::Choose,
+        |_| Selection {
+            choices: vec![ChoiceInput {
+                slot: "resolution_payment".into(),
+                values: vec![ChoiceValue::Option { id: "pay".into() }],
+            }],
+        },
+    );
+    assert!(pay_transition.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::ManaProduced {
+            seat: A,
+            source,
+            snow: true,
+            bundle: [0, 0, 0, 0, 1, 0],
+            ..
+        } if source == snow_land
+    )));
+    assert!(pay_transition.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::ResolutionManaPaid {
+            payer: A,
+            spent: [0, 0, 0, 0, 1, 0],
+            target_spell: Some(target),
+            ..
+        } if target == bear_stack
+    )));
+    let paid_snap = paid.snapshot();
+    let paid_lots = paid_snap.state().mana_source_lots(A).unwrap();
+    assert_eq!(paid_lots.len(), 1);
+    assert_eq!(paid_lots[0].source, cavern);
+    assert_eq!(
+        paid_lots[0].restriction,
+        Some(ManaSpendRestriction::CreatureSpellOnly)
+    );
+
+    let after_pay = serde_json::to_vec(&paid.snapshot()).unwrap();
+    let mut reopened =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&after_pay).unwrap()).unwrap();
+    assert_eq!(serde_json::to_vec(&reopened.snapshot()).unwrap(), after_pay);
+    assert_eq!(
+        reopened.snapshot().state().mana_source_lots(A).unwrap(),
+        paid_lots
+    );
+    assert_eq!(
+        events::journal(reopened.snapshot().state()),
+        events::journal(paid.snapshot().state())
+    );
+    pass(&mut reopened);
+    pass(&mut reopened);
+    assert_eq!(
+        reopened.snapshot().state().card(bear.id).unwrap().zone,
+        Zone::Battlefield
+    );
+}

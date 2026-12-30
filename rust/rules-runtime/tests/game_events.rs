@@ -715,6 +715,70 @@ fn simultaneous_lifelink_emits_each_source_even_if_its_controller_nets_zero() {
 }
 
 #[test]
+fn exile_zone_change_redacts_to_only_when_face_down() {
+    let catalog = catalog();
+    let mut state = fixture_with(
+        &catalog,
+        vec![
+            fixture_permanent(A, A, false),
+            fixture_permanent(A, A, false),
+        ],
+    );
+    let (face_up_perm, face_down_perm) = {
+        let mut cards = state.cards().map(|card| card.reference());
+        (cards.next().unwrap(), cards.next().unwrap())
+    };
+    let mut face_down_state = state.clone();
+
+    let face_up_proposal = ZoneProposal::for_object(&state, face_up_perm, Zone::Exile, None).unwrap();
+    let face_up_arrival = events::move_zone(&mut state, &catalog, face_up_proposal).unwrap();
+    let face_up_event = events::journal(&state)
+        .iter()
+        .find(|event| event.id == face_up_arrival.event)
+        .unwrap();
+    assert!(matches!(
+        face_up_event.kind,
+        EventKind::ZoneChanged {
+            origin: Zone::Battlefield,
+            destination: Zone::Exile,
+            to: Some(target),
+            ..
+        } if target == face_up_arrival.object
+    ));
+
+    let moved_proposal =
+        ZoneProposal::for_object(&face_down_state, face_down_perm, Zone::Exile, None).unwrap();
+    let moved = events::move_zone(&mut face_down_state, &catalog, moved_proposal).unwrap();
+    let mut raw = serde_json::to_value(&face_down_state).unwrap();
+    let id_key = moved.object.id.0.to_string();
+    raw["cards"][&id_key]["face_down"] = json!(true);
+    let mut face_down_state: State = serde_json::from_value(raw).unwrap();
+    assert!(face_down_state.object(moved.object).unwrap().face_down);
+
+    let redacted_event = events::publish_zone_change(
+        &mut face_down_state,
+        &catalog,
+        face_down_perm,
+        Zone::Battlefield,
+        moved.object,
+    )
+    .unwrap();
+    let face_down_event = events::journal(&face_down_state)
+        .iter()
+        .find(|event| event.id == redacted_event)
+        .unwrap();
+    assert!(matches!(
+        face_down_event.kind,
+        EventKind::ZoneChanged {
+            origin: Zone::Battlefield,
+            destination: Zone::Exile,
+            to: None,
+            ..
+        }
+    ));
+}
+
+#[test]
 #[ignore = "requires the externally prepared M2 artifact pack"]
 fn real_sram_binds_to_equipment_cast_but_not_an_unqualified_artifact_spell() {
     use _np_rules_native::game::Game;
@@ -1677,6 +1741,8 @@ mod v6_event_witnesses {
     const ELF: &str = "61000000-0000-0000-0000-000000000009";
     const BLINK_WATCHER: &str = "61000000-0000-0000-0000-00000000000a";
     const BLOCKER: &str = "61000000-0000-0000-0000-00000000000b";
+    const OBJECT_AURA: &str = "61000000-0000-0000-0000-00000000000c";
+    const PLAYER_AURA: &str = "61000000-0000-0000-0000-00000000000d";
 
     fn write_canonical(value: &Value, bytes: &mut Vec<u8>) {
         match value {
@@ -2994,5 +3060,463 @@ mod v6_event_witnesses {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn aura_arrival_emits_attachment_changed_and_player_attachment_changed() {
+        use _np_rules_native::game::artifacts::attachment::{
+            AuraEnchant, PlayerEnchant, enchant_predicate,
+        };
+        use _np_rules_native::game::attachments::{self, AuraEntry, AuraEntryProgress};
+
+        let aura_def = |id: &str, name: &str, enchant: AuraEnchant| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["aura".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            abilities: vec![spell_ability(
+                id,
+                vec![enchant.target_requirement()],
+                Vec::new(),
+            )],
+            aura_enchant: Some(enchant),
+            source: card_provenance(),
+        };
+
+        let object_enchant = AuraEnchant {
+            ability: format!("{OBJECT_AURA}:static:front:n1"),
+            predicate: Some(enchant_predicate(
+                CardType::Creature,
+                ControllerRelation::Any,
+                true,
+            )),
+            player: None,
+        };
+        let player_enchant = AuraEnchant {
+            ability: format!("{PLAYER_AURA}:static:front:n1"),
+            predicate: None,
+            player: Some(PlayerEnchant::Any),
+        };
+        let catalog = fixture_catalog_v6(vec![
+            creature_def(
+                CREATURE_A,
+                "Enchantable Bear",
+                &["bear"],
+                2,
+                2,
+                ManaColor::Green,
+                Vec::new(),
+                Vec::new(),
+            ),
+            aura_def(OBJECT_AURA, "Object Witness Aura", object_enchant.clone()),
+            aura_def(PLAYER_AURA, "Player Witness Aura", player_enchant.clone()),
+        ]);
+        let game = game_with(
+            catalog.clone(),
+            vec![
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(OBJECT_AURA, A, Zone::Hand),
+                fixture_card(PLAYER_AURA, A, Zone::Hand),
+            ],
+        );
+        let mut state = game.snapshot().restore(&catalog).unwrap();
+        let creature = find_ref(&game, A, Zone::Battlefield, CREATURE_A);
+        let obj_aura = find_ref(&game, A, Zone::Hand, OBJECT_AURA);
+        let player_aura = find_ref(&game, A, Zone::Hand, PLAYER_AURA);
+
+        let AuraEntryProgress::Attach(prepared_obj) = attachments::prepare_aura_entry(
+            &state,
+            &catalog,
+            &object_enchant,
+            obj_aura,
+            A,
+            AuraEntry::EffectRecipient(creature),
+        )
+        .unwrap() else {
+            panic!("object aura should prepare attachment to creature");
+        };
+        let obj_proposal =
+            ZoneProposal::for_object(&state, obj_aura, Zone::Battlefield, Some(A)).unwrap();
+        let obj_arrival = events::move_zone_attached(
+            &mut state,
+            &catalog,
+            obj_proposal,
+            &object_enchant,
+            prepared_obj,
+        )
+        .unwrap();
+        assert!(events::journal(&state).iter().any(|event| {
+            event.cause == Some(obj_arrival.event)
+                && matches!(
+                    event.kind,
+                    EventKind::AttachmentChanged {
+                        source,
+                        target,
+                        previous: None,
+                    } if source == obj_arrival.object && target == creature
+                )
+        }));
+
+        let AuraEntryProgress::Attach(prepared_player) = attachments::prepare_aura_entry(
+            &state,
+            &catalog,
+            &player_enchant,
+            player_aura,
+            A,
+            AuraEntry::EffectPlayer(B),
+        )
+        .unwrap() else {
+            panic!("player aura should prepare attachment to seat B");
+        };
+        let player_proposal =
+            ZoneProposal::for_object(&state, player_aura, Zone::Battlefield, Some(A)).unwrap();
+        let player_arrival = events::move_zone_attached(
+            &mut state,
+            &catalog,
+            player_proposal,
+            &player_enchant,
+            prepared_player,
+        )
+        .unwrap();
+        assert!(events::journal(&state).iter().any(|event| {
+            event.cause == Some(player_arrival.event)
+                && matches!(
+                    event.kind,
+                    EventKind::PlayerAttachmentChanged {
+                        source,
+                        target,
+                        previous: None,
+                    } if source == player_arrival.object && target == B
+                )
+        }));
+    }
+
+    #[test]
+    fn prevention_prohibition_preserves_pre_seal_source_matching() {
+        use _np_rules_native::game::artifacts::damage_rules::{
+            DamageRecipientPredicate, DamageRule, PreventionProhibitionScope,
+        };
+
+        let static_damage_rule = |id: &str, suffix: &str, rule: DamageRule| AbilityDefinition {
+            id: format!("{id}:{suffix}"),
+            kind: AbilityKind::DamageRule { rule },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let adder = creature_def(
+            CREATURE_A,
+            "Red Damage Booster",
+            &[],
+            2,
+            2,
+            ManaColor::Red,
+            Vec::new(),
+            vec![static_damage_rule(
+                CREATURE_A,
+                "add_red",
+                DamageRule::AddAmount {
+                    source: ObjectPredicate {
+                        controller: ControllerRelation::ContextController,
+                        colors_all: vec![ManaColor::Red],
+                        ..ObjectPredicate::default()
+                    },
+                    recipient: DamageRecipientPredicate::OpponentOrOpponentPermanent,
+                    combat: None,
+                    amount: 2,
+                },
+            )],
+        );
+        let prohibitor = creature_def(
+            CREATURE_B,
+            "Prevention Prohibitor",
+            &[],
+            2,
+            2,
+            ManaColor::Red,
+            Vec::new(),
+            vec![static_damage_rule(
+                CREATURE_B,
+                "no_prevent",
+                DamageRule::ProhibitPreventionScoped {
+                    scope: PreventionProhibitionScope::Global,
+                    source: None,
+                    combat_only: false,
+                },
+            )],
+        );
+        let catalog = fixture_catalog_v6(vec![adder, prohibitor]);
+        let game = game_with(
+            catalog.clone(),
+            vec![
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(CREATURE_B, A, Zone::Battlefield),
+            ],
+        );
+        let mut setup = game.snapshot().restore(&catalog).unwrap();
+        let shield = events::register_damage_modifier(
+            &mut setup,
+            NewDamageModifier {
+                scope: DamageScope::Target(DamageTarget::Player(B)),
+                effect: DamageModifierEffect::Prevent {
+                    amount: PreventionAmount::Shield { remaining: 5 },
+                    aftermath: None,
+                },
+                label: "Blocked shield".into(),
+                expires_after_turn: None,
+            },
+        )
+        .unwrap();
+        let proposal = DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: A,
+                keywords: Default::default(),
+                colors: SourceColors::from_colors(&[ManaColor::Red]),
+                protection_creature: None,
+            },
+            target: DamageTarget::Player(B),
+            amount: 3,
+            combat: false,
+        };
+
+        for choose_shield_first in [true, false] {
+            let mut state = setup.clone();
+            let mut progress =
+                events::prepare_damage_with_catalog(&state, &catalog, vec![proposal]).unwrap();
+            if let DamageProgress::Awaiting(continuation) = progress {
+                let selection = continuation
+                    .choice()
+                    .alternatives
+                    .iter()
+                    .find(|alt| {
+                        let is_shield = alt.selection.modifier == shield;
+                        is_shield == choose_shield_first
+                    })
+                    .expect("expected competing damage replacement")
+                    .selection;
+                progress = events::resume_damage_with_catalog(
+                    &state,
+                    &catalog,
+                    continuation,
+                    selection,
+                )
+                .unwrap();
+            }
+            let DamageProgress::Complete(draft) = progress else {
+                panic!("remaining modifier should settle the single row");
+            };
+            events::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+            assert_eq!(state.player(B).unwrap().life, 35);
+            assert!(
+                !events::journal(&state)
+                    .iter()
+                    .any(|event| matches!(event.kind, EventKind::DamagePrevented { .. }))
+            );
+        }
+    }
+
+    #[test]
+    fn cr616_1_affected_event_ordering_across_two_competing_replacements() {
+        use _np_rules_native::game::events::ReplacementClass;
+
+        assert!(ReplacementClass::SelfReplacement < ReplacementClass::EntersControl);
+        assert!(ReplacementClass::EntersControl < ReplacementClass::EntersCopy);
+        assert!(ReplacementClass::EntersCopy < ReplacementClass::EntersBackFace);
+        assert!(ReplacementClass::EntersBackFace < ReplacementClass::Other);
+
+        let catalog = fixture_catalog_v6(vec![creature_def(
+            CREATURE_A,
+            "Ordering Witness",
+            &[],
+            2,
+            2,
+            ManaColor::Green,
+            Vec::new(),
+            Vec::new(),
+        )]);
+        let game = game_with(catalog.clone(), Vec::new());
+        let mut setup = game.snapshot().restore(&catalog).unwrap();
+        let add_a = events::register_damage_modifier(
+            &mut setup,
+            NewDamageModifier {
+                scope: DamageScope::Target(DamageTarget::Player(A)),
+                effect: DamageModifierEffect::Add { amount: 2 },
+                label: "A add 2".into(),
+                expires_after_turn: None,
+            },
+        )
+        .unwrap();
+        let mul_a = events::register_damage_modifier(
+            &mut setup,
+            NewDamageModifier {
+                scope: DamageScope::Target(DamageTarget::Player(A)),
+                effect: DamageModifierEffect::Multiply { factor: 2 },
+                label: "A double".into(),
+                expires_after_turn: None,
+            },
+        )
+        .unwrap();
+        let add_b = events::register_damage_modifier(
+            &mut setup,
+            NewDamageModifier {
+                scope: DamageScope::Target(DamageTarget::Player(B)),
+                effect: DamageModifierEffect::Add { amount: 1 },
+                label: "B add 1".into(),
+                expires_after_turn: None,
+            },
+        )
+        .unwrap();
+        let mul_b = events::register_damage_modifier(
+            &mut setup,
+            NewDamageModifier {
+                scope: DamageScope::Target(DamageTarget::Player(B)),
+                effect: DamageModifierEffect::Multiply { factor: 2 },
+                label: "B double".into(),
+                expires_after_turn: None,
+            },
+        )
+        .unwrap();
+        // Reverse APNAP order: B's event is proposed first (EventId(1)), A's second (EventId(2)).
+        let proposals = vec![
+            DamageProposal {
+                source: DamageSource {
+                    object: None,
+                    controller: A,
+                    keywords: Default::default(),
+                    colors: SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: DamageTarget::Player(B),
+                amount: 3,
+                combat: false,
+            },
+            DamageProposal {
+                source: DamageSource {
+                    object: None,
+                    controller: B,
+                    keywords: Default::default(),
+                    colors: SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: DamageTarget::Player(A),
+                amount: 3,
+                combat: false,
+            },
+        ];
+
+        for (first_a, first_b, expected_a, expected_b) in [
+            (mul_a, add_b, 8_i32, 8_i32),
+            (add_a, mul_b, 10_i32, 7_i32),
+        ] {
+            let mut state = setup.clone();
+            let DamageProgress::Awaiting(wait_a) =
+                events::prepare_damage_with_catalog(&state, &catalog, proposals.clone()).unwrap()
+            else {
+                panic!("active player A must choose first");
+            };
+            assert_eq!(wait_a.choice().actor, A);
+            assert_eq!(wait_a.choice().alternatives.len(), 2);
+            let sel_a = wait_a
+                .choice()
+                .alternatives
+                .iter()
+                .find(|alt| alt.selection.modifier == first_a)
+                .expect("A replacement option must be offered")
+                .selection;
+            let DamageProgress::Awaiting(wait_b) =
+                events::resume_damage_with_catalog(&state, &catalog, wait_a, sel_a).unwrap()
+            else {
+                panic!("non-active player B must choose second");
+            };
+            assert_eq!(wait_b.choice().actor, B);
+            assert_eq!(wait_b.choice().alternatives.len(), 2);
+            let sel_b = wait_b
+                .choice()
+                .alternatives
+                .iter()
+                .find(|alt| alt.selection.modifier == first_b)
+                .expect("B replacement option must be offered")
+                .selection;
+            let DamageProgress::Complete(draft) =
+                events::resume_damage_with_catalog(&state, &catalog, wait_b, sel_b).unwrap()
+            else {
+                panic!("both affected events should now be completely ordered");
+            };
+            events::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+            assert_eq!(state.player(A).unwrap().life, 40 - expected_a);
+            assert_eq!(state.player(B).unwrap().life, 40 - expected_b);
+        }
+    }
+
+    #[test]
+    fn graveyard_departure_forgets_object_play_permissions() {
+        let catalog = fixture_catalog_v6(vec![creature_def(
+            CREATURE_A,
+            "Graveyard Witness",
+            &[],
+            2,
+            2,
+            ManaColor::Black,
+            Vec::new(),
+            Vec::new(),
+        )]);
+        let game = game_with(
+            catalog.clone(),
+            vec![fixture_card(CREATURE_A, A, Zone::Graveyard)],
+        );
+        let base_state = game.snapshot().restore(&catalog).unwrap();
+        let gy_card = find_ref(&game, A, Zone::Graveyard, CREATURE_A);
+        let turn = base_state.turn_sequence();
+        let own_turn = base_state.player(A).unwrap().turns_begun;
+        assert!(turn > 0 && own_turn > 0);
+
+        let mut raw = serde_json::to_value(&base_state).unwrap();
+        let id_key = gy_card.id.0.to_string();
+        raw["play_permissions"] = json!({
+            "next_id": 0,
+            "active": {},
+            "graveyard_designations": {}
+        });
+        raw["play_permissions"]["graveyard_designations"][&id_key] = json!({
+            "actor": A,
+            "object": gy_card,
+            "kind": "flashback",
+            "issued_own_turn": own_turn,
+            "issued_turn": turn
+        });
+        let mut state: State = serde_json::from_value(raw).unwrap();
+        state
+            .snapshot(catalog.fingerprint())
+            .restore(&catalog)
+            .expect("injected graveyard designation must be valid before departure");
+
+        let gy_proposal = ZoneProposal::for_object(&state, gy_card, Zone::Exile, None).unwrap();
+        let arrival = events::move_zone(&mut state, &catalog, gy_proposal).unwrap();
+        assert_eq!(state.object(arrival.object).unwrap().zone, Zone::Exile);
+
+        let after = serde_json::to_value(&state).unwrap();
+        assert!(after.get("play_permissions").is_none());
+        state
+            .snapshot(catalog.fingerprint())
+            .restore(&catalog)
+            .unwrap();
     }
 }

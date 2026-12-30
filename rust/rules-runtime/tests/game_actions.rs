@@ -4910,4 +4910,782 @@ mod v6_actions_tests {
             );
         }
     }
+
+    #[test]
+    fn v6_convoke_delve_improvise_reject_underpayment_and_pay_legally() {
+        use _np_rules_native::game::artifacts::cost::{CostPaymentModifier, CostSpec};
+
+        let mtn = mountain(100);
+        let bear = creature_def(101, "Convoke Bear", 2, 2);
+        let mut relic = base_card(uuid(102), "Improvise Relic", vec![CardType::Artifact]);
+        relic.mana_cost = Some(zero_mana());
+        relic
+            .abilities
+            .push(spell_ab(&format!("{}:spell:front", relic.id), vec![], vec![]));
+        let fodder = creature_def(103, "Delve Fodder", 1, 1);
+
+        let make_modifier_spell =
+            |n: u32, name: &str, modifier: CostPaymentModifier, life: i32| {
+                let mut c = base_card(uuid(n), name, vec![CardType::Sorcery]);
+                c.mana_cost = Some(mana(3, None));
+                c.abilities.push(AbilityDefinition {
+                    id: format!("{}:spell:front", c.id),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: vec![Operation::GainLife { amount: life as u32 }],
+                    costs: Some(CostSpec {
+                        objects: Vec::new(),
+                        x_units: 0,
+                        kicker: None,
+                        addons: Vec::new(),
+                        payment_modifiers: vec![modifier],
+                        extended_mana: None,
+                    }),
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                });
+                c
+            };
+
+        let convoke_spell =
+            make_modifier_spell(104, "Convoke Boon", CostPaymentModifier::Convoke, 2);
+        let delve_spell = make_modifier_spell(105, "Delve Boon", CostPaymentModifier::Delve, 3);
+        let improvise_spell =
+            make_modifier_spell(106, "Improvise Boon", CostPaymentModifier::Improvise, 4);
+
+        let catalog = build_v6_catalog(&[
+            mtn.clone(),
+            bear.clone(),
+            relic.clone(),
+            fodder.clone(),
+            convoke_spell.clone(),
+            delve_spell.clone(),
+            improvise_spell.clone(),
+        ]);
+
+        // Convoke: {3} with 1 Mountain + 2 Bears (discount 2 -> pay {1}).
+        {
+            let mut game = start_game(
+                catalog.clone(),
+                "v6-convoke",
+                vec![
+                    fc(&convoke_spell, A, Zone::Hand),
+                    fc(&mtn, A, Zone::Battlefield),
+                    fc(&bear, A, Zone::Battlefield),
+                    fc(&bear, A, Zone::Battlefield),
+                ],
+            );
+            let mut tape = Vec::new();
+            let spell_ref = source(&game, &convoke_spell.id);
+            let mtn_ref = source(&game, &mtn.id);
+            let bears: Vec<ObjectRef> = game
+                .snapshot()
+                .state()
+                .cards()
+                .filter(|c| c.definition == bear.id && c.controller == A)
+                .map(|c| c.reference())
+                .collect();
+            assert_eq!(bears.len(), 2);
+
+            let before = snapshot_bytes(&game);
+            for underpaid in [
+                Vec::new(),
+                vec![choose(
+                    "convoke_tap",
+                    ChoiceValue::CostObject { object: bears[0] },
+                )],
+            ] {
+                let bad = command(
+                    &game,
+                    A,
+                    |a| matches!(a, Action::Cast { source, .. } if *source == spell_ref),
+                    underpaid,
+                );
+                assert_eq!(
+                    game.submit(&bad).unwrap_err().code,
+                    ErrorCode::IllegalAction
+                );
+                assert_eq!(snapshot_bytes(&game), before);
+            }
+
+            let legal = command(
+                &game,
+                A,
+                |a| matches!(a, Action::Cast { source, .. } if *source == spell_ref),
+                vec![ChoiceInput {
+                    slot: "convoke_tap".into(),
+                    values: bears
+                        .iter()
+                        .copied()
+                        .map(|object| ChoiceValue::CostObject { object })
+                        .collect(),
+                }],
+            );
+            apply(&mut game, &mut tape, legal);
+            assert!(game.snapshot().state().object(mtn_ref).unwrap().tapped);
+            for b in &bears {
+                assert!(game.snapshot().state().object(*b).unwrap().tapped);
+            }
+            pass(&mut game, &mut tape, A);
+            pass(&mut game, &mut tape, B);
+            assert_eq!(game.snapshot().state().player(A).unwrap().life, 42);
+            restore_eq(catalog.clone(), &game);
+        }
+
+        // Delve: {3} with 1 Mountain + 2 graveyard cards (discount 2 -> pay {1}).
+        {
+            let mut game = start_game(
+                catalog.clone(),
+                "v6-delve",
+                vec![
+                    fc(&delve_spell, A, Zone::Hand),
+                    fc(&mtn, A, Zone::Battlefield),
+                    fc(&fodder, A, Zone::Graveyard),
+                    fc(&fodder, A, Zone::Graveyard),
+                ],
+            );
+            let mut tape = Vec::new();
+            let spell_ref = source(&game, &delve_spell.id);
+            let mtn_ref = source(&game, &mtn.id);
+            let gy: Vec<ObjectRef> = game
+                .snapshot()
+                .state()
+                .cards()
+                .filter(|c| c.definition == fodder.id && c.owner == A)
+                .map(|c| c.reference())
+                .collect();
+            assert_eq!(gy.len(), 2);
+
+            let before = snapshot_bytes(&game);
+            let bad = command(
+                &game,
+                A,
+                |a| matches!(a, Action::Cast { source, .. } if *source == spell_ref),
+                vec![choose(
+                    "delve_exile",
+                    ChoiceValue::CostObject { object: gy[0] },
+                )],
+            );
+            assert_eq!(
+                game.submit(&bad).unwrap_err().code,
+                ErrorCode::IllegalAction
+            );
+            assert_eq!(snapshot_bytes(&game), before);
+
+            let legal = command(
+                &game,
+                A,
+                |a| matches!(a, Action::Cast { source, .. } if *source == spell_ref),
+                vec![ChoiceInput {
+                    slot: "delve_exile".into(),
+                    values: gy
+                        .iter()
+                        .copied()
+                        .map(|object| ChoiceValue::CostObject { object })
+                        .collect(),
+                }],
+            );
+            apply(&mut game, &mut tape, legal);
+            assert!(game.snapshot().state().object(mtn_ref).unwrap().tapped);
+            for card in &gy {
+                assert_eq!(
+                    game.snapshot().state().card(card.id).unwrap().zone,
+                    Zone::Exile
+                );
+            }
+            pass(&mut game, &mut tape, A);
+            pass(&mut game, &mut tape, B);
+            assert_eq!(game.snapshot().state().player(A).unwrap().life, 43);
+            restore_eq(catalog.clone(), &game);
+        }
+
+        // Improvise: {3} with 1 Mountain + 2 untapped artifacts (discount 2 -> pay {1}).
+        {
+            let mut game = start_game(
+                catalog.clone(),
+                "v6-improvise",
+                vec![
+                    fc(&improvise_spell, A, Zone::Hand),
+                    fc(&mtn, A, Zone::Battlefield),
+                    fc(&relic, A, Zone::Battlefield),
+                    fc(&relic, A, Zone::Battlefield),
+                ],
+            );
+            let mut tape = Vec::new();
+            let spell_ref = source(&game, &improvise_spell.id);
+            let mtn_ref = source(&game, &mtn.id);
+            let relics: Vec<ObjectRef> = game
+                .snapshot()
+                .state()
+                .cards()
+                .filter(|c| c.definition == relic.id && c.controller == A)
+                .map(|c| c.reference())
+                .collect();
+            assert_eq!(relics.len(), 2);
+
+            let before = snapshot_bytes(&game);
+            let bad = command(
+                &game,
+                A,
+                |a| matches!(a, Action::Cast { source, .. } if *source == spell_ref),
+                vec![choose(
+                    "improvise_tap",
+                    ChoiceValue::CostObject { object: relics[0] },
+                )],
+            );
+            assert_eq!(
+                game.submit(&bad).unwrap_err().code,
+                ErrorCode::IllegalAction
+            );
+            assert_eq!(snapshot_bytes(&game), before);
+
+            let legal = command(
+                &game,
+                A,
+                |a| matches!(a, Action::Cast { source, .. } if *source == spell_ref),
+                vec![ChoiceInput {
+                    slot: "improvise_tap".into(),
+                    values: relics
+                        .iter()
+                        .copied()
+                        .map(|object| ChoiceValue::CostObject { object })
+                        .collect(),
+                }],
+            );
+            apply(&mut game, &mut tape, legal);
+            assert!(game.snapshot().state().object(mtn_ref).unwrap().tapped);
+            for r in &relics {
+                assert!(game.snapshot().state().object(*r).unwrap().tapped);
+            }
+            pass(&mut game, &mut tape, A);
+            pass(&mut game, &mut tape, B);
+            assert_eq!(game.snapshot().state().player(A).unwrap().life, 44);
+            restore_eq(catalog, &game);
+        }
+    }
+
+    #[test]
+    fn v6_split_second_blocks_non_mana_casts_and_abilities_but_allows_mana() {
+        use _np_rules_native::game::artifacts::Keyword;
+
+        let mtn = mountain(110);
+        let mut split_spell = base_card(uuid(111), "Split Second Pulse", vec![CardType::Instant]);
+        split_spell.keywords = vec![Keyword::SplitSecond];
+        split_spell.mana_cost = Some(zero_mana());
+        split_spell.abilities.push(spell_ab(
+            &format!("{}:spell:front", split_spell.id),
+            vec![],
+            vec![Operation::GainLife { amount: 2 }],
+        ));
+
+        let mut other_instant = base_card(uuid(112), "Response Instant", vec![CardType::Instant]);
+        other_instant.mana_cost = Some(zero_mana());
+        other_instant.abilities.push(spell_ab(
+            &format!("{}:spell:front", other_instant.id),
+            vec![],
+            vec![Operation::GainLife { amount: 1 }],
+        ));
+
+        let mut non_mana_art = base_card(uuid(113), "Stack Trinket", vec![CardType::Artifact]);
+        non_mana_art.mana_cost = Some(zero_mana());
+        non_mana_art.abilities = vec![
+            spell_ab(&format!("{}:spell:front", non_mana_art.id), vec![], vec![]),
+            AbilityDefinition {
+                id: format!("{}:ab:stack", non_mana_art.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: zero_mana(),
+                            tap_source: true,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::GainLife { amount: 1 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+
+        let catalog = build_v6_catalog(&[
+            mtn.clone(),
+            split_spell.clone(),
+            other_instant.clone(),
+            non_mana_art.clone(),
+        ]);
+        let mut game = start_game(
+            catalog.clone(),
+            "v6-split-second",
+            vec![
+                fc(&split_spell, A, Zone::Hand),
+                fc(&other_instant, B, Zone::Hand),
+                fc(&non_mana_art, B, Zone::Battlefield),
+                fc(&mtn, B, Zone::Battlefield),
+            ],
+        );
+        let mut tape = Vec::new();
+        let split_ref = source(&game, &split_spell.id);
+        let mtn_ref = source(&game, &mtn.id);
+        let art_ref = source(&game, &non_mana_art.id);
+
+        let cast_split = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Cast { source, .. } if *source == split_ref),
+            vec![],
+        );
+        apply(&mut game, &mut tape, cast_split);
+        pass(&mut game, &mut tape, A);
+
+        // Under split second, B cannot cast spells or activate non-mana abilities,
+        // but can still activate mana abilities and pass.
+        let b_offers = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap().offers;
+        assert!(!b_offers.iter().any(|o| matches!(o.action, Action::Cast { .. })));
+        assert!(!b_offers.iter().any(
+            |o| matches!(o.action, Action::Activate { source, .. } if source == art_ref)
+        ));
+        assert!(b_offers.iter().any(
+            |o| matches!(o.action, Action::Activate { source, .. } if source == mtn_ref)
+        ));
+        assert!(b_offers.iter().any(|o| o.action == Action::Pass));
+
+        let tap_mtn = command(
+            &game,
+            B,
+            |a| matches!(a, Action::Activate { source, .. } if *source == mtn_ref),
+            vec![],
+        );
+        apply(&mut game, &mut tape, tap_mtn);
+        assert_eq!(
+            game.snapshot().state().player(B).unwrap().mana,
+            [0, 0, 0, 1, 0, 0]
+        );
+
+        pass(&mut game, &mut tape, B);
+        if !stack(game.snapshot().state()).is_empty() {
+            pass(&mut game, &mut tape, A);
+        }
+        assert!(stack(game.snapshot().state()).is_empty());
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 42);
+
+        // After split second leaves the stack, B's normal offers return.
+        pass(&mut game, &mut tape, A);
+        let b_after = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap().offers;
+        assert!(b_after.iter().any(|o| matches!(o.action, Action::Cast { .. })));
+        assert!(b_after.iter().any(
+            |o| matches!(o.action, Action::Activate { source, .. } if source == art_ref)
+        ));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_affinity_reduces_generic_cost_by_controlled_matching_permanents() {
+        let mtn = mountain(120);
+        let mut bauble = base_card(uuid(121), "Affinity Bauble", vec![CardType::Artifact]);
+        bauble.mana_cost = Some(zero_mana());
+        bauble
+            .abilities
+            .push(spell_ab(&format!("{}:spell:front", bauble.id), vec![], vec![]));
+
+        let mut frog = creature_def(122, "Affinity Creature", 2, 2);
+        frog.mana_cost = Some(mana(4, None));
+        frog.abilities.push(perm_ab(
+            &format!("{}:perm:affinity", frog.id),
+            CastPermission::Affinity {
+                quality: "artifacts".into(),
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+            },
+        ));
+
+        let catalog = build_v6_catalog(&[mtn.clone(), bauble.clone(), frog.clone()]);
+
+        // With 0 artifacts and 1 Mountain, {4} is unpayable.
+        let g0 = start_game(
+            catalog.clone(),
+            "v6-affinity-0",
+            vec![fc(&frog, A, Zone::Hand), fc(&mtn, A, Zone::Battlefield)],
+        );
+        let g0_offers = g0.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+        assert!(!g0_offers.iter().any(|o| matches!(o.action, Action::Cast { .. })));
+
+        // With 2 artifacts and 1 Mountain, {4} - {2} = {2} is still unpayable.
+        let g2 = start_game(
+            catalog.clone(),
+            "v6-affinity-2",
+            vec![
+                fc(&frog, A, Zone::Hand),
+                fc(&mtn, A, Zone::Battlefield),
+                fc(&bauble, A, Zone::Battlefield),
+                fc(&bauble, A, Zone::Battlefield),
+            ],
+        );
+        let g2_offers = g2.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+        assert!(!g2_offers.iter().any(|o| matches!(o.action, Action::Cast { .. })));
+
+        // With 3 artifacts and 1 Mountain, {4} - {3} = {1} is payable and resolves.
+        let mut g3 = start_game(
+            catalog.clone(),
+            "v6-affinity-3",
+            vec![
+                fc(&frog, A, Zone::Hand),
+                fc(&mtn, A, Zone::Battlefield),
+                fc(&bauble, A, Zone::Battlefield),
+                fc(&bauble, A, Zone::Battlefield),
+                fc(&bauble, A, Zone::Battlefield),
+            ],
+        );
+        let mut tape = Vec::new();
+        let frog_ref = source(&g3, &frog.id);
+        let mtn_ref = source(&g3, &mtn.id);
+        let cast_frog = command(
+            &g3,
+            A,
+            |a| matches!(a, Action::Cast { source, .. } if *source == frog_ref),
+            vec![],
+        );
+        apply(&mut g3, &mut tape, cast_frog);
+        assert!(g3.snapshot().state().object(mtn_ref).unwrap().tapped);
+        pass(&mut g3, &mut tape, A);
+        pass(&mut g3, &mut tape, B);
+        let live_frog = source(&g3, &frog.id);
+        assert_eq!(
+            g3.snapshot().state().object(live_frog).unwrap().zone,
+            Zone::Battlefield
+        );
+        restore_eq(catalog, &g3);
+    }
+
+    #[test]
+    fn v6_madness_sorcery_casts_from_exile_under_non_sorcery_timing() {
+        let mtn = mountain(130);
+        let mut dummy_instant = base_card(uuid(131), "Stack Holder", vec![CardType::Instant]);
+        dummy_instant.mana_cost = Some(zero_mana());
+        dummy_instant.abilities.push(spell_ab(
+            &format!("{}:spell:front", dummy_instant.id),
+            vec![],
+            vec![Operation::GainLife { amount: 1 }],
+        ));
+
+        let discard_op: Operation = serde_json::from_value(json!({
+            "op": "select_from_hand",
+            "instruction": { "kind": "discard", "count": 1 },
+        }))
+        .unwrap();
+        let mut discard_instant = base_card(uuid(132), "Instant Discard", vec![CardType::Instant]);
+        discard_instant.mana_cost = Some(zero_mana());
+        discard_instant.abilities.push(spell_ab(
+            &format!("{}:spell:front", discard_instant.id),
+            vec![],
+            vec![discard_op],
+        ));
+
+        let mut plain_sorcery = base_card(uuid(133), "Plain Sorcery", vec![CardType::Sorcery]);
+        plain_sorcery.mana_cost = Some(zero_mana());
+        plain_sorcery.abilities.push(spell_ab(
+            &format!("{}:spell:front", plain_sorcery.id),
+            vec![],
+            vec![Operation::GainLife { amount: 5 }],
+        ));
+
+        let madness_cost = mana(0, Some((ManaColor::Red, 1)));
+        let mut madness_sorcery = base_card(uuid(134), "Madness Sorcery", vec![CardType::Sorcery]);
+        madness_sorcery.colors = vec![ManaColor::Red];
+        madness_sorcery.color_identity = vec![ManaColor::Red];
+        madness_sorcery.mana_cost = Some(mana(2, Some((ManaColor::Red, 1))));
+        madness_sorcery.abilities = vec![
+            spell_ab(
+                &format!("{}:spell:front", madness_sorcery.id),
+                vec![],
+                vec![Operation::GainLife { amount: 3 }],
+            ),
+            AbilityDefinition {
+                id: format!("{}:entry:madness", madness_sorcery.id),
+                kind: AbilityKind::Entry {
+                    rule: EntryRule::MadnessDiscard { mana: madness_cost },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            perm_ab(
+                &format!("{}:perm:madness", madness_sorcery.id),
+                CastPermission::Madness { mana: madness_cost },
+            ),
+        ];
+
+        let catalog = build_v6_catalog(&[
+            mtn.clone(),
+            dummy_instant.clone(),
+            discard_instant.clone(),
+            plain_sorcery.clone(),
+            madness_sorcery.clone(),
+        ]);
+        let mut game = start_game(
+            catalog.clone(),
+            "v6-madness-non-instant-timing",
+            vec![
+                fc(&dummy_instant, A, Zone::Hand),
+                fc(&discard_instant, A, Zone::Hand),
+                fc(&plain_sorcery, A, Zone::Hand),
+                fc(&madness_sorcery, A, Zone::Hand),
+                fc(&mtn, A, Zone::Battlefield),
+                fc(&mtn, A, Zone::Battlefield),
+                fc(&mtn, A, Zone::Battlefield),
+            ],
+        );
+        let mut tape = Vec::new();
+        let dummy_ref = source(&game, &dummy_instant.id);
+        let discard_ref = source(&game, &discard_instant.id);
+        let plain_ref = source(&game, &plain_sorcery.id);
+        let mad_hand = source(&game, &madness_sorcery.id);
+
+        // Keep dummy_instant on the stack so sorcery_timing() is false.
+        let cast_dummy = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Cast { source, .. } if *source == dummy_ref),
+            vec![],
+        );
+        apply(&mut game, &mut tape, cast_dummy);
+
+        let offers_before = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+        assert!(!offers_before.iter().any(
+            |o| matches!(o.action, Action::Cast { source, .. } if source == plain_ref)
+        ));
+        assert!(!offers_before.iter().any(
+            |o| matches!(o.action, Action::Cast { source, .. } if source == mad_hand)
+        ));
+
+        // Resolve discard_instant while dummy_instant stays on the stack.
+        let cast_discard = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Cast { source, .. } if *source == discard_ref),
+            vec![],
+        );
+        apply(&mut game, &mut tape, cast_discard);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+
+        let choose_mad = command(
+            &game,
+            A,
+            |a| *a == Action::Choose,
+            vec![choose(
+                "selection_cards",
+                ChoiceValue::Target {
+                    target: Target::Object { object: mad_hand },
+                },
+            )],
+        );
+        apply(&mut game, &mut tape, choose_mad);
+
+        let mad_exile = source(&game, &madness_sorcery.id);
+        assert_eq!(
+            game.snapshot().state().card(mad_exile.id).unwrap().zone,
+            Zone::Exile
+        );
+        assert_eq!(stack(game.snapshot().state()).len(), 1);
+
+        // Plain sorcery remains blocked, while Madness sorcery IS castable from exile.
+        let offers_after = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+        assert!(!offers_after.iter().any(
+            |o| matches!(o.action, Action::Cast { source, .. } if source == plain_ref)
+        ));
+        let cast_mad = command_route(&game, A, OfferedCastRoute::Madness, mad_exile, vec![]);
+        apply(&mut game, &mut tape, cast_mad);
+        assert_eq!(
+            stack(game.snapshot().state())
+                .last()
+                .unwrap()
+                .paid_cost
+                .as_ref()
+                .unwrap()
+                .declaration
+                .cast_method,
+            CastMethod::Madness
+        );
+
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 43);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 44);
+        assert!(stack(game.snapshot().state()).is_empty());
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_snow_mana_price_option_requires_snow_source_and_spends_it() {
+        let ord_mtn = mountain(140);
+        let mut snow_mtn = mountain(141);
+        snow_mtn.name = "Snow-Covered Mountain".into();
+        snow_mtn.snow = true;
+
+        let mut snow_art = base_card(uuid(142), "Snow Conduit", vec![CardType::Artifact]);
+        snow_art.mana_cost = Some(zero_mana());
+        snow_art.abilities = vec![
+            spell_ab(&format!("{}:spell:front", snow_art.id), vec![], vec![]),
+            AbilityDefinition {
+                id: format!("{}:ab:snow", snow_art.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: zero_mana(),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements {
+                            price_options: vec![ActivationPriceOption {
+                                id: PriceOptionId(0),
+                                mana: zero_mana(),
+                                life: 0,
+                                snow: 1,
+                            }],
+                            ..ActivationRequirements::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::GainLife { amount: 3 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+
+        let catalog = build_v6_catalog(&[ord_mtn.clone(), snow_mtn.clone(), snow_art.clone()]);
+
+        // Only a non-snow Mountain: snow price option is unavailable.
+        let g_no_snow = start_game(
+            catalog.clone(),
+            "v6-snow-unavailable",
+            vec![
+                fc(&snow_art, A, Zone::Battlefield),
+                fc(&ord_mtn, A, Zone::Battlefield),
+            ],
+        );
+        let art_only = source(&g_no_snow, &snow_art.id);
+        let no_snow_offers = g_no_snow
+            .observe(Viewer::Seat(A))
+            .unwrap()
+            .decision
+            .unwrap()
+            .offers;
+        assert!(!no_snow_offers.iter().any(
+            |o| matches!(o.action, Action::Activate { source, .. } if source == art_only)
+        ));
+
+        // With both ordinary and snow Mountains, reject manual ordinary source, accept snow.
+        let mut game = start_game(
+            catalog.clone(),
+            "v6-snow-spend",
+            vec![
+                fc(&snow_art, A, Zone::Battlefield),
+                fc(&ord_mtn, A, Zone::Battlefield),
+                fc(&snow_mtn, A, Zone::Battlefield),
+            ],
+        );
+        let mut tape = Vec::new();
+        let art_ref = source(&game, &snow_art.id);
+        let ord_ref = source(&game, &ord_mtn.id);
+        let snow_ref = source(&game, &snow_mtn.id);
+
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|o| matches!(o.action, Action::Activate { source, .. } if source == art_ref))
+            .unwrap();
+        let ord_choice = offer
+            .choices
+            .iter()
+            .find(|s| s.id == "mana_sources")
+            .unwrap()
+            .options
+            .iter()
+            .find(|v| matches!(v, ChoiceValue::ManaSourceMode { source, .. } if *source == ord_ref))
+            .unwrap()
+            .clone();
+
+        let bad_non_snow = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Activate { source, .. } if *source == art_ref),
+            vec![
+                choose(
+                    "price_option",
+                    ChoiceValue::Option {
+                        id: "price_0".into(),
+                    },
+                ),
+                choose(
+                    "payment",
+                    ChoiceValue::Option {
+                        id: "manual".into(),
+                    },
+                ),
+                choose("mana_sources", ord_choice),
+            ],
+        );
+        let before = snapshot_bytes(&game);
+        assert_eq!(
+            game.submit(&bad_non_snow).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(snapshot_bytes(&game), before);
+
+        let good_snow = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Activate { source, .. } if *source == art_ref),
+            vec![choose(
+                "price_option",
+                ChoiceValue::Option {
+                    id: "price_0".into(),
+                },
+            )],
+        );
+        apply(&mut game, &mut tape, good_snow);
+        assert!(game.snapshot().state().object(snow_ref).unwrap().tapped);
+        assert!(!game.snapshot().state().object(ord_ref).unwrap().tapped);
+        assert!(
+            journal(game.snapshot().state())
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::ManaProduced { snow: true, .. }))
+        );
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 43);
+        restore_eq(catalog, &game);
+    }
 }

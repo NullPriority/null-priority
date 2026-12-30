@@ -1436,3 +1436,864 @@ fn v6_sweep2_choose_siege_mode_and_madness_discard_axis_and_validation() {
     assert!(EntryRule::validate_madness_mana_match(zero, zero).is_ok());
     assert!(EntryRule::validate_madness_mana_match(r_cost, zero).is_err());
 }
+
+const C: SeatId = SeatId(2);
+
+fn v6_state_players(
+    catalog: std::sync::Arc<Catalog>,
+    players: &[(&str, i32)],
+    cards: &[(&str, SeatId, Zone)],
+) -> State {
+    let game = _np_rules_native::game::Game::from_checked_fixture(
+        std::sync::Arc::clone(&catalog),
+        Fixture {
+            game_id: "v6-entry-choices".into(),
+            seed: 29,
+            first_player: A,
+            config: GameConfig::default(),
+            players: players
+                .iter()
+                .map(|&(label, life)| FixturePlayer {
+                    label: label.into(),
+                    life,
+                })
+                .collect(),
+            cards: cards
+                .iter()
+                .map(|&(def, owner, zone)| FixtureCard {
+                    definition: def.into(),
+                    owner,
+                    controller: owner,
+                    zone,
+                    tapped: false,
+                    commander: false,
+                })
+                .collect(),
+        },
+    )
+    .unwrap();
+    game.snapshot().restore(&catalog).unwrap()
+}
+
+fn v6_round_trip(state: &State, catalog: &Catalog) -> State {
+    let bytes = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+    serde_json::from_slice::<Snapshot>(&bytes)
+        .unwrap()
+        .restore(catalog)
+        .unwrap()
+}
+
+fn find_in_hand(state: &State, owner: SeatId, definition: &str) -> ObjectRef {
+    state
+        .objects_in(owner, Zone::Hand)
+        .iter()
+        .copied()
+        .find_map(|id| {
+            let card = state.card(id)?;
+            (card.definition == definition).then_some(card.reference())
+        })
+        .unwrap()
+}
+
+#[test]
+fn v6_choose_siege_mode_prompts_round_trips_validates_and_clears_on_exit() {
+    use _np_rules_native::game::state::SiegeMode;
+    use serde_json::json;
+
+    let siege_id = "50000000-0000-4000-8000-000000000101";
+    let plain_battle_id = "50000000-0000-4000-8000-000000000102";
+    let battle_defense = |id: &str| {
+        json!({
+            "id": format!("{id}:entry:front:defense"),
+            "kind": {
+                "kind": "entry",
+                "rule": {
+                    "kind": "intrinsic_counter",
+                    "counter": "defense",
+                    "amount": 5,
+                    "required_type": "battle"
+                }
+            },
+            "targets": [],
+            "instructions": []
+        })
+    };
+    let catalog = build_v6_catalog(vec![
+        v6_permanent(
+            siege_id,
+            "Choice Siege",
+            &["battle"],
+            &["siege"],
+            None,
+            None,
+            3,
+            None,
+            vec![
+                battle_defense(siege_id),
+                json!({
+                    "id": format!("{siege_id}:entry:front:mode"),
+                    "kind": { "kind": "entry", "rule": { "kind": "choose_siege_mode" } },
+                    "targets": [],
+                    "instructions": []
+                }),
+            ],
+        ),
+        v6_permanent(
+            plain_battle_id,
+            "Invalid Non-Siege Battle",
+            &["battle"],
+            &[],
+            None,
+            None,
+            3,
+            None,
+            vec![
+                battle_defense(plain_battle_id),
+                json!({
+                    "id": format!("{plain_battle_id}:entry:front:mode"),
+                    "kind": { "kind": "entry", "rule": { "kind": "choose_siege_mode" } },
+                    "targets": [],
+                    "instructions": []
+                }),
+            ],
+        ),
+    ]);
+
+    for mode in [SiegeMode::Khans, SiegeMode::Dragons] {
+        let mut state = v6_state(std::sync::Arc::clone(&catalog), 40, &[(siege_id, A, Zone::Hand)]);
+        let (old, proposal) = from_hand(&state, A, A);
+        let ZoneProgress::Awaiting(held) =
+            events::prepare_zone_change(&state, &catalog, vec![proposal]).unwrap()
+        else {
+            panic!("choose_siege_mode must pause for mode selection");
+        };
+        assert_eq!(held.choice().actor, A);
+        assert_eq!(held.choice().object, old);
+        assert_eq!(held.choice().kind, ZoneChoiceKind::EntrySiegeMode);
+        assert!(
+            events::resume_zone_change(&state, &catalog, held.clone(), ZoneSelection::EnterTapped)
+                .is_err()
+        );
+
+        let serialized = serde_json::to_vec(&held).unwrap();
+        state = v6_round_trip(&state, &catalog);
+        let mut forged = serde_json::to_value(&held).unwrap();
+        forged["choice"]["actor"] = serde_json::to_value(B).unwrap();
+        let forged: ZoneContinuation = serde_json::from_value(forged).unwrap();
+        assert!(events::validate_zone_continuation(&state, &catalog, &forged).is_err());
+
+        let held: ZoneContinuation = serde_json::from_slice(&serialized).unwrap();
+        let ZoneProgress::Complete(draft) = events::resume_zone_change(
+            &state,
+            &catalog,
+            held,
+            ZoneSelection::ChooseSiegeMode { mode },
+        )
+        .unwrap() else {
+            panic!("valid Siege mode must complete entry preparation");
+        };
+        let arrivals = events::commit_zone_change(&mut state, &catalog, draft).unwrap();
+        let arrived = arrivals[0].object;
+        assert_eq!(state.chosen_siege_mode(arrived), Some(mode));
+        assert_eq!(state.chosen_siege_mode(old), None);
+        assert!(state.has_entry_designation(arrived));
+        assert_eq!(state.counter_count(arrived, "defense").unwrap(), 5);
+        assert_eq!(state.object(arrived).unwrap().battle_protector, Some(B));
+
+        state = v6_round_trip(&state, &catalog);
+        assert_eq!(state.chosen_siege_mode(arrived), Some(mode));
+
+        let leave = ZoneProposal::for_object(&state, arrived, Zone::Graveyard, None).unwrap();
+        let departed = events::move_zone(&mut state, &catalog, leave).unwrap();
+        assert_eq!(state.chosen_siege_mode(departed.object), None);
+    }
+
+    let invalid = v6_state(
+        std::sync::Arc::clone(&catalog),
+        40,
+        &[(plain_battle_id, A, Zone::Hand)],
+    );
+    let (_, bad_proposal) = from_hand(&invalid, A, A);
+    assert!(events::prepare_zone_change(&invalid, &catalog, vec![bad_proposal]).is_err());
+}
+
+#[test]
+fn v6_choose_creature_type_enforces_options_trims_persists_and_clears_on_exit() {
+    use serde_json::json;
+
+    let restricted_id = "50000000-0000-4000-8000-000000000103";
+    let free_id = "50000000-0000-4000-8000-000000000104";
+    let catalog = build_v6_catalog(vec![
+        v6_permanent(
+            restricted_id,
+            "Restricted Type Permanent",
+            &["artifact"],
+            &[],
+            None,
+            None,
+            2,
+            None,
+            vec![json!({
+                "id": format!("{restricted_id}:entry:front:type"),
+                "kind": {
+                    "kind": "entry",
+                    "rule": {
+                        "kind": "choose_creature_type",
+                        "options": ["elf", "goblin"]
+                    }
+                },
+                "targets": [],
+                "instructions": []
+            })],
+        ),
+        v6_permanent(
+            free_id,
+            "Free Type Permanent",
+            &["enchantment"],
+            &[],
+            None,
+            None,
+            2,
+            None,
+            vec![json!({
+                "id": format!("{free_id}:entry:front:type"),
+                "kind": {
+                    "kind": "entry",
+                    "rule": {
+                        "kind": "choose_creature_type",
+                        "options": []
+                    }
+                },
+                "targets": [],
+                "instructions": []
+            })],
+        ),
+    ]);
+
+    let mut state = v6_state(
+        std::sync::Arc::clone(&catalog),
+        40,
+        &[(restricted_id, A, Zone::Hand)],
+    );
+    let (old, proposal) = from_hand(&state, A, A);
+    let ZoneProgress::Awaiting(held) =
+        events::prepare_zone_change(&state, &catalog, vec![proposal]).unwrap()
+    else {
+        panic!("choose_creature_type must pause for selection");
+    };
+    assert_eq!(
+        held.choice().kind,
+        ZoneChoiceKind::EntryCreatureType {
+            options: vec!["elf".into(), "goblin".into()]
+        }
+    );
+    for invalid in ["   ", "el\nf", "wizard"] {
+        assert!(
+            events::resume_zone_change(
+                &state,
+                &catalog,
+                held.clone(),
+                ZoneSelection::ChooseCreatureType {
+                    creature_type: invalid.into()
+                },
+            )
+            .is_err()
+        );
+    }
+    let ZoneProgress::Complete(draft) = events::resume_zone_change(
+        &state,
+        &catalog,
+        held,
+        ZoneSelection::ChooseCreatureType {
+            creature_type: " Elf ".into(),
+        },
+    )
+    .unwrap() else {
+        panic!("valid restricted creature type must complete entry");
+    };
+    let arrived = events::commit_zone_change(&mut state, &catalog, draft).unwrap()[0].object;
+    assert_eq!(state.chosen_creature_type(arrived), Some("Elf"));
+    assert_eq!(state.chosen_creature_type(old), None);
+    assert!(state.has_entry_designation(arrived));
+
+    state = v6_round_trip(&state, &catalog);
+    assert_eq!(state.chosen_creature_type(arrived), Some("Elf"));
+
+    let leave = ZoneProposal::for_object(&state, arrived, Zone::Graveyard, None).unwrap();
+    let departed = events::move_zone(&mut state, &catalog, leave).unwrap();
+    assert_eq!(state.chosen_creature_type(departed.object), None);
+
+    let mut free_state = v6_state(std::sync::Arc::clone(&catalog), 40, &[(free_id, A, Zone::Hand)]);
+    let (_, free_proposal) = from_hand(&free_state, A, A);
+    let ZoneProgress::Awaiting(free_held) =
+        events::prepare_zone_change(&free_state, &catalog, vec![free_proposal]).unwrap()
+    else {
+        panic!("unrestricted choose_creature_type must pause for selection");
+    };
+    let ZoneProgress::Complete(free_draft) = events::resume_zone_change(
+        &free_state,
+        &catalog,
+        free_held,
+        ZoneSelection::ChooseCreatureType {
+            creature_type: " Wizard ".into(),
+        },
+    )
+    .unwrap() else {
+        panic!("valid unrestricted creature type must complete entry");
+    };
+    let free_arrived = events::commit_zone_change(&mut free_state, &catalog, free_draft).unwrap()[0].object;
+    free_state = v6_round_trip(&free_state, &catalog);
+    assert_eq!(free_state.chosen_creature_type(free_arrived), Some("Wizard"));
+}
+
+#[test]
+fn v6_choose_player_and_opponent_round_trip_and_survive_elimination() {
+    use serde_json::json;
+
+    let player_id = "50000000-0000-4000-8000-000000000105";
+    let opponent_id = "50000000-0000-4000-8000-000000000106";
+    let catalog = build_v6_catalog(vec![
+        v6_permanent(
+            player_id,
+            "Player Choice Permanent",
+            &["artifact"],
+            &[],
+            None,
+            None,
+            2,
+            None,
+            vec![json!({
+                "id": format!("{player_id}:entry:front:player"),
+                "kind": { "kind": "entry", "rule": { "kind": "choose_player", "count": 1 } },
+                "targets": [],
+                "instructions": []
+            })],
+        ),
+        v6_permanent(
+            opponent_id,
+            "Opponent Choice Permanent",
+            &["artifact"],
+            &[],
+            None,
+            None,
+            2,
+            None,
+            vec![json!({
+                "id": format!("{opponent_id}:entry:front:opponent"),
+                "kind": { "kind": "entry", "rule": { "kind": "choose_opponent" } },
+                "targets": [],
+                "instructions": []
+            })],
+        ),
+    ]);
+
+    let players = [("A", 40), ("B", 40), ("C", 40)];
+
+    // ChoosePlayer round-trip + elimination safety
+    let mut state = v6_state_players(
+        std::sync::Arc::clone(&catalog),
+        &players,
+        &[(player_id, A, Zone::Hand)],
+    );
+    let (old, proposal) = from_hand(&state, A, A);
+    let ZoneProgress::Awaiting(held) =
+        events::prepare_zone_change(&state, &catalog, vec![proposal]).unwrap()
+    else {
+        panic!("choose_player must pause for seat selection");
+    };
+    assert_eq!(
+        held.choice().kind,
+        ZoneChoiceKind::EntryPlayer {
+            candidates: vec![A, B, C]
+        }
+    );
+    assert!(
+        events::resume_zone_change(
+            &state,
+            &catalog,
+            held.clone(),
+            ZoneSelection::ChoosePlayer { seat: SeatId(9) },
+        )
+        .is_err()
+    );
+    let serialized = serde_json::to_vec(&held).unwrap();
+    state = v6_round_trip(&state, &catalog);
+    let held: ZoneContinuation = serde_json::from_slice(&serialized).unwrap();
+    let ZoneProgress::Complete(draft) = events::resume_zone_change(
+        &state,
+        &catalog,
+        held,
+        ZoneSelection::ChoosePlayer { seat: C },
+    )
+    .unwrap() else {
+        panic!("valid chosen player must complete entry");
+    };
+    let arrived = events::commit_zone_change(&mut state, &catalog, draft).unwrap()[0].object;
+    assert_eq!(state.chosen_player(arrived), Some(C));
+    assert_eq!(state.chosen_player(old), None);
+
+    let mut snap = serde_json::to_value(state.snapshot(catalog.fingerprint())).unwrap();
+    snap["state"]["players"][usize::from(C.0)]["in_game"] = json!(false);
+    let after_elim = serde_json::from_value::<Snapshot>(snap)
+        .unwrap()
+        .restore(&catalog)
+        .unwrap();
+    assert!(!after_elim.player(C).unwrap().in_game);
+    assert_eq!(after_elim.chosen_player(arrived), Some(C));
+
+    let leave = ZoneProposal::for_object(&state, arrived, Zone::Graveyard, None).unwrap();
+    let departed = events::move_zone(&mut state, &catalog, leave).unwrap();
+    assert_eq!(state.chosen_player(departed.object), None);
+
+    // ChooseOpponent round-trip + elimination safety
+    let mut opp_state = v6_state_players(
+        std::sync::Arc::clone(&catalog),
+        &players,
+        &[(opponent_id, A, Zone::Hand)],
+    );
+    let (opp_old, opp_proposal) = from_hand(&opp_state, A, A);
+    let ZoneProgress::Awaiting(opp_held) =
+        events::prepare_zone_change(&opp_state, &catalog, vec![opp_proposal]).unwrap()
+    else {
+        panic!("choose_opponent must pause for opponent selection");
+    };
+    assert_eq!(
+        opp_held.choice().kind,
+        ZoneChoiceKind::EntryOpponent {
+            candidates: vec![B, C]
+        }
+    );
+    assert!(
+        events::resume_zone_change(
+            &opp_state,
+            &catalog,
+            opp_held.clone(),
+            ZoneSelection::ChooseOpponent { seat: A },
+        )
+        .is_err()
+    );
+    let opp_serialized = serde_json::to_vec(&opp_held).unwrap();
+    opp_state = v6_round_trip(&opp_state, &catalog);
+    let opp_held: ZoneContinuation = serde_json::from_slice(&opp_serialized).unwrap();
+    let ZoneProgress::Complete(opp_draft) = events::resume_zone_change(
+        &opp_state,
+        &catalog,
+        opp_held,
+        ZoneSelection::ChooseOpponent { seat: B },
+    )
+    .unwrap() else {
+        panic!("valid chosen opponent must complete entry");
+    };
+    let opp_arrived = events::commit_zone_change(&mut opp_state, &catalog, opp_draft).unwrap()[0].object;
+    assert_eq!(opp_state.chosen_opponent(opp_arrived), Some(B));
+    assert_eq!(opp_state.chosen_opponent(opp_old), None);
+
+    let mut opp_snap = serde_json::to_value(opp_state.snapshot(catalog.fingerprint())).unwrap();
+    opp_snap["state"]["players"][usize::from(B.0)]["in_game"] = json!(false);
+    let opp_after_elim = serde_json::from_value::<Snapshot>(opp_snap)
+        .unwrap()
+        .restore(&catalog)
+        .unwrap();
+    assert!(!opp_after_elim.player(B).unwrap().in_game);
+    assert_eq!(opp_after_elim.chosen_opponent(opp_arrived), Some(B));
+}
+
+#[test]
+fn v6_reveal_from_hand_entry_choice_controls_tap_and_opponent_privacy() {
+    use _np_rules_native::game::view;
+    use _np_rules_native::game::wire::Viewer;
+    use serde_json::json;
+
+    let reveal_land_id = "50000000-0000-4000-8000-000000000107";
+    let island_id = "50000000-0000-4000-8000-000000000108";
+    let forest_id = "50000000-0000-4000-8000-000000000109";
+    let catalog = build_v6_catalog(vec![
+        v6_land(
+            reveal_land_id,
+            "Reveal Land",
+            &[],
+            [0, 1, 0, 0, 0, 0],
+            vec![json!({
+                "id": format!("{reveal_land_id}:entry:front:reveal"),
+                "kind": {
+                    "kind": "entry",
+                    "rule": {
+                        "kind": "tapped_unless_reveal_from_hand",
+                        "subtypes_any": ["island"],
+                        "unless_controls_subtype": false
+                    }
+                },
+                "targets": [],
+                "instructions": []
+            })],
+        ),
+        v6_land(island_id, "Island", &["island"], [0, 1, 0, 0, 0, 0], vec![]),
+        v6_land(forest_id, "Forest", &["forest"], [0, 0, 0, 0, 1, 0], vec![]),
+    ]);
+    let players = [("A", 40), ("B", 40), ("C", 40)];
+
+    // Reveal matching Island -> enters untapped, only Island is disclosed to opponents.
+    let mut state = v6_state_players(
+        std::sync::Arc::clone(&catalog),
+        &players,
+        &[
+            (reveal_land_id, A, Zone::Hand),
+            (island_id, A, Zone::Hand),
+            (forest_id, A, Zone::Hand),
+        ],
+    );
+    let land = find_in_hand(&state, A, reveal_land_id);
+    let island = find_in_hand(&state, A, island_id);
+    let forest = find_in_hand(&state, A, forest_id);
+    let proposal = ZoneProposal::for_object(&state, land, Zone::Battlefield, Some(A)).unwrap();
+    let ZoneProgress::Awaiting(held) =
+        events::prepare_zone_change(&state, &catalog, vec![proposal]).unwrap()
+    else {
+        panic!("reveal-from-hand land must offer the matching Island");
+    };
+    assert_eq!(held.choice().actor, A);
+    assert_eq!(
+        held.choice().kind,
+        ZoneChoiceKind::RevealFromHand {
+            candidates: vec![island]
+        }
+    );
+    assert!(
+        events::resume_zone_change(
+            &state,
+            &catalog,
+            held.clone(),
+            ZoneSelection::RevealFromHand {
+                object: Some(forest)
+            },
+        )
+        .is_err()
+    );
+    let serialized = serde_json::to_vec(&held).unwrap();
+    state = v6_round_trip(&state, &catalog);
+    let mut forged = serde_json::to_value(&held).unwrap();
+    forged["choice"]["actor"] = serde_json::to_value(B).unwrap();
+    let forged: ZoneContinuation = serde_json::from_value(forged).unwrap();
+    assert!(events::validate_zone_continuation(&state, &catalog, &forged).is_err());
+
+    let held: ZoneContinuation = serde_json::from_slice(&serialized).unwrap();
+    let ZoneProgress::Complete(draft) = events::resume_zone_change(
+        &state,
+        &catalog,
+        held,
+        ZoneSelection::RevealFromHand {
+            object: Some(island),
+        },
+    )
+    .unwrap() else {
+        panic!("revealing the matching Island must complete entry");
+    };
+    let arrived = events::commit_zone_change(&mut state, &catalog, draft).unwrap()[0].object;
+    assert!(!state.object(arrived).unwrap().tapped);
+    let revealed_to = &state.object(island).unwrap().revealed_to;
+    assert!(revealed_to.contains(&B) && revealed_to.contains(&C));
+    assert!(!revealed_to.contains(&A));
+    assert!(state.object(forest).unwrap().revealed_to.is_empty());
+
+    let owner_view = view::observe(&catalog, &state, Viewer::Seat(A), None).unwrap();
+    assert_eq!(owner_view.players[0].hand.len(), 2);
+    for opponent in [B, C] {
+        let obs = view::observe(&catalog, &state, Viewer::Seat(opponent), None).unwrap();
+        let hand_a = &obs.players[0];
+        assert_eq!(hand_a.hand_count, 2);
+        assert_eq!(hand_a.hand.len(), 1);
+        assert_eq!(hand_a.hand[0].reference, island);
+    }
+    let spectator_view = view::observe(&catalog, &state, Viewer::Spectator, None).unwrap();
+    assert_eq!(spectator_view.players[0].hand_count, 2);
+    assert!(spectator_view.players[0].hand.is_empty());
+
+    let to_library = ZoneProposal::for_object(&state, island, Zone::Library, None).unwrap();
+    let tucked = events::move_zone(&mut state, &catalog, to_library).unwrap();
+    assert!(state.object(tucked.object).unwrap().revealed_to.is_empty());
+
+    // Decline reveal -> enters tapped, no card disclosed.
+    let mut decline_state = v6_state_players(
+        std::sync::Arc::clone(&catalog),
+        &players,
+        &[(reveal_land_id, A, Zone::Hand), (island_id, A, Zone::Hand)],
+    );
+    let decline_land = find_in_hand(&decline_state, A, reveal_land_id);
+    let decline_island = find_in_hand(&decline_state, A, island_id);
+    let decline_proposal =
+        ZoneProposal::for_object(&decline_state, decline_land, Zone::Battlefield, Some(A)).unwrap();
+    let ZoneProgress::Awaiting(decline_held) =
+        events::prepare_zone_change(&decline_state, &catalog, vec![decline_proposal]).unwrap()
+    else {
+        panic!("decline path must still offer the matching Island");
+    };
+    let ZoneProgress::Complete(decline_draft) = events::resume_zone_change(
+        &decline_state,
+        &catalog,
+        decline_held,
+        ZoneSelection::RevealFromHand { object: None },
+    )
+    .unwrap() else {
+        panic!("declining to reveal must complete entry");
+    };
+    let decline_arrived =
+        events::commit_zone_change(&mut decline_state, &catalog, decline_draft).unwrap()[0].object;
+    assert!(decline_state.object(decline_arrived).unwrap().tapped);
+    assert!(decline_state.object(decline_island).unwrap().revealed_to.is_empty());
+    let obs_b = view::observe(&catalog, &decline_state, Viewer::Seat(B), None).unwrap();
+    assert_eq!(obs_b.players[0].hand_count, 1);
+    assert!(obs_b.players[0].hand.is_empty());
+}
+
+#[test]
+fn v6_battle_protector_assigns_on_entry_and_validates_snapshots() {
+    use serde_json::json;
+
+    let battle_id = "50000000-0000-4000-8000-000000000110";
+    let choosing_battle_id = "50000000-0000-4000-8000-000000000111";
+    let artifact_id = "50000000-0000-4000-8000-000000000112";
+    let defense = |id: &str| {
+        json!({
+            "id": format!("{id}:entry:front:defense"),
+            "kind": {
+                "kind": "entry",
+                "rule": {
+                    "kind": "intrinsic_counter",
+                    "counter": "defense",
+                    "amount": 4,
+                    "required_type": "battle"
+                }
+            },
+            "targets": [],
+            "instructions": []
+        })
+    };
+    let catalog = build_v6_catalog(vec![
+        v6_permanent(battle_id, "Auto Battle", &["battle"], &[], None, None, 3, None, vec![defense(battle_id)]),
+        v6_permanent(
+            choosing_battle_id,
+            "Choosing Battle",
+            &["battle"],
+            &[],
+            None,
+            None,
+            3,
+            None,
+            vec![
+                defense(choosing_battle_id),
+                json!({
+                    "id": format!("{choosing_battle_id}:entry:front:opponent"),
+                    "kind": { "kind": "entry", "rule": { "kind": "choose_opponent" } },
+                    "targets": [],
+                    "instructions": []
+                }),
+            ],
+        ),
+        v6_permanent(artifact_id, "Plain Artifact", &["artifact"], &[], None, None, 1, None, vec![]),
+    ]);
+
+    // 2-player game: sole live opponent B is auto-assigned as protector.
+    let mut two_player = v6_state(std::sync::Arc::clone(&catalog), 40, &[(battle_id, A, Zone::Hand)]);
+    let (_, proposal) = from_hand(&two_player, A, A);
+    let arrived = events::move_zone(&mut two_player, &catalog, proposal).unwrap().object;
+    assert_eq!(two_player.object(arrived).unwrap().battle_protector, Some(B));
+
+    // Snapshot rejects protector == controller.
+    let mut self_protector =
+        serde_json::to_value(two_player.snapshot(catalog.fingerprint())).unwrap();
+    self_protector["state"]["cards"][arrived.id.0.to_string()]["battle_protector"] = json!(A);
+    assert!(
+        serde_json::from_value::<Snapshot>(self_protector)
+            .unwrap()
+            .restore(&catalog)
+            .is_err()
+    );
+
+    // Snapshot rejects eliminated protector.
+    let mut dead_protector =
+        serde_json::to_value(two_player.snapshot(catalog.fingerprint())).unwrap();
+    dead_protector["state"]["players"][usize::from(B.0)]["in_game"] = json!(false);
+    assert!(
+        serde_json::from_value::<Snapshot>(dead_protector)
+            .unwrap()
+            .restore(&catalog)
+            .is_err()
+    );
+
+    // Leaving the battlefield clears protector.
+    let leave = ZoneProposal::for_object(&two_player, arrived, Zone::Graveyard, None).unwrap();
+    let departed = events::move_zone(&mut two_player, &catalog, leave).unwrap();
+    assert_eq!(two_player.object(departed.object).unwrap().battle_protector, None);
+
+    // 3-player game without choose_opponent leaves protector unassigned; with choose_opponent assigns chosen seat.
+    let players = [("A", 40), ("B", 40), ("C", 40)];
+    let mut mp_auto = v6_state_players(
+        std::sync::Arc::clone(&catalog),
+        &players,
+        &[(battle_id, A, Zone::Hand)],
+    );
+    let (_, mp_proposal) = from_hand(&mp_auto, A, A);
+    let mp_arrived = events::move_zone(&mut mp_auto, &catalog, mp_proposal).unwrap().object;
+    assert_eq!(mp_auto.object(mp_arrived).unwrap().battle_protector, None);
+
+    let mut mp_choice = v6_state_players(
+        std::sync::Arc::clone(&catalog),
+        &players,
+        &[(choosing_battle_id, A, Zone::Hand)],
+    );
+    let (_, choice_proposal) = from_hand(&mp_choice, A, A);
+    let ZoneProgress::Awaiting(held) =
+        events::prepare_zone_change(&mp_choice, &catalog, vec![choice_proposal]).unwrap()
+    else {
+        panic!("choosing battle must prompt for an opponent");
+    };
+    let ZoneProgress::Complete(draft) = events::resume_zone_change(
+        &mp_choice,
+        &catalog,
+        held,
+        ZoneSelection::ChooseOpponent { seat: C },
+    )
+    .unwrap() else {
+        panic!("valid opponent choice must complete battle entry");
+    };
+    let chosen_arrived = events::commit_zone_change(&mut mp_choice, &catalog, draft).unwrap()[0].object;
+    assert_eq!(mp_choice.chosen_opponent(chosen_arrived), Some(C));
+    assert_eq!(mp_choice.object(chosen_arrived).unwrap().battle_protector, Some(C));
+
+    // Snapshot rejects battle_protector on a non-Battle permanent.
+    let mut non_battle = v6_state(std::sync::Arc::clone(&catalog), 40, &[(artifact_id, A, Zone::Battlefield)]);
+    let art = non_battle
+        .card(non_battle.objects_in(A, Zone::Battlefield)[0])
+        .unwrap()
+        .reference();
+    let mut bad_art = serde_json::to_value(non_battle.snapshot(catalog.fingerprint())).unwrap();
+    bad_art["state"]["cards"][art.id.0.to_string()]["battle_protector"] = json!(B);
+    assert!(
+        serde_json::from_value::<Snapshot>(bad_art)
+            .unwrap()
+            .restore(&catalog)
+            .is_err()
+    );
+    non_battle = v6_round_trip(&non_battle, &catalog);
+    assert_eq!(non_battle.object(art).unwrap().battle_protector, None);
+}
+
+#[test]
+fn v6_dynamic_counters_persist_through_cold_save_reopen_and_continuation() {
+    use serde_json::json;
+
+    let dyn_id = "50000000-0000-4000-8000-000000000113";
+    let bear_id = "50000000-0000-4000-8000-000000000114";
+    let catalog = build_v6_catalog(vec![
+        v6_permanent(
+            dyn_id,
+            "Dynamic Color Creature",
+            &["creature"],
+            &[],
+            Some(0),
+            Some(0),
+            3,
+            None,
+            vec![
+                json!({
+                    "id": format!("{dyn_id}:entry:front:dyn"),
+                    "kind": {
+                        "kind": "entry",
+                        "rule": {
+                            "kind": "dynamic_counters",
+                            "counter": "plus_one_plus_one",
+                            "amount": {
+                                "public_query": {
+                                    "quantity": {
+                                        "domain": "battlefield",
+                                        "predicate": {
+                                            "zones": ["battlefield"],
+                                            "controller": "context_controller",
+                                            "types_all": ["creature"],
+                                            "types_any": []
+                                        },
+                                        "reduction": "count"
+                                    },
+                                    "read": "current"
+                                }
+                            },
+                            "coefficient": 2,
+                            "offset": 1
+                        }
+                    },
+                    "targets": [],
+                    "instructions": []
+                }),
+                json!({
+                    "id": format!("{dyn_id}:entry:front:color"),
+                    "kind": { "kind": "entry", "rule": { "kind": "choose_color" } },
+                    "targets": [],
+                    "instructions": []
+                }),
+            ],
+        ),
+        v6_permanent(bear_id, "Bear", &["creature"], &[], Some(2), Some(2), 2, None, vec![]),
+    ]);
+
+    let mut state = v6_state(
+        std::sync::Arc::clone(&catalog),
+        40,
+        &[
+            (dyn_id, A, Zone::Hand),
+            (bear_id, A, Zone::Battlefield),
+            (bear_id, A, Zone::Battlefield),
+            (bear_id, B, Zone::Battlefield),
+        ],
+    );
+    let (_, proposal) = from_hand(&state, A, A);
+    let ZoneProgress::Awaiting(held) =
+        events::prepare_zone_change(&state, &catalog, vec![proposal]).unwrap()
+    else {
+        panic!("choose_color alongside dynamic_counters must pause before commit");
+    };
+    let held_bytes = serde_json::to_vec(&held).unwrap();
+
+    // Mutating the controlled creature count invalidates the held dynamic entry plan.
+    let mut drifted = state.clone();
+    let bear = drifted
+        .card(drifted.objects_in(A, Zone::Battlefield)[0])
+        .unwrap()
+        .reference();
+    let kill = ZoneProposal::for_object(&drifted, bear, Zone::Graveyard, None).unwrap();
+    events::move_zone(&mut drifted, &catalog, kill).unwrap();
+    assert!(events::validate_zone_continuation(&drifted, &catalog, &held).is_err());
+
+    // Cold save/reopen both state and continuation preserves the planned dynamic count (2 * 2 + 1 = 5).
+    state = v6_round_trip(&state, &catalog);
+    let held: ZoneContinuation = serde_json::from_slice(&held_bytes).unwrap();
+    let ZoneProgress::Complete(draft) = events::resume_zone_change(
+        &state,
+        &catalog,
+        held,
+        ZoneSelection::ChooseColor {
+            color: ManaColor::Green,
+        },
+    )
+    .unwrap() else {
+        panic!("resuming valid continuation must complete entry");
+    };
+    let arrived = events::commit_zone_change(&mut state, &catalog, draft).unwrap()[0].object;
+    assert_eq!(state.counter_count(arrived, "+1/+1").unwrap(), 5);
+    assert_eq!(state.chosen_color(arrived), Some(ManaColor::Green));
+    assert!(events::journal(&state).iter().any(|row| matches!(
+        &row.kind,
+        EventKind::CounterPlaced { subject, counter, amount: 5 }
+            if *subject == arrived && counter == "+1/+1"
+    )));
+
+    // Cold save/reopen after commit retains both counters and chosen color.
+    state = v6_round_trip(&state, &catalog);
+    assert_eq!(state.counter_count(arrived, "+1/+1").unwrap(), 5);
+    assert_eq!(state.chosen_color(arrived), Some(ManaColor::Green));
+
+    // Leaving battlefield clears both counters and designation.
+    let leave = ZoneProposal::for_object(&state, arrived, Zone::Graveyard, None).unwrap();
+    let departed = events::move_zone(&mut state, &catalog, leave).unwrap();
+    assert_eq!(state.counter_count(departed.object, "+1/+1").unwrap(), 0);
+    assert_eq!(state.chosen_color(departed.object), None);
+}

@@ -2548,3 +2548,992 @@ mod autonomous_commander_smoke {
         assert_eq!(decoded, prison);
     }
 }
+
+mod b03_runtime_integration {
+    use std::fmt::Write as _;
+    use std::sync::Arc;
+
+    use _np_rules_native::game::{
+        Catalog, Game,
+        artifacts::{
+            AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost,
+            ActivationRequirements, ActivationResult, ActivationSpec, ActivationTiming,
+            CardDefinition, CardProvenance, CardType, ManaColor, ManaCost, ManaOutput, Operation,
+            TokenDefinition, instruction::TokenCleanup,
+        },
+        events::EventKind,
+        policy::{Policy, PolicyVersion},
+        scheduler::{SchedulerEvent, Step},
+        state::{
+            Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectKind, ObjectRef, SeatId,
+            Snapshot, Zone,
+        },
+        view::Observation,
+        wire::{
+            Action, ChoiceInput, ChoiceValue, Command as GameCommand, Selection, Transition,
+            Viewer,
+        },
+    };
+    use ring::digest::{SHA256, digest};
+    use serde_json::{Value, json};
+
+    const PLAINS_ID: &str = "30000000-0000-4000-8000-000000000001";
+    const ISLAND_ID: &str = "30000000-0000-4000-8000-000000000002";
+    const MOUNTAIN_ID: &str = "30000000-0000-4000-8000-000000000003";
+    const FOREST_ID: &str = "30000000-0000-4000-8000-000000000004";
+
+    const SAC_END_SPELL_ID: &str = "30000000-0000-4000-8000-000000000011";
+    const EXILE_END_SPELL_ID: &str = "30000000-0000-4000-8000-000000000012";
+    const SAC_EOC_SPELL_ID: &str = "30000000-0000-4000-8000-000000000013";
+    const EXILE_EOC_SPELL_ID: &str = "30000000-0000-4000-8000-000000000014";
+
+    const TROOP_A_ID: &str = "30000000-0000-4000-8000-000000000021";
+    const GUARD_C_ID: &str = "30000000-0000-4000-8000-000000000023";
+    const GUARD_D_ID: &str = "30000000-0000-4000-8000-000000000024";
+
+    fn write_canonical(value: &Value, bytes: &mut Vec<u8>) {
+        match value {
+            Value::Object(map) => {
+                bytes.push(b'{');
+                let mut fields: Vec<_> = map.iter().collect();
+                fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+                for (index, (key, value)) in fields.into_iter().enumerate() {
+                    if index != 0 {
+                        bytes.push(b',');
+                    }
+                    serde_json::to_writer(&mut *bytes, key).expect("encode key");
+                    bytes.push(b':');
+                    write_canonical(value, bytes);
+                }
+                bytes.push(b'}');
+            }
+            Value::Array(values) => {
+                bytes.push(b'[');
+                for (index, value) in values.iter().enumerate() {
+                    if index != 0 {
+                        bytes.push(b',');
+                    }
+                    write_canonical(value, bytes);
+                }
+                bytes.push(b']');
+            }
+            _ => serde_json::to_writer(bytes, value).expect("encode scalar"),
+        }
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        let mut hex = String::with_capacity(64);
+        for byte in digest(&SHA256, bytes).as_ref() {
+            write!(hex, "{byte:02x}").expect("format digest");
+        }
+        hex
+    }
+
+    fn canonical_sha256(value: &Value, omitted_field: Option<&str>) -> String {
+        let mut payload = value.clone();
+        if let (Some(field), Some(map)) = (omitted_field, payload.as_object_mut()) {
+            map.remove(field);
+        }
+        let mut bytes = Vec::new();
+        write_canonical(&payload, &mut bytes);
+        sha256_hex(&bytes)
+    }
+
+    fn canonical_snapshot_hash(game: &Game) -> String {
+        let value = serde_json::to_value(game.snapshot()).expect("serialize snapshot");
+        canonical_sha256(&value, None)
+    }
+
+    fn provenance() -> CardProvenance {
+        CardProvenance {
+            oracle_source_hash: "a".repeat(64),
+            rulings_source_hash: "b".repeat(64),
+            card_program_fingerprint: "c".repeat(64),
+            commander_legal: true,
+        }
+    }
+
+    fn basic_land(id: &str, name: &str, subtype: &str, color: ManaColor) -> CardDefinition {
+        let mut bundle = [0u32; 6];
+        bundle[color.index()] = 1;
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![subtype.into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: vec![color],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:mana"),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: provenance(),
+        }
+    }
+
+    fn creature_def(
+        id: &str,
+        name: &str,
+        color: ManaColor,
+        generic: u16,
+        power: i32,
+        toughness: i32,
+    ) -> CardDefinition {
+        let mut colored = [0u16; 6];
+        colored[color.index()] = 1;
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["soldier".into()],
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords: Vec::new(),
+            colors: vec![color],
+            color_identity: vec![color],
+            mana_cost: Some(ManaCost { generic, colored }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: provenance(),
+        }
+    }
+
+    fn token_cleanup_spell(
+        id: &str,
+        name: &str,
+        cleanup: TokenCleanup,
+    ) -> (CardDefinition, TokenDefinition) {
+        let ability_id = format!("{id}:spell");
+        let token_id = format!("token:{ability_id}:0");
+        let mut colored = [0u16; 6];
+        colored[ManaColor::White.index()] = 1;
+        let card = CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored,
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: ability_id.clone(),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![Operation::CreateToken {
+                    token: token_id.clone(),
+                    count: 1,
+                    recipient: None,
+                    tapped: false,
+                    attacking: false,
+                    cleanup: Some(cleanup),
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: provenance(),
+        };
+        let token = TokenDefinition {
+            id: token_id,
+            parent_card: id.into(),
+            parent_ability: ability_id,
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: format!("{name} Token"),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["soldier".into()],
+            colors: vec![ManaColor::White],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            abilities: Vec::new(),
+        };
+        (card, token)
+    }
+
+    fn build_v6_catalog(cards: &[CardDefinition], tokens: &[TokenDefinition]) -> Arc<Catalog> {
+        let pin = "0".repeat(64);
+        let mut signed_tokens = Vec::with_capacity(tokens.len());
+        for token in tokens {
+            let mut val = serde_json::to_value(token).expect("serialize token definition");
+            if token.definition_sha256.is_empty() {
+                val["definition_sha256"] =
+                    canonical_sha256(&val, Some("definition_sha256")).into();
+            }
+            signed_tokens.push(val);
+        }
+        let raw_cards: Vec<Value> = cards
+            .iter()
+            .map(|card| serde_json::to_value(card).expect("serialize card definition"))
+            .collect();
+        let programs: Vec<(&str, &str)> = cards
+            .iter()
+            .map(|card| (card.id.as_str(), card.source.card_program_fingerprint.as_str()))
+            .collect();
+        let card_programs_sha256 = canonical_sha256(
+            &json!({ "profile": "commander_review", "programs": programs }),
+            None,
+        );
+        let mut card_slots = Vec::with_capacity(cards.len());
+        for (card, raw_card) in cards.iter().zip(&raw_cards) {
+            let raw_abilities = raw_card["abilities"].as_array().expect("abilities array");
+            let mut slots = Vec::with_capacity(card.abilities.len());
+            for (ability, raw_ability) in card.abilities.iter().zip(raw_abilities) {
+                slots.push(json!({
+                    "key": ability.id,
+                    "face_id": "front",
+                    "source_line": 1,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": false,
+                        "cycling": false,
+                        "wire_sha256": canonical_sha256(raw_ability, None),
+                    }
+                }));
+            }
+            card_slots.push(json!({
+                "oracle_id": card.id,
+                "card_program_fingerprint": card.source.card_program_fingerprint,
+                "stock_preflight_program_fingerprint": pin,
+                "implicit_permanent_spell": false,
+                "slots": slots,
+            }));
+        }
+        let mut source_slots = json!({
+            "schema_version": 1,
+            "stock_preflight_schema_version": 3,
+            "profile": "commander_review",
+            "cards": card_slots,
+        });
+        source_slots["receipt_sha256"] = canonical_sha256(&source_slots, None).into();
+        let mut pack = json!({
+            "schema_version": 6,
+            "provenance": {
+                "source_revision": "0".repeat(40),
+                "compiler_version": "oracle-ir-v6-test",
+                "card_program_schema_version": 2,
+                "profile": "commander_review",
+                "rules_source_sha256": pin,
+                "oracle_source_sha256": pin,
+                "rulings_source_sha256": pin,
+                "capability_registry_fingerprint": pin,
+                "capability_evidence_fingerprint": pin,
+                "authoring_inputs_sha256": pin,
+                "producer_extension_sha256": pin,
+                "profile_receipt": {
+                    "profile": "commander_review",
+                    "card_programs_sha256": card_programs_sha256,
+                },
+            },
+            "cards": raw_cards,
+            "decks": [],
+            "token_definitions": signed_tokens,
+            "source_slots": source_slots,
+        });
+        pack["fingerprint"] = canonical_sha256(&pack, None).into();
+        let bytes = serde_json::to_vec(&pack).expect("serialize v6 pack");
+        Arc::new(Catalog::from_json(&bytes).expect("admit synthetic v6 catalog"))
+    }
+
+    fn fixture_card(definition: &str, owner: SeatId, zone: Zone) -> FixtureCard {
+        FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        }
+    }
+
+    fn pending(game: &Game) -> Observation {
+        game.observe(Viewer::Seat(
+            game.decision_owner().expect("current decision owner"),
+        ))
+        .expect("observe pending decision")
+    }
+
+    fn submit_matching(
+        game: &mut Game,
+        predicate: impl Fn(&Action) -> bool,
+        selection: Selection,
+    ) -> Transition {
+        let view = pending(game);
+        let decision = view.decision.as_ref().expect("decision");
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| predicate(&offer.action))
+            .expect("matching offer");
+        game.submit(&GameCommand {
+            pilot: decision.actor,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection,
+        })
+        .expect("submit command")
+    }
+
+    fn pass_until(
+        game: &mut Game,
+        max_steps: usize,
+        ready: impl Fn(&Observation) -> bool,
+    ) -> (Observation, Vec<EventKind>) {
+        let mut events = Vec::new();
+        for _ in 0..max_steps {
+            let view = pending(game);
+            if ready(&view) {
+                return (view, events);
+            }
+            let transition = submit_matching(
+                game,
+                |action| *action == Action::Pass,
+                Selection::default(),
+            );
+            events.extend(transition.events.into_iter().map(|event| event.kind));
+        }
+        panic!("did not reach target state within {max_steps} passes");
+    }
+
+    fn end_cleanup_entries(game: &Game) -> Vec<Value> {
+        let snap = serde_json::to_value(game.snapshot()).expect("serialize snapshot");
+        snap["state"]["scheduler"]
+            .get("end_cleanups")
+            .and_then(|queue| queue.get("entries"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn find_battlefield_object(game: &Game, definition: &str, owner: SeatId) -> ObjectRef {
+        game.trusted_state()
+            .cards()
+            .find(|card| {
+                card.definition == definition
+                    && card.owner == owner
+                    && card.zone == Zone::Battlefield
+            })
+            .expect("battlefield card")
+            .reference()
+    }
+
+    fn find_hand_object(game: &Game, definition: &str, owner: SeatId) -> ObjectRef {
+        game.trusted_state()
+            .cards()
+            .find(|card| {
+                card.definition == definition && card.owner == owner && card.zone == Zone::Hand
+            })
+            .expect("hand card")
+            .reference()
+    }
+
+    fn live_tokens(game: &Game) -> Vec<ObjectRef> {
+        game.trusted_state()
+            .cards()
+            .filter(|card| card.kind == ObjectKind::Token && card.zone == Zone::Battlefield)
+            .map(|card| card.reference())
+            .collect()
+    }
+
+    fn cast_token_spell_and_resolve(
+        catalog: &Arc<Catalog>,
+        players: Vec<FixturePlayer>,
+        spell_id: &str,
+    ) -> (Game, ObjectRef) {
+        let seat_a = SeatId(0);
+        let mut cards = vec![
+            fixture_card(PLAINS_ID, seat_a, Zone::Battlefield),
+            fixture_card(spell_id, seat_a, Zone::Hand),
+        ];
+        for seat in 0..players.len() {
+            for _ in 0..6 {
+                cards.push(fixture_card(PLAINS_ID, SeatId(seat as u16), Zone::Library));
+            }
+        }
+        let mut game = Game::from_checked_fixture(
+            Arc::clone(catalog),
+            Fixture {
+                game_id: format!("b03-token-cleanup-{spell_id}"),
+                seed: 101,
+                first_player: seat_a,
+                config: GameConfig::default(),
+                players,
+                cards,
+            },
+        )
+        .expect("create token cleanup fixture");
+        let plains = find_battlefield_object(&game, PLAINS_ID, seat_a);
+        let spell = find_hand_object(&game, spell_id, seat_a);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == plains),
+            Selection::default(),
+        );
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+            Selection::default(),
+        );
+        pass_until(&mut game, 16, |view| view.stack.is_empty());
+        let tokens = live_tokens(&game);
+        assert_eq!(tokens.len(), 1, "expected exactly one live token created");
+        (game, tokens[0])
+    }
+
+    #[test]
+    fn live_token_cleanup_advances_moves_skips_control_change_and_retires_on_departure() {
+        let plains = basic_land(PLAINS_ID, "Plains", "plains", ManaColor::White);
+        let (sac_end, sac_end_tok) =
+            token_cleanup_spell(SAC_END_SPELL_ID, "Sac End", TokenCleanup::SacrificeAtEndStep);
+        let (exile_end, exile_end_tok) =
+            token_cleanup_spell(EXILE_END_SPELL_ID, "Exile End", TokenCleanup::ExileAtEndStep);
+        let (sac_eoc, sac_eoc_tok) = token_cleanup_spell(
+            SAC_EOC_SPELL_ID,
+            "Sac EOC",
+            TokenCleanup::SacrificeAtEndOfCombat,
+        );
+        let (exile_eoc, exile_eoc_tok) = token_cleanup_spell(
+            EXILE_EOC_SPELL_ID,
+            "Exile EOC",
+            TokenCleanup::ExileAtEndOfCombat,
+        );
+        let catalog = build_v6_catalog(
+            &[plains, sac_end, exile_end, sac_eoc, exile_eoc],
+            &[sac_end_tok, exile_end_tok, sac_eoc_tok, exile_eoc_tok],
+        );
+        let duel = || {
+            vec![
+                FixturePlayer {
+                    label: "A".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "B".into(),
+                    life: 40,
+                },
+            ]
+        };
+
+        // 1. Live End-step and End-of-Combat Graveyard/Exile transitions.
+        for (spell_id, expected_kind, target_step, expected_dest) in [
+            (
+                SAC_END_SPELL_ID,
+                "token_sacrifice_at_end_step",
+                Step::End,
+                Zone::Graveyard,
+            ),
+            (
+                EXILE_END_SPELL_ID,
+                "token_exile_at_end_step",
+                Step::End,
+                Zone::Exile,
+            ),
+            (
+                SAC_EOC_SPELL_ID,
+                "token_sacrifice_at_end_of_combat",
+                Step::EndCombat,
+                Zone::Graveyard,
+            ),
+            (
+                EXILE_EOC_SPELL_ID,
+                "token_exile_at_end_of_combat",
+                Step::EndCombat,
+                Zone::Exile,
+            ),
+        ] {
+            let (mut game, token) = cast_token_spell_and_resolve(&catalog, duel(), spell_id);
+            let queued = end_cleanup_entries(&game);
+            assert_eq!(queued.len(), 1);
+            assert_eq!(queued[0]["kind"], expected_kind);
+            assert_eq!(queued[0]["controller"], 0);
+            assert_eq!(queued[0]["due_turn"], 1);
+            let (_, events) = pass_until(&mut game, 40, |view| view.turn.step == target_step);
+            assert!(
+                events.iter().any(|kind| matches!(
+                    kind,
+                    EventKind::ZoneChanged {
+                        from: Some(from),
+                        origin: Zone::Battlefield,
+                        destination,
+                        ..
+                    } if *from == token && *destination == expected_dest
+                )),
+                "expected {expected_kind} to move {token:?} to {expected_dest:?} at {target_step:?}"
+            );
+            assert!(end_cleanup_entries(&game).is_empty());
+            assert!(live_tokens(&game).is_empty());
+        }
+
+        // 2. Controller-change skip on sacrifice cleanup.
+        let (game_before_change, token) =
+            cast_token_spell_and_resolve(&catalog, duel(), SAC_END_SPELL_ID);
+        let mut snap_val = serde_json::to_value(game_before_change.snapshot()).unwrap();
+        let token_key = token.id.0.to_string();
+        let new_controller_turns = snap_val["state"]["players"][1]["turns_begun"].clone();
+        snap_val["state"]["cards"][&token_key]["controller"] = json!(1);
+        if snap_val["state"]["cards"][&token_key]
+            .get("acquired_control_turn_count")
+            .is_some()
+        {
+            snap_val["state"]["cards"][&token_key]["acquired_control_turn_count"] =
+                new_controller_turns;
+        }
+        if let Some(bf0) = snap_val["state"]["players"][0]["zones"]["battlefield"].as_array_mut() {
+            bf0.retain(|id| id.as_u64() != Some(token.id.0));
+        }
+        snap_val["state"]["players"][1]["zones"]
+            .as_object_mut()
+            .expect("seat 1 zones object")
+            .entry("battlefield")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .expect("seat 1 battlefield array")
+            .push(json!(token.id.0));
+        let mut changed = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_value::<Snapshot>(snap_val).expect("decode modified snapshot"),
+        )
+        .expect("restore snapshot after controller change");
+        let (_, events) = pass_until(&mut changed, 40, |view| view.turn.step == Step::End);
+        assert!(end_cleanup_entries(&changed).is_empty());
+        assert!(
+            !events.iter().any(|kind| matches!(
+                kind,
+                EventKind::ZoneChanged {
+                    from: Some(from),
+                    origin: Zone::Battlefield,
+                    ..
+                } if *from == token
+            )),
+            "sacrifice cleanup must skip a token whose controller changed"
+        );
+        let retained = changed
+            .trusted_state()
+            .object(token)
+            .expect("retained token");
+        assert_eq!(retained.zone, Zone::Battlefield);
+        assert_eq!(retained.controller, SeatId(1));
+
+        // 3. Departure retirement in a 3-player pod.
+        let pod3 = vec![
+            FixturePlayer {
+                label: "A".into(),
+                life: 40,
+            },
+            FixturePlayer {
+                label: "B".into(),
+                life: 40,
+            },
+            FixturePlayer {
+                label: "C".into(),
+                life: 40,
+            },
+        ];
+        let (mut pod_game, _) =
+            cast_token_spell_and_resolve(&catalog, pod3, EXILE_END_SPELL_ID);
+        assert_eq!(end_cleanup_entries(&pod_game).len(), 1);
+        let transition = submit_matching(
+            &mut pod_game,
+            |action| *action == Action::Concede,
+            Selection {
+                choices: vec![ChoiceInput {
+                    slot: "concede".into(),
+                    values: vec![ChoiceValue::Option {
+                        id: "confirm".into(),
+                    }],
+                }],
+            },
+        );
+        assert!(transition.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat }) if seat == SeatId(0)
+        )));
+        assert!(!pod_game.trusted_state().player(SeatId(0)).unwrap().in_game);
+        assert!(!pod_game.is_over());
+        assert!(
+            end_cleanup_entries(&pod_game).is_empty(),
+            "departing controller's scheduled cleanups must retire immediately"
+        );
+    }
+
+    #[test]
+    fn four_player_commander_pod_progresses_autonomously_through_seat_elimination() {
+        let plains = basic_land(PLAINS_ID, "Plains", "plains", ManaColor::White);
+        let island = basic_land(ISLAND_ID, "Island", "island", ManaColor::Blue);
+        let mountain = basic_land(MOUNTAIN_ID, "Mountain", "mountain", ManaColor::Red);
+        let forest = basic_land(FOREST_ID, "Forest", "forest", ManaColor::Green);
+        let troop_a = creature_def(TROOP_A_ID, "Troop A", ManaColor::White, 1, 2, 2);
+        let guard_c = creature_def(GUARD_C_ID, "Guard C", ManaColor::Red, 3, 4, 4);
+        let guard_d = creature_def(GUARD_D_ID, "Guard D", ManaColor::Green, 3, 4, 4);
+        let catalog = build_v6_catalog(
+            &[plains, island, mountain, forest, troop_a, guard_c, guard_d],
+            &[],
+        );
+        let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+        let mut cards = vec![
+            fixture_card(PLAINS_ID, a, Zone::Battlefield),
+            fixture_card(TROOP_A_ID, a, Zone::Battlefield),
+            fixture_card(ISLAND_ID, b, Zone::Battlefield),
+            fixture_card(MOUNTAIN_ID, c, Zone::Battlefield),
+            fixture_card(GUARD_C_ID, c, Zone::Battlefield),
+            fixture_card(FOREST_ID, d, Zone::Battlefield),
+            fixture_card(GUARD_D_ID, d, Zone::Battlefield),
+        ];
+        for (seat, land) in [(a, PLAINS_ID), (b, ISLAND_ID), (c, MOUNTAIN_ID), (d, FOREST_ID)] {
+            for _ in 0..20 {
+                cards.push(fixture_card(land, seat, Zone::Library));
+            }
+        }
+        let mut game = Game::from_checked_fixture(
+            catalog,
+            Fixture {
+                game_id: "b03-4p-elimination".into(),
+                seed: 20261231,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 2,
+                    },
+                    FixturePlayer {
+                        label: "C".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "D".into(),
+                        life: 40,
+                    },
+                ],
+                cards,
+            },
+        )
+        .expect("create 4p commander fixture");
+
+        let mut policies: Vec<Policy> = (0u16..4)
+            .map(|seat| Policy::with_version(SeatId(seat), 20261231, PolicyVersion::V1_1))
+            .collect();
+        let mut eliminated: Option<SeatId> = None;
+        let mut post_elimination_steps = 0usize;
+        let mut post_elimination_turns = std::collections::BTreeSet::new();
+
+        for _ in 0..400 {
+            if game.is_over() {
+                break;
+            }
+            let owner = game.decision_owner().expect("pending decision owner");
+            if let Some(dead) = eliminated {
+                assert_ne!(owner, dead, "eliminated seat must never receive priority");
+                assert_ne!(
+                    game.trusted_state().active_player(),
+                    dead,
+                    "eliminated seat must never receive a turn"
+                );
+            }
+            let (_, transition) = game
+                .submit_pilot_with_command(owner, &mut policies[usize::from(owner.0)])
+                .expect("pilot submit succeeds")
+                .expect("pilot chooses command");
+            for event in transition.events {
+                if let EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat }) = event.kind
+                {
+                    eliminated = Some(seat);
+                }
+            }
+            if eliminated.is_some() {
+                post_elimination_steps += 1;
+                post_elimination_turns.insert(game.trusted_state().turn_sequence());
+                if post_elimination_steps >= 40 && post_elimination_turns.len() >= 2 {
+                    break;
+                }
+            }
+        }
+
+        let dead = eliminated.expect("expected autonomous elimination in 4-player pod");
+        assert_eq!(dead, b, "expected the 2-life unblocked seat B to be eliminated");
+        assert!(!game.trusted_state().player(dead).unwrap().in_game);
+        assert!(!game.is_over(), "3 surviving seats must keep playing");
+        assert!(
+            post_elimination_steps >= 40 && post_elimination_turns.len() >= 2,
+            "expected continued autonomous turn/priority progression after elimination"
+        );
+    }
+
+    #[test]
+    fn timing_phase_separation_preserves_startup_policy_recording_and_execution() {
+        let run_phases = || {
+            let plains = basic_land(PLAINS_ID, "Plains", "plains", ManaColor::White);
+            let island = basic_land(ISLAND_ID, "Island", "island", ManaColor::Blue);
+            let troop_a = creature_def(TROOP_A_ID, "Troop A", ManaColor::White, 1, 2, 2);
+            let [a, b] = [SeatId(0), SeatId(1)];
+
+            #[cfg(feature = "native-profile")]
+            let mut profiles = Vec::new();
+
+            // Phase 1: startup
+            let startup_work = || {
+                let catalog = build_v6_catalog(&[plains, island, troop_a], &[]);
+                let mut cards = vec![
+                    fixture_card(PLAINS_ID, a, Zone::Battlefield),
+                    fixture_card(PLAINS_ID, a, Zone::Hand),
+                    fixture_card(TROOP_A_ID, a, Zone::Hand),
+                    fixture_card(ISLAND_ID, b, Zone::Battlefield),
+                ];
+                for _ in 0..10 {
+                    cards.push(fixture_card(PLAINS_ID, a, Zone::Library));
+                    cards.push(fixture_card(ISLAND_ID, b, Zone::Library));
+                }
+                let game = Game::from_checked_fixture(
+                    Arc::clone(&catalog),
+                    Fixture {
+                        game_id: "b03-timing-phase-separation".into(),
+                        seed: 77,
+                        first_player: a,
+                        config: GameConfig::default(),
+                        players: vec![
+                            FixturePlayer {
+                                label: "A".into(),
+                                life: 40,
+                            },
+                            FixturePlayer {
+                                label: "B".into(),
+                                life: 40,
+                            },
+                        ],
+                        cards,
+                    },
+                )
+                .expect("startup creates game");
+                let start_snapshot =
+                    serde_json::to_vec(&game.snapshot()).expect("encode start snapshot");
+                (catalog, game, start_snapshot)
+            };
+            #[cfg(feature = "native-profile")]
+            let (catalog, mut game, start_snapshot) = {
+                let (value, profile) = _np_rules_native::game::profile::capture(|| {
+                    let _scope = _np_rules_native::game::profile::scope("phase.startup");
+                    startup_work()
+                })
+                .expect("capture startup profile");
+                profiles.push(profile);
+                value
+            };
+            #[cfg(not(feature = "native-profile"))]
+            let (catalog, mut game, start_snapshot) = startup_work();
+
+            assert_eq!(game.trusted_state().revision(), 0);
+            let mut policies = [
+                Policy::with_version(a, 77, PolicyVersion::V1_1),
+                Policy::with_version(b, 77, PolicyVersion::V1_1),
+            ];
+            let mut recorded_commands: Vec<GameCommand> = Vec::new();
+            let mut recorded_bytes: usize = 0;
+            let mut policy_calls = 0usize;
+            let mut recording_calls = 0usize;
+            let mut execution_calls = 0usize;
+
+            for _ in 0..24 {
+                if game.is_over() {
+                    break;
+                }
+                let rev_before = game.trusted_state().revision();
+                let turn_before = game.trusted_state().turn_sequence();
+                let owner = game.decision_owner().expect("decision owner");
+
+                // Phase 2: policy (must not mutate authoritative state)
+                let mut policy_work = || {
+                    let view = game
+                        .observe(Viewer::Seat(owner))
+                        .expect("observe for policy");
+                    let cmd = policies[usize::from(owner.0)]
+                        .choose(&view)
+                        .expect("policy succeeds")
+                        .expect("policy returns command");
+                    (view.decision.expect("decision").id, cmd)
+                };
+                #[cfg(feature = "native-profile")]
+                let (decision_id, cmd) = {
+                    let (value, profile) = _np_rules_native::game::profile::capture(|| {
+                        let _scope = _np_rules_native::game::profile::scope("phase.policy");
+                        policy_work()
+                    })
+                    .expect("capture policy profile");
+                    profiles.push(profile);
+                    value
+                };
+                #[cfg(not(feature = "native-profile"))]
+                let (decision_id, cmd) = policy_work();
+                policy_calls += 1;
+                assert_eq!(game.trusted_state().revision(), rev_before);
+                assert_eq!(game.trusted_state().turn_sequence(), turn_before);
+
+                // Phase 3: recording (must not mutate authoritative state or decision id)
+                let recording_work = || {
+                    let encoded = serde_json::to_vec(&cmd).expect("encode command");
+                    let _page = game
+                        .event_page(Viewer::Spectator, 0, 16, true, None)
+                        .expect("read spectator event page");
+                    encoded.len()
+                };
+                #[cfg(feature = "native-profile")]
+                let len = {
+                    let (value, profile) = _np_rules_native::game::profile::capture(|| {
+                        let _scope = _np_rules_native::game::profile::scope("phase.recording");
+                        recording_work()
+                    })
+                    .expect("capture recording profile");
+                    profiles.push(profile);
+                    value
+                };
+                #[cfg(not(feature = "native-profile"))]
+                let len = recording_work();
+                recording_calls += 1;
+                recorded_bytes += len;
+                assert_eq!(game.trusted_state().revision(), rev_before);
+                assert_eq!(
+                    pending(&game).decision.expect("same decision").id,
+                    decision_id
+                );
+
+                // Phase 4: execution (must strictly advance revision)
+                let mut execution_work = || game.submit(&cmd).expect("submit command");
+                #[cfg(feature = "native-profile")]
+                let transition = {
+                    let (value, profile) = _np_rules_native::game::profile::capture(|| {
+                        let _scope = _np_rules_native::game::profile::scope("phase.execution");
+                        execution_work()
+                    })
+                    .expect("capture execution profile");
+                    profiles.push(profile);
+                    value
+                };
+                #[cfg(not(feature = "native-profile"))]
+                let transition = execution_work();
+                execution_calls += 1;
+                assert_eq!(transition.revision, rev_before + 1);
+                assert_eq!(game.trusted_state().revision(), rev_before + 1);
+                recorded_commands.push(cmd);
+            }
+
+            assert!(execution_calls > 0 && recorded_bytes > 0);
+            assert_eq!(policy_calls, execution_calls);
+            assert_eq!(recording_calls, execution_calls);
+
+            let live_hash = canonical_snapshot_hash(&game);
+            let mut replay = Game::restore(
+                catalog,
+                serde_json::from_slice::<Snapshot>(&start_snapshot).expect("decode start"),
+            )
+            .expect("restore start");
+            for cmd in &recorded_commands {
+                replay.submit(cmd).expect("replay recorded command");
+            }
+            assert_eq!(canonical_snapshot_hash(&replay), live_hash);
+
+            #[cfg(feature = "native-profile")]
+            {
+                let merged = _np_rules_native::game::profile::Profile::merge(profiles);
+                assert_eq!(merged.omitted_spans, 0);
+                let phase_calls = |name: &str| {
+                    merged
+                        .paths
+                        .iter()
+                        .find(|path| path.scopes == [name])
+                        .map(|path| path.calls)
+                };
+                assert_eq!(phase_calls("phase.startup"), Some(1));
+                assert_eq!(phase_calls("phase.policy"), Some(policy_calls as u64));
+                assert_eq!(phase_calls("phase.recording"), Some(recording_calls as u64));
+                assert_eq!(phase_calls("phase.execution"), Some(execution_calls as u64));
+                for path in &merged.paths {
+                    let root = path.scopes[0];
+                    if path.scopes.contains(&"policy.choose") {
+                        assert_eq!(root, "phase.policy");
+                    }
+                    if path.scopes.contains(&"game.submit") {
+                        assert_eq!(root, "phase.execution");
+                    }
+                    if path.scopes.len() == 1 {
+                        let children_inclusive: u64 = merged
+                            .paths
+                            .iter()
+                            .filter(|other| other.scopes.len() == 2 && other.scopes[0] == root)
+                            .map(|other| other.inclusive_ns)
+                            .sum();
+                        assert_eq!(path.inclusive_ns, path.self_ns + children_inclusive);
+                    }
+                }
+            }
+        };
+        run_phases();
+    }
+}

@@ -3932,3 +3932,847 @@ fn v6_sweep2_combat_damage_breakdown_infect_wither_toxic_and_lifelink() {
         compute_damage_outcome_for_recipient(wither, obj, DamageRecipientKind::BATTLE, 3, true);
     assert_eq!(battle_hit.defense_counters_removed, 3);
 }
+
+#[test]
+fn b04_attack_tax_payment_restricted_mana_and_insufficient_rejection() {
+    use _np_rules_native::game::combat::restrictions::{
+        AttackTaxScope, AttackTaxSource, attack_tax_per_attacker, ghostly_prison_tax,
+    };
+    use _np_rules_native::game::combat::{AttackAssignment, attacker_offers, declare_attackers};
+
+    let pin = "1".repeat(64);
+    let prison_id = "40000000-0000-4000-8000-000000000701";
+    let sphere_id = "40000000-0000-4000-8000-000000000702";
+    let body_id = "40000000-0000-4000-8000-000000000703";
+    let forest_id = "40000000-0000-4000-8000-000000000704";
+
+    let mut prison = v6_creature(
+        prison_id,
+        "Ghostly Prison Proxy",
+        &["enchantment"],
+        0,
+        0,
+        false,
+        &["white"],
+        &[],
+        vec![json!({
+            "id": format!("{prison_id}:static:front:tax"),
+            "kind": {
+                "kind": "attack_tax",
+                "scope": "player_only",
+                "generic_per_attacker": 2
+            },
+            "targets": [],
+            "instructions": []
+        })],
+    );
+    prison["power"] = Value::Null;
+    prison["toughness"] = Value::Null;
+
+    let mut sphere = v6_creature(
+        sphere_id,
+        "Sphere of Safety Proxy",
+        &["enchantment"],
+        0,
+        0,
+        false,
+        &["white"],
+        &[],
+        vec![json!({
+            "id": format!("{sphere_id}:static:front:tax"),
+            "kind": {
+                "kind": "attack_tax",
+                "scope": "player_or_planeswalker",
+                "enchantment_count": true
+            },
+            "targets": [],
+            "instructions": []
+        })],
+    );
+    sphere["power"] = Value::Null;
+    sphere["toughness"] = Value::Null;
+
+    let forest = json!({
+        "id": forest_id,
+        "name": "Forest",
+        "card_types": ["land"],
+        "legendary": false,
+        "basic": true,
+        "token": false,
+        "subtypes": ["forest"],
+        "power": null,
+        "toughness": null,
+        "keywords": [],
+        "colors": [],
+        "color_identity": [],
+        "mana_cost": null,
+        "abilities": [{
+            "id": format!("{forest_id}:mana:front:0"),
+            "kind": {
+                "kind": "activated",
+                "activation": {
+                    "timing": "priority",
+                    "cost": {
+                        "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+                        "tap_source": true,
+                        "sacrifice_source": false
+                    },
+                    "result": {
+                        "kind": "mana",
+                        "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] }
+                    }
+                }
+            },
+            "targets": [],
+            "instructions": []
+        }],
+        "source": {
+            "oracle_source_hash": pin,
+            "rulings_source_hash": pin,
+            "card_program_fingerprint": pin,
+            "commander_legal": true
+        }
+    });
+
+    let catalog = build_v6_catalog(vec![
+        prison,
+        sphere,
+        v6_creature(body_id, "Taxed Attacker", &["creature"], 2, 2, false, &[], &[], vec![]),
+        forest,
+    ]);
+
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40, 40],
+        vec![
+            battlefield(body_id, A, A, false),
+            battlefield(body_id, A, A, false),
+            battlefield(forest_id, A, A, false),
+            battlefield(prison_id, B, B, false),
+        ],
+    );
+    let attackers: Vec<_> = game
+        .snapshot()
+        .state()
+        .cards()
+        .filter(|card| card.definition == body_id && card.controller == A)
+        .map(|card| card.reference())
+        .collect();
+    let [atk1, atk2] = *attackers.as_slice() else {
+        panic!("expected two attackers");
+    };
+    let forest_ref = object(&game, A, forest_id);
+
+    advance_to_offer(&mut game, &Action::DeclareAttackers);
+    assert_eq!(
+        game.snapshot().state().combat().attack_taxes(),
+        &[ghostly_prison_tax(B)]
+    );
+
+    // Zero mana: Seat B is excluded from attacker_offers and rejected on live submit.
+    let zero_offers = attacker_offers(&catalog, game.snapshot().state(), A).unwrap();
+    for option in &zero_offers {
+        assert!(!option.aims.contains(&AttackRecipient::Player(B)));
+        assert!(option.aims.contains(&AttackRecipient::Player(C)));
+    }
+    let before = snapshot_bytes(&game);
+    let mut illegal = command(&game, &Action::DeclareAttackers);
+    select_target(&mut illegal, atk1, Target::Player { seat: B });
+    assert!(game.submit(&illegal).is_err());
+    assert_eq!(snapshot_bytes(&game), before);
+
+    // Restricted creature-spell-only mana cannot satisfy attack taxes.
+    let mut restricted_json = serde_json::to_value(game.snapshot()).unwrap();
+    restricted_json["state"]["players"][0]["mana"] = json!([0, 0, 0, 0, 2, 0]);
+    restricted_json["state"]["players"][0]["mana_lots"] = json!([{
+        "source": forest_ref,
+        "bundle": [0, 0, 0, 0, 2, 0],
+        "restriction": "creature_spell_only"
+    }]);
+    let restricted_snapshot: Snapshot = serde_json::from_value(restricted_json).unwrap();
+    let mut restricted_state = restricted_snapshot.restore(&catalog).unwrap();
+    let restricted_offers = attacker_offers(&catalog, &restricted_state, A).unwrap();
+    for option in &restricted_offers {
+        assert!(!option.aims.contains(&AttackRecipient::Player(B)));
+    }
+    assert!(
+        declare_attackers(
+            &catalog,
+            &mut restricted_state,
+            A,
+            &[AttackAssignment {
+                attacker: atk1,
+                defender: B,
+                permanent: None,
+            }],
+        )
+        .is_err()
+    );
+    assert_eq!(restricted_state.player(A).unwrap().mana, [0, 0, 0, 0, 2, 0]);
+    assert!(!restricted_state.combat().attackers_declared());
+
+    // Three unrestricted mana (1W + 2G): attacking B with two creatures (4 owed) fails atomically;
+    // attacking B with one and C with one (2 owed) pays W first then G.
+    let mut funded_json = serde_json::to_value(game.snapshot()).unwrap();
+    funded_json["state"]["players"][0]["mana"] = json!([1, 0, 0, 0, 2, 0]);
+    funded_json["state"]["players"][0]["mana_lots"] = json!([]);
+    let funded_snapshot: Snapshot = serde_json::from_value(funded_json).unwrap();
+    let mut funded_state = funded_snapshot.restore(&catalog).unwrap();
+    assert!(
+        declare_attackers(
+            &catalog,
+            &mut funded_state,
+            A,
+            &[
+                AttackAssignment {
+                    attacker: atk1,
+                    defender: B,
+                    permanent: None,
+                },
+                AttackAssignment {
+                    attacker: atk2,
+                    defender: B,
+                    permanent: None,
+                },
+            ],
+        )
+        .is_err()
+    );
+    assert_eq!(funded_state.player(A).unwrap().mana, [1, 0, 0, 0, 2, 0]);
+    assert!(!funded_state.combat().attackers_declared());
+    assert!(!funded_state.object(atk1).unwrap().tapped);
+    assert!(!funded_state.object(atk2).unwrap().tapped);
+
+    declare_attackers(
+        &catalog,
+        &mut funded_state,
+        A,
+        &[
+            AttackAssignment {
+                attacker: atk1,
+                defender: B,
+                permanent: None,
+            },
+            AttackAssignment {
+                attacker: atk2,
+                defender: C,
+                permanent: None,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(funded_state.player(A).unwrap().mana, [0, 0, 0, 0, 1, 0]);
+    assert!(funded_state.combat().attackers_declared());
+    assert!(funded_state.object(atk1).unwrap().tapped);
+    assert!(funded_state.object(atk2).unwrap().tapped);
+
+    // Sphere of Safety scales with Seat B's live enchantments (Prison + Sphere = 2).
+    let mut sphere_game = fixture(
+        catalog,
+        &[40, 40, 40],
+        vec![
+            battlefield(body_id, A, A, false),
+            battlefield(prison_id, B, B, false),
+            battlefield(sphere_id, B, B, false),
+        ],
+    );
+    advance_to_offer(&mut sphere_game, &Action::DeclareAttackers);
+    let sphere_snap = sphere_game.snapshot();
+    let taxes = sphere_snap.state().combat().attack_taxes();
+    assert_eq!(taxes.len(), 2);
+    assert!(taxes.contains(&AttackTaxSource {
+        defender: B,
+        scope: AttackTaxScope::PlayerOnly,
+        generic_mana_per_attacker: 2,
+    }));
+    assert!(taxes.contains(&AttackTaxSource {
+        defender: B,
+        scope: AttackTaxScope::PlayerOrPlaneswalker,
+        generic_mana_per_attacker: 2,
+    }));
+    assert_eq!(attack_tax_per_attacker(taxes, AttackRecipient::Player(B)), 4);
+    assert_eq!(attack_tax_per_attacker(taxes, AttackRecipient::Player(C)), 0);
+}
+
+#[test]
+fn b04_flanking_penalizes_non_flanking_blocker_and_stacks_multiple_instances() {
+    use _np_rules_native::game::artifacts::{CardType, Keyword};
+    use _np_rules_native::game::combat::declaration_rules::{
+        flanking_trigger_count, has_flanking,
+    };
+    use _np_rules_native::game::layers::{CharacteristicFacts, current_characteristics};
+    use _np_rules_native::game::state::ObjectId;
+
+    let flanker_id = "40000000-0000-4000-8000-000000000801";
+    let plain_id = "40000000-0000-4000-8000-000000000802";
+    let catalog = build_v6_catalog(vec![
+        v6_creature(
+            flanker_id,
+            "Flanking Knight",
+            &["creature"],
+            2,
+            2,
+            false,
+            &["white"],
+            &["flanking"],
+            vec![],
+        ),
+        v6_creature(
+            plain_id,
+            "Plain Blocker",
+            &["creature"],
+            2,
+            2,
+            false,
+            &[],
+            &[],
+            vec![],
+        ),
+    ]);
+
+    // Non-flanking blocker gets -1/-1 until end of turn, so it dies while the flanker survives.
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(flanker_id, A, A, false),
+            battlefield(plain_id, B, B, false),
+        ],
+    );
+    let flanker = object(&game, A, flanker_id);
+    let plain = object(&game, B, plain_id);
+    attack(&mut game, &[(flanker, B)]);
+    block(&mut game, &[(plain, flanker)]);
+    let post_block = game.snapshot();
+    let plain_facts = current_characteristics(post_block.state(), &catalog, plain)
+        .unwrap()
+        .unwrap();
+    let flanker_facts = current_characteristics(post_block.state(), &catalog, flanker)
+        .unwrap()
+        .unwrap();
+    assert_eq!((plain_facts.power, plain_facts.toughness), (Some(1), Some(1)));
+    assert_eq!((flanker_facts.power, flanker_facts.toughness), (Some(2), Some(2)));
+    advance_to_damage(&mut game);
+    let after = game.snapshot();
+    assert_eq!(after.state().object(flanker).unwrap().zone, Zone::Battlefield);
+    assert_eq!(after.state().object(flanker).unwrap().marked_damage, 1);
+    assert_eq!(after.state().card(plain.id).unwrap().zone, Zone::Graveyard);
+
+    // Blocker with flanking does not trigger attacker's flanking; both 2/2 creatures trade.
+    let mut mirror = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(flanker_id, A, A, false),
+            battlefield(flanker_id, B, B, false),
+        ],
+    );
+    let atk = object(&mirror, A, flanker_id);
+    let blk = object(&mirror, B, flanker_id);
+    attack(&mut mirror, &[(atk, B)]);
+    block(&mut mirror, &[(blk, atk)]);
+    let mirror_post_block = mirror.snapshot();
+    let blk_facts = current_characteristics(mirror_post_block.state(), &catalog, blk)
+        .unwrap()
+        .unwrap();
+    assert_eq!((blk_facts.power, blk_facts.toughness), (Some(2), Some(2)));
+    advance_to_damage(&mut mirror);
+    let mirror_after = mirror.snapshot();
+    assert_eq!(mirror_after.state().card(atk.id).unwrap().zone, Zone::Graveyard);
+    assert_eq!(mirror_after.state().card(blk.id).unwrap().zone, Zone::Graveyard);
+
+    // Multiple instances of flanking stack against a non-flanking blocker (CR 702.25a-b).
+    let double_flanker = CharacteristicFacts {
+        reference: ObjectRef {
+            id: ObjectId(901),
+            incarnation: 1,
+        },
+        zone: Zone::Battlefield,
+        controller: A,
+        name: "Double Flanker".into(),
+        types: vec![CardType::Creature],
+        subtypes: Vec::new(),
+        legendary: false,
+        snow: false,
+        world: false,
+        colors: Vec::new(),
+        mana_value: Some(2),
+        power: Some(2),
+        toughness: Some(2),
+        keywords: vec![Keyword::Flanking, Keyword::Flanking],
+        protection: Vec::new(),
+        hexproof_from: Vec::new(),
+        hexproof_from_qualities: Vec::new(),
+        toxic_value: 0,
+        declaration_rules: Vec::new(),
+        band_qualities: Vec::new(),
+    };
+    assert!(has_flanking(&double_flanker));
+    assert_eq!(flanking_trigger_count(&double_flanker, &plain_facts), 2);
+    assert_eq!(flanking_trigger_count(&double_flanker, &blk_facts), 0);
+}
+
+#[test]
+fn b04_evasion_pairs_live_blocker_offers_and_rejections() {
+    use _np_rules_native::game::combat::blocker_offers;
+    use _np_rules_native::game::combat::declaration_rules::{
+        BlockRejection, block_evasion_rejection,
+    };
+    use _np_rules_native::game::layers::current_characteristics;
+
+    let pin = "1".repeat(64);
+    let vanilla_id = "40000000-0000-4000-8000-000000000901";
+    let shadow_id = "40000000-0000-4000-8000-000000000902";
+    let horse_id = "40000000-0000-4000-8000-000000000903";
+    let fear_id = "40000000-0000-4000-8000-000000000904";
+    let intimidate_id = "40000000-0000-4000-8000-000000000905";
+    let skulk_id = "40000000-0000-4000-8000-000000000906";
+    let swampwalk_id = "40000000-0000-4000-8000-000000000907";
+    let ground_id = "40000000-0000-4000-8000-000000000908";
+    let big_id = "40000000-0000-4000-8000-000000000909";
+    let black_id = "40000000-0000-4000-8000-00000000090a";
+    let red_id = "40000000-0000-4000-8000-00000000090b";
+    let artifact_id = "40000000-0000-4000-8000-00000000090c";
+    let swamp_id = "40000000-0000-4000-8000-00000000090d";
+
+    let swamp = json!({
+        "id": swamp_id,
+        "name": "Swamp",
+        "card_types": ["land"],
+        "legendary": false,
+        "basic": true,
+        "token": false,
+        "subtypes": ["swamp"],
+        "power": null,
+        "toughness": null,
+        "keywords": [],
+        "colors": [],
+        "color_identity": [],
+        "mana_cost": null,
+        "abilities": [{
+            "id": format!("{swamp_id}:mana:front:0"),
+            "kind": {
+                "kind": "activated",
+                "activation": {
+                    "timing": "priority",
+                    "cost": {
+                        "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+                        "tap_source": true,
+                        "sacrifice_source": false
+                    },
+                    "result": {
+                        "kind": "mana",
+                        "value": { "kind": "fixed_bundle", "value": [0, 0, 1, 0, 0, 0] }
+                    }
+                }
+            },
+            "targets": [],
+            "instructions": []
+        }],
+        "source": {
+            "oracle_source_hash": pin,
+            "rulings_source_hash": pin,
+            "card_program_fingerprint": pin,
+            "commander_legal": true
+        }
+    });
+
+    let catalog = build_v6_catalog(vec![
+        v6_creature(vanilla_id, "Vanilla", &["creature"], 2, 2, false, &[], &[], vec![]),
+        v6_creature(shadow_id, "Shadow Body", &["creature"], 2, 2, false, &[], &["shadow"], vec![]),
+        v6_creature(horse_id, "Horsemanship Body", &["creature"], 2, 2, false, &[], &["horsemanship"], vec![]),
+        v6_creature(fear_id, "Fear Body", &["creature"], 2, 2, false, &["black"], &["fear"], vec![]),
+        v6_creature(intimidate_id, "Intimidate Body", &["creature"], 2, 2, false, &["red"], &["intimidate"], vec![]),
+        v6_creature(skulk_id, "Skulk Body", &["creature"], 2, 2, false, &[], &["skulk"], vec![]),
+        v6_creature(swampwalk_id, "Swampwalk Body", &["creature"], 2, 2, false, &[], &["swampwalk"], vec![]),
+        v6_creature(ground_id, "Green Blocker", &["creature"], 2, 2, false, &["green"], &[], vec![]),
+        v6_creature(big_id, "Big Green Blocker", &["creature"], 3, 3, false, &["green"], &[], vec![]),
+        v6_creature(black_id, "Black Blocker", &["creature"], 2, 2, false, &["black"], &[], vec![]),
+        v6_creature(red_id, "Red Blocker", &["creature"], 2, 2, false, &["red"], &[], vec![]),
+        v6_creature(artifact_id, "Artifact Blocker", &["artifact", "creature"], 2, 2, false, &[], &[], vec![]),
+        swamp,
+    ]);
+
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(vanilla_id, A, A, false),
+            battlefield(shadow_id, A, A, false),
+            battlefield(horse_id, A, A, false),
+            battlefield(fear_id, A, A, false),
+            battlefield(intimidate_id, A, A, false),
+            battlefield(skulk_id, A, A, false),
+            battlefield(swampwalk_id, A, A, false),
+            battlefield(ground_id, B, B, false),
+            battlefield(big_id, B, B, false),
+            battlefield(shadow_id, B, B, false),
+            battlefield(horse_id, B, B, false),
+            battlefield(black_id, B, B, false),
+            battlefield(red_id, B, B, false),
+            battlefield(artifact_id, B, B, false),
+            battlefield(swamp_id, B, B, false),
+        ],
+    );
+    let vanilla_atk = object(&game, A, vanilla_id);
+    let shadow_atk = object(&game, A, shadow_id);
+    let horse_atk = object(&game, A, horse_id);
+    let fear_atk = object(&game, A, fear_id);
+    let intimidate_atk = object(&game, A, intimidate_id);
+    let skulk_atk = object(&game, A, skulk_id);
+    let swampwalk_atk = object(&game, A, swampwalk_id);
+    let ground_blk = object(&game, B, ground_id);
+    let big_blk = object(&game, B, big_id);
+    let shadow_blk = object(&game, B, shadow_id);
+    let horse_blk = object(&game, B, horse_id);
+    let black_blk = object(&game, B, black_id);
+    let red_blk = object(&game, B, red_id);
+    let artifact_blk = object(&game, B, artifact_id);
+
+    attack(
+        &mut game,
+        &[
+            (vanilla_atk, B),
+            (shadow_atk, B),
+            (horse_atk, B),
+            (fear_atk, B),
+            (intimidate_atk, B),
+            (skulk_atk, B),
+            (swampwalk_atk, B),
+        ],
+    );
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+
+    let snap = game.snapshot();
+    let offers = blocker_offers(&catalog, snap.state(), B).unwrap();
+    let can_block = |blocker, attacker| {
+        offers
+            .iter()
+            .any(|row| row.blocker == blocker && row.attackers.contains(&attacker))
+    };
+
+    // Shadow: only shadow <-> shadow.
+    assert!(can_block(shadow_blk, shadow_atk));
+    assert!(!can_block(ground_blk, shadow_atk));
+    assert!(!can_block(shadow_blk, vanilla_atk));
+
+    // Horsemanship: one-way evasion; horsemanship blocker can still block non-horsemanship.
+    assert!(can_block(horse_blk, horse_atk));
+    assert!(!can_block(ground_blk, horse_atk));
+    assert!(!can_block(shadow_blk, horse_atk));
+    assert!(can_block(horse_blk, vanilla_atk));
+
+    // Fear: only black or artifact creatures.
+    assert!(can_block(black_blk, fear_atk));
+    assert!(can_block(artifact_blk, fear_atk));
+    assert!(!can_block(ground_blk, fear_atk));
+    assert!(!can_block(red_blk, fear_atk));
+
+    // Intimidate: only creatures sharing a color (red) or artifacts.
+    assert!(can_block(red_blk, intimidate_atk));
+    assert!(can_block(artifact_blk, intimidate_atk));
+    assert!(!can_block(ground_blk, intimidate_atk));
+    assert!(!can_block(black_blk, intimidate_atk));
+
+    // Skulk: power <= attacker power (2 <= 2 allowed; 3 > 2 forbidden).
+    assert!(can_block(ground_blk, skulk_atk));
+    assert!(!can_block(big_blk, skulk_atk));
+    assert!(can_block(big_blk, vanilla_atk));
+
+    // Swampwalk: unblockable while B controls a Swamp.
+    for blocker in [ground_blk, big_blk, shadow_blk, horse_blk, black_blk, red_blk, artifact_blk] {
+        assert!(!can_block(blocker, swampwalk_atk));
+    }
+
+    // Live illegal block submissions reject and roll back cleanly.
+    for (blocker, attacker) in [(big_blk, skulk_atk), (ground_blk, shadow_atk)] {
+        let before = snapshot_bytes(&game);
+        let mut illegal = command(&game, &Action::DeclareBlockers);
+        select_target(&mut illegal, blocker, Target::Object { object: attacker });
+        assert!(game.submit(&illegal).is_err());
+        assert_eq!(snapshot_bytes(&game), before);
+    }
+
+    let sw_facts = current_characteristics(snap.state(), &catalog, swampwalk_atk)
+        .unwrap()
+        .unwrap();
+    let gr_facts = current_characteristics(snap.state(), &catalog, ground_blk)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        block_evasion_rejection(&sw_facts, &gr_facts, &BTreeSet::from(["swamp".to_owned()])),
+        Some(BlockRejection::Landwalk("Swamp".into()))
+    );
+
+    // Without a Swamp on B's battlefield, swampwalk can be blocked normally.
+    let mut no_swamp = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(swampwalk_id, A, A, false),
+            battlefield(ground_id, B, B, false),
+        ],
+    );
+    let sw = object(&no_swamp, A, swampwalk_id);
+    let gr = object(&no_swamp, B, ground_id);
+    attack(&mut no_swamp, &[(sw, B)]);
+    advance_to_offer(&mut no_swamp, &Action::DeclareBlockers);
+    let no_swamp_offers = blocker_offers(&catalog, no_swamp.snapshot().state(), B).unwrap();
+    assert!(
+        no_swamp_offers
+            .iter()
+            .any(|row| row.blocker == gr && row.attackers.contains(&sw))
+    );
+}
+
+#[test]
+fn b04_infect_wither_toxic_live_damage_no_double_counting() {
+    use _np_rules_native::game::combat::{CombatDamageTraits, compute_damage_outcome_breakdown};
+    use _np_rules_native::game::layers::current_characteristics;
+
+    let infect_wither_id = "40000000-0000-4000-8000-000000000a01";
+    let infect_toxic_id = "40000000-0000-4000-8000-000000000a02";
+    let toxic_only_id = "40000000-0000-4000-8000-000000000a03";
+    let wall_id = "40000000-0000-4000-8000-000000000a04";
+
+    let catalog = build_v6_catalog(vec![
+        v6_creature(
+            infect_wither_id,
+            "Infect Wither",
+            &["creature"],
+            3,
+            3,
+            false,
+            &["black"],
+            &["infect", "wither"],
+            vec![],
+        ),
+        v6_creature(
+            infect_toxic_id,
+            "Infect Toxic Two",
+            &["creature"],
+            3,
+            3,
+            false,
+            &["green"],
+            &["infect", "toxic"],
+            vec![json!({
+                "id": format!("{infect_toxic_id}:static:front:toxic"),
+                "kind": {
+                    "kind": "qualified_continuous",
+                    "modifier": {
+                        "base": {
+                            "recipients": {
+                                "kind": "source_object",
+                                "predicate": {
+                                    "zones": ["battlefield"],
+                                    "controller": "any",
+                                    "types_all": ["creature"],
+                                    "types_any": []
+                                }
+                            },
+                            "modifier": { "power": 0, "toughness": 0, "keywords": [] }
+                        },
+                        "granted_abilities": [{ "kind": "toxic", "value": 2 }]
+                    }
+                },
+                "targets": [],
+                "instructions": []
+            })],
+        ),
+        v6_creature(
+            toxic_only_id,
+            "Toxic One",
+            &["creature"],
+            2,
+            2,
+            false,
+            &["green"],
+            &["toxic"],
+            vec![],
+        ),
+        v6_creature(wall_id, "Blocker Wall", &["creature"], 2, 4, false, &[], &[], vec![]),
+    ]);
+
+    // Infect + Wither vs blocker: exactly 3 -1/-1 counters (not 6), 0 marked damage.
+    let mut blocked = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(infect_wither_id, A, A, false),
+            battlefield(wall_id, B, B, false),
+        ],
+    );
+    let atk = object(&blocked, A, infect_wither_id);
+    let wall = object(&blocked, B, wall_id);
+    attack(&mut blocked, &[(atk, B)]);
+    block(&mut blocked, &[(wall, atk)]);
+    advance_to_damage(&mut blocked);
+    let snap = blocked.snapshot();
+    let saved_wall = snap.state().object(wall).unwrap();
+    assert_eq!(saved_wall.zone, Zone::Battlefield);
+    assert_eq!(saved_wall.counters.get("-1/-1"), Some(&3));
+    assert_eq!(saved_wall.marked_damage, 0);
+    assert!(!saved_wall.deathtouch_damage);
+    let wall_facts = current_characteristics(snap.state(), &catalog, wall)
+        .unwrap()
+        .unwrap();
+    assert_eq!((wall_facts.power, wall_facts.toughness), (Some(-1), Some(1)));
+
+    // Infect + Wither vs player: exactly 3 poison (wither does not double poison), 0 life loss.
+    let mut vs_player = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![battlefield(infect_wither_id, A, A, false)],
+    );
+    let atk = object(&vs_player, A, infect_wither_id);
+    attack(&mut vs_player, &[(atk, B)]);
+    advance_to_damage(&mut vs_player);
+    assert_eq!(vs_player.snapshot().state().player(B).unwrap().life, 40);
+    assert_eq!(vs_player.snapshot().state().player(B).unwrap().poison, 3);
+
+    // Infect + Toxic(2) with printed Keyword::Toxic does not double-count the keyword (3 + 2 = 5, not 6).
+    let mut it_game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![battlefield(infect_toxic_id, A, A, false)],
+    );
+    let it_atk = object(&it_game, A, infect_toxic_id);
+    let it_facts = current_characteristics(it_game.snapshot().state(), &catalog, it_atk)
+        .unwrap()
+        .unwrap();
+    assert_eq!(it_facts.toxic_value, 2);
+    attack(&mut it_game, &[(it_atk, B)]);
+    advance_to_damage(&mut it_game);
+    assert_eq!(it_game.snapshot().state().player(B).unwrap().life, 40);
+    assert_eq!(it_game.snapshot().state().player(B).unwrap().poison, 5);
+
+    // Pure Toxic(1) deals normal life loss (2) plus 1 poison counter.
+    let mut toxic_game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![battlefield(toxic_only_id, A, A, false)],
+    );
+    let t_atk = object(&toxic_game, A, toxic_only_id);
+    attack(&mut toxic_game, &[(t_atk, B)]);
+    advance_to_damage(&mut toxic_game);
+    assert_eq!(toxic_game.snapshot().state().player(B).unwrap().life, 38);
+    assert_eq!(toxic_game.snapshot().state().player(B).unwrap().poison, 1);
+
+    // Noncombat damage from Infect + Wither + Toxic(2) omits the combat-only toxic bonus.
+    let noncombat = compute_damage_outcome_breakdown(
+        CombatDamageTraits {
+            infect: true,
+            wither: true,
+            toxic: 2,
+            ..CombatDamageTraits::default()
+        },
+        DamageTarget::Player(B),
+        3,
+        false,
+    );
+    assert_eq!(noncombat.life_loss, 0);
+    assert_eq!(noncombat.poison_counters, 3);
+}
+
+#[test]
+fn b04_mid_combat_four_player_elimination_persists_through_save_reopen() {
+    let atk_id = "40000000-0000-4000-8000-000000000b01";
+    let blk_id = "40000000-0000-4000-8000-000000000b02";
+    let borrowed_id = "40000000-0000-4000-8000-000000000b03";
+    let catalog = build_v6_catalog(vec![
+        v6_creature(atk_id, "Pod Attacker", &["creature"], 2, 2, false, &[], &[], vec![]),
+        v6_creature(blk_id, "Pod Blocker", &["creature"], 1, 3, false, &[], &[], vec![]),
+        v6_creature(borrowed_id, "Borrowed Creature", &["creature"], 1, 1, false, &[], &[], vec![]),
+    ]);
+
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40, 40, 40],
+        vec![
+            battlefield(atk_id, A, A, false),
+            battlefield(atk_id, A, A, false),
+            battlefield(atk_id, A, A, false),
+            battlefield(blk_id, C, C, false),
+            battlefield(blk_id, D, D, false),
+            battlefield(borrowed_id, B, C, false),
+        ],
+    );
+    let attackers: Vec<_> = game
+        .snapshot()
+        .state()
+        .cards()
+        .filter(|card| card.definition == atk_id && card.controller == A)
+        .map(|card| card.reference())
+        .collect();
+    let [atk_b, atk_c, atk_d] = *attackers.as_slice() else {
+        panic!("expected three attackers");
+    };
+    let blk_c = object(&game, C, blk_id);
+    let blk_d = object(&game, D, blk_id);
+    let borrowed = object(&game, C, borrowed_id);
+
+    attack(&mut game, &[(atk_b, B), (atk_c, C), (atk_d, D)]);
+    // B controls no creatures (`borrowed_id` is controlled by C), so B's empty
+    // blocker declaration is automatic and C receives the first prompt.
+    block(&mut game, &[(blk_c, atk_c)]);
+    block(&mut game, &[(blk_d, atk_d)]);
+
+    // Pass priority from A to B inside DeclareBlockers, then B concedes mid-combat.
+    for _ in 0..8 {
+        if game.decision_owner() == Some(B) {
+            break;
+        }
+        let pass = command(&game, &Action::Pass);
+        game.submit(&pass).unwrap();
+    }
+    assert_eq!(game.decision_owner(), Some(B));
+    assert_eq!(turn(game.snapshot().state()).step, Step::DeclareBlockers);
+
+    let concede = command_matching(
+        &game,
+        |action| *action == Action::Concede,
+        vec![ChoiceInput {
+            slot: "concede".into(),
+            values: vec![ChoiceValue::Option {
+                id: "confirm".into(),
+            }],
+        }],
+    );
+    game.submit(&concede).unwrap();
+
+    // Save and reopen immediately after mid-combat elimination.
+    let saved: Snapshot = serde_json::from_slice(&snapshot_bytes(&game)).unwrap();
+    let mut reopened = Game::restore(catalog, saved).unwrap();
+    assert_eq!(snapshot_bytes(&reopened), snapshot_bytes(&game));
+
+    for snap in [game.snapshot(), reopened.snapshot()] {
+        let state = snap.state();
+        assert!(!state.player(B).unwrap().in_game);
+        assert!(state.player(C).unwrap().in_game);
+        assert!(state.player(D).unwrap().in_game);
+        assert_eq!(state.card(borrowed.id).unwrap().zone, Zone::Outside);
+        assert!(!state.combat().is_attacking(atk_b));
+        assert!(state.combat().is_attacking(atk_c));
+        assert!(state.combat().is_attacking(atk_d));
+        assert!(state.combat().is_blocking(blk_c));
+        assert!(state.combat().is_blocking(blk_d));
+        assert!(state.result().is_none());
+    }
+
+    advance_to_damage(&mut game);
+    advance_to_damage(&mut reopened);
+    assert_eq!(snapshot_bytes(&game), snapshot_bytes(&reopened));
+
+    let final_snap = game.snapshot();
+    let final_state = final_snap.state();
+    assert_eq!(final_state.player(B).unwrap().life, 40);
+    assert_eq!(final_state.player(C).unwrap().life, 40);
+    assert_eq!(final_state.player(D).unwrap().life, 40);
+    assert_eq!(final_state.object(atk_b).unwrap().marked_damage, 0);
+    assert_eq!(final_state.object(atk_c).unwrap().marked_damage, 1);
+    assert_eq!(final_state.object(blk_c).unwrap().marked_damage, 2);
+    assert_eq!(final_state.object(atk_d).unwrap().marked_damage, 1);
+    assert_eq!(final_state.object(blk_d).unwrap().marked_damage, 2);
+    assert!(final_state.result().is_none());
+}

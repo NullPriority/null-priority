@@ -511,8 +511,8 @@ mod v6_sba_witnesses {
     use _np_rules_native::game::sba::{self, SbaChoice, SbaEvent, SbaProgress, SbaSelection};
     use _np_rules_native::game::scheduler::apnap_order;
     use _np_rules_native::game::state::{
-        AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectKind, ObjectRef,
-        SeatId, Snapshot, State, Zone,
+        AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, ObjectKind,
+        ObjectRef, SeatId, Snapshot, State, Zone,
     };
     use _np_rules_native::game::Game;
     use _np_rules_native::state_based;
@@ -535,6 +535,7 @@ mod v6_sba_witnesses {
     const PLANESWALKER: &str = "63000000-0000-0000-0000-000000000008";
     const BATTLE: &str = "63000000-0000-0000-0000-000000000009";
     const EQUIPMENT: &str = "63000000-0000-0000-0000-00000000000a";
+    const SAGA: &str = "63000000-0000-0000-0000-00000000000b";
 
     fn write_canonical(value: &Value, bytes: &mut Vec<u8>) {
         match value {
@@ -891,6 +892,78 @@ mod v6_sba_witnesses {
         }
     }
 
+    fn saga_def(id: &str, name: &str) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["saga".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                spell_ability(id),
+                AbilityDefinition {
+                    id: format!("{id}:lore"),
+                    kind: AbilityKind::Entry {
+                        rule: EntryRule::IntrinsicCounter {
+                            counter: CounterKind::Lore,
+                            amount: 1,
+                            required_type: Some(IntrinsicCounterType::Saga),
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{id}:etb"),
+                    kind: AbilityKind::Triggered {
+                        event: TriggerEvent::Subscription(Subscription {
+                            source: SourceRoster::Battlefield,
+                            timing: Timing::Zone {
+                                transition: ZoneTiming::Enter,
+                                subject: SubjectRelation::Source,
+                                predicate: ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    ..ObjectPredicate::default()
+                                },
+                                token: None,
+                                mana_value_at_most: None,
+                                equipped: None,
+                            },
+                            cardinality: Cardinality::EachMember,
+                            limit: None,
+                            intervening: None,
+                        }),
+                    },
+                    targets: Vec::new(),
+                    instructions: vec![Operation::GainLife { amount: 1 }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: provenance(),
+        }
+    }
+
     fn equipment_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
             id: id.into(),
@@ -1016,7 +1089,11 @@ mod v6_sba_witnesses {
             if game.decision_owner().is_none() {
                 break;
             }
-            let pass = super::command(&game, |action| *action == super::Action::Pass, Vec::new());
+            let pass = super::command(
+                &game,
+                |action| matches!(action, super::Action::Pass | super::Action::DeclareAttackers),
+                Vec::new(),
+            );
             game.submit(&pass).unwrap();
         }
         game
@@ -1546,5 +1623,422 @@ mod v6_sba_witnesses {
         assert!(poison_defeats(10, 10));
         assert!(poison_defeats(12, 10));
         assert!(!poison_defeats(100, 0));
+    }
+
+    #[test]
+    fn object_kind_copy_persists_on_battlefield_and_ceases_off_battlefield_across_restore() {
+        let catalog = fixture_catalog_v6(vec![creature_def(
+            BEAR,
+            "Copy Witness",
+            false,
+            2,
+            2,
+            Vec::new(),
+        )]);
+        let base = make_state(
+            &catalog,
+            2,
+            vec![
+                card(BEAR, A, Zone::Battlefield, false),
+                card(BEAR, A, Zone::Battlefield, false),
+                card(BEAR, A, Zone::Graveyard, false),
+                card(BEAR, B, Zone::Exile, false),
+            ],
+        );
+        let bf_cards: Vec<_> = base
+            .cards()
+            .filter(|c| c.zone == Zone::Battlefield)
+            .map(|c| c.reference())
+            .collect();
+        let source_ref = bf_cards[0];
+        let bf_copy = bf_cards[1];
+        let gy_copy = base
+            .cards()
+            .find(|c| c.zone == Zone::Graveyard)
+            .unwrap()
+            .reference();
+        let ex_copy = base
+            .cards()
+            .find(|c| c.zone == Zone::Exile)
+            .unwrap()
+            .reference();
+
+        let mut state = mutate_state(&catalog, &base, |s| {
+            for copy_ref in [bf_copy, gy_copy, ex_copy] {
+                let key = copy_ref.id.0.to_string();
+                s["cards"][&key]["kind"] = serde_json::to_value(ObjectKind::Copy).unwrap();
+                s["cards"][&key]["physical"] = Value::Null;
+                s["cards"][&key]["copied_token_form"] = json!({
+                    "definition": BEAR,
+                    "source": source_ref,
+                });
+            }
+        });
+        assert!(!state.should_copy_cease(bf_copy));
+        assert!(state.should_copy_cease(gy_copy));
+        assert!(state.should_copy_cease(ex_copy));
+
+        let apnap = apnap_order(&state);
+        let SbaProgress::Ready(plan) = sba::prepare(&catalog, &state, &apnap).unwrap() else {
+            panic!("off-battlefield ObjectKind::Copy objects must cease");
+        };
+        sba::commit(&catalog, &mut state, plan).unwrap();
+
+        assert_eq!(state.object(bf_copy).unwrap().kind, ObjectKind::Copy);
+        assert_eq!(state.object(bf_copy).unwrap().zone, Zone::Battlefield);
+        assert!(state.object(bf_copy).unwrap().physical.is_none());
+        assert!(state.card(gy_copy.id).is_none());
+        assert!(state.card(ex_copy.id).is_none());
+        assert!(journal(&state).iter().any(|e| matches!(
+            e.kind,
+            EventKind::StateBased(SbaEvent::ObjectCeased {
+                object,
+                origin: Zone::Graveyard,
+                owner: A,
+            }) if object == gy_copy
+        )));
+        assert!(journal(&state).iter().any(|e| matches!(
+            e.kind,
+            EventKind::StateBased(SbaEvent::ObjectCeased {
+                object,
+                origin: Zone::Exile,
+                owner: B,
+            }) if object == ex_copy
+        )));
+
+        let saved = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+        let reopened =
+            Game::restore(Arc::clone(&catalog), serde_json::from_slice(&saved).unwrap()).unwrap();
+        let snap = reopened.snapshot();
+        let restored = snap.state();
+        assert_eq!(restored.object(bf_copy).unwrap().kind, ObjectKind::Copy);
+        assert_eq!(restored.object(bf_copy).unwrap().zone, Zone::Battlefield);
+        assert_eq!(restored.object_lki(gy_copy).unwrap().kind, ObjectKind::Copy);
+        assert_eq!(
+            restored.object_lki(gy_copy).unwrap().zone,
+            Zone::Graveyard
+        );
+        assert_eq!(restored.object_lki(ex_copy).unwrap().kind, ObjectKind::Copy);
+        assert_eq!(restored.object_lki(ex_copy).unwrap().zone, Zone::Exile);
+        assert_eq!(
+            sba::prepare(&catalog, restored, &apnap).unwrap(),
+            SbaProgress::Stable
+        );
+    }
+
+    #[test]
+    fn saga_final_chapter_waits_for_pending_trigger_and_persists_across_restore() {
+        let catalog = fixture_catalog_v6(vec![saga_def(SAGA, "Test Saga")]);
+        let base = make_state(&catalog, 2, vec![card(SAGA, A, Zone::Hand, false)]);
+        let saga_hand = base.cards().next().unwrap().reference();
+        let mut entered = base.clone();
+        let prop =
+            ZoneProposal::for_object(&entered, saga_hand, Zone::Battlefield, Some(A)).unwrap();
+        let saga = events::move_zone(&mut entered, &catalog, prop)
+            .unwrap()
+            .object;
+        assert!(events::has_waiting_trigger_from(&entered, saga));
+
+        // Below final chapter stays on battlefield even after pending trigger drains.
+        let mut below_final = mutate_state(&catalog, &entered, |s| {
+            set_counters(s, saga, json!({ "lore": 2 }));
+            s["cards"][&saga.id.0.to_string()]["saga_final_chapter"] = json!(3);
+        });
+        let apnap = apnap_order(&below_final);
+        let TriggerProgress::Ready(drained) =
+            events::next_triggers(&mut below_final, &apnap).unwrap()
+        else {
+            panic!("below-final Saga trigger should drain cleanly");
+        };
+        assert_eq!(drained.len(), 1);
+        assert_eq!(
+            sba::prepare(&catalog, &below_final, &apnap).unwrap(),
+            SbaProgress::Stable
+        );
+
+        // At final chapter, Saga waits while its triggered ability is still pending,
+        // including across a save/restore roundtrip.
+        let at_final_waiting = mutate_state(&catalog, &entered, |s| {
+            set_counters(s, saga, json!({ "lore": 3 }));
+            s["cards"][&saga.id.0.to_string()]["saga_final_chapter"] = json!(3);
+        });
+        assert_eq!(
+            sba::prepare(&catalog, &at_final_waiting, &apnap).unwrap(),
+            SbaProgress::Stable
+        );
+        let waiting_bytes =
+            serde_json::to_vec(&at_final_waiting.snapshot(catalog.fingerprint())).unwrap();
+        let mut restored = serde_json::from_slice::<Snapshot>(&waiting_bytes)
+            .unwrap()
+            .restore(&catalog)
+            .unwrap();
+        assert_eq!(restored.saga_final_chapter(saga), Some(3));
+        assert_eq!(restored.saga_lore_counters(saga), 3);
+        assert!(events::has_waiting_trigger_from(&restored, saga));
+        assert_eq!(
+            sba::prepare(&catalog, &restored, &apnap).unwrap(),
+            SbaProgress::Stable
+        );
+
+        // Once the pending trigger leaves, SBA sacrifices the Saga to graveyard.
+        let TriggerProgress::Ready(drained) =
+            events::next_triggers(&mut restored, &apnap).unwrap()
+        else {
+            panic!("at-final Saga trigger should drain cleanly");
+        };
+        assert_eq!(drained.len(), 1);
+        let SbaProgress::Ready(plan) = sba::prepare(&catalog, &restored, &apnap).unwrap() else {
+            panic!("Saga at final chapter with no pending trigger must go to graveyard");
+        };
+        sba::commit(&catalog, &mut restored, plan).unwrap();
+        assert_eq!(restored.card(saga.id).unwrap().zone, Zone::Graveyard);
+        assert!(restored.card(saga.id).unwrap().saga_final_chapter().is_none());
+
+        let after_bytes = serde_json::to_vec(&restored.snapshot(catalog.fingerprint())).unwrap();
+        let reopened_after = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice(&after_bytes).unwrap(),
+        )
+        .unwrap();
+        let snap_after = reopened_after.snapshot();
+        assert_eq!(snap_after.state().card(saga.id).unwrap().zone, Zone::Graveyard);
+        assert!(
+            snap_after
+                .state()
+                .card(saga.id)
+                .unwrap()
+                .saga_final_chapter()
+                .is_none()
+        );
+        assert_eq!(
+            sba::prepare(&catalog, snap_after.state(), &apnap).unwrap(),
+            SbaProgress::Stable
+        );
+    }
+
+    #[test]
+    fn battle_zero_defense_waits_across_restore_then_leaves_battlefield() {
+        let catalog = fixture_catalog_v6(vec![battle_def(BATTLE, "Persisted Siege")]);
+        let base = make_state(&catalog, 3, vec![card(BATTLE, A, Zone::Hand, false)]);
+        let battle_hand = base.cards().next().unwrap().reference();
+        let mut entered = base.clone();
+        let prop =
+            ZoneProposal::for_object(&entered, battle_hand, Zone::Battlefield, Some(A)).unwrap();
+        let battle = events::move_zone(&mut entered, &catalog, prop)
+            .unwrap()
+            .object;
+
+        // Defense 1 with an eligible live protector survives with no pending trigger.
+        let mut defense_one = mutate_state(&catalog, &entered, |s| {
+            set_counters(s, battle, json!({ "defense": 1 }));
+            s["cards"][&battle.id.0.to_string()]["battle_protector"] = json!(B.0);
+        });
+        let apnap = apnap_order(&defense_one);
+        let TriggerProgress::Ready(drained) =
+            events::next_triggers(&mut defense_one, &apnap).unwrap()
+        else {
+            panic!("battle ETB trigger should drain");
+        };
+        assert_eq!(drained.len(), 1);
+        assert_eq!(
+            sba::prepare(&catalog, &defense_one, &apnap).unwrap(),
+            SbaProgress::Stable
+        );
+
+        // Defense 0 waits while the ETB trigger is pending, even across restore.
+        let zero_waiting = mutate_state(&catalog, &entered, |s| {
+            set_counters(s, battle, json!({}));
+            s["cards"][&battle.id.0.to_string()]["battle_protector"] = json!(B.0);
+        });
+        let saved_waiting =
+            serde_json::to_vec(&zero_waiting.snapshot(catalog.fingerprint())).unwrap();
+        let mut restored = serde_json::from_slice::<Snapshot>(&saved_waiting)
+            .unwrap()
+            .restore(&catalog)
+            .unwrap();
+        assert_eq!(
+            sba::prepare(&catalog, &restored, &apnap).unwrap(),
+            SbaProgress::Stable
+        );
+
+        let TriggerProgress::Ready(drained) =
+            events::next_triggers(&mut restored, &apnap).unwrap()
+        else {
+            panic!("battle ETB trigger should drain after restore");
+        };
+        assert_eq!(drained.len(), 1);
+        let SbaProgress::Ready(plan) = sba::prepare(&catalog, &restored, &apnap).unwrap() else {
+            panic!("0-defense battle must move to graveyard once trigger leaves");
+        };
+        sba::commit(&catalog, &mut restored, plan).unwrap();
+        assert_eq!(restored.card(battle.id).unwrap().zone, Zone::Graveyard);
+
+        let saved_after = serde_json::to_vec(&restored.snapshot(catalog.fingerprint())).unwrap();
+        let reopened_after = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice(&saved_after).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            reopened_after.snapshot().state().card(battle.id).unwrap().zone,
+            Zone::Graveyard
+        );
+    }
+
+    #[test]
+    fn world_supertype_timestamp_dominance_removes_multiple_older_worlds_across_restore() {
+        let catalog = fixture_catalog_v6(vec![
+            world_def(WORLD_A, "World Alpha"),
+            world_def(WORLD_B, "World Beta"),
+        ]);
+        let base = make_state(
+            &catalog,
+            3,
+            vec![
+                card(WORLD_A, A, Zone::Hand, false),
+                card(WORLD_A, B, Zone::Hand, false),
+                card(WORLD_B, C, Zone::Hand, false),
+            ],
+        );
+        let hands: Vec<_> = base.cards().map(|c| c.reference()).collect();
+        let mut entered = base.clone();
+        let prop_1 =
+            ZoneProposal::for_object(&entered, hands[0], Zone::Battlefield, Some(A)).unwrap();
+        let oldest = events::move_zone(&mut entered, &catalog, prop_1)
+            .unwrap()
+            .object;
+        let prop_2 =
+            ZoneProposal::for_object(&entered, hands[1], Zone::Battlefield, Some(B)).unwrap();
+        let middle = events::move_zone(&mut entered, &catalog, prop_2)
+            .unwrap()
+            .object;
+        let prop_3 =
+            ZoneProposal::for_object(&entered, hands[2], Zone::Battlefield, Some(C)).unwrap();
+        let newest = events::move_zone(&mut entered, &catalog, prop_3)
+            .unwrap()
+            .object;
+
+        let mut ordered = mutate_state(&catalog, &entered, |s| {
+            let ts = s["timestamp"].as_u64().unwrap().max(1);
+            s["timestamp"] = json!(ts + 12);
+            s["cards"][&oldest.id.0.to_string()]["world_supertype_timestamp"] = json!(ts + 2);
+            s["cards"][&middle.id.0.to_string()]["world_supertype_timestamp"] = json!(ts + 5);
+            s["cards"][&newest.id.0.to_string()]["world_supertype_timestamp"] = json!(ts + 9);
+        });
+        let apnap = apnap_order(&ordered);
+        let SbaProgress::Ready(plan) = sba::prepare(&catalog, &ordered, &apnap).unwrap() else {
+            panic!("older World permanents must be put into graveyards");
+        };
+        sba::commit(&catalog, &mut ordered, plan).unwrap();
+        assert_eq!(ordered.card(oldest.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(ordered.card(middle.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(ordered.object(newest).unwrap().zone, Zone::Battlefield);
+
+        let saved = serde_json::to_vec(&ordered.snapshot(catalog.fingerprint())).unwrap();
+        let reopened =
+            Game::restore(Arc::clone(&catalog), serde_json::from_slice(&saved).unwrap()).unwrap();
+        let snap = reopened.snapshot();
+        let restored = snap.state();
+        assert_eq!(restored.card(oldest.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(restored.card(middle.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(restored.object(newest).unwrap().zone, Zone::Battlefield);
+        assert_eq!(
+            sba::prepare(&catalog, restored, &apnap).unwrap(),
+            SbaProgress::Stable
+        );
+    }
+
+    #[test]
+    fn four_player_pod_eliminations_keep_remaining_seats_intact_across_save_reopen() {
+        let catalog = fixture_catalog_v6(vec![
+            creature_def(LEGEND_A, "Pod Commander", true, 3, 3, Vec::new()),
+            creature_def(BEAR, "Seat D Witness", false, 2, 2, Vec::new()),
+        ]);
+        let base = make_state(
+            &catalog,
+            4,
+            vec![
+                card(LEGEND_A, A, Zone::Battlefield, true),
+                card(BEAR, D, Zone::Battlefield, false),
+            ],
+        );
+        let cmd_card = base.cards().find(|c| c.definition == LEGEND_A).unwrap();
+        let cmd_ref = cmd_card.reference();
+        let cmd_key = cmd_card.commander.expect("commander designation").0.0.to_string();
+        let d_bear = base
+            .cards()
+            .find(|c| c.definition == BEAR)
+            .unwrap()
+            .reference();
+
+        // Eliminate B via poison and C via commander damage while A and D stay live.
+        let two_down = mutate_state(&catalog, &base, |s| {
+            s["players"][1]["poison"] = json!(10);
+            s["players"][2]["commander_damage"] = json!({ cmd_key: 21 });
+        });
+        let mut check_two = two_down.clone();
+        let apnap_four = apnap_order(&check_two);
+        let SbaProgress::Ready(plan) = sba::prepare(&catalog, &check_two, &apnap_four).unwrap()
+        else {
+            panic!("poison and commander damage must defeat B and C");
+        };
+        assert_eq!(
+            sba::commit(&catalog, &mut check_two, plan).unwrap().defeated,
+            vec![B, C]
+        );
+
+        let mid_game = drive_elimination(&catalog, &two_down, 4);
+        let mid_saved = serde_json::to_vec(&mid_game.snapshot()).unwrap();
+        let mut mid_reopened = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice(&mid_saved).unwrap(),
+        )
+        .unwrap();
+        {
+            let mid_snap = mid_reopened.snapshot();
+            let mid_state = mid_snap.state();
+            assert!(mid_state.player(A).unwrap().in_game);
+            assert!(mid_state.player(D).unwrap().in_game);
+            assert!(!mid_state.player(B).unwrap().in_game);
+            assert!(!mid_state.player(C).unwrap().in_game);
+            assert_eq!(mid_state.result(), None);
+            assert_eq!(mid_state.object(cmd_ref).unwrap().zone, Zone::Battlefield);
+            assert_eq!(mid_state.object(d_bear).unwrap().zone, Zone::Battlefield);
+            let apnap_two = apnap_order(mid_state);
+            assert_eq!(apnap_two.len(), 2);
+            assert_eq!(
+                sba::prepare(&catalog, mid_state, &apnap_two).unwrap(),
+                SbaProgress::Stable
+            );
+        }
+        assert!(matches!(mid_reopened.decision_owner(), Some(A | D)));
+        let advance = super::command(
+            &mid_reopened,
+            |action| matches!(action, super::Action::Pass | super::Action::DeclareAttackers),
+            Vec::new(),
+        );
+        mid_reopened.submit(&advance).unwrap();
+
+        // Eliminate final opponent D via attempted empty-library draw; A wins and persists.
+        let mid_after_pass = mid_reopened.snapshot();
+        let final_loss = mutate_state(&catalog, mid_after_pass.state(), |s| {
+            s["players"][3]["attempted_empty_draw"] = json!(true);
+        });
+        let finished = drive_elimination(&catalog, &final_loss, 2);
+        let final_saved = serde_json::to_vec(&finished.snapshot()).unwrap();
+        let final_reopened = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice(&final_saved).unwrap(),
+        )
+        .unwrap();
+        let final_snap = final_reopened.snapshot();
+        let final_state = final_snap.state();
+        assert!(final_state.player(A).unwrap().in_game);
+        for seat in [B, C, D] {
+            assert!(!final_state.player(seat).unwrap().in_game);
+        }
+        assert_eq!(final_state.result(), Some(GameResult::Winner(A)));
+        assert_eq!(final_reopened.decision_owner(), None);
+        assert_eq!(final_state.object(cmd_ref).unwrap().zone, Zone::Battlefield);
     }
 }

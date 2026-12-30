@@ -1456,8 +1456,8 @@ fn lion_sash_reconfigure_preserves_the_same_card_and_its_counters_through_type_l
 
 mod v6_attachments_tests {
     use super::{
-        A, B, assert_browser_attachment, bytes, cast, command, current, fixture, pass,
-        resolve_top, select_target, tap_mana,
+        A, B, SchedulerEvent, Viewer, assert_browser_attachment, bytes, cast, command, current,
+        fixture, pass, resolve_top, select_target, tap_mana,
     };
     use _np_rules_native::game::artifacts::activation_requirements::AttachmentActivation;
     use _np_rules_native::game::artifacts::attachment::PlayerEnchant;
@@ -1465,8 +1465,8 @@ mod v6_attachments_tests {
     use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
         ActivationResult, ActivationSpec, ActivationTiming, AuraEnchant, CardDefinition,
-        CardProvenance, CardType, Catalog, ContinuousModifier, ControllerRelation, Keyword,
-        LibraryInstruction, ManaColor, ManaCost, ManaOutput, ObjectPredicate, Operation,
+        CardProvenance, CardType, Catalog, ContinuousModifier, ControllerRelation, CounterKind,
+        Keyword, LibraryInstruction, ManaColor, ManaCost, ManaOutput, ObjectPredicate, Operation,
         RecipientBinding, TargetRequirement, TokenDefinition, TriggerEvent,
     };
     use _np_rules_native::game::attachments::{
@@ -1481,8 +1481,8 @@ mod v6_attachments_tests {
     use _np_rules_native::game::sba::{self, SbaProgress};
     use _np_rules_native::game::scheduler::{self, Step};
     use _np_rules_native::game::state::{
-        AttachmentEffect, AttachmentTarget, FixtureCard, ObjectKind, ObjectRef, SeatId, Snapshot,
-        State, Zone,
+        AttachmentEffect, AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig,
+        ObjectKind, ObjectRef, SeatId, Snapshot, State, Zone,
     };
     use _np_rules_native::game::wire::{
         Action, ChoiceInput, ChoiceValue, ErrorCode, Target,
@@ -2682,5 +2682,751 @@ mod v6_attachments_tests {
         let wire = serde_json::to_value(&op).unwrap();
         assert_eq!(wire, serde_json::json!({ "op": "unattach_source" }));
         assert_eq!(serde_json::from_value::<Operation>(wire).unwrap(), op);
+    }
+
+    #[test]
+    fn v6_aura_detaches_to_graveyard_on_illegal_enchant_after_control_change() {
+        let plains = land_def(70, "Plains", "plains", ManaColor::White);
+        let bear = creature_def(71, "Bear", 2, 2);
+        let own_aura = aura_card(
+            72,
+            "Own Aura",
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                controller: ControllerRelation::ContextController,
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            None,
+            vec![attached_boost(&format!("{}:static:boost", uuid(72)), 2, 0)],
+        );
+        let catalog = build_v6_catalog(&[plains.clone(), bear.clone(), own_aura.clone()], &[]);
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&own_aura, A, Zone::Hand),
+                fc(&bear, A, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let land = obj(&game, &plains, A);
+        let a_bear = obj(&game, &bear, A);
+        let aura_hand = obj(&game, &own_aura, A);
+        tap_mana(&mut game, land);
+        cast(&mut game, aura_hand, Some(a_bear));
+        resolve_top(&mut game);
+        let attached = obj(&game, &own_aura, A);
+        let snap = game.snapshot();
+        let live = snap.state().object(attached).unwrap();
+        assert_eq!(live.attached_to, Some(AttachmentTarget::Object(a_bear)));
+        assert!(
+            snap.state()
+                .object(a_bear)
+                .unwrap()
+                .attachments
+                .contains(&attached)
+        );
+        assert!(live.attachment_timestamp.is_some());
+        assert_eq!(
+            current_characteristics(snap.state(), &catalog, a_bear)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(4)
+        );
+
+        let mut state: State = snap.restore(&catalog).unwrap();
+        assert_eq!(
+            sba::prepare(&catalog, &state, &[A, B]).unwrap(),
+            SbaProgress::Stable
+        );
+        change_permanent_control(&mut state, attached, B).unwrap();
+        let SbaProgress::Ready(plan) = sba::prepare(&catalog, &state, &[A, B]).unwrap() else {
+            panic!("expected SBA to detach illegal aura after control change");
+        };
+        sba::commit(&catalog, &mut state, plan).unwrap();
+        let departed = state.card(attached.id).unwrap();
+        assert_eq!(departed.zone, Zone::Graveyard);
+        assert!(departed.attached_to.is_none());
+        assert!(departed.attachment_timestamp.is_none());
+        assert!(
+            !state
+                .object(a_bear)
+                .unwrap()
+                .attachments
+                .contains(&attached)
+        );
+        assert_eq!(
+            current_characteristics(&state, &catalog, a_bear)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(2)
+        );
+        assert!(journal(&state).iter().any(|event| matches!(
+            event.kind,
+            EventKind::ZoneChanged { from: Some(object), destination: Zone::Graveyard, .. }
+                if object == attached
+        )));
+    }
+
+    #[test]
+    fn v6_reconfigure_preserves_identity_and_counters_across_type_loss() {
+        let plains = land_def(80, "Plains", "plains", ManaColor::White);
+        let bear = creature_def(81, "Bear", 2, 2);
+        let mut reconf = base_card(
+            uuid(82),
+            "Reconfigure Identity Witness",
+            vec![CardType::Artifact, CardType::Creature],
+        );
+        reconf.subtypes = vec!["equipment".into()];
+        reconf.power = Some(1);
+        reconf.toughness = Some(1);
+        let attach_target = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            },
+        };
+        reconf.abilities = vec![
+            spell_ab(&format!("{}:spell:front", reconf.id), vec![], vec![]),
+            AbilityDefinition {
+                id: format!("{}:reconfigure-attach", reconf.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Sorcery,
+                        cost: ActivationCost {
+                            mana: generic_mana(1),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements {
+                            attachment: Some(AttachmentActivation::ReconfigureAttach),
+                            ..ActivationRequirements::default()
+                        },
+                    },
+                },
+                targets: vec![attach_target],
+                instructions: vec![Operation::AttachSource { target: 0 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{}:reconfigure-unattach", reconf.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Sorcery,
+                        cost: ActivationCost {
+                            mana: generic_mana(1),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements {
+                            attachment: Some(AttachmentActivation::ReconfigureUnattach),
+                            ..ActivationRequirements::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::UnattachSource],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{}:counter:0", reconf.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Sorcery,
+                        cost: ActivationCost {
+                            mana: generic_mana(1),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::AddSourceCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 1,
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            attached_boost(&format!("{}:static:boost", reconf.id), 1, 1),
+        ];
+        let catalog = build_v6_catalog(&[plains.clone(), bear.clone(), reconf.clone()], &[]);
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&reconf, A, Zone::Battlefield),
+                fc(&bear, A, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let src = obj(&game, &reconf, A);
+        let a_bear = obj(&game, &bear, A);
+        let control = game
+            .snapshot()
+            .state()
+            .object(src)
+            .unwrap()
+            .control_timestamp;
+        let lands: Vec<ObjectRef> = game
+            .snapshot()
+            .state()
+            .cards()
+            .filter(|c| c.definition == plains.id && c.controller == A)
+            .map(|c| c.reference())
+            .collect();
+        let activate = |game: &Game, suffix: &str, selected: Option<ObjectRef>| {
+            command(
+                game,
+                |a| {
+                    matches!(
+                        a,
+                        Action::Activate { source, ability }
+                            if *source == src && ability.ends_with(suffix)
+                    )
+                },
+                selected.map_or_else(Vec::new, select_target),
+            )
+        };
+        assert!(!current(&game).offers.iter().any(|offer| matches!(
+            &offer.action,
+            Action::Activate { source, ability }
+                if *source == src && ability.ends_with("reconfigure-unattach")
+        )));
+
+        tap_mana(&mut game, lands[0]);
+        let attach = activate(&game, "reconfigure-attach", Some(a_bear));
+        game.submit(&attach).unwrap();
+        resolve_top(&mut game);
+        let attached_snap = game.snapshot();
+        let attached_facts = current_characteristics(attached_snap.state(), &catalog, src)
+            .unwrap()
+            .unwrap();
+        assert!(
+            attached_facts.has_type(CardType::Artifact)
+                && !attached_facts.has_type(CardType::Creature)
+        );
+        assert!(attached_facts.power.is_none());
+        assert_eq!(
+            current_object_attachment(attached_snap.state(), src)
+                .unwrap()
+                .unwrap()
+                .effect,
+            Some(AttachmentEffect::RemoveCreatureType)
+        );
+        assert_eq!(
+            current_characteristics(attached_snap.state(), &catalog, a_bear)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(3)
+        );
+        assert!(current(&game).offers.iter().any(|offer| matches!(
+            &offer.action,
+            Action::Activate { source, ability }
+                if *source == src && ability.ends_with("reconfigure-unattach")
+        )));
+
+        // Gain a +1/+1 counter while attached and non-creature.
+        tap_mana(&mut game, lands[1]);
+        let add_counter = activate(&game, ":counter:0", None);
+        game.submit(&add_counter).unwrap();
+        resolve_top(&mut game);
+        let countered_snap = game.snapshot();
+        assert_eq!(
+            countered_snap.state().object(src).unwrap().counters.get("+1/+1"),
+            Some(&1)
+        );
+        let countered_facts = current_characteristics(countered_snap.state(), &catalog, src)
+            .unwrap()
+            .unwrap();
+        assert!(!countered_facts.has_type(CardType::Creature));
+        assert!(countered_facts.power.is_none());
+        assert_eq!(
+            current_characteristics(countered_snap.state(), &catalog, a_bear)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(3)
+        );
+
+        // Detach via Reconfigure unattach and verify replay, identity, and counter preservation.
+        tap_mana(&mut game, lands[2]);
+        let unattach = activate(&game, "reconfigure-unattach", None);
+        let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        restored.submit(&unattach).unwrap();
+        game.submit(&unattach).unwrap();
+        resolve_top(&mut restored);
+        resolve_top(&mut game);
+        assert_eq!(bytes(&game), bytes(&restored));
+        let final_snap = game.snapshot();
+        assert!(
+            current_object_attachment(final_snap.state(), src)
+                .unwrap()
+                .is_none()
+        );
+        let same = final_snap.state().object(src).unwrap();
+        assert_eq!(same.reference(), src);
+        assert_eq!(same.control_timestamp, control);
+        assert_eq!(same.counters.get("+1/+1"), Some(&1));
+        assert!(journal(final_snap.state()).iter().any(|event| matches!(
+            event.kind,
+            EventKind::AttachmentChanged { source, target, previous: Some(prev) }
+                if source == src && target == a_bear && prev == a_bear
+        )));
+        let restored_facts = current_characteristics(final_snap.state(), &catalog, src)
+            .unwrap()
+            .unwrap();
+        assert!(restored_facts.has_type(CardType::Creature));
+        assert_eq!(restored_facts.power, Some(2));
+        assert_eq!(
+            current_characteristics(final_snap.state(), &catalog, a_bear)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn v6_living_weapon_source_departure_still_creates_germ_cleanly() {
+        let plains = land_def(90, "Plains", "plains", ManaColor::White);
+        let forest = land_def(91, "Forest", "forest", ManaColor::Green);
+        let mut lw = base_card(uuid(92), "Living Weapon Departure", vec![CardType::Artifact]);
+        lw.subtypes = vec!["equipment".into()];
+        let etb_id = format!("{}:etb:front", lw.id);
+        let germ_id = format!("token:{etb_id}:0");
+        lw.abilities = vec![
+            spell_ab(&format!("{}:spell:front", lw.id), vec![], vec![]),
+            AbilityDefinition {
+                id: etb_id.clone(),
+                kind: AbilityKind::Triggered {
+                    event: TriggerEvent::SelfEnteredBattlefield,
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::CreateTokenThenAttachSource {
+                    token: germ_id.clone(),
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            equip_ab(&format!("{}:equip:0", lw.id), 2),
+            attached_boost(&format!("{}:static:boost", lw.id), 1, 1),
+        ];
+        let germ = TokenDefinition {
+            id: germ_id,
+            parent_card: lw.id.clone(),
+            parent_ability: etb_id,
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Germ Token".into(),
+            card_types: vec![CardType::Artifact, CardType::Creature],
+            subtypes: vec!["germ".into()],
+            colors: vec![ManaColor::Black],
+            power: Some(0),
+            toughness: Some(0),
+            keywords: Vec::new(),
+            abilities: Vec::new(),
+        };
+        let mut destroy = base_card(uuid(93), "Shatter Witness", vec![CardType::Instant]);
+        destroy.abilities.push(spell_ab(
+            &format!("{}:spell:front", destroy.id),
+            vec![TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Artifact],
+                    controller: ControllerRelation::Any,
+                    ..ObjectPredicate::default()
+                },
+            }],
+            vec![Operation::Destroy { target: 0 }],
+        ));
+        let catalog = build_v6_catalog(
+            &[plains.clone(), forest.clone(), lw.clone(), destroy.clone()],
+            &[germ],
+        );
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&lw, A, Zone::Hand),
+                fc(&plains, A, Zone::Battlefield),
+                fc(&destroy, B, Zone::Hand),
+                fc(&forest, B, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let land_a = obj(&game, &plains, A);
+        let lw_hand = obj(&game, &lw, A);
+        tap_mana(&mut game, land_a);
+        cast(&mut game, lw_hand, None);
+        resolve_top(&mut game); // Equipment enters; Living Weapon trigger goes on stack.
+        let equipment = obj(&game, &lw, A);
+
+        pass(&mut game);
+        assert_eq!(game.decision_owner(), Some(B));
+        let land_b = obj(&game, &forest, B);
+        let shatter = obj(&game, &destroy, B);
+        tap_mana(&mut game, land_b);
+        cast(&mut game, shatter, Some(equipment));
+        resolve_top(&mut game); // Destroy Equipment before its Living Weapon trigger resolves.
+        assert_eq!(
+            game.snapshot().state().card(equipment.id).unwrap().zone,
+            Zone::Graveyard
+        );
+
+        let mut replay = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        resolve_top(&mut game);
+        resolve_top(&mut replay);
+        assert_eq!(bytes(&game), bytes(&replay));
+        let snap = game.snapshot();
+        let state = snap.state();
+        let arrivals: Vec<_> = journal(state)
+            .iter()
+            .filter_map(|row| match &row.kind {
+                EventKind::ZoneChanged {
+                    from: None,
+                    origin: Zone::Outside,
+                    to: Some(object),
+                    destination: Zone::Battlefield,
+                    entry: Some(facts),
+                    details: Some(details),
+                } if details.token && facts.subtypes.iter().any(|s| s == "germ") => {
+                    assert_eq!((facts.power, facts.toughness), (Some(0), Some(0)));
+                    Some(*object)
+                }
+                _ => None,
+            })
+            .collect();
+        let [germ_ref] = *arrivals.as_slice() else {
+            panic!("expected exactly one Germ token entry after source departure");
+        };
+        assert!(state.object(germ_ref).is_err());
+        assert!(!journal(state).iter().any(|row| matches!(
+            row.kind,
+            EventKind::AttachmentChanged { source, .. } if source == equipment
+        )));
+    }
+
+    #[test]
+    fn v6_enchant_player_event_publication_and_elimination_cleanup() {
+        const C: SeatId = SeatId(2);
+        let plains = land_def(100, "Plains", "plains", ManaColor::White);
+        let curse = aura_card(101, "Player Curse", None, Some(PlayerEnchant::Any), vec![]);
+        let catalog = build_v6_catalog(&[plains.clone(), curse.clone()], &[]);
+        let three_player = Fixture {
+            game_id: "enchant-player-elimination".into(),
+            seed: 179,
+            first_player: A,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer {
+                    label: "A".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "B".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "C".into(),
+                    life: 40,
+                },
+            ],
+            cards: vec![
+                fc(&curse, A, Zone::Hand),
+                fc(&plains, A, Zone::Battlefield),
+            ],
+        };
+        let mut game = Game::from_checked_fixture(catalog.clone(), three_player).unwrap();
+        let curse_ref = obj(&game, &curse, A);
+        let plains_ref = obj(&game, &plains, A);
+        tap_mana(&mut game, plains_ref);
+        let legal = command(
+            &game,
+            |a| matches!(a, Action::Cast { source, .. } if *source == curse_ref),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        game.submit(&legal).unwrap();
+        resolve_top(&mut game);
+        let attached = obj(&game, &curse, A);
+        let before_elim = game.snapshot();
+        assert_eq!(
+            before_elim.state().object(attached).unwrap().attached_to,
+            Some(AttachmentTarget::Player(B))
+        );
+        assert!(
+            before_elim
+                .state()
+                .player(B)
+                .unwrap()
+                .attachments()
+                .contains(&attached)
+        );
+        assert!(journal(before_elim.state()).iter().any(|e| matches!(
+            e.kind,
+            EventKind::PlayerAttachmentChanged { source, target: B, previous: None }
+                if source == attached
+        )));
+
+        pass(&mut game);
+        assert_eq!(game.decision_owner(), Some(B));
+        let concede = command(
+            &game,
+            |a| *a == Action::Concede,
+            vec![ChoiceInput {
+                slot: "concede".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "confirm".into(),
+                }],
+            }],
+        );
+        game.submit(&concede).unwrap();
+        let after_elim = game.snapshot();
+        assert!(
+            game.observe(Viewer::Seat(A))
+                .unwrap()
+                .player(B)
+                .unwrap()
+                .eliminated
+        );
+        assert!(journal(after_elim.state()).iter().any(|e| matches!(
+            e.kind,
+            EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat }) if seat == B
+        )));
+        assert!(after_elim.state().player(B).unwrap().attachments().is_empty());
+        let cleaned = after_elim.state().card(attached.id).unwrap();
+        assert_eq!(cleaned.zone, Zone::Graveyard);
+        assert!(cleaned.attached_to.is_none());
+        assert!(cleaned.attachment_timestamp.is_none());
+        assert!(matches!(game.decision_owner(), Some(seat) if seat == A || seat == C));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_fortify_and_equip_restriction_rejection() {
+        let plains = land_def(110, "Plains", "plains", ManaColor::White);
+        let forest = land_def(111, "Forest", "forest", ManaColor::Green);
+        let bear = creature_def(112, "Bear", 2, 2);
+        let mut legend = creature_def(113, "Legend", 3, 3);
+        legend.legendary = true;
+        let legend_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                legendary: Some(true),
+                ..equip_target_predicate()
+            },
+        };
+        let mut legend_sword = base_card(uuid(114), "Legend Sword", vec![CardType::Artifact]);
+        legend_sword.subtypes = vec!["equipment".into()];
+        legend_sword.abilities = vec![
+            spell_ab(&format!("{}:spell:front", legend_sword.id), vec![], vec![]),
+            AbilityDefinition {
+                id: format!("{}:equip-legendary:0", legend_sword.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Sorcery,
+                        cost: ActivationCost {
+                            mana: generic_mana(1),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: vec![legend_req],
+                instructions: vec![Operation::AttachSource { target: 0 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        let mut fortification = base_card(uuid(115), "Fortification Witness", vec![CardType::Artifact]);
+        fortification.subtypes = vec!["fortification".into()];
+        fortification.abilities = vec![spell_ab(
+            &format!("{}:spell:front", fortification.id),
+            vec![],
+            vec![],
+        )];
+        let mut mixed = base_card(uuid(116), "Mixed Attachment", vec![CardType::Artifact]);
+        mixed.subtypes = vec!["equipment".into(), "fortification".into()];
+        mixed.abilities = vec![spell_ab(&format!("{}:spell:front", mixed.id), vec![], vec![])];
+        let catalog = build_v6_catalog(
+            &[
+                plains.clone(),
+                forest.clone(),
+                bear.clone(),
+                legend.clone(),
+                legend_sword.clone(),
+                fortification.clone(),
+                mixed.clone(),
+            ],
+            &[],
+        );
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&legend_sword, A, Zone::Battlefield),
+                fc(&fortification, A, Zone::Battlefield),
+                fc(&mixed, A, Zone::Battlefield),
+                fc(&bear, A, Zone::Battlefield),
+                fc(&legend, A, Zone::Battlefield),
+                fc(&legend, B, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+                fc(&forest, A, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let sword_ref = obj(&game, &legend_sword, A);
+        let fort_ref = obj(&game, &fortification, A);
+        let mixed_ref = obj(&game, &mixed, A);
+        let a_bear = obj(&game, &bear, A);
+        let a_legend = obj(&game, &legend, A);
+        let b_legend = obj(&game, &legend, B);
+        let land_a = obj(&game, &plains, A);
+        let forest_a = obj(&game, &forest, A);
+
+        // Equip-restriction rejection: non-legendary and opponent legendary are rejected atomically.
+        tap_mana(&mut game, land_a);
+        let before = bytes(&game);
+        for illegal in [a_bear, b_legend] {
+            let bad = command(
+                &game,
+                |a| matches!(a, Action::Activate { source, .. } if *source == sword_ref),
+                select_target(illegal),
+            );
+            assert_eq!(
+                game.submit(&bad).unwrap_err().code,
+                ErrorCode::InvalidSelection
+            );
+            assert_eq!(bytes(&game), before);
+        }
+
+        // Inadmissible equip requirement and Fortification/mixed-kind attachment rejection.
+        let state = game.snapshot().restore(&catalog).unwrap();
+        let foreign_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                controller: ControllerRelation::Any,
+                ..ObjectPredicate::default()
+            },
+        };
+        assert_eq!(
+            prepare_equipment_attachment(
+                &state,
+                &catalog,
+                sword_ref,
+                a_legend,
+                AttachmentPurpose::Equip {
+                    activator: A,
+                    requirement: &foreign_req,
+                },
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::InvalidArtifact
+        );
+        let ordinary_req = TargetRequirement::Object {
+            predicate: equip_target_predicate(),
+        };
+        for target in [a_bear, forest_a] {
+            assert!(
+                prepare_equipment_attachment(
+                    &state,
+                    &catalog,
+                    fort_ref,
+                    target,
+                    AttachmentPurpose::Effect,
+                )
+                .unwrap()
+                .is_none()
+            );
+            assert!(
+                prepare_equipment_attachment(
+                    &state,
+                    &catalog,
+                    fort_ref,
+                    target,
+                    AttachmentPurpose::Equip {
+                        activator: A,
+                        requirement: &ordinary_req,
+                    },
+                )
+                .unwrap()
+                .is_none()
+            );
+        }
+        assert!(
+            prepare_equipment_attachment(
+                &state,
+                &catalog,
+                mixed_ref,
+                a_bear,
+                AttachmentPurpose::Effect,
+            )
+            .is_err()
+        );
+
+        let legal = command(
+            &game,
+            |a| matches!(a, Action::Activate { source, .. } if *source == sword_ref),
+            select_target(a_legend),
+        );
+        game.submit(&legal).unwrap();
+        resolve_top(&mut game);
+        assert_eq!(
+            game.snapshot().state().object(sword_ref).unwrap().attached_to,
+            Some(AttachmentTarget::Object(a_legend))
+        );
+        restore_eq(catalog, &game);
     }
 }

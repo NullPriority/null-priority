@@ -2555,4 +2555,1205 @@ mod v6_interaction_witnesses {
             madness_cast
         );
     }
+
+    const SYNTH_FOREST: &str = "62000000-0000-0000-0000-000000000010";
+    const SYNTH_GEAR_SMITH: &str = "62000000-0000-0000-0000-000000000011";
+    const SYNTH_FORGE_BLADE: &str = "62000000-0000-0000-0000-000000000012";
+    const SYNTH_TRAMPLE_BEAR: &str = "62000000-0000-0000-0000-000000000013";
+    const SYNTH_BLOCKER: &str = "62000000-0000-0000-0000-000000000014";
+    const SYNTH_SENTINEL: &str = "62000000-0000-0000-0000-000000000015";
+    const SYNTH_SENTINEL_TWO: &str = "62000000-0000-0000-0000-00000000001f";
+    const SYNTH_CHOIR_SPAWNER: &str = "62000000-0000-0000-0000-000000000016";
+    const SYNTH_CHOIR_BURN: &str = "62000000-0000-0000-0000-000000000017";
+    const SYNTH_RUNE_MAGE: &str = "62000000-0000-0000-0000-000000000018";
+    const SYNTH_RUNE_SPARK: &str = "62000000-0000-0000-0000-000000000020";
+    const SYNTH_RUNE_BOLT: &str = "62000000-0000-0000-0000-000000000019";
+    const SYNTH_STAMPEDE_GROWTH: &str = "62000000-0000-0000-0000-00000000001a";
+    const SYNTH_STAMPEDE_RAMP: &str = "62000000-0000-0000-0000-00000000001b";
+    const SYNTH_TIDE_BOUNCE: &str = "62000000-0000-0000-0000-00000000001c";
+    const SYNTH_TIDE_SCRY: &str = "62000000-0000-0000-0000-00000000001d";
+    const SYNTH_TIDE_DRAW: &str = "62000000-0000-0000-0000-00000000001e";
+    const SYNTH_SENTINEL_NAME: &str = "PRIVACY_SENTINEL_CARD_9421";
+
+    fn fixture_catalog_v6_with_tokens(
+        cards: Vec<CardDefinition>,
+        tokens: Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+    ) -> Arc<Catalog> {
+        let hash = pin();
+        let raw_cards = serde_json::to_value(&cards).unwrap();
+        let raw_tokens = serde_json::to_value(&tokens).unwrap();
+        let raw_card_rows = raw_cards.as_array().unwrap();
+        let mut slot_cards = Vec::with_capacity(cards.len());
+        for (card, raw_card) in cards.iter().zip(raw_card_rows) {
+            let raw_abilities = raw_card["abilities"].as_array().unwrap();
+            let mut slots = Vec::new();
+            for (ability, raw_ability) in card.abilities.iter().zip(raw_abilities) {
+                slots.push(json!({
+                    "key": ability.id,
+                    "face_id": "front",
+                    "source_line": null,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": false,
+                        "cycling": false,
+                        "wire_sha256": canonical_sha256(raw_ability, "")
+                    }
+                }));
+            }
+            let has_equip = card.abilities.iter().any(is_ordinary_equip);
+            if !card.keywords.is_empty() || has_equip {
+                slots.push(json!({
+                    "key": format!("{}:keywords", card.id),
+                    "face_id": "front",
+                    "source_line": null,
+                    "representation": {
+                        "kind": "printed_keywords",
+                        "keywords": card.keywords,
+                        "equip": has_equip
+                    }
+                }));
+            }
+            if let Some(aura) = &card.aura_enchant {
+                slots.push(json!({
+                    "key": aura.ability,
+                    "face_id": "front",
+                    "source_line": null,
+                    "representation": {
+                        "kind": "aura_enchant"
+                    }
+                }));
+            }
+            slot_cards.push(json!({
+                "oracle_id": card.id,
+                "card_program_fingerprint": card.source.card_program_fingerprint,
+                "stock_preflight_program_fingerprint": hash,
+                "implicit_permanent_spell": false,
+                "slots": slots
+            }));
+        }
+        let mut source_slots = json!({
+            "schema_version": 1,
+            "stock_preflight_schema_version": 3,
+            "profile": "commander_review",
+            "cards": slot_cards
+        });
+        source_slots["receipt_sha256"] = canonical_sha256(&source_slots, "receipt_sha256").into();
+        let programs: Vec<_> = cards
+            .iter()
+            .map(|card| json!([card.id, card.source.card_program_fingerprint]))
+            .collect();
+        let card_programs_sha256 = canonical_sha256(
+            &json!({ "profile": "commander_review", "programs": programs }),
+            "",
+        );
+        let mut pack = json!({
+            "schema_version": 6,
+            "provenance": {
+                "source_revision": "0".repeat(40),
+                "compiler_version": "oracle-ir-v54",
+                "card_program_schema_version": 2,
+                "profile": "commander_review",
+                "rules_source_sha256": hash,
+                "oracle_source_sha256": hash,
+                "rulings_source_sha256": hash,
+                "capability_registry_fingerprint": hash,
+                "capability_evidence_fingerprint": hash,
+                "authoring_inputs_sha256": hash,
+                "producer_extension_sha256": hash,
+                "profile_receipt": {
+                    "profile": "commander_review",
+                    "card_programs_sha256": card_programs_sha256
+                }
+            },
+            "cards": raw_cards,
+            "decks": [],
+            "token_definitions": raw_tokens,
+            "source_slots": source_slots,
+            "registered_decks": []
+        });
+        pack["fingerprint"] = canonical_sha256(&pack, "fingerprint").into();
+        Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+    }
+
+    fn snapshot_sha256(game: &Game) -> String {
+        let bytes = serde_json::to_vec(&game.snapshot()).unwrap();
+        digest(&SHA256, &bytes)
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    fn build_matching(
+        game: &Game,
+        predicate: impl Fn(&Action) -> bool,
+        choices: Vec<ChoiceInput>,
+    ) -> Command {
+        let actor = game.decision_owner().expect("current pilot");
+        let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| predicate(&offer.action))
+            .unwrap_or_else(|| panic!("missing offer in {:?}", decision.offers));
+        Command {
+            pilot: actor,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: Selection { choices },
+        }
+    }
+
+    fn reject_unchanged_hash(
+        game: &mut Game,
+        command: &Command,
+        expected: _np_rules_native::game::wire::ErrorCode,
+    ) {
+        let before_bytes = serde_json::to_vec(&game.snapshot()).unwrap();
+        let before_hash = snapshot_sha256(game);
+        let err = game.submit(command).expect_err("expected rejection");
+        assert_eq!(err.code, expected, "{err}");
+        assert_eq!(snapshot_sha256(game), before_hash);
+        assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), before_bytes);
+    }
+
+    fn assert_cold_reopen_equiv(catalog: &Arc<Catalog>, game: &Game) -> Game {
+        let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+        let reopened = Game::restore(
+            Arc::clone(catalog),
+            serde_json::from_slice::<Snapshot>(&saved).unwrap(),
+        )
+        .expect("cold reopen from saved snapshot");
+        assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(game));
+        assert_eq!(serde_json::to_vec(&reopened.snapshot()).unwrap(), saved);
+        reopened
+    }
+
+    fn assert_privacy_sentinel(game: &Game, secret: Option<ObjectRef>, sentinel_name: &str) {
+        for viewer in [Viewer::Seat(B), Viewer::Spectator] {
+            let view = game.observe(viewer).unwrap();
+            if let Some(secret_ref) = secret {
+                assert!(
+                    view.visible_card(secret_ref).is_none(),
+                    "secret leaked to {viewer:?}"
+                );
+            }
+            let name_visible = view
+                .players
+                .iter()
+                .flat_map(|player| {
+                    [
+                        &player.hand,
+                        &player.known_library_top,
+                        &player.battlefield,
+                        &player.graveyard,
+                        &player.exile,
+                        &player.command,
+                    ]
+                })
+                .flatten()
+                .any(|card| card.name.as_deref() == Some(sentinel_name))
+                || view
+                    .stack
+                    .iter()
+                    .any(|item| item.name.as_deref() == Some(sentinel_name));
+            assert!(
+                !name_visible,
+                "sentinel name {sentinel_name} visible to {viewer:?}"
+            );
+            let page_json =
+                serde_json::to_string(&game.event_page(viewer, 0, 200, false, None).unwrap())
+                    .unwrap();
+            assert!(
+                !page_json.contains(sentinel_name),
+                "sentinel name {sentinel_name} leaked in event_page for {viewer:?}"
+            );
+        }
+    }
+
+    fn instant_or_sorcery_def(
+        id: &str,
+        name: &str,
+        card_type: CardType,
+        color: ManaColor,
+        keywords: Vec<Keyword>,
+        targets: Vec<TargetRequirement>,
+        instructions: Vec<Operation>,
+        costs: Option<_np_rules_native::game::artifacts::CostSpec>,
+        extra_abilities: Vec<AbilityDefinition>,
+    ) -> CardDefinition {
+        let mut colored = [0u16; 6];
+        colored[color.index()] = 1;
+        let mut spell = spell_ability(id, targets, instructions);
+        spell.costs = costs;
+        let mut abilities = vec![spell];
+        abilities.extend(extra_abilities);
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords,
+            colors: vec![color],
+            color_identity: vec![color],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored,
+            }),
+            aura_enchant: None,
+            abilities,
+            source: provenance(),
+        }
+    }
+
+    fn sentinel_def(id: &str) -> CardDefinition {
+        creature_def(
+            id,
+            SYNTH_SENTINEL_NAME,
+            1,
+            1,
+            ManaColor::Green,
+            Vec::new(),
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn synthetic_equipment_cost_reduction_draw_trigger_and_trample_combat() {
+        use _np_rules_native::game::artifacts::CastCostModifier;
+        use _np_rules_native::game::wire::ErrorCode;
+
+        let equip_predicate = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            subtypes_any: vec!["equipment".into()],
+            ..ObjectPredicate::default()
+        };
+        let gear_smith = creature_def(
+            SYNTH_GEAR_SMITH,
+            "Synthetic Forge Steward",
+            2,
+            2,
+            ManaColor::White,
+            Vec::new(),
+            vec![
+                AbilityDefinition {
+                    id: format!("{SYNTH_GEAR_SMITH}:cost"),
+                    kind: AbilityKind::CastCost {
+                        modifier: CastCostModifier {
+                            predicate: equip_predicate.clone(),
+                            generic_reduction: 1,
+                            quantity: None,
+                            applies_to_self: false,
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{SYNTH_GEAR_SMITH}:draw"),
+                    kind: AbilityKind::Triggered {
+                        event: TriggerEvent::SpellCast {
+                            predicate: ObjectPredicate {
+                                controller: ControllerRelation::ContextController,
+                                ..equip_predicate
+                            },
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Draw { amount: 1 }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            gear_smith,
+            equipment_def(SYNTH_FORGE_BLADE, "Synthetic Forge Blade"),
+            creature_def(
+                SYNTH_TRAMPLE_BEAR,
+                "Synthetic Trampler",
+                4,
+                4,
+                ManaColor::Green,
+                vec![Keyword::Trample],
+                Vec::new(),
+            ),
+            creature_def(
+                SYNTH_BLOCKER,
+                "Synthetic Blocker",
+                1,
+                2,
+                ManaColor::White,
+                Vec::new(),
+                Vec::new(),
+            ),
+            basic_land_def(SYNTH_FOREST, "Forest", ManaColor::Green),
+            sentinel_def(SYNTH_SENTINEL),
+        ]);
+        let mut game = game_with(
+            Arc::clone(&catalog),
+            vec![
+                fixture_card(SYNTH_GEAR_SMITH, A, Zone::Battlefield),
+                fixture_card(SYNTH_FORGE_BLADE, A, Zone::Hand),
+                fixture_card(SYNTH_TRAMPLE_BEAR, A, Zone::Battlefield),
+                fixture_card(SYNTH_FOREST, A, Zone::Battlefield),
+                fixture_card(SYNTH_SENTINEL, A, Zone::Library),
+                fixture_card(SYNTH_BLOCKER, B, Zone::Battlefield),
+            ],
+        );
+
+        let blade_hand = find_ref(&game, A, Zone::Hand, SYNTH_FORGE_BLADE);
+        let forest = find_ref(&game, A, Zone::Battlefield, SYNTH_FOREST);
+        let trampler = find_ref(&game, A, Zone::Battlefield, SYNTH_TRAMPLE_BEAR);
+        let blocker = find_ref(&game, B, Zone::Battlefield, SYNTH_BLOCKER);
+        let sentinel_lib = find_ref(&game, A, Zone::Library, SYNTH_SENTINEL);
+
+        // Equipment cost {1} is reduced to {0} by the controlled reducer without tapping Forest.
+        let cast_cmd = build_matching(
+            &game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == blade_hand),
+            Vec::new(),
+        );
+        let mut foreign = cast_cmd.clone();
+        foreign.pilot = B;
+        reject_unchanged_hash(&mut game, &foreign, ErrorCode::ForeignPilot);
+        assert_privacy_sentinel(&game, Some(sentinel_lib), SYNTH_SENTINEL_NAME);
+
+        game.submit(&cast_cmd).unwrap();
+        reject_unchanged_hash(&mut game, &cast_cmd, ErrorCode::StaleRevision);
+        let mut reopened = assert_cold_reopen_equiv(&catalog, &game);
+        resolve_stack(&mut game);
+        resolve_stack(&mut reopened);
+        assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(&game));
+
+        let sentinel_hand = find_ref(&game, A, Zone::Hand, SYNTH_SENTINEL);
+        assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, 1);
+        assert_eq!(game.observe(Viewer::Spectator).unwrap().player(A).unwrap().library_count, 0);
+        assert_privacy_sentinel(&game, Some(sentinel_hand), SYNTH_SENTINEL_NAME);
+
+        // Tap Forest and equip blade onto trampler; reject non-creature land target unchanged.
+        let tap_forest = build_matching(
+            &game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == forest),
+            Vec::new(),
+        );
+        game.submit(&tap_forest).unwrap();
+        let blade = find_ref(&game, A, Zone::Battlefield, SYNTH_FORGE_BLADE);
+        let equip_cmd = build_matching(
+            &game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == blade),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: trampler },
+                }],
+            }],
+        );
+        let mut bad_equip = equip_cmd.clone();
+        bad_equip.selection.choices[0].values = vec![ChoiceValue::Target {
+            target: Target::Object { object: forest },
+        }];
+        reject_unchanged_hash(&mut game, &bad_equip, ErrorCode::InvalidSelection);
+        game.submit(&equip_cmd).unwrap();
+        resolve_stack(&mut game);
+        assert_eq!(
+            game.trusted_state().object(blade).unwrap().attached_to,
+            Some(AttachmentTarget::Object(trampler))
+        );
+
+        // Attack with 4/4 trample creature, block with 1/2, assign 2 lethal + 2 trample.
+        while scheduler::turn(game.trusted_state()).step != Step::DeclareAttackers {
+            pass_round(&mut game, [A, B]);
+        }
+        submit_matching(
+            &mut game,
+            |action| *action == Action::DeclareAttackers,
+            vec![ChoiceInput {
+                slot: declaration_slot_id(trampler),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        pass_round(&mut game, [A, B]);
+        submit_matching(
+            &mut game,
+            |action| *action == Action::DeclareBlockers,
+            vec![ChoiceInput {
+                slot: declaration_slot_id(blocker),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: trampler },
+                }],
+            }],
+        );
+        pass_round(&mut game, [A, B]);
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let slots = &decision.offers[0].choices;
+        let player_slot = slots.iter().find(|s| s.id.contains(":player:")).unwrap().id.clone();
+        let blocker_slot = slots.iter().find(|s| s.id.contains(":object:")).unwrap().id.clone();
+        submit_matching(
+            &mut game,
+            |action| *action == Action::AssignCombatDamage,
+            vec![
+                ChoiceInput {
+                    slot: blocker_slot,
+                    values: vec![ChoiceValue::Number { value: 2 }],
+                },
+                ChoiceInput {
+                    slot: player_slot,
+                    values: vec![ChoiceValue::Number { value: 2 }],
+                },
+            ],
+        );
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 38);
+        assert_eq!(game.trusted_state().card(blocker.id).unwrap().zone, Zone::Graveyard);
+        let _ = assert_cold_reopen_equiv(&catalog, &game);
+    }
+
+    #[test]
+    fn synthetic_sacrifice_burn_and_token_interaction() {
+        use _np_rules_native::game::artifacts::cost::ObjectCost;
+        use _np_rules_native::game::artifacts::{CostSpec, TokenDefinition};
+        use _np_rules_native::game::state::ObjectKind;
+        use _np_rules_native::game::wire::ErrorCode;
+
+        let spawner_ability = format!("{SYNTH_CHOIR_SPAWNER}:spell");
+        let token_id = format!("token:{spawner_ability}:0");
+        let mut token = TokenDefinition {
+            id: token_id.clone(),
+            parent_card: SYNTH_CHOIR_SPAWNER.into(),
+            parent_ability: spawner_ability,
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Synthetic Ember Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["elemental".into()],
+            colors: vec![ManaColor::Red],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            abilities: Vec::new(),
+        };
+        let raw_token = serde_json::to_value(&token).unwrap();
+        token.definition_sha256 = canonical_sha256(&raw_token, "definition_sha256");
+
+        let spawner = instant_or_sorcery_def(
+            SYNTH_CHOIR_SPAWNER,
+            "Synthetic Ember Summons",
+            CardType::Sorcery,
+            ManaColor::Red,
+            Vec::new(),
+            Vec::new(),
+            vec![Operation::CreateToken {
+                token: token_id,
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+            None,
+            Vec::new(),
+        );
+        let sacrifice_predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_any: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let burn = instant_or_sorcery_def(
+            SYNTH_CHOIR_BURN,
+            "Synthetic Sacrifice Burn",
+            CardType::Instant,
+            ManaColor::Red,
+            Vec::new(),
+            vec![TargetRequirement::Player],
+            vec![Operation::Damage {
+                amount: 3,
+                target: 0,
+            }],
+            Some(CostSpec {
+                objects: vec![ObjectCost::Sacrifice {
+                    predicate: sacrifice_predicate,
+                }],
+                x_units: 0,
+                kicker: None,
+                addons: Vec::new(),
+                payment_modifiers: Vec::new(),
+                extended_mana: None,
+            }),
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                spawner,
+                burn,
+                basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+                sentinel_def(SYNTH_SENTINEL),
+            ],
+            vec![token],
+        );
+        let mut game = game_with(
+            Arc::clone(&catalog),
+            vec![
+                fixture_card(SYNTH_CHOIR_SPAWNER, A, Zone::Hand),
+                fixture_card(SYNTH_CHOIR_BURN, A, Zone::Hand),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield),
+                fixture_card(SYNTH_SENTINEL, A, Zone::Hand),
+            ],
+        );
+
+        let sentinel_hand = find_ref(&game, A, Zone::Hand, SYNTH_SENTINEL);
+        let mountains: Vec<_> = game
+            .trusted_state()
+            .cards()
+            .filter(|card| card.owner == A && card.zone == Zone::Battlefield && card.definition == MOUNTAIN)
+            .map(|card| card.reference())
+            .collect();
+        assert_eq!(mountains.len(), 2);
+
+        // Tap Mountain 1, cast token spawner, resolve token onto A's battlefield.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == mountains[0]),
+            Vec::new(),
+        );
+        let spawner_ref = find_ref(&game, A, Zone::Hand, SYNTH_CHOIR_SPAWNER);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spawner_ref),
+            Vec::new(),
+        );
+        resolve_stack(&mut game);
+
+        let token_ref = game
+            .trusted_state()
+            .battlefield()
+            .find(|card| card.controller == A && card.kind == ObjectKind::Token)
+            .expect("created elemental token")
+            .reference();
+        assert_privacy_sentinel(&game, Some(sentinel_hand), SYNTH_SENTINEL_NAME);
+
+        // Tap Mountain 2, prepare burn sacrificing the token targeting B.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == mountains[1]),
+            Vec::new(),
+        );
+        let burn_ref = find_ref(&game, A, Zone::Hand, SYNTH_CHOIR_BURN);
+        let burn_cmd = build_matching(
+            &game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == burn_ref),
+            vec![
+                ChoiceInput {
+                    slot: "cost_0".into(),
+                    values: vec![ChoiceValue::CostObject { object: token_ref }],
+                },
+                ChoiceInput {
+                    slot: "target_0".into(),
+                    values: vec![ChoiceValue::Target {
+                        target: Target::Player { seat: B },
+                    }],
+                },
+            ],
+        );
+        let mut foreign = burn_cmd.clone();
+        foreign.pilot = B;
+        reject_unchanged_hash(&mut game, &foreign, ErrorCode::ForeignPilot);
+        let mut bad_target = burn_cmd.clone();
+        bad_target.selection.choices[1].values = vec![ChoiceValue::Target {
+            target: Target::Object {
+                object: mountains[0],
+            },
+        }];
+        reject_unchanged_hash(&mut game, &bad_target, ErrorCode::InvalidSelection);
+
+        game.submit(&burn_cmd).unwrap();
+        reject_unchanged_hash(&mut game, &burn_cmd, ErrorCode::StaleRevision);
+        assert!(game.trusted_state().object(token_ref).is_err());
+
+        let mut reopened = assert_cold_reopen_equiv(&catalog, &game);
+        resolve_stack(&mut game);
+        resolve_stack(&mut reopened);
+        assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(&game));
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 37);
+        assert_privacy_sentinel(&game, Some(sentinel_hand), SYNTH_SENTINEL_NAME);
+    }
+
+    #[test]
+    fn synthetic_spells_storm_rebound_keywords_and_cast_draw_chain() {
+        use _np_rules_native::game::artifacts::CastPermission;
+        use _np_rules_native::game::events::EventKind;
+        use _np_rules_native::game::wire::ErrorCode;
+
+        let rune_mage = creature_def(
+            SYNTH_RUNE_MAGE,
+            "Synthetic Rune Scholar",
+            1,
+            3,
+            ManaColor::Blue,
+            Vec::new(),
+            vec![AbilityDefinition {
+                id: format!("{SYNTH_RUNE_MAGE}:spell_draw"),
+                kind: AbilityKind::Triggered {
+                    event: TriggerEvent::SpellCast {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Stack],
+                            controller: ControllerRelation::ContextController,
+                            types_any: vec![CardType::Instant, CardType::Sorcery],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::Draw { amount: 1 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+        );
+        let spark = instant_or_sorcery_def(
+            SYNTH_RUNE_SPARK,
+            "Synthetic Rune Spark",
+            CardType::Instant,
+            ManaColor::Blue,
+            Vec::new(),
+            vec![TargetRequirement::Player],
+            vec![Operation::Damage {
+                amount: 1,
+                target: 0,
+            }],
+            None,
+            Vec::new(),
+        );
+        let storm_rebound_bolt = instant_or_sorcery_def(
+            SYNTH_RUNE_BOLT,
+            "Synthetic Echo Bolt",
+            CardType::Instant,
+            ManaColor::Blue,
+            vec![Keyword::Storm, Keyword::Rebound],
+            vec![TargetRequirement::Player],
+            vec![Operation::Damage {
+                amount: 2,
+                target: 0,
+            }],
+            None,
+            vec![AbilityDefinition {
+                id: format!("{SYNTH_RUNE_BOLT}:rebound"),
+                kind: AbilityKind::CastPermission {
+                    permission: CastPermission::Rebound,
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            rune_mage,
+            spark,
+            storm_rebound_bolt,
+            basic_land_def(ISLAND, "Island", ManaColor::Blue),
+            sentinel_def(SYNTH_SENTINEL),
+            sentinel_def(SYNTH_SENTINEL_TWO),
+        ]);
+        let bolt_def = catalog.card(SYNTH_RUNE_BOLT).unwrap();
+        assert!(bolt_def.keywords.contains(&Keyword::Storm));
+        assert!(bolt_def.keywords.contains(&Keyword::Rebound));
+        assert!(bolt_def.abilities.iter().any(|ability| matches!(
+            ability.kind,
+            AbilityKind::CastPermission {
+                permission: CastPermission::Rebound
+            }
+        )));
+
+        let mut game = game_with(
+            Arc::clone(&catalog),
+            vec![
+                fixture_card(SYNTH_RUNE_MAGE, A, Zone::Battlefield),
+                fixture_card(SYNTH_RUNE_SPARK, A, Zone::Hand),
+                fixture_card(SYNTH_RUNE_BOLT, A, Zone::Hand),
+                fixture_card(ISLAND, A, Zone::Battlefield),
+                fixture_card(ISLAND, A, Zone::Battlefield),
+                fixture_card(SYNTH_SENTINEL, A, Zone::Library),
+                fixture_card(SYNTH_SENTINEL_TWO, A, Zone::Library),
+            ],
+        );
+        let islands: Vec<_> = game
+            .trusted_state()
+            .cards()
+            .filter(|card| card.owner == A && card.zone == Zone::Battlefield && card.definition == ISLAND)
+            .map(|card| card.reference())
+            .collect();
+        assert_eq!(islands.len(), 2);
+
+        // Spell 1 triggers Rune Scholar draw 1 and deals 1 damage to B.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == islands[0]),
+            Vec::new(),
+        );
+        let spark_ref = find_ref(&game, A, Zone::Hand, SYNTH_RUNE_SPARK);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spark_ref),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 39);
+        assert_privacy_sentinel(&game, None, SYNTH_SENTINEL_NAME);
+
+        // Spell 2 carries Storm+Rebound keywords and CastPermission::Rebound.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == islands[1]),
+            Vec::new(),
+        );
+        let bolt_ref = find_ref(&game, A, Zone::Hand, SYNTH_RUNE_BOLT);
+        let bolt_cmd = build_matching(
+            &game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == bolt_ref),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        let mut foreign = bolt_cmd.clone();
+        foreign.pilot = B;
+        reject_unchanged_hash(&mut game, &foreign, ErrorCode::ForeignPilot);
+        let mut bad_target = bolt_cmd.clone();
+        bad_target.selection.choices[0].values = vec![ChoiceValue::Target {
+            target: Target::Object { object: islands[0] },
+        }];
+        reject_unchanged_hash(&mut game, &bad_target, ErrorCode::InvalidSelection);
+
+        game.submit(&bolt_cmd).unwrap();
+        reject_unchanged_hash(&mut game, &bolt_cmd, ErrorCode::StaleRevision);
+
+        let cast_events = events::journal(game.trusted_state())
+            .iter()
+            .filter(|event| matches!(event.kind, EventKind::SpellCast { seat: A, .. }))
+            .count();
+        assert_eq!(cast_events, 2);
+
+        let mut reopened = assert_cold_reopen_equiv(&catalog, &game);
+        resolve_stack(&mut game);
+        resolve_stack(&mut reopened);
+        assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(&game));
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 37);
+        assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().library_count, 0);
+        assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, 2);
+        assert_privacy_sentinel(&game, None, SYNTH_SENTINEL_NAME);
+    }
+
+    #[test]
+    fn synthetic_counters_trample_and_basic_land_ramp_interaction() {
+        use _np_rules_native::game::artifacts::{CounterKind, LibraryInstruction};
+        use _np_rules_native::game::wire::ErrorCode;
+
+        let search_basic_tapped: LibraryInstruction = serde_json::from_value(json!({
+            "kind": "search_basic_land",
+            "destination": "battlefield_tapped"
+        }))
+        .unwrap();
+        let growth = instant_or_sorcery_def(
+            SYNTH_STAMPEDE_GROWTH,
+            "Synthetic Stampede Growth",
+            CardType::Sorcery,
+            ManaColor::Green,
+            Vec::new(),
+            vec![TargetRequirement::Creature],
+            vec![Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 2,
+            }],
+            None,
+            Vec::new(),
+        );
+        let ramp = instant_or_sorcery_def(
+            SYNTH_STAMPEDE_RAMP,
+            "Synthetic Frontier Ramp",
+            CardType::Sorcery,
+            ManaColor::Green,
+            Vec::new(),
+            Vec::new(),
+            vec![Operation::Library {
+                instruction: search_basic_tapped,
+            }],
+            None,
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![
+            growth,
+            ramp,
+            creature_def(
+                SYNTH_TRAMPLE_BEAR,
+                "Synthetic Stampede Cub",
+                2,
+                2,
+                ManaColor::Green,
+                vec![Keyword::Trample],
+                Vec::new(),
+            ),
+            creature_def(
+                SYNTH_BLOCKER,
+                "Synthetic Blocker",
+                1,
+                2,
+                ManaColor::White,
+                Vec::new(),
+                Vec::new(),
+            ),
+            basic_land_def(SYNTH_FOREST, "Forest", ManaColor::Green),
+            sentinel_def(SYNTH_SENTINEL),
+        ]);
+        let mut game = game_with(
+            Arc::clone(&catalog),
+            vec![
+                fixture_card(SYNTH_STAMPEDE_GROWTH, A, Zone::Hand),
+                fixture_card(SYNTH_STAMPEDE_RAMP, A, Zone::Hand),
+                fixture_card(SYNTH_TRAMPLE_BEAR, A, Zone::Battlefield),
+                fixture_card(SYNTH_FOREST, A, Zone::Battlefield),
+                fixture_card(SYNTH_FOREST, A, Zone::Battlefield),
+                fixture_card(SYNTH_FOREST, A, Zone::Library),
+                fixture_card(SYNTH_SENTINEL, A, Zone::Library),
+                fixture_card(SYNTH_BLOCKER, B, Zone::Battlefield),
+            ],
+        );
+        let forests: Vec<_> = game
+            .trusted_state()
+            .cards()
+            .filter(|card| card.owner == A && card.zone == Zone::Battlefield && card.definition == SYNTH_FOREST)
+            .map(|card| card.reference())
+            .collect();
+        let forest_lib = find_ref(&game, A, Zone::Library, SYNTH_FOREST);
+        let sentinel_lib = find_ref(&game, A, Zone::Library, SYNTH_SENTINEL);
+        let cub = find_ref(&game, A, Zone::Battlefield, SYNTH_TRAMPLE_BEAR);
+        let blocker = find_ref(&game, B, Zone::Battlefield, SYNTH_BLOCKER);
+
+        // Place two +1/+1 counters on the 2/2 trample creature -> 4/4 trample.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == forests[0]),
+            Vec::new(),
+        );
+        let growth_ref = find_ref(&game, A, Zone::Hand, SYNTH_STAMPEDE_GROWTH);
+        let growth_cmd = build_matching(
+            &game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == growth_ref),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: cub },
+                }],
+            }],
+        );
+        let mut bad_growth = growth_cmd.clone();
+        bad_growth.selection.choices[0].values = vec![ChoiceValue::Target {
+            target: Target::Object { object: forests[0] },
+        }];
+        reject_unchanged_hash(&mut game, &bad_growth, ErrorCode::InvalidSelection);
+        game.submit(&growth_cmd).unwrap();
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().counter_count(cub, "+1/+1").unwrap(), 2);
+        let cub_view = game.observe(Viewer::Spectator).unwrap().visible_card(cub).unwrap().clone();
+        assert_eq!((cub_view.power, cub_view.toughness), (Some(4), Some(4)));
+
+        // Ramp searches basic Forest into battlefield tapped while keeping sentinel hidden.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == forests[1]),
+            Vec::new(),
+        );
+        let ramp_ref = find_ref(&game, A, Zone::Hand, SYNTH_STAMPEDE_RAMP);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == ramp_ref),
+            Vec::new(),
+        );
+        pass_round(&mut game, [A, B]);
+
+        let search_cmd = build_matching(
+            &game,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "search_cards".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: forest_lib },
+                }],
+            }],
+        );
+        let mut foreign = search_cmd.clone();
+        foreign.pilot = B;
+        reject_unchanged_hash(&mut game, &foreign, ErrorCode::ForeignPilot);
+        let mut illegal_search = search_cmd.clone();
+        illegal_search.selection.choices[0].values = vec![ChoiceValue::Target {
+            target: Target::Object { object: sentinel_lib },
+        }];
+        reject_unchanged_hash(&mut game, &illegal_search, ErrorCode::InvalidSelection);
+        assert_privacy_sentinel(&game, Some(sentinel_lib), SYNTH_SENTINEL_NAME);
+
+        let mut reopened = assert_cold_reopen_equiv(&catalog, &game);
+        game.submit(&search_cmd).unwrap();
+        reopened.submit(&search_cmd).unwrap();
+        assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(&game));
+        let ramped_forest = find_ref(&game, A, Zone::Battlefield, SYNTH_FOREST);
+        assert_eq!(
+            game.trusted_state()
+                .cards()
+                .filter(|card| card.owner == A && card.zone == Zone::Battlefield && card.definition == SYNTH_FOREST)
+                .count(),
+            3
+        );
+        let _ = ramped_forest;
+        assert!(
+            game.trusted_state()
+                .cards()
+                .filter(|card| card.owner == A && card.zone == Zone::Battlefield && card.definition == SYNTH_FOREST)
+                .any(|card| card.tapped && card.id == forest_lib.id)
+        );
+        assert_privacy_sentinel(&game, Some(sentinel_lib), SYNTH_SENTINEL_NAME);
+
+        // Combat with boosted 4/4 trample vs 1/2 blocker deals 2 trample to B.
+        while scheduler::turn(game.trusted_state()).step != Step::DeclareAttackers {
+            pass_round(&mut game, [A, B]);
+        }
+        submit_matching(
+            &mut game,
+            |action| *action == Action::DeclareAttackers,
+            vec![ChoiceInput {
+                slot: declaration_slot_id(cub),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        pass_round(&mut game, [A, B]);
+        submit_matching(
+            &mut game,
+            |action| *action == Action::DeclareBlockers,
+            vec![ChoiceInput {
+                slot: declaration_slot_id(blocker),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: cub },
+                }],
+            }],
+        );
+        pass_round(&mut game, [A, B]);
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let slots = &decision.offers[0].choices;
+        let player_slot = slots.iter().find(|s| s.id.contains(":player:")).unwrap().id.clone();
+        let blocker_slot = slots.iter().find(|s| s.id.contains(":object:")).unwrap().id.clone();
+        submit_matching(
+            &mut game,
+            |action| *action == Action::AssignCombatDamage,
+            vec![
+                ChoiceInput {
+                    slot: blocker_slot,
+                    values: vec![ChoiceValue::Number { value: 2 }],
+                },
+                ChoiceInput {
+                    slot: player_slot,
+                    values: vec![ChoiceValue::Number { value: 2 }],
+                },
+            ],
+        );
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 38);
+        assert_eq!(game.trusted_state().card(blocker.id).unwrap().zone, Zone::Graveyard);
+        let _ = assert_cold_reopen_equiv(&catalog, &game);
+    }
+
+    #[test]
+    fn synthetic_bounce_scry_and_private_draw_interaction() {
+        use _np_rules_native::game::artifacts::LibraryInstruction;
+        use _np_rules_native::game::wire::ErrorCode;
+
+        let bounce = instant_or_sorcery_def(
+            SYNTH_TIDE_BOUNCE,
+            "Synthetic Tide Bounce",
+            CardType::Instant,
+            ManaColor::Blue,
+            Vec::new(),
+            vec![TargetRequirement::Creature],
+            vec![Operation::ReturnToHand { target: 0 }],
+            None,
+            Vec::new(),
+        );
+        let scry = instant_or_sorcery_def(
+            SYNTH_TIDE_SCRY,
+            "Synthetic Tide Look",
+            CardType::Instant,
+            ManaColor::Blue,
+            Vec::new(),
+            Vec::new(),
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Scry { count: 1 },
+            }],
+            None,
+            Vec::new(),
+        );
+        let draw = instant_or_sorcery_def(
+            SYNTH_TIDE_DRAW,
+            "Synthetic Tide Draw",
+            CardType::Instant,
+            ManaColor::Blue,
+            Vec::new(),
+            Vec::new(),
+            vec![Operation::Draw { amount: 1 }],
+            None,
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![
+            bounce,
+            scry,
+            draw,
+            creature_def(BEAR, "Target Bear", 2, 2, ManaColor::Green, Vec::new(), Vec::new()),
+            basic_land_def(ISLAND, "Island", ManaColor::Blue),
+            sentinel_def(SYNTH_SENTINEL),
+        ]);
+        let mut game = game_with(
+            Arc::clone(&catalog),
+            vec![
+                fixture_card(SYNTH_TIDE_BOUNCE, A, Zone::Hand),
+                fixture_card(SYNTH_TIDE_SCRY, A, Zone::Hand),
+                fixture_card(SYNTH_TIDE_DRAW, A, Zone::Hand),
+                fixture_card(ISLAND, A, Zone::Battlefield),
+                fixture_card(ISLAND, A, Zone::Battlefield),
+                fixture_card(ISLAND, A, Zone::Battlefield),
+                fixture_card(SYNTH_SENTINEL, A, Zone::Library),
+                fixture_card(BEAR, B, Zone::Battlefield),
+            ],
+        );
+        let islands: Vec<_> = game
+            .trusted_state()
+            .cards()
+            .filter(|card| card.owner == A && card.zone == Zone::Battlefield && card.definition == ISLAND)
+            .map(|card| card.reference())
+            .collect();
+        assert_eq!(islands.len(), 3);
+        let bear = find_ref(&game, B, Zone::Battlefield, BEAR);
+        let sentinel_lib = find_ref(&game, A, Zone::Library, SYNTH_SENTINEL);
+
+        // Step 1: Bounce opponent's creature; reject foreign pilot & non-creature land target.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == islands[0]),
+            Vec::new(),
+        );
+        let bounce_ref = find_ref(&game, A, Zone::Hand, SYNTH_TIDE_BOUNCE);
+        let bounce_cmd = build_matching(
+            &game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == bounce_ref),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: bear },
+                }],
+            }],
+        );
+        let mut foreign = bounce_cmd.clone();
+        foreign.pilot = B;
+        reject_unchanged_hash(&mut game, &foreign, ErrorCode::ForeignPilot);
+        let mut bad_target = bounce_cmd.clone();
+        bad_target.selection.choices[0].values = vec![ChoiceValue::Target {
+            target: Target::Object { object: islands[0] },
+        }];
+        reject_unchanged_hash(&mut game, &bad_target, ErrorCode::InvalidSelection);
+        game.submit(&bounce_cmd).unwrap();
+        resolve_stack(&mut game);
+        assert!(game.trusted_state().object(bear).is_err());
+        assert_eq!(game.observe(Viewer::Spectator).unwrap().player(B).unwrap().hand_count, 1);
+
+        // Step 2: Scry 1 holds checkpoint with secret sentinel visible only to A.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == islands[1]),
+            Vec::new(),
+        );
+        let scry_ref = find_ref(&game, A, Zone::Hand, SYNTH_TIDE_SCRY);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == scry_ref),
+            Vec::new(),
+        );
+        pass_round(&mut game, [A, B]);
+        assert_privacy_sentinel(&game, Some(sentinel_lib), SYNTH_SENTINEL_NAME);
+
+        let scry_cmd = build_matching(
+            &game,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "scry_top".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object {
+                        object: sentinel_lib,
+                    },
+                }],
+            }],
+        );
+        let mut empty_scry = scry_cmd.clone();
+        empty_scry.selection.choices.clear();
+        reject_unchanged_hash(&mut game, &empty_scry, ErrorCode::InvalidSelection);
+        let mut foreign_scry = scry_cmd.clone();
+        foreign_scry.pilot = B;
+        reject_unchanged_hash(&mut game, &foreign_scry, ErrorCode::ForeignPilot);
+
+        let mut reopened = assert_cold_reopen_equiv(&catalog, &game);
+        game.submit(&scry_cmd).unwrap();
+        reopened.submit(&scry_cmd).unwrap();
+        assert_eq!(snapshot_sha256(&reopened), snapshot_sha256(&game));
+
+        // Step 3: Draw moves sentinel privately into A's hand.
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == islands[2]),
+            Vec::new(),
+        );
+        let draw_ref = find_ref(&game, A, Zone::Hand, SYNTH_TIDE_DRAW);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == draw_ref),
+            Vec::new(),
+        );
+        resolve_stack(&mut game);
+        let sentinel_hand = find_ref(&game, A, Zone::Hand, SYNTH_SENTINEL);
+        assert_eq!(
+            game.observe(Viewer::Seat(A))
+                .unwrap()
+                .visible_card(sentinel_hand)
+                .and_then(|card| card.name.as_deref()),
+            Some(SYNTH_SENTINEL_NAME)
+        );
+        assert_eq!(game.observe(Viewer::Spectator).unwrap().player(A).unwrap().library_count, 0);
+        assert_privacy_sentinel(&game, Some(sentinel_hand), SYNTH_SENTINEL_NAME);
+        let _ = assert_cold_reopen_equiv(&catalog, &game);
+    }
 }

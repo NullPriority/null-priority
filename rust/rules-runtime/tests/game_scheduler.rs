@@ -3138,24 +3138,27 @@ fn native_wide_priority_values_round_trip_without_json_number_coercion() {
 }
 
 mod v6_scheduler_witnesses {
+    use _np_rules_native::game::artifacts::instruction::TokenCleanup;
     use _np_rules_native::game::artifacts::instruction_path::InstructionPath;
     use _np_rules_native::game::artifacts::recipient::RecipientRef;
     use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
         ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog,
-        ManaColor, ManaCost, ManaOutput, Operation, TargetRequirement,
+        ManaColor, ManaCost, ManaOutput, Operation, TargetRequirement, TokenDefinition,
     };
     use _np_rules_native::game::events::{self, EventId, EventKind};
     use _np_rules_native::game::layers::{self, Modifier};
     use _np_rules_native::game::scheduler::{
-        self, Direction, MulliganStatus, PhaseBoundary, SchedulerEvent, Step, TurnGrantSource,
+        self, BoundarySkipQueue, Direction, MulliganStatus, OpeningDecisionKind, PhaseBoundary,
+        SchedulerEvent, SkippableBoundary, Step, TurnGrantSource, TurnSkipResumeKind,
     };
     use _np_rules_native::game::state::{
         DeckSetup, Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, ObjectRef,
         PlayPermissionDuration, PlayerSetup, SeatId, Snapshot, StackId, Zone,
     };
     use _np_rules_native::game::wire::{
-        Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Transition, Viewer,
+        Action, ChoiceInput, ChoiceValue, Command, ErrorCode, Selection, Target, Transition,
+        Viewer,
     };
     use _np_rules_native::game::Game;
     use ring::digest::{SHA256, digest};
@@ -3249,8 +3252,22 @@ mod v6_scheduler_witnesses {
     }
 
     fn fixture_catalog_v6(cards: Vec<CardDefinition>) -> Arc<Catalog> {
+        fixture_catalog_v6_with_tokens(cards, Vec::new())
+    }
+
+    fn fixture_catalog_v6_with_tokens(
+        cards: Vec<CardDefinition>,
+        mut token_definitions: Vec<TokenDefinition>,
+    ) -> Arc<Catalog> {
         let hash = pin();
+        for token in &mut token_definitions {
+            if token.definition_sha256.is_empty() {
+                let raw = serde_json::to_value(&*token).unwrap();
+                token.definition_sha256 = canonical_sha256(&raw, "definition_sha256");
+            }
+        }
         let raw_cards = serde_json::to_value(&cards).unwrap();
+        let raw_tokens = serde_json::to_value(&token_definitions).unwrap();
         let raw_card_rows = raw_cards.as_array().unwrap();
         let mut slot_cards = Vec::with_capacity(cards.len());
         for (card, raw_card) in cards.iter().zip(raw_card_rows) {
@@ -3315,7 +3332,7 @@ mod v6_scheduler_witnesses {
             },
             "cards": raw_cards,
             "decks": [],
-            "token_definitions": [],
+            "token_definitions": raw_tokens,
             "source_slots": source_slots,
             "registered_decks": []
         });
@@ -4117,6 +4134,849 @@ mod v6_scheduler_witnesses {
         ] {
             let bad: Operation = serde_json::from_value(bad_json).unwrap();
             assert!(bad.validate().is_err());
+        }
+    }
+
+    const TOK_END_SAC: &str = "64000000-0000-0000-0000-000000000011";
+    const TOK_END_EXILE: &str = "64000000-0000-0000-0000-000000000012";
+    const TOK_EOC_SAC: &str = "64000000-0000-0000-0000-000000000013";
+    const TOK_EOC_EXILE: &str = "64000000-0000-0000-0000-000000000014";
+    const BOLT: &str = "64000000-0000-0000-0000-000000000015";
+
+    fn token_spell_def(
+        id: &str,
+        name: &str,
+        cleanup: TokenCleanup,
+    ) -> (CardDefinition, TokenDefinition) {
+        let token_id = format!("token:{id}:spell:0");
+        let card = CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![spell_ability(
+                id,
+                Vec::new(),
+                vec![Operation::CreateToken {
+                    token: token_id.clone(),
+                    count: 1,
+                    recipient: None,
+                    tapped: false,
+                    attacking: false,
+                    cleanup: Some(cleanup),
+                }],
+            )],
+            source: provenance(),
+        };
+        let token = TokenDefinition {
+            id: token_id,
+            parent_card: id.into(),
+            parent_ability: format!("{id}:spell"),
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: format!("{name} Token"),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["elemental".into()],
+            colors: vec![ManaColor::Red],
+            power: Some(3),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            abilities: Vec::new(),
+        };
+        (card, token)
+    }
+
+    fn bolt_def() -> CardDefinition {
+        CardDefinition {
+            id: BOLT.into(),
+            name: "Scheduler Bolt".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![spell_ability(
+                BOLT,
+                vec![TargetRequirement::AnyTarget],
+                vec![Operation::Damage {
+                    amount: 3,
+                    target: 0,
+                }],
+            )],
+            source: provenance(),
+        }
+    }
+
+    fn tap_mountain_and_cast(game: &mut Game, caster: SeatId, spell_def: &str, seats: &[SeatId]) {
+        let land = game
+            .trusted_state()
+            .cards()
+            .find(|c| c.owner == caster && c.zone == Zone::Battlefield && !c.tapped)
+            .unwrap()
+            .reference();
+        submit_matching(
+            game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            Vec::new(),
+        );
+        let spell = find_ref(game, caster, Zone::Hand, spell_def);
+        submit_matching(
+            game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+            Vec::new(),
+        );
+        pass_round(game, seats);
+    }
+
+    fn end_cleanup_entries(game: &Game) -> Vec<Value> {
+        let raw = serde_json::to_value(game.snapshot()).unwrap();
+        raw["state"]["scheduler"]["end_cleanups"]["entries"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn advance_until_step(game: &mut Game, target: Step) -> Transition {
+        for _ in 0..80 {
+            let tr = submit_matching(
+                game,
+                |action| {
+                    matches!(
+                        action,
+                        Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers
+                    )
+                },
+                Vec::new(),
+            );
+            if scheduler::turn(game.trusted_state()).step == target {
+                return tr;
+            }
+        }
+        panic!("did not reach step {target:?}");
+    }
+
+    fn token_ref(game: &Game, seat: SeatId, spell_id: &str) -> ObjectRef {
+        let token_id = format!("token:{spell_id}:spell:0");
+        game.trusted_state()
+            .cards()
+            .find(|c| {
+                c.controller == seat && c.zone == Zone::Battlefield && c.definition == token_id
+            })
+            .unwrap()
+            .reference()
+    }
+
+    #[test]
+    fn live_end_cleanups_drain_end_of_combat_and_end_step_tokens() {
+        let (end_sac_card, end_sac_tok) =
+            token_spell_def(TOK_END_SAC, "End Sac", TokenCleanup::SacrificeAtEndStep);
+        let (end_exile_card, end_exile_tok) =
+            token_spell_def(TOK_END_EXILE, "End Exile", TokenCleanup::ExileAtEndStep);
+        let (eoc_sac_card, eoc_sac_tok) =
+            token_spell_def(TOK_EOC_SAC, "EoC Sac", TokenCleanup::SacrificeAtEndOfCombat);
+        let (eoc_exile_card, eoc_exile_tok) =
+            token_spell_def(TOK_EOC_EXILE, "EoC Exile", TokenCleanup::ExileAtEndOfCombat);
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                mountain_def(),
+                end_sac_card,
+                end_exile_card,
+                eoc_sac_card,
+                eoc_exile_card,
+            ],
+            vec![end_sac_tok, end_exile_tok, eoc_sac_tok, eoc_exile_tok],
+        );
+        let mut cards = vec![
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(TOK_END_SAC, A, Zone::Hand, false),
+            card(TOK_END_EXILE, A, Zone::Hand, false),
+            card(TOK_EOC_SAC, A, Zone::Hand, false),
+            card(TOK_EOC_EXILE, A, Zone::Hand, false),
+        ];
+        for seat in [A, B] {
+            cards.extend(std::iter::repeat_n(
+                card(MOUNTAIN, seat, Zone::Library, false),
+                4,
+            ));
+        }
+        let mut game = game_with(catalog, 2, cards);
+        for spell_id in [TOK_END_SAC, TOK_END_EXILE, TOK_EOC_SAC, TOK_EOC_EXILE] {
+            tap_mountain_and_cast(&mut game, A, spell_id, &[A, B]);
+        }
+        let tok_end_sac = token_ref(&game, A, TOK_END_SAC);
+        let tok_end_exile = token_ref(&game, A, TOK_END_EXILE);
+        let tok_eoc_sac = token_ref(&game, A, TOK_EOC_SAC);
+        let tok_eoc_exile = token_ref(&game, A, TOK_EOC_EXILE);
+        assert_eq!(end_cleanup_entries(&game).len(), 4);
+
+        let eoc = advance_until_step(&mut game, Step::EndCombat);
+        assert!(eoc.events.iter().any(|e| matches!(
+            e.kind,
+            EventKind::ZoneChanged {
+                from: Some(from),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                ..
+            } if from == tok_eoc_sac
+        )));
+        assert!(eoc.events.iter().any(|e| matches!(
+            e.kind,
+            EventKind::ZoneChanged {
+                from: Some(from),
+                origin: Zone::Battlefield,
+                destination: Zone::Exile,
+                ..
+            } if from == tok_eoc_exile
+        )));
+        let remaining_after_eoc = game.trusted_state().objects_in(A, Zone::Battlefield);
+        assert!(remaining_after_eoc.contains(&tok_end_sac.id));
+        assert!(remaining_after_eoc.contains(&tok_end_exile.id));
+        assert!(!remaining_after_eoc.contains(&tok_eoc_sac.id));
+        assert!(!remaining_after_eoc.contains(&tok_eoc_exile.id));
+        assert_eq!(end_cleanup_entries(&game).len(), 2);
+
+        let end = advance_until_step(&mut game, Step::End);
+        assert!(end.events.iter().any(|e| matches!(
+            e.kind,
+            EventKind::ZoneChanged {
+                from: Some(from),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                ..
+            } if from == tok_end_sac
+        )));
+        assert!(end.events.iter().any(|e| matches!(
+            e.kind,
+            EventKind::ZoneChanged {
+                from: Some(from),
+                origin: Zone::Battlefield,
+                destination: Zone::Exile,
+                ..
+            } if from == tok_end_exile
+        )));
+        let remaining_after_end = game.trusted_state().objects_in(A, Zone::Battlefield);
+        assert!(!remaining_after_end.contains(&tok_end_sac.id));
+        assert!(!remaining_after_end.contains(&tok_end_exile.id));
+        assert!(end_cleanup_entries(&game).is_empty());
+    }
+
+    #[test]
+    fn live_end_cleanup_skips_sacrifice_after_controller_change_but_still_exiles() {
+        let (end_sac_card, end_sac_tok) =
+            token_spell_def(TOK_END_SAC, "End Sac", TokenCleanup::SacrificeAtEndStep);
+        let (end_exile_card, end_exile_tok) =
+            token_spell_def(TOK_END_EXILE, "End Exile", TokenCleanup::ExileAtEndStep);
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![mountain_def(), end_sac_card, end_exile_card],
+            vec![end_sac_tok, end_exile_tok],
+        );
+        let mut cards = vec![
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(TOK_END_SAC, A, Zone::Hand, false),
+            card(TOK_END_EXILE, A, Zone::Hand, false),
+        ];
+        for seat in [A, B] {
+            cards.extend(std::iter::repeat_n(
+                card(MOUNTAIN, seat, Zone::Library, false),
+                4,
+            ));
+        }
+        let mut game = game_with(catalog.clone(), 2, cards);
+        tap_mountain_and_cast(&mut game, A, TOK_END_SAC, &[A, B]);
+        tap_mountain_and_cast(&mut game, A, TOK_END_EXILE, &[A, B]);
+        let sac_tok = token_ref(&game, A, TOK_END_SAC);
+        let exile_tok = token_ref(&game, A, TOK_END_EXILE);
+        assert_eq!(end_cleanup_entries(&game).len(), 2);
+
+        // Transfer both tokens from A to B while keeping queued cleanup entries owned by A.
+        let mut raw = serde_json::to_value(game.snapshot()).unwrap();
+        for tok in [sac_tok, exile_tok] {
+            let key = tok.id.0.to_string();
+            raw["state"]["cards"][&key]["controller"] = json!(B.0);
+            raw["state"]["cards"][&key]
+                .as_object_mut()
+                .unwrap()
+                .remove("acquired_control_turn_count");
+            let a_bf = raw["state"]["players"][0]["zones"]["battlefield"]
+                .as_array_mut()
+                .unwrap();
+            a_bf.retain(|value| value.as_u64() != Some(tok.id.0));
+            let b_zones = raw["state"]["players"][1]["zones"].as_object_mut().unwrap();
+            b_zones
+                .entry("battlefield")
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .unwrap()
+                .push(json!(tok.id.0));
+        }
+        let mut restored =
+            Game::restore(catalog, serde_json::from_value::<Snapshot>(raw).unwrap()).unwrap();
+        let end = advance_until_step(&mut restored, Step::End);
+        assert!(end_cleanup_entries(&restored).is_empty());
+        assert!(
+            restored
+                .trusted_state()
+                .objects_in(B, Zone::Battlefield)
+                .contains(&sac_tok.id)
+        );
+        assert!(
+            !restored
+                .trusted_state()
+                .objects_in(B, Zone::Battlefield)
+                .contains(&exile_tok.id)
+        );
+        assert!(!end.events.iter().any(|e| matches!(
+            e.kind,
+            EventKind::ZoneChanged { from: Some(from), .. } if from == sac_tok
+        )));
+        assert!(end.events.iter().any(|e| matches!(
+            e.kind,
+            EventKind::ZoneChanged {
+                from: Some(from),
+                origin: Zone::Battlefield,
+                destination: Zone::Exile,
+                ..
+            } if from == exile_tok
+        )));
+    }
+
+    #[test]
+    fn live_end_cleanup_retires_queued_entries_on_seat_elimination() {
+        let (end_sac_card, end_sac_tok) =
+            token_spell_def(TOK_END_SAC, "End Sac", TokenCleanup::SacrificeAtEndStep);
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![mountain_def(), end_sac_card],
+            vec![end_sac_tok],
+        );
+        let mut cards = vec![
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(TOK_END_SAC, A, Zone::Hand, false),
+        ];
+        for seat in [A, B, C] {
+            cards.extend(std::iter::repeat_n(
+                card(MOUNTAIN, seat, Zone::Library, false),
+                4,
+            ));
+        }
+        let mut game = game_with(catalog, 3, cards);
+        tap_mountain_and_cast(&mut game, A, TOK_END_SAC, &[A, B, C]);
+        assert_eq!(end_cleanup_entries(&game).len(), 1);
+        assert_eq!(game.decision_owner(), Some(A));
+
+        submit_matching(
+            &mut game,
+            |action| *action == Action::Concede,
+            vec![ChoiceInput {
+                slot: "concede".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "confirm".into(),
+                }],
+            }],
+        );
+        assert!(!game.trusted_state().player(A).unwrap().in_game);
+        assert!(end_cleanup_entries(&game).is_empty());
+        assert_eq!(game.observe(Viewer::Spectator).unwrap().result, None);
+    }
+
+    #[test]
+    fn extra_turn_plus_skip_and_boundary_skip_queue_in_four_player_pod() {
+        let mut skip_turn = sorcery_def(SKIP_TURN, "Skip Next Turn", Operation::Draw { amount: 4 });
+        skip_turn.card_types = vec![CardType::Instant];
+        skip_turn.abilities = vec![spell_ability(
+            SKIP_TURN,
+            Vec::new(),
+            vec![
+                Operation::Draw { amount: 4 },
+                Operation::SkipNextTurn {
+                    recipient: RecipientRef::Controller,
+                },
+            ],
+        )];
+        let catalog = fixture_catalog_v6(vec![
+            sorcery_def(
+                EXTRA_TURN,
+                "Grant Extra Turn",
+                Operation::ExtraTurn {
+                    recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                },
+            ),
+            skip_turn,
+            mountain_def(),
+        ]);
+        let mut cards = vec![
+            card(EXTRA_TURN, A, Zone::Hand, false),
+            card(EXTRA_TURN, A, Zone::Hand, false),
+            card(SKIP_TURN, C, Zone::Hand, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(MOUNTAIN, C, Zone::Battlefield, false),
+        ];
+        for seat in [A, B, C, D] {
+            cards.extend(std::iter::repeat_n(
+                card(MOUNTAIN, seat, Zone::Library, false),
+                6,
+            ));
+        }
+        let mut game = game_with(catalog, 4, cards);
+        for target in [B, C] {
+            let land = game
+                .trusted_state()
+                .cards()
+                .find(|c| c.owner == A && c.zone == Zone::Battlefield && !c.tapped)
+                .unwrap()
+                .reference();
+            submit_matching(
+                &mut game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == land),
+                Vec::new(),
+            );
+            let spell = find_ref(&game, A, Zone::Hand, EXTRA_TURN);
+            submit_matching(
+                &mut game,
+                |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+                vec![ChoiceInput {
+                    slot: "target_0".into(),
+                    values: vec![ChoiceValue::Target {
+                        target: Target::Player { seat: target },
+                    }],
+                }],
+            );
+            pass_round(&mut game, &[A, B, C, D]);
+        }
+        pass(&mut game);
+        pass(&mut game);
+        assert_eq!(game.decision_owner(), Some(C));
+        let c_land = find_ref(&game, C, Zone::Battlefield, MOUNTAIN);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == c_land),
+            Vec::new(),
+        );
+        let skip_spell = find_ref(&game, C, Zone::Hand, SKIP_TURN);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == skip_spell),
+            Vec::new(),
+        );
+        pass_round(&mut game, &[C, D, A, B]);
+        let queued: Vec<_> = scheduler::extra_turns(game.trusted_state())
+            .map(|entry| entry.player)
+            .collect();
+        assert_eq!(queued, vec![C, B]);
+        assert!(scheduler::turn_start_skip_required(game.trusted_state(), C));
+        assert!(!scheduler::turn_start_skip_required(game.trusted_state(), B));
+
+        // Verify standalone step-skip resolution and resume classification against the pod seats.
+        let mut step_skips = BoundarySkipQueue::default();
+        let draw_id = step_skips
+            .schedule(B, SkippableBoundary::DrawStep, 1, None, |_| true)
+            .unwrap();
+        assert_eq!(
+            scheduler::classify_skip_resume(SkippableBoundary::DrawStep),
+            TurnSkipResumeKind::TurnBoundarySkip
+        );
+        assert_eq!(
+            scheduler::classify_skip_resume(SkippableBoundary::NextTurn),
+            TurnSkipResumeKind::TurnStartSkip
+        );
+        assert_eq!(
+            scheduler::resolve_step_skip(Step::Draw, step_skips.entries(), B).unwrap(),
+            Some(Step::PrecombatMain)
+        );
+        assert_eq!(
+            scheduler::resolve_step_skip(Step::Upkeep, step_skips.entries(), B).unwrap(),
+            None
+        );
+        assert_eq!(
+            scheduler::resolve_step_skip(Step::Draw, step_skips.entries(), D).unwrap(),
+            None
+        );
+        let roundtrip: BoundarySkipQueue =
+            serde_json::from_value(serde_json::to_value(&step_skips).unwrap()).unwrap();
+        assert_eq!(roundtrip, step_skips);
+        let consumed = step_skips
+            .consume(draw_id, B, SkippableBoundary::DrawStep)
+            .unwrap();
+        assert_eq!(consumed.player, B);
+        assert!(step_skips.is_empty());
+
+        let mut begun = Vec::new();
+        let mut skipped = Vec::new();
+        for _ in 0..200 {
+            let tr = submit_matching(
+                &mut game,
+                |action| {
+                    matches!(
+                        action,
+                        Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers
+                    )
+                },
+                Vec::new(),
+            );
+            for event in tr.events {
+                match event.kind {
+                    EventKind::Scheduler(SchedulerEvent::TurnSkipped { entry, .. }) => {
+                        skipped.push((entry.player, entry.is_extra()));
+                    }
+                    EventKind::Scheduler(SchedulerEvent::TurnBegan { active, number }) => {
+                        begun.push((active, number));
+                    }
+                    _ => {}
+                }
+            }
+            if begun.len() == 3 {
+                break;
+            }
+        }
+        assert_eq!(skipped, vec![(C, true)]);
+        assert_eq!(begun, vec![(B, 2), (B, 3), (C, 4)]);
+        assert!(!scheduler::turn_start_skip_required(game.trusted_state(), C));
+    }
+
+    #[test]
+    fn post_resolution_priority_retention_survives_commander_choice_and_restore() {
+        let catalog = fixture_catalog_v6(vec![mountain_def(), bolt_def(), bear_def()]);
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: "v6-post-resolution-priority".into(),
+                seed: 73,
+                first_player: A,
+                config: GameConfig::default(),
+                players: ["A", "B", "C"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    FixtureCard {
+                        definition: MOUNTAIN.into(),
+                        owner: A,
+                        controller: A,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: BOLT.into(),
+                        owner: A,
+                        controller: A,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: BEAR.into(),
+                        owner: B,
+                        controller: B,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: true,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let commander = find_ref(&game, B, Zone::Battlefield, BEAR);
+        assert_eq!(
+            scheduler::post_resolution_priority_seat(game.trusted_state()),
+            None
+        );
+        let land = find_ref(&game, A, Zone::Battlefield, MOUNTAIN);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            Vec::new(),
+        );
+        let bolt = find_ref(&game, A, Zone::Hand, BOLT);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == bolt),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: commander },
+                }],
+            }],
+        );
+        assert_eq!(
+            scheduler::post_resolution_priority_seat(game.trusted_state()),
+            None
+        );
+        let resolved = pass_round(&mut game, &[A, B, C]);
+        assert!(resolved.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::Scheduler(SchedulerEvent::StackResolved { .. })
+        )));
+        assert_eq!(
+            scheduler::post_resolution_priority_seat(game.trusted_state()),
+            Some(A)
+        );
+        assert_eq!(game.decision_owner(), Some(B));
+
+        let actor = game.decision_owner().unwrap();
+        let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| matches!(offer.action, Action::CommanderZone { .. }))
+            .unwrap();
+        let reply = Command {
+            pilot: actor,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: Selection {
+                choices: vec![ChoiceInput {
+                    slot: "commander_zone".into(),
+                    values: vec![ChoiceValue::Option {
+                        id: "remain".into(),
+                    }],
+                }],
+            },
+        };
+        let snapshot = game.snapshot();
+        let mut foreign = reply.clone();
+        foreign.pilot = C;
+        assert_eq!(
+            game.submit(&foreign).unwrap_err().code,
+            ErrorCode::ForeignPilot
+        );
+        assert_eq!(
+            scheduler::post_resolution_priority_seat(game.trusted_state()),
+            Some(A)
+        );
+        assert_eq!(snapshot, game.snapshot());
+
+        let mut restored = Game::restore(
+            catalog,
+            serde_json::from_slice(&serde_json::to_vec(&snapshot).unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            scheduler::post_resolution_priority_seat(restored.trusted_state()),
+            Some(A)
+        );
+        assert_eq!(
+            game.submit(&reply).unwrap().events,
+            restored.submit(&reply).unwrap().events
+        );
+        assert_eq!(game.snapshot(), restored.snapshot());
+        assert_eq!(
+            scheduler::post_resolution_priority_seat(game.trusted_state()),
+            None
+        );
+        assert_eq!(game.decision_owner(), Some(A));
+    }
+
+    #[test]
+    fn london_mulligan_guard_roundtrip_enforces_override_reason_and_restores() {
+        let mut commander = bear_def();
+        commander.color_identity = vec![ManaColor::Red];
+        let catalog = fixture_catalog_v6(vec![mountain_def(), commander]);
+
+        for guard in [true, false] {
+            let mut game = Game::create(
+                catalog.clone(),
+                DeckSetup {
+                    game_id: format!("v6-london-guard-{guard}"),
+                    players: [A, B]
+                        .into_iter()
+                        .map(|seat| PlayerSetup {
+                            label: format!("Seat {}", seat.0),
+                            library: vec![MOUNTAIN.into(); 99],
+                            commanders: vec![BEAR.into()],
+                        })
+                        .collect(),
+                    seed: 903,
+                    first_player: A,
+                    config: GameConfig {
+                        opening_hand_size: 3,
+                        free_mulligans: Some(0),
+                        first_player_draws_on_turn_one: Some(true),
+                        realistic_mulligan_guard: guard,
+                        ..GameConfig::default()
+                    },
+                },
+            )
+            .unwrap();
+
+            let scope = scheduler::opening_decision_scope(game.trusted_state(), A)
+                .unwrap()
+                .unwrap();
+            assert_eq!(scope.kind, OpeningDecisionKind::Declare);
+            assert_eq!(scope.penalty, 0);
+            assert_eq!(
+                scheduler::opening_decision_scope(game.trusted_state(), B).unwrap(),
+                None
+            );
+
+            let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+            let mull_offer = decision
+                .offers
+                .iter()
+                .find(|offer| offer.action == Action::Mulligan)
+                .unwrap();
+            let has_reason_slot = mull_offer
+                .choices
+                .iter()
+                .any(|slot| slot.id == "override_reason" && slot.min == 1 && slot.max == 1);
+            assert_eq!(has_reason_slot, guard);
+
+            if guard {
+                let held = game.snapshot();
+                let missing = Command {
+                    pilot: A,
+                    expected_revision: decision.revision,
+                    decision_id: decision.id,
+                    offer_id: mull_offer.id,
+                    selection: Selection::default(),
+                };
+                assert_eq!(
+                    game.submit(&missing).unwrap_err().code,
+                    ErrorCode::InvalidSelection
+                );
+                let mut blank = missing.clone();
+                blank.selection.choices.push(ChoiceInput {
+                    slot: "override_reason".into(),
+                    values: vec![ChoiceValue::Text { text: "  ".into() }],
+                });
+                assert_eq!(
+                    game.submit(&blank).unwrap_err().code,
+                    ErrorCode::InvalidSelection
+                );
+                assert_eq!(held, game.snapshot());
+
+                let mut restored = Game::restore(
+                    catalog.clone(),
+                    serde_json::from_slice(&serde_json::to_vec(&held).unwrap()).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(
+                    scheduler::opening_decision_scope(restored.trusted_state(), A).unwrap(),
+                    Some(scope)
+                );
+                assert_eq!(
+                    restored.submit(&missing).unwrap_err().code,
+                    ErrorCode::InvalidSelection
+                );
+                let mut accepted = missing;
+                accepted.selection.choices.push(ChoiceInput {
+                    slot: "override_reason".into(),
+                    values: vec![ChoiceValue::Text {
+                        text: "All lands, no action".into(),
+                    }],
+                });
+                assert_eq!(
+                    game.submit(&accepted).unwrap().events,
+                    restored.submit(&accepted).unwrap().events
+                );
+                assert_eq!(game.snapshot(), restored.snapshot());
+            } else {
+                submit_matching(&mut game, |action| *action == Action::Mulligan, Vec::new());
+            }
+
+            assert_eq!(
+                scheduler::mulligan_penalty(game.trusted_state(), A).unwrap(),
+                0
+            );
+            assert_eq!(scheduler::mulligan_round(game.trusted_state()), 1);
+            assert_eq!(game.decision_owner(), Some(B));
+            submit_matching(&mut game, |action| *action == Action::Keep, Vec::new());
+            assert_eq!(scheduler::mulligan_round(game.trusted_state()), 2);
+            assert_eq!(
+                scheduler::mulligan_penalty(game.trusted_state(), A).unwrap(),
+                1
+            );
+            assert_eq!(
+                scheduler::mulligan_status(game.trusted_state(), A).unwrap(),
+                MulliganStatus::Pending
+            );
+            assert_eq!(
+                scheduler::mulligan_status(game.trusted_state(), B).unwrap(),
+                MulliganStatus::Kept
+            );
+            submit_matching(&mut game, |action| *action == Action::Keep, Vec::new());
+            assert_eq!(
+                scheduler::mulligan_status(game.trusted_state(), A).unwrap(),
+                MulliganStatus::Bottoming
+            );
+            let bottom_scope = scheduler::opening_decision_scope(game.trusted_state(), A)
+                .unwrap()
+                .unwrap();
+            assert_eq!(bottom_scope.kind, OpeningDecisionKind::Bottom);
+            assert!(!bottom_scope.simultaneous);
+            assert_eq!(bottom_scope.penalty, 1);
+            assert_eq!(
+                scheduler::opening_decision_scope(game.trusted_state(), B).unwrap(),
+                None
+            );
+
+            let bottom_snap = serde_json::to_vec(&game.snapshot()).unwrap();
+            let mut restored =
+                Game::restore(catalog.clone(), serde_json::from_slice(&bottom_snap).unwrap())
+                    .unwrap();
+            let offered = restored
+                .observe(Viewer::Seat(A))
+                .unwrap()
+                .decision
+                .unwrap()
+                .offers[0]
+                .choices[0]
+                .options[0]
+                .clone();
+            submit_matching(
+                &mut restored,
+                |action| *action == Action::Choose,
+                vec![ChoiceInput {
+                    slot: "bottom".into(),
+                    values: vec![offered],
+                }],
+            );
+            assert_eq!(
+                scheduler::mulligan_status(restored.trusted_state(), A).unwrap(),
+                MulliganStatus::Kept
+            );
+            let view = restored.observe(Viewer::Seat(A)).unwrap();
+            assert_eq!(view.player(A).unwrap().hand_count, 2);
+            assert_eq!(view.turn.step, Step::Upkeep);
+            assert_eq!(
+                scheduler::upkeep_completed(restored.trusted_state()),
+                Some(false)
+            );
         }
     }
 }
