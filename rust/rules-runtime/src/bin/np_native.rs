@@ -2285,19 +2285,28 @@ fn audit_observation_capture(
         let lib_n = player.get("lib_n").and_then(Value::as_u64).unwrap_or(0) as usize;
 
         if own_label == Some(label.as_str()) {
-            match player.get("hand").and_then(Value::as_array) {
-                Some(hand) if hand.len() != hand_n => {
+            let eliminated = player.get("in").and_then(Value::as_u64) == Some(0);
+            if eliminated {
+                if player.get("hand").is_some() {
                     violations.push(format!(
-                        "{viewer_name}: own hand length ({}) != hand_n ({hand_n})",
-                        hand.len()
+                        "{viewer_name}: eliminated seat {label} leaked private hand"
                     ));
                 }
-                None => {
-                    violations.push(format!(
-                        "{viewer_name}: own observation missing hand array for {label}"
-                    ));
+            } else {
+                match player.get("hand").and_then(Value::as_array) {
+                    Some(hand) if hand.len() != hand_n => {
+                        violations.push(format!(
+                            "{viewer_name}: own hand length ({}) != hand_n ({hand_n})",
+                            hand.len()
+                        ));
+                    }
+                    None => {
+                        violations.push(format!(
+                            "{viewer_name}: own observation missing hand array for {label}"
+                        ));
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         } else if player.get("hand").is_some() {
             violations.push(format!(
@@ -4286,6 +4295,44 @@ mod subcommand_tests {
         assert!(violations.iter().any(|v| v.contains("invalid battle protector")));
         assert!(violations.iter().any(|v| v.contains("world_supertype_timestamp")));
         assert!(violations.iter().any(|v| v.contains("saga_final_chapter")));
+    }
+
+    #[test]
+    fn privacy_audit_scopes_eliminated_seat_to_spectator_hand_rule() {
+        let labels = vec!["seat-0".to_owned(), "seat-1".to_owned()];
+        let eliminated_ok = json!({
+            "state": {
+                "players": {
+                    "seat-0": { "in": 0, "hand_n": 2, "lib_n": 40 },
+                    "seat-1": { "in": 1, "hand_n": 3, "lib_n": 40 }
+                }
+            }
+        });
+        assert!(
+            audit_observation_capture(
+                &eliminated_ok,
+                Viewer::Seat(SeatId(0)),
+                None,
+                &labels
+            )
+            .is_empty()
+        );
+        let eliminated_leak = json!({
+            "state": {
+                "players": {
+                    "seat-0": { "in": 0, "hand_n": 1, "lib_n": 40, "hand": [{}] },
+                    "seat-1": { "in": 1, "hand_n": 3, "lib_n": 40 }
+                }
+            }
+        });
+        let violations =
+            audit_observation_capture(&eliminated_leak, Viewer::Seat(SeatId(0)), None, &labels);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("eliminated seat seat-0 leaked private hand")),
+            "{violations:?}"
+        );
     }
 
     #[test]

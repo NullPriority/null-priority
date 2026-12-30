@@ -47,10 +47,11 @@ pub use turn::{
     scheduled_turn_skips, step_occurrence, turn, turn_reversal_count, turn_start_skip_required,
     upkeep_completed, validate_optional_untap_sources,
 };
-pub(crate) use turn::{schedule_extra_turn, schedule_turn_skip};
+pub(crate) use turn::{delayed_cleanup_for_token, schedule_extra_turn, schedule_turn_skip};
 pub use turn_agenda::{
-    BoundarySkipEntry, BoundarySkipQueue, OptionalUntapPlan, OptionalUntapSource,
-    SkippableBoundary, TurnEntry, TurnEntryId, TurnGrantSource, TurnSkipResumeKind,
+    BoundarySkipEntry, BoundarySkipQueue, DelayedCleanupKind, OptionalUntapPlan,
+    OptionalUntapSource, ScheduledEndCleanupQueue, SkippableBoundary, TurnEntry, TurnEntryId,
+    TurnGrantSource, TurnSkipResumeKind,
 };
 pub use types::{
     DecisionRole, Direction, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState,

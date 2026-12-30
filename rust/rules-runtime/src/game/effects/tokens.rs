@@ -81,13 +81,59 @@ fn validate_creation_flags(
             "entering the battlefield attacking without entering tapped is not supported by combat::aims::prepare_attacking_entry",
         ));
     }
-    if let Some(cleanup) = cleanup {
-        return Err(Error::new(
-            ErrorCode::UnsupportedCapability,
-            format!(
-                "token cleanup {cleanup:?} requires a persisted cleanup-tag/delayed-trigger registry and scheduler end-of-combat/end-step execution"
-            ),
-        ));
+    Ok(())
+}
+
+fn token_cleanup_due_turn(state: &State, cleanup: TokenCleanup) -> u64 {
+    let current = scheduler::turn(state);
+    let base_turn = current.number.max(1);
+    let past_step = if cleanup.is_end_of_combat() {
+        matches!(
+            current.step,
+            Step::EndCombat | Step::PostcombatMain | Step::End | Step::Cleanup
+        )
+    } else {
+        matches!(current.step, Step::End | Step::Cleanup)
+    };
+    if past_step {
+        base_turn.saturating_add(1)
+    } else {
+        base_turn
+    }
+}
+
+fn schedule_token_cleanups(
+    state: &mut State,
+    created: &[ObjectRef],
+    cleanup: TokenCleanup,
+) -> Result<(), Error> {
+    let kind = scheduler::delayed_cleanup_for_token(cleanup);
+    let due_turn = token_cleanup_due_turn(state, cleanup);
+    let mut to_schedule = Vec::with_capacity(created.len());
+    for &token in created {
+        if let Ok(card) = state.object(token) {
+            if card.zone == Zone::Battlefield
+                && state.player(card.controller).is_ok_and(|player| player.in_game)
+            {
+                to_schedule.push((token, card.controller));
+            }
+        }
+    }
+    let live: Vec<SeatId> = state
+        .players()
+        .iter()
+        .filter(|player| player.in_game)
+        .map(|player| player.id)
+        .collect();
+    for (token, controller) in to_schedule {
+        state.scheduler.end_cleanups.schedule(
+            token,
+            controller,
+            due_turn,
+            kind,
+            None,
+            |seat| live.contains(&seat),
+        )?;
     }
     Ok(())
 }
@@ -308,6 +354,7 @@ fn plan_token_copy(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finalize_created_tokens(
     state: &mut State,
     catalog: &Catalog,
@@ -316,6 +363,7 @@ fn finalize_created_tokens(
     created: Vec<ObjectRef>,
     mark_tapped: bool,
     attacking_entry: Option<(EventId, AttackRecipient)>,
+    cleanup: Option<TokenCleanup>,
     attack_this_combat: bool,
 ) -> Result<Vec<ObjectRef>, Error> {
     if created.is_empty() {
@@ -378,6 +426,9 @@ fn finalize_created_tokens(
             )?;
         }
     }
+    if let Some(cleanup) = cleanup {
+        schedule_token_cleanups(state, &created, cleanup)?;
+    }
     Ok(created)
 }
 
@@ -418,6 +469,7 @@ fn create_checked(
         created,
         tapped,
         attacking_entry,
+        cleanup,
         attack_this_combat,
     )
 }
@@ -601,6 +653,240 @@ pub(super) fn create_token_copy(
         created,
         mark_tapped,
         attacking_entry,
+        cleanup,
         false,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+        TokenDefinition, fixture_ability, fixture_catalog, fixture_catalog_v6,
+        fixture_catalog_v6_with_tokens,
+    };
+    use crate::game::scheduler::{DelayedCleanupKind, ScheduledEndCleanupQueue};
+    use crate::game::state::{Fixture, FixturePlayer, GameConfig};
+
+    const SPELL_ID: &str = "30000000-0000-0000-0000-000000000001";
+
+    fn dummy_card(id: &str) -> CardDefinition {
+        let pin = "1".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: "Dummy".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: vec![],
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn elemental_token_def(token_id: &str) -> TokenDefinition {
+        TokenDefinition {
+            id: token_id.into(),
+            parent_card: SPELL_ID.into(),
+            parent_ability: format!("{SPELL_ID}:spell"),
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Elemental".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["elemental".into()],
+            colors: vec![ManaColor::Red],
+            power: Some(3),
+            toughness: Some(1),
+            keywords: vec![],
+            abilities: vec![],
+        }
+    }
+
+    fn test_state(catalog: &Catalog, step: Step, turn_number: u64) -> State {
+        let mut state = State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: "token-cleanup-test".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![],
+            },
+        )
+        .unwrap();
+        state.scheduler.turn.number = turn_number;
+        state.scheduler.turn.step = step;
+        state
+    }
+
+    #[test]
+    fn validate_creation_flags_admits_token_cleanup_on_v6_and_rejects_v3() {
+        let v3 = fixture_catalog(vec![dummy_card(SPELL_ID)]).unwrap();
+        let v6 = fixture_catalog_v6(vec![dummy_card(SPELL_ID)]).unwrap();
+        for cleanup in [
+            TokenCleanup::SacrificeAtEndStep,
+            TokenCleanup::ExileAtEndStep,
+            TokenCleanup::SacrificeAtEndOfCombat,
+            TokenCleanup::ExileAtEndOfCombat,
+        ] {
+            let err = validate_creation_flags(&v3, false, false, Some(cleanup)).unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+            validate_creation_flags(&v6, false, false, Some(cleanup)).unwrap();
+        }
+        let err = validate_creation_flags(&v6, false, true, None).unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn token_cleanup_due_turn_rolls_over_when_already_in_or_past_step() {
+        let catalog = fixture_catalog_v6(vec![dummy_card(SPELL_ID)]).unwrap();
+        let main = test_state(&catalog, Step::PrecombatMain, 3);
+        assert_eq!(
+            token_cleanup_due_turn(&main, TokenCleanup::SacrificeAtEndStep),
+            3
+        );
+        assert_eq!(
+            token_cleanup_due_turn(&main, TokenCleanup::ExileAtEndOfCombat),
+            3
+        );
+
+        let post = test_state(&catalog, Step::PostcombatMain, 3);
+        assert_eq!(
+            token_cleanup_due_turn(&post, TokenCleanup::SacrificeAtEndStep),
+            3
+        );
+        assert_eq!(
+            token_cleanup_due_turn(&post, TokenCleanup::ExileAtEndOfCombat),
+            4
+        );
+
+        let end = test_state(&catalog, Step::End, 3);
+        assert_eq!(
+            token_cleanup_due_turn(&end, TokenCleanup::SacrificeAtEndStep),
+            4
+        );
+        assert_eq!(
+            token_cleanup_due_turn(&end, TokenCleanup::ExileAtEndOfCombat),
+            4
+        );
+    }
+
+    #[test]
+    fn schedule_token_cleanups_persists_valid_entries_and_executes_at_exact_step() {
+        let token_id = format!("token:{SPELL_ID}:spell:0");
+        let mut spawner = dummy_card(SPELL_ID);
+        spawner.card_types = vec![CardType::Sorcery];
+        spawner.power = None;
+        spawner.toughness = None;
+        spawner.abilities = vec![fixture_ability(
+            format!("{SPELL_ID}:spell"),
+            AbilityKind::Spell,
+            vec![],
+            vec![crate::game::artifacts::instruction::Operation::CreateToken {
+                token: token_id.clone(),
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: Some(TokenCleanup::SacrificeAtEndStep),
+            }],
+        )];
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![spawner],
+            vec![elemental_token_def(&token_id)],
+        )
+        .unwrap();
+        let mut state = test_state(&catalog, Step::PrecombatMain, 2);
+        let tok_end_sac = state.create_token(token_id.clone(), SeatId(0)).unwrap();
+        let tok_end_exile = state.create_token(token_id.clone(), SeatId(0)).unwrap();
+        let tok_eoc_sac = state.create_token(token_id.clone(), SeatId(0)).unwrap();
+        let tok_eoc_exile = state.create_token(token_id, SeatId(0)).unwrap();
+
+        schedule_token_cleanups(&mut state, &[tok_end_sac], TokenCleanup::SacrificeAtEndStep)
+            .unwrap();
+        schedule_token_cleanups(&mut state, &[tok_end_exile], TokenCleanup::ExileAtEndStep)
+            .unwrap();
+        schedule_token_cleanups(
+            &mut state,
+            &[tok_eoc_sac],
+            TokenCleanup::SacrificeAtEndOfCombat,
+        )
+        .unwrap();
+        schedule_token_cleanups(
+            &mut state,
+            &[tok_eoc_exile],
+            TokenCleanup::ExileAtEndOfCombat,
+        )
+        .unwrap();
+
+        state
+            .scheduler
+            .end_cleanups
+            .validate(|seat| state.player(seat).is_ok_and(|p| p.in_game))
+            .unwrap();
+        assert_eq!(state.scheduler.end_cleanups.entries().len(), 4);
+        assert_eq!(
+            state.scheduler.end_cleanups.entries()[0].kind,
+            DelayedCleanupKind::TokenSacrificeAtEndStep
+        );
+        assert_eq!(
+            state.scheduler.end_cleanups.entries()[3].kind,
+            DelayedCleanupKind::TokenExileAtEndOfCombat
+        );
+
+        let encoded = serde_json::to_vec(&state.scheduler.end_cleanups).unwrap();
+        let restored: ScheduledEndCleanupQueue = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(restored, state.scheduler.end_cleanups);
+
+        let eoc_due = state
+            .scheduler
+            .end_cleanups
+            .drain_due_for_step(Step::EndCombat, 2, |_| true);
+        assert_eq!(eoc_due.len(), 2);
+        assert_eq!(eoc_due[0].object, tok_eoc_sac);
+        assert_eq!(eoc_due[1].object, tok_eoc_exile);
+
+        let end_due = state
+            .scheduler
+            .end_cleanups
+            .drain_due_for_step(Step::End, 2, |_| true);
+        assert_eq!(end_due.len(), 2);
+        assert_eq!(end_due[0].object, tok_end_sac);
+        assert_eq!(end_due[1].object, tok_end_exile);
+        assert!(state.scheduler.end_cleanups.is_empty());
+    }
 }
