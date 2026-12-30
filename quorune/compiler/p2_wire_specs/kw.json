@@ -188,57 +188,6 @@
       ]
     },
     {
-      "handler_id": "kw2-ck-jo-grant",
-      "source": "p2_wire_kw2_cycling_kicker",
-      "card_name": "Jo Grant",
-      "face_name": "Jo Grant",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Each historic card in your hand has cycling {2}{W}."
-          },
-          "node_index": 0,
-          "kind": "static_ability",
-          "active_zone": "battlefield",
-          "event": "continuous",
-          "template_id": "kw2-jo-grant-hand-historic-cycling-v1",
-          "effects": [
-            {
-              "op": "kw2_jo_grant_hand_historic_cycling",
-              "p2_kw2_cycling_kicker_version": 1
-            }
-          ],
-          "mechanics": [
-            "cycling",
-            "cr-402-1-hand",
-            "cr-613-1f-layer6-abilities",
-            "cr-700-6-historic",
-            "cr-702-29a-cycling"
-          ],
-          "handlers": [
-            {
-              "handler_id": "continuous.cycling-grant.historic.v1",
-              "schema_version": 1,
-              "event": "continuous",
-              "grantor": "Jo Grant",
-              "cost_text": "{2}{W}"
-            }
-          ],
-          "runtime_coverage": [
-            "cycling_hand_historic_grant"
-          ],
-          "capability_deps": [
-            "activation.cycling.hand",
-            "continuous.characteristics.fixed_public_state"
-          ],
-          "lowerable": false,
-          "reason": "Jo Grant requires static layer-6 grant of cycling {2}{W} to historic cards in hand."
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-ck-zethi-arcane-blademaster",
       "source": "p2_wire_kw2_cycling_kicker",
       "card_name": "Zethi, Arcane Blademaster",
@@ -516,43 +465,6 @@
             "cost"
           ],
           "reason": "Amy Pond removes combat-damage count of time counters from a suspended card"
-        }
-      ]
-    },
-    {
-      "handler_id": "kw2-suspend-venser-s-diffusion",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "Venser's Diffusion",
-      "face_name": "Venser's Diffusion",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Return target nonland permanent or suspended card to its owner's hand."
-          },
-          "kind": "spell_effect",
-          "active_zone": "stack",
-          "event": "resolve",
-          "template_id": "kw2-suspend-vensers-diffusion-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_return_nonland_or_suspended"
-            }
-          ],
-          "mechanics": [
-            "suspend-time-counter-manipulation"
-          ],
-          "capability_deps": [
-            "counter.time.external_suspend_manipulation",
-            "counter.placement.quantity_replacement",
-            "counter.producer.fixed_effect",
-            "zone.change.destination_replacement",
-            "zone.move.fixed_public_set"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "Venser's Diffusion returns target nonland permanent or suspended card to hand"
         }
       ]
     },

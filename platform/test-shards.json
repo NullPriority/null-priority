@@ -1253,7 +1253,8 @@
       "test_yojimbo_chapters",
       "test_zack_fair_c10",
       "tests.test_dies_create_token_triggers",
-      "tests.test_dies_distribute_source_counters_e2e"
+      "tests.test_dies_distribute_source_counters_e2e",
+      "tests/test_equipped_combat_damage_effects_e2e.py"
     ],
     "functional-02": [
       "test_a290_1_test_fixed_zone_cast_lifecycles",
@@ -2472,7 +2473,8 @@
       "test_zenos_transform_win",
       "test_zero_mana_cast_counters",
       "tests.test_attack_return_linked_exile_e2e",
-      "tests.test_etb_grouped_target_counters_e2e"
+      "tests.test_etb_grouped_target_counters_e2e",
+      "tests/test_suspend_time_counter_actions_e2e.py"
     ],
     "functional-05": [
       "test_702_agenda",
@@ -2876,7 +2878,8 @@
       "test_void_counter_play",
       "test_wave_b1d_case_gift_transform",
       "test_wave_b2k_general_costs_expansion",
-      "tests.test_kicker_sac_land_prevention_e2e"
+      "tests.test_kicker_sac_land_prevention_e2e",
+      "tests/test_hand_historic_cycling_grant_e2e.py"
     ],
     "functional-06": [
       "test_a290_3_test_casualty_compiler",

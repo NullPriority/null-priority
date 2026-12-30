@@ -149,9 +149,11 @@ def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
     from .reveal_until_library_selection_templates import chosen_name_reveal_template
     from .scheduled_turn_skip_templates import target_player_untap_skip_tap_template
     from .adjust_time_counters_templates import adjust_time_counters_effect_template
+    from .return_nonland_or_suspended_templates import return_nonland_or_suspended_template
 
     result = (fixed_end_turn_effect_template(text) or targeted_escape_template(text)
             or adjust_time_counters_effect_template(text, cast_x_available=cast_x_available)
+            or return_nonland_or_suspended_template(text, source_is_permanent=False)
             or chosen_name_reveal_template(text) or target_player_untap_skip_tap_template(text)
             or targeted_graveyard_flashback_template(text)
             or graveyard_flashback_set_template(text)

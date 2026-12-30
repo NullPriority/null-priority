@@ -134,7 +134,10 @@ def current_activation_catalog(host, card, data, *, allow_historical=False):
     abilities.extend(bigger_on_the_inside_granted_abilities(host, card))
     abilities.extend(granted_graveyard_encore_abilities(host, card))
     if getattr(card, "zone", None) == "hand":
+        from ..hand_historic_cycling_grant import granted_hand_historic_cycling_abilities
+
         abilities.extend(granted_hand_zone_cycling_abilities(host, card))
+        abilities.extend(granted_hand_historic_cycling_abilities(host, card))
     return tuple(abilities)
 
 

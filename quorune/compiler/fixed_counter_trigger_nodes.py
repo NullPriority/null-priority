@@ -1866,6 +1866,24 @@ def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, truste
         )
     ):
         return esd_caps, frozenset(trusted_mechanics) | {EQUIPPED_SUBTYPE_DT_MECHANIC}
+    from ..rules.equipped_combat_damage_effects import (
+        CONNIVE_X_MECHANIC as EQUIPPED_CONNIVE_X_MECH,
+        GY_CAST_MECHANIC as EQUIPPED_GY_CAST_MECH,
+        equipped_connive_x_node_capabilities,
+        equipped_gy_cast_node_capabilities,
+    )
+    if EQUIPPED_CONNIVE_X_MECH in mechanics and (
+        ecx_caps := equipped_connive_x_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return ecx_caps, frozenset(trusted_mechanics) | {EQUIPPED_CONNIVE_X_MECH}
+    if EQUIPPED_GY_CAST_MECH in mechanics and (
+        egc_caps := equipped_gy_cast_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return egc_caps, frozenset(trusted_mechanics) | {EQUIPPED_GY_CAST_MECH}
     from ..rules.backup_attack_triggers import (
         COPY_MODIFIED_MECHANIC as BACKUP_COPY_MOD_MECHANIC,
         LOOK_TOP_POWER_MECHANIC as BACKUP_LOOK_TOP_MECHANIC,

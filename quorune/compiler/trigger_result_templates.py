@@ -186,6 +186,15 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
         or equipped_combat_damage_token_result(binding, body)
     )) is not None:
         return equipped_deathtouch
+    from .equipped_combat_damage_effects_templates import (
+        equipped_combat_damage_connive_x_result,
+        equipped_combat_damage_gy_cast_result,
+    )
+    if (equipped_damage_fx := (
+        equipped_combat_damage_connive_x_result(binding, body)
+        or equipped_combat_damage_gy_cast_result(binding, body)
+    )) is not None:
+        return equipped_damage_fx
     window = _combat_damage_library_result(binding, body)
     if window is not None:
         return window

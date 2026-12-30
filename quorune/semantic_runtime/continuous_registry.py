@@ -228,7 +228,10 @@ def _hand_grant_components():
     if capabilities.capability(HAND_WARP_GRANT_CAPABILITY) is not None:
         handlers.append(HandWarpGrantHandler())
     if capabilities.capability(HAND_ZONE_CYCLING_GRANT_CAPABILITY) is not None:
+        from ..rules.hand_historic_cycling_grant import HandHistoricCyclingGrantHandler
+
         handlers.append(HandZoneCyclingGrantHandler())
+        handlers.append(HandHistoricCyclingGrantHandler())
     return tuple(handlers)
 
 

@@ -291,6 +291,10 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
     from ..rules.paid_attack_counter_results import runtime_dependencies as paid_attack_counter_dependencies
     from ..rules.graveyard_entry_counters import runtime_dependencies as graveyard_entry_counter_dependencies
     from ..rules.connive_capability_shapes import combat_connive_runtime_dependencies
+    from ..rules.equipped_combat_damage_effects import (
+        equipped_connive_x_program_dependencies,
+        equipped_gy_cast_program_dependencies,
+    )
     from ..rules.controlled_connive_trigger import runtime_dependencies as controlled_connive_dependencies
     from ..rules.borg_assimilation import runtime_dependencies as borg_assimilation_dependencies
     from ..rules.reveal_until_library_selection_shapes import grouped_assimilation_program_dependencies
@@ -315,6 +319,8 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
         (paid_attack_counter_dependencies, "paid_attack_counter"),
         (graveyard_entry_counter_dependencies, 'graveyard_entry_counters'),
         (combat_connive_runtime_dependencies, "combat_connive"),
+        (equipped_connive_x_program_dependencies, "equipped_connive_x"),
+        (equipped_gy_cast_program_dependencies, "equipped_gy_cast"),
         (controlled_connive_dependencies, 'controlled_connive_trigger'),
         (borg_assimilation_dependencies, "borg_assimilation"),
         (grouped_assimilation_program_dependencies, "grouped_assimilation"),

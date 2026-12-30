@@ -475,6 +475,20 @@ def _independent_cohort_result_capabilities(effects, target_schema, mechanics, c
         effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
     )):
         return combat_tokens
+    from .equipped_combat_damage_effects import (
+        CONNIVE_X_FIELD as EQUIPPED_CONNIVE_X_FIELD,
+        GY_CAST_FIELD as EQUIPPED_GY_CAST_FIELD,
+        equipped_connive_x_node_capabilities,
+        equipped_gy_cast_node_capabilities,
+    )
+    if any(isinstance(effect, dict) and EQUIPPED_CONNIVE_X_FIELD in effect for effect in effects):
+        return equipped_connive_x_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if any(isinstance(effect, dict) and EQUIPPED_GY_CAST_FIELD in effect for effect in effects):
+        return equipped_gy_cast_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
     if any(isinstance(effect.get("followup"), MappingABC) and SPHINX_MILL_FIELD in effect["followup"]
            for effect in effects):
         owner = sphinx_mill_capabilities
@@ -1294,6 +1308,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as ADJUST_TIME_COUNTERS_MECH,
         adjust_time_counters_node_capabilities,
     )
+    from .return_nonland_or_suspended import (
+        MECHANIC as RETURN_NONLAND_SUSP_MECH,
+        return_nonland_or_suspended_node_capabilities,
+    )
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1449,6 +1467,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         )
     if ADJUST_TIME_COUNTERS_MECH in mechanics:
         return adjust_time_counters_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if RETURN_NONLAND_SUSP_MECH in mechanics:
+        return return_nonland_or_suspended_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
         )
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):

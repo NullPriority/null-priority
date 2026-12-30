@@ -2025,4 +2025,24 @@ HANDLERS = {
         reason=reason,
         replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
     ),
+    'equipped_combat_damage_connive_x': lambda host, effect, *, actor, operation, reason: None,
+    'grant_damaged_player_graveyard_creature_cast': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.equipped_combat_damage_effects',
+        fromlist=('grant_damaged_player_graveyard_creature_cast',),
+    ).grant_damaged_player_graveyard_creature_cast(
+        host, effect, actor=actor,
+        damaged_player=effect['target_player'],
+        source_ref=effect.get('source', ''),
+    ),
+    'return_nonland_or_suspended': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.return_nonland_or_suspended',
+        fromlist=('resolve_return_nonland_or_suspended',),
+    ).resolve_return_nonland_or_suspended(
+        host,
+        actor=actor,
+        target=effect.get('target'),
+        source_ref=effect.get('source'),
+        reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
 }

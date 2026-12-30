@@ -321,6 +321,12 @@ def _qualified_zone_target_matches(
     )
     if predicate == TIME_COUNTER_WITH_TIME_PREDICATE:
         return matches_time_counter_target_predicate(host, predicate, row, controller=controller)
+    from .rules.return_nonland_or_suspended import (
+        PREDICATE as RETURN_NONLAND_OR_SUSPENDED_PREDICATE,
+        matches_nonland_or_suspended_target,
+    )
+    if predicate == RETURN_NONLAND_OR_SUSPENDED_PREDICATE:
+        return matches_nonland_or_suspended_target(host, predicate, row, controller=controller)
     return None
 
 

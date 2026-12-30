@@ -371,6 +371,13 @@ def hand_zone_cycling_grant_runtime_dependencies(program: Any) -> tuple[str, ...
         isinstance(descriptor, Mapping) and descriptor.get("handler_id") == HANDLER_ID
         for descriptor in handlers
     )
+    mentions_historic = any(
+        isinstance(descriptor, Mapping)
+        and descriptor.get("handler_id") == "continuous.ability.hand-historic-cycling-grant.v1"
+        for descriptor in handlers
+    )
+    if mentions_historic and not mentions_handler:
+        return ()
     if CAPABILITY_ID not in deps and not mentions_handler:
         return ()
     if (

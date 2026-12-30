@@ -856,6 +856,30 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set",
         )
+    if operation == "return_nonland_or_suspended":
+        return (
+            "permanent.return.owner_hand",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set",
+        )
+    if operation == "equipped_combat_damage_connive_x":
+        return (
+            "attachment.reference.current_or_lki",
+            "hand.connive.fixed_count",
+            "quantity_expression.scalar_effect_amount",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+        )
+    if operation == "grant_damaged_player_graveyard_creature_cast":
+        return (
+            "attachment.reference.current_or_lki",
+            "mana.spending.any_color_all_players",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+        )
     if operation == "etb_divided_damage_per_controller_power":
         return (
             "damage.batch.announced_allocation",
