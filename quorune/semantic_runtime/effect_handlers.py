@@ -864,6 +864,19 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set",
         )
+    if operation == "opponent_turn_spell_suspend":
+        return (
+            "casting.lifecycle.fixed_zone_cast",
+            "casting.permission.one_shot_exile_without_mana",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.exile.resolving_spell",
+            "zone.move.fixed_public_set",
+        )
     if operation == "return_nonland_or_suspended":
         return (
             "permanent.return.owner_hand",

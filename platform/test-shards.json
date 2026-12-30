@@ -5304,7 +5304,8 @@
       "tests.test_etb_counter_on_convoke_payers_e2e",
       "tests.test_etb_damage_and_tap_matching_e2e",
       "tests.test_variable_kicker_effects_e2e",
-      "test_vehicle_crew_attack_tokens_e2e"
+      "test_vehicle_crew_attack_tokens_e2e",
+      "test_suspend_remaining_owners_e2e"
     ],
     "functional-12": [
       "test_a290_1_test_target_pair_private_search",

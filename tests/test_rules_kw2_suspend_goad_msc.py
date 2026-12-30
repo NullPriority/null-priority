@@ -254,7 +254,7 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
 
             for name in (
                 "Jhoira of the Ghitu", "The Face of Boe", "Rory Williams",
-                "Sinister Concierge", "Gandalf of the Secret Fire", "Alaundo the Seer",
+                "Sinister Concierge", "Alaundo the Seer",
                 "The Eleventh Doctor",
             ):
                 with self.subTest(card=name):

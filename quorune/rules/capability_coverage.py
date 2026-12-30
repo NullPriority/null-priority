@@ -203,6 +203,10 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         VEHICLE_ATTACK_CREW_TREASURE_DEPS as VACT_DEPS,
         VEHICLE_ATTACK_CREW_TREASURE_MECHANIC as VACT_MECH,
     )
+    from .opponent_turn_spell_suspend import (
+        DEPENDENCIES as OTSS_DEPS,
+        MECHANIC as OTSS_MECH,
+    )
     from .etb_if_madness_paid_return_gy import DEPENDENCIES as ETB_MADNESS_GY_DEPS, MECHANIC as ETB_MADNESS_GY_MECH
     from .variable_kicker_effects import (
         ETB_COUNTER_DEPENDENCIES as VK_ETB_CTR_DEPS,
@@ -234,6 +238,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     for deps, mech in (
         (RH_DRAW_DEPS, RH_DRAW_MECH),
         (VACT_DEPS, VACT_MECH),
+        (OTSS_DEPS, OTSS_MECH),
         (PAD_DEPS, PAD_MECH),
         (MAL_DEPS, MAL_MECH),
         (EPD_DEPS, EPD_MECH),

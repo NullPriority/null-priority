@@ -1320,6 +1320,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         VEHICLE_ATTACK_CREW_TREASURE_MECHANIC as VACT_MECH,
         vehicle_attack_crew_treasure_node_capabilities,
     )
+    from .opponent_turn_spell_suspend import (
+        MECHANIC as OTSS_MECH,
+        opponent_turn_spell_suspend_node_capabilities,
+    )
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1488,6 +1492,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
     if VACT_MECH in mechanics:
         return vehicle_attack_crew_treasure_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if OTSS_MECH in mechanics:
+        return opponent_turn_spell_suspend_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
         )
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):
         return kicked_divided_prevention_node_capabilities(

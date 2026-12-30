@@ -977,6 +977,20 @@ def _history_spell_cast_binding(
             caster_spell_number=1 if opponent_turn["first"] else None,
             turn_relation=FixedSpellCastTurnRelation.OPPONENT,
         )
+    opponent_turn_hand = re.fullmatch(
+        r"Whenever you cast an instant or sorcery spell from your hand during an "
+        r"opponent's turn, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if opponent_turn_hand is not None:
+        return _binding(
+            body=opponent_turn_hand.group("body"),
+            controller=FixedSpellCastController.SOURCE,
+            descriptor="instant or sorcery spell",
+            origin=FixedSpellCastOrigin.HAND,
+            turn_relation=FixedSpellCastTurnRelation.OPPONENT,
+        )
     player_ordinal = re.fullmatch(
         r"Whenever (?P<controller>a player|an opponent) casts their (?P<ordinal>first|second|third|fourth) "
         r"spell each turn, (?P<body>.+)",

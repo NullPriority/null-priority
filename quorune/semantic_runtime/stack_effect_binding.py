@@ -1088,6 +1088,16 @@ def _bind_scoped_event_results(
             **raw_effect,
             "source_logical_object_id": str(src_id or ""),
         }
+    if raw_effect.get("op") == "opponent_turn_spell_suspend":
+        ctx = scoped_item.context or {}
+        src_card = host.state.cards.get(scoped_item.source_object_id) if scoped_item.source_object_id else None
+        raw_effect = {
+            **raw_effect,
+            "spell_stack_ref": ctx.get("stack") or ctx.get("spell_stack_ref"),
+            "spell_object_id": ctx.get("object_id") or ctx.get("spell_object_id"),
+            "spell_logical_object_id": ctx.get("logical_object_id") or ctx.get("spell_logical_object_id"),
+            "source_ref": src_card.ref if src_card is not None else scoped_item.ref,
+        }
     return raw_effect
 
 

@@ -90,6 +90,9 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
 
     if rotation := flying_attack_rotation_result(binding, body):
         return rotation
+    from .opponent_turn_spell_suspend_templates import opponent_turn_spell_suspend_trigger_template
+    if otss := opponent_turn_spell_suspend_trigger_template(binding, body):
+        return otss
     from .vehicle_crew_attack_tokens_templates import vehicle_attack_crew_treasure_template
     from ..rules.vehicle_crew_attack_tokens import vehicle_attack_crew_treasure_condition
     if (

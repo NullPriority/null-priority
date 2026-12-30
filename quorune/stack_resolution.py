@@ -909,9 +909,13 @@ def _complete_card_spell_resolution(
     )
     with (resolving_spell_control(host.state, item) if final_destination == "battlefield" else nullcontext()):
         from .semantic_runtime.draw_library_reverse_river_runtime import try_exile_spell_for_river_songs_diary
+        from .rules.opponent_turn_spell_suspend import try_exile_resolving_spell_with_suspend
         imprinted = (
             final_destination == "graveyard"
-            and try_exile_spell_for_river_songs_diary(host, item=item, card=card)
+            and (
+                try_exile_spell_for_river_songs_diary(host, item=item, card=card)
+                or try_exile_resolving_spell_with_suspend(host, item=item, card=card)
+            )
         )
         if not imprinted:
             host.move_card(

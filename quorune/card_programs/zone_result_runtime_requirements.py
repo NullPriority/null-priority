@@ -398,6 +398,7 @@ def _zone_move_counter_and_return_resolvers():
     from ..rules.cycling_alt_cost import cycling_alt_cost_runtime_dependencies
     from ..rules.combat_damage_remove_time_counters import combat_damage_remove_time_counters_runtime_dependencies
     from ..rules.vehicle_crew_attack_tokens import vehicle_attack_crew_treasure_program_dependencies
+    from ..rules.opponent_turn_spell_suspend import opponent_turn_spell_suspend_runtime_dependencies
     from ..rules.opponent_choose_lone_blocker import opponent_choose_lone_blocker_program_dependencies
     from ..rules.search_opp_lib_onto_bf import search_opp_lib_onto_bf_runtime_dependencies
     from ..rules.search_lib_any_number_exile import search_lib_any_number_exile_runtime_dependencies
@@ -534,6 +535,7 @@ def _zone_move_counter_and_return_resolvers():
         (cycling_alt_cost_runtime_dependencies, 'cycling_alt_cost'),
         (combat_damage_remove_time_counters_runtime_dependencies, 'combat_damage_remove_time_counters'),
         (vehicle_attack_crew_treasure_program_dependencies, 'vehicle_attack_crew_treasure'),
+        (opponent_turn_spell_suspend_runtime_dependencies, 'opponent_turn_spell_suspend'),
         (opponent_choose_lone_blocker_program_dependencies, 'opponent_choose_lone_blocker'),
         (search_opp_lib_onto_bf_runtime_dependencies, 'search_opp_lib_onto_bf'),
         (search_lib_any_number_exile_runtime_dependencies, 'search_lib_any_number_exile'),
