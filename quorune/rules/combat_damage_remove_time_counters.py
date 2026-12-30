@@ -328,6 +328,24 @@ def _auto_intent(
     )
 
 
+def bind_combat_damage_remove_time_counters(
+    host: Any,
+    item: Any,
+    effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Bind ``$event.amount`` from the live ``damage.dealt`` trigger context."""
+    del host
+    if not isinstance(effect, Mapping) or effect.get("op") != OPERATION:
+        return dict(effect)
+    if type(effect.get("amount")) is int:
+        return dict(effect)
+    context = getattr(item, "context", None) or {}
+    raw_amount = context.get("amount", context.get("event_amount", 0))
+    if isinstance(raw_amount, bool) or type(raw_amount) is not int or raw_amount < 0:
+        raise GameRuleError("Combat-damage time-counter removal requires a nonnegative integer amount")
+    return {**dict(effect), "amount": raw_amount}
+
+
 def prepare_combat_damage_remove_time_counters(
     host: Any,
     effect: Mapping[str, Any],

@@ -352,43 +352,6 @@
       ]
     },
     {
-      "handler_id": "kw2-suspend-amy-pond",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "Amy Pond",
-      "face_name": "Amy Pond",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Whenever Amy Pond deals combat damage to a player,"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "damage.dealt",
-          "template_id": "kw2-suspend-amy-pond-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_remove_damage_time_counters"
-            }
-          ],
-          "mechanics": [
-            "suspend-time-counter-manipulation"
-          ],
-          "capability_deps": [
-            "counter.time.external_suspend_manipulation",
-            "counter.placement.quantity_replacement",
-            "counter.producer.fixed_effect",
-            "zone.change.destination_replacement",
-            "zone.move.fixed_public_set"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "Amy Pond removes combat-damage count of time counters from a suspended card"
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-suspend-jhoira-of-the-ghitu",
       "source": "p2_wire_kw2_suspend",
       "card_name": "Jhoira of the Ghitu",

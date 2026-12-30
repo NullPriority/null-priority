@@ -1312,6 +1312,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as RETURN_NONLAND_SUSP_MECH,
         return_nonland_or_suspended_node_capabilities,
     )
+    from .combat_damage_remove_time_counters import (
+        MECHANIC as CDRTC_MECH,
+        combat_damage_remove_time_counters_node_capabilities,
+    )
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1471,6 +1475,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         )
     if RETURN_NONLAND_SUSP_MECH in mechanics:
         return return_nonland_or_suspended_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if CDRTC_MECH in mechanics:
+        return combat_damage_remove_time_counters_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
         )
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):

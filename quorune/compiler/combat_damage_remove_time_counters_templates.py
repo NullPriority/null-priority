@@ -90,8 +90,9 @@ def combat_damage_remove_time_counters_result(
         return None
     event = getattr(binding, "event", None)
     event_value = getattr(event, "value", event)
-    if event_value != EVENT:
-        return None
+    if getattr(binding, "variant", None) != "source_combat_damage_player":
+        if event_value != EVENT:
+            return None
     if getattr(binding, "active_zone", None) != ACTIVE_ZONE:
         return None
     if getattr(binding, "public_state_condition", None) is not None:

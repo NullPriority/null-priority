@@ -195,6 +195,11 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
         or equipped_combat_damage_gy_cast_result(binding, body)
     )) is not None:
         return equipped_damage_fx
+    from .combat_damage_remove_time_counters_templates import (
+        combat_damage_remove_time_counters_result,
+    )
+    if (cd_rtc := combat_damage_remove_time_counters_result(binding, body)) is not None:
+        return cd_rtc, False
     window = _combat_damage_library_result(binding, body)
     if window is not None:
         return window

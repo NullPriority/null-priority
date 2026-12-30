@@ -856,6 +856,14 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set",
         )
+    if operation == "combat_damage_remove_time_counters":
+        return (
+            "counter.removal.fixed_effect",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set",
+        )
     if operation == "return_nonland_or_suspended":
         return (
             "permanent.return.owner_hand",
@@ -1046,6 +1054,7 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "etb_hand_exile_until_ltb",
                          "adjust_each_counter_kind_on_target",
                          "adjust_time_counter_choice",
+                         "combat_damage_remove_time_counters",
                          "etb_sacrifice_unless_random_discard",
                          "each_player_draw_up_to_or_gain_life",
                          "tap_any_number_creatures_gain_life",

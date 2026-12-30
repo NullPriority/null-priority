@@ -600,6 +600,72 @@ class SuspendTimeCounterActionsRuntimeAndE2ETests(InheritedNativeFixture, unitte
         assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
         assert_replay_hash_match(self, self, game)
 
+    def test_stca_e2e_catalog_action_amy_pond(self) -> None:
+        _, amy, _ = self._require_catalog_oracle_ids()
+        ir = compile_oracle_card(
+            amy, capability_registry=self.registry, capability_profile="commander_review"
+        )
+        self.assertEqual(ir.status, "exact", f"{amy.name!r} compiled as {ir.status!r}")
+
+        suspended = require_catalog_card(self, self.db, _SUSPENDED_NAME)
+        game = self.session(70263011)
+        p1, p2 = "A", "B"
+        sentinel = make_unique_sentinel("stca-amy-live", "p2-hand")
+        hidden = self.add(game.engine, "Island", seat=p2, zone="hand", ref=sentinel)
+        hidden.annotations["privacy_sentinel"] = sentinel
+
+        amy_card = self.add(game.engine, amy.name, seat=p1, zone="battlefield", ref="stca-amy-live")
+        s1 = self.add(game.engine, suspended.name, seat=p1, zone="exile", ref="stca-amy-live-s1")
+        s1.face_down = False
+        s1.counters["time"] = 4
+        s2 = self.add(game.engine, suspended.name, seat=p1, zone="exile", ref="stca-amy-live-s2")
+        s2.face_down = False
+        s2.counters["time"] = 3
+        s1_id, s2_id = s1.object_id, s2.object_id
+
+        self.prepare(game, actor=p1, active=p1, mana={})
+        self.checkpoint(game)
+        assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+
+        # Advance through combat attackers/blockers; Amy deals 2 combat damage to B.
+        chose = False
+        for _ in range(30):
+            principals = list(game.pending_principals())
+            if not principals:
+                break
+            principal = principals[0]
+            pkt = game.packet(principal, full=True)
+            dec = pkt.get("decision") or {}
+            kind = dec.get("kind")
+            if kind == "priority":
+                if chose and not game.state.stack:
+                    break
+                res = game.act(principal, {"a": "pass"})
+                self.assertTrue(res.ok, res.summary)
+            elif kind == "combat.attackers":
+                res = game.act(principal, {"a": "attack", "attackers": {amy_card.ref: p2}})
+                self.assertTrue(res.ok, res.summary)
+            elif kind == "combat.blockers":
+                res = game.act(principal, {"a": "block", "blockers": {}})
+                self.assertTrue(res.ok, res.summary)
+            elif kind == "semantic.choice":
+                assert_rollback_unchanged(
+                    self,
+                    game,
+                    lambda: game.act(principal, {"action_id": "choose", "suspended_card": "bogus"}),
+                )
+                res = game.act(principal, {"action_id": "choose", "suspended_card": s1.ref})
+                self.assertTrue(res.ok, res.summary)
+                chose = True
+            else:
+                self.fail(f"Unexpected decision kind {kind!r}: {dec!r}")
+
+        self.assertTrue(chose, "Expected live Amy Pond semantic.choice prompt")
+        self.assertEqual(game.state.cards[s1_id].counters.get("time", 0), 2)
+        self.assertEqual(game.state.cards[s2_id].counters.get("time", 0), 3)
+        assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+        assert_replay_hash_match(self, self, game)
+
 
 if __name__ == "__main__":
     unittest.main()

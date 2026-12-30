@@ -297,6 +297,7 @@ _OCCURRENCE_OP_BINDER_SPECS: tuple[tuple[Any, ...], ...] = (
     ('..rules.indulgent_tormentor', 'OPERATION', 'bind', _DIRECT),
     ('..rules.convoked_connive', 'OPERATION', 'bind_convoked_connive', _DIRECT),
     ('..rules.equipped_combat_damage_effects', 'CONNIVE_X_OPERATION', 'prepare_equipped_connive_x_instruction', _DIRECT),
+    ('..rules.combat_damage_remove_time_counters', 'OPERATION', 'bind_combat_damage_remove_time_counters', _DIRECT),
     ('..rules.p2_b1_w06', 'BRIMAZ_BLOCK_OP', 'bind_brimaz_block_token', _DIRECT),
     ('.bounce_exile_04_runtime', 'HAKBAL_COMBAT_EXPLORE_OP', 'bind_hakbal_combat_explore', _DIRECT),
     ('.bounce_exile_04_runtime', 'HAKBAL_ATTACK_OP', 'bind_hakbal_attack_land_or_draw', _DIRECT),

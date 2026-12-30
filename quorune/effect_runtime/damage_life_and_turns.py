@@ -2045,4 +2045,15 @@ HANDLERS = {
         reason=reason,
         replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
     ),
+    'combat_damage_remove_time_counters': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.combat_damage_remove_time_counters',
+        fromlist=('resolve_combat_damage_remove_time_counters',),
+    ).resolve_combat_damage_remove_time_counters(
+        host,
+        actor=actor,
+        source_ref=effect.get('source'),
+        amount=effect['amount'],
+        chosen_suspended_card=effect.get('chosen_suspended_card'),
+        reason=reason,
+    ),
 }

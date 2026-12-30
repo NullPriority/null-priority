@@ -1884,6 +1884,16 @@ def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, truste
         )
     ):
         return egc_caps, frozenset(trusted_mechanics) | {EQUIPPED_GY_CAST_MECH}
+    from ..rules.combat_damage_remove_time_counters import (
+        MECHANIC as CDRTC_MECH,
+        combat_damage_remove_time_counters_node_capabilities,
+    )
+    if CDRTC_MECH in mechanics and (
+        cdrtc_caps := combat_damage_remove_time_counters_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return cdrtc_caps, frozenset(trusted_mechanics) | {CDRTC_MECH, "cr-702-62-suspend"}
     from ..rules.backup_attack_triggers import (
         COPY_MODIFIED_MECHANIC as BACKUP_COPY_MOD_MECHANIC,
         LOOK_TOP_POWER_MECHANIC as BACKUP_LOOK_TOP_MECHANIC,
