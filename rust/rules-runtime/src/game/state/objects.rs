@@ -37,14 +37,8 @@ impl State {
     }
 
     pub(crate) fn object_mut(&mut self, reference: ObjectRef) -> Result<&mut Card, StateError> {
-        let card = self
-            .cards
-            .get_mut(&reference.id)
-            .ok_or(StateError::UnknownObject(reference.id))?;
-        if card.incarnation != reference.incarnation {
-            return Err(StateError::StaleObject(reference));
-        }
-        Ok(card)
+        self.object(reference)?;
+        Ok(self.cards.get_mut(&reference.id).expect("verified object"))
     }
 
     pub fn objects_in(&self, seat: SeatId, zone: Zone) -> &[ObjectId] {
@@ -516,6 +510,13 @@ impl State {
             .filter_map(|player| player.zones.get(&Zone::Battlefield))
             .flatten();
         for id in members {
+            let current = self
+                .cards
+                .get(id)
+                .expect("battlefield membership has no object");
+            if current.marked_damage == 0 && !current.deathtouch_damage {
+                continue;
+            }
             let card = self
                 .cards
                 .get_mut(id)
@@ -758,7 +759,7 @@ impl State {
         let mut aliases = BTreeSet::new();
         let mut designations = BTreeSet::new();
         let mut designated_owners = BTreeSet::new();
-        for (id, card) in &self.cards {
+        for (id, card) in self.cards.iter() {
             self.player(card.owner)?;
             self.player(card.controller)?;
             let definition = catalog

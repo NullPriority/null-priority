@@ -1,6 +1,7 @@
 //! Authoritative owned state for a native game.
 
 pub mod archive;
+mod card_store;
 pub mod legacy;
 pub mod legacy_stack;
 mod links;
@@ -403,7 +404,7 @@ pub struct State {
     first_player: SeatId,
     config: GameConfig,
     players: Vec<Player>,
-    cards: BTreeMap<ObjectId, Card>,
+    cards: card_store::CardStore,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tombstones: BTreeMap<ObjectId, ObjectLki>,
     revision: u64,
@@ -560,7 +561,7 @@ impl State {
             first_player,
             config,
             players,
-            cards: BTreeMap::new(),
+            cards: card_store::CardStore::default(),
             tombstones: BTreeMap::new(),
             revision: 0,
             timestamp: 0,

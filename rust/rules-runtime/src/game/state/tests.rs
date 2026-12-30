@@ -603,6 +603,7 @@ fn late_transaction_error_restores_prefix_state_and_same_command() {
     let before = serde_json::to_vec(&saved).unwrap();
     let mut working = saved.state().clone();
     let sibling = working.clone();
+    assert!(working.cards.shares_index(&sibling.cards));
     let prefix = events::journal(saved.state());
     let last = events::tail(saved.state());
     let allocation = events::journal(&working).as_ptr();
@@ -619,6 +620,7 @@ fn late_transaction_error_restores_prefix_state_and_same_command() {
         let transition = scheduler::submit(&catalog, staged, &command).unwrap();
         assert_eq!(transition.revision, saved.state().revision() + 1);
         assert_eq!(staged.objects_in(a, Zone::Battlefield).len(), 1);
+        assert!(!staged.cards.shares_index(&sibling.cards));
         assert_eq!(&events::journal(staged)[..prefix.len()], prefix);
         assert!(events::tail(staged) > last);
 
@@ -653,6 +655,7 @@ fn late_transaction_error_restores_prefix_state_and_same_command() {
         serde_json::to_vec(&sibling.snapshot(catalog.fingerprint())).unwrap(),
         before
     );
+    assert!(working.cards.shares_index(&sibling.cards));
     assert_eq!(events::tail(&working), last);
     assert!(events::events_after(&working, last).is_empty());
 
@@ -704,12 +707,14 @@ fn unwinding_transaction_restores_owned_and_causal_history() {
     )
     .unwrap();
     let before = serde_json::to_vec(&state).unwrap();
+    let sibling = state.clone();
     let raised = catch_unwind(AssertUnwindSafe(|| {
         let mut transaction = state.stage_transaction();
         let staged = transaction.state_mut();
         staged
             .move_object(card, Zone::Battlefield, Some(a))
             .unwrap();
+        assert!(!staged.cards.shares_index(&sibling.cards));
         staged.random_below(Some("unwind"), 17).unwrap();
         staged.begin_player_turn(b).unwrap();
         let added = events::emit_caused(
@@ -729,6 +734,7 @@ fn unwinding_transaction_restores_owned_and_causal_history() {
         Some(&"late unwind witness")
     );
     assert_eq!(serde_json::to_vec(&state).unwrap(), before);
+    assert!(state.cards.shares_index(&sibling.cards));
     assert_eq!(events::tail(&state), last);
     let replacement = events::emit_caused(
         &mut state,
@@ -794,4 +800,165 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
     assert_eq!(state.mana_source_lots(actor).unwrap(), &[old_lot]);
     assert!(!state.object(source).unwrap().tapped);
     assert_eq!(state.object(source).unwrap().last_activation_turn, None);
+}
+
+#[test]
+fn card_store_handoff_shares_rows_and_single_land_movement_forks_only_its_row() {
+    use crate::game::{
+        Game,
+        wire::{Action, Command, Selection, Viewer},
+    };
+    use std::{collections::BTreeMap, sync::Arc};
+
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<State>();
+
+    let catalog = Arc::new(admission_catalogs().0);
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let fixture = super::Fixture {
+        game_id: "card-store-isolation".into(),
+        seed: 389,
+        first_player: a,
+        config: GameConfig::default(),
+        players: ["A", "B"]
+            .map(|label| super::FixturePlayer {
+                label: label.into(),
+                life: 40,
+            })
+            .to_vec(),
+        cards: [a, b]
+            .map(|owner| FixtureCard {
+                definition: PLAINS.into(),
+                owner,
+                controller: owner,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: false,
+            })
+            .to_vec(),
+    };
+    let mut passing = Game::from_checked_fixture(Arc::clone(&catalog), fixture).unwrap();
+    let base = passing.snapshot();
+    let base_state = base.state();
+    let moved = base_state.objects_in(a, Zone::Hand)[0];
+    let untouched = base_state.objects_in(b, Zone::Hand)[0];
+    let exact = base_state.card(moved).unwrap().reference();
+    let stale = super::ObjectRef {
+        incarnation: exact.incarnation + 1,
+        ..exact
+    };
+    let missing = super::ObjectRef {
+        id: super::ObjectId(u64::MAX),
+        ..exact
+    };
+    let mut rejected = base_state.clone();
+    assert_eq!(
+        rejected.object_mut(stale),
+        Err(StateError::StaleObject(stale))
+    );
+    assert_eq!(
+        rejected.object_mut(missing),
+        Err(StateError::UnknownObject(missing.id))
+    );
+    assert!(rejected.cards.shares_index(&base_state.cards));
+    let old_map = base_state.cards.iter().collect::<BTreeMap<_, _>>();
+    assert_eq!(
+        serde_json::to_vec(&base_state.cards).unwrap(),
+        serde_json::to_vec(&old_map).unwrap()
+    );
+    let old_bytes = serde_json::to_vec(&base).unwrap();
+    let decoded: super::Snapshot = serde_json::from_slice(&old_bytes).unwrap();
+    assert_eq!(base, decoded);
+    assert_eq!(serde_json::to_vec(&decoded).unwrap(), old_bytes);
+
+    let decision = passing.observe(Viewer::Seat(a)).unwrap().decision.unwrap();
+    let command = |wanted: fn(&Action) -> bool| {
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| wanted(&offer.action))
+            .unwrap();
+        Command {
+            pilot: a,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: Selection::default(),
+        }
+    };
+    passing
+        .submit(&command(|action| *action == Action::Pass))
+        .unwrap();
+    assert_eq!(passing.decision_owner(), Some(b));
+    assert!(
+        passing
+            .trusted_state()
+            .cards
+            .shares_index(&base_state.cards)
+    );
+    let pass_bytes = serde_json::to_vec(&passing.snapshot()).unwrap();
+
+    let mut changed = Game::restore(Arc::clone(&catalog), base.clone()).unwrap();
+    let mut restored = Game::restore(catalog, decoded).unwrap();
+    let play = command(|action| matches!(action, Action::PlayLand { .. }));
+    let receipt = changed.submit(&play).unwrap();
+    assert_eq!(receipt.events, restored.submit(&play).unwrap().events);
+    let cards = &changed.trusted_state().cards;
+    assert!(!cards.shares_index(&base_state.cards));
+    assert!(!cards.shares_card(&base_state.cards, moved));
+    assert!(cards.shares_card(&base_state.cards, untouched));
+    assert_eq!(base_state.card(moved).unwrap().zone, Zone::Hand);
+    assert_eq!(
+        changed.trusted_state().card(moved).unwrap().zone,
+        Zone::Battlefield
+    );
+    assert_eq!(serde_json::to_vec(&passing.snapshot()).unwrap(), pass_bytes);
+    assert_eq!(
+        serde_json::to_vec(&restored.snapshot()).unwrap(),
+        serde_json::to_vec(&changed.snapshot()).unwrap()
+    );
+    assert_eq!(serde_json::to_vec(&base).unwrap(), old_bytes);
+}
+
+#[test]
+fn card_store_preserves_hidden_and_ceased_occurrences_in_sibling_states() {
+    let owner = SeatId(0);
+    let mut state = match_state(455, 2);
+    let untouched = add(&mut state, owner, owner, Zone::Library, false);
+    let exposed = add(&mut state, owner, owner, Zone::Library, false);
+    let predecessor = state.clone();
+    state.object_mut(exposed).unwrap().revealed_to.insert(owner);
+    assert!(predecessor.object(exposed).unwrap().revealed_to.is_empty());
+    state.shuffle_library(owner).unwrap();
+    assert_eq!(state.object(exposed), Err(StateError::StaleObject(exposed)));
+    assert!(predecessor.object(exposed).is_ok());
+    assert!(state.cards.shares_card(&predecessor.cards, untouched.id));
+
+    for _ in 0..3 {
+        let token = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-token".into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Token,
+            )
+            .unwrap();
+        let departing = state.move_object(token, Zone::Graveyard, None).unwrap();
+        let retained = state.clone();
+        let last = state.cease_object(departing).unwrap();
+        assert_eq!(state.object_lki(departing).unwrap(), last);
+        assert_eq!(
+            state.object(departing),
+            Err(StateError::UnknownObject(departing.id))
+        );
+        assert!(retained.object(departing).is_ok());
+        assert!(state.cards.shares_card(&retained.cards, untouched.id));
+    }
+    assert!(predecessor.object(exposed).unwrap().revealed_to.is_empty());
 }
