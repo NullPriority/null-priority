@@ -833,6 +833,9 @@ impl<'a> StaticSources<'a> {
             }
             let owner = definition(catalog, source)?;
             for ability in &owner.abilities {
+                if !leveler_ability_active(source, owner, &ability.id) {
+                    continue;
+                }
                 match &ability.kind {
                     AbilityKind::Continuous { modifier } => {
                         sources.push((source, StaticEffect::Fixed(modifier)));
@@ -857,6 +860,49 @@ impl<'a> StaticSources<'a> {
         }
         Ok(Self { catalog, sources, equipment_grants, band_grants })
     }
+}
+
+/// Returns `false` when `ability_id` is listed in a `LevelerBand::semantic_keys`
+/// on `owner` whose band is not currently active for `card`'s level counters.
+pub(crate) fn leveler_ability_active(
+    card: &Card,
+    owner: &CardDefinition,
+    ability_id: &str,
+) -> bool {
+    let level_count = || {
+        card.counters
+            .get(counter_name(CounterKind::Level))
+            .copied()
+            .unwrap_or(0)
+    };
+    let check_modifier = |modifier: &QualifiedContinuousModifier| -> Option<bool> {
+        let bands = modifier.leveler_bands.as_ref()?;
+        if !bands
+            .bands
+            .iter()
+            .any(|band| band.semantic_keys.iter().any(|key| key == ability_id))
+        {
+            return None;
+        }
+        Some(
+            bands
+                .active_band(level_count())
+                .is_some_and(|band| band.semantic_keys.iter().any(|key| key == ability_id)),
+        )
+    };
+    for ability in &owner.abilities {
+        let decision = match &ability.kind {
+            AbilityKind::QualifiedContinuous { modifier } => check_modifier(modifier),
+            AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                modifiers.iter().find_map(check_modifier)
+            }
+            _ => None,
+        };
+        if let Some(active) = decision {
+            return active;
+        }
+    }
+    true
 }
 
 pub(super) struct ResultValues {
@@ -932,7 +978,11 @@ impl AdditiveValues {
     }
 
     fn apply_protection(&mut self, qualities: &[ProtectionQuality]) {
-        extend_unique(&mut self.protection, qualities);
+        for quality in qualities {
+            if !self.protection.contains(quality) {
+                self.protection.push(quality.clone());
+            }
+        }
     }
 
     fn apply_declaration_rule(&mut self, rule: &DeclarationRestriction) {
@@ -978,7 +1028,9 @@ fn granted_ability_keyword(ability: &GrantedAbility) -> Option<Keyword> {
         GrantedAbility::WardGeneric { .. }
         | GrantedAbility::WardLife { .. }
         | GrantedAbility::WardSacrificePermanent => Some(Keyword::Ward),
-        GrantedAbility::ActivatedManaTap { .. } | GrantedAbility::TapActivated { .. } => None,
+        GrantedAbility::ActivatedManaTap { .. }
+        | GrantedAbility::TapActivated { .. }
+        | GrantedAbility::Triggered { .. } => None,
     }
 }
 
@@ -1538,6 +1590,45 @@ pub fn add_until_end_of_turn(
     add_until_end_of_turn_set(state, catalog, &[target], modifier)
 }
 
+/// Install zone-object-scoped keywords (e.g. Riot haste without a haste counter)
+/// on a current battlefield incarnation using `Duration::ZoneObject`.
+pub(crate) fn add_zone_object_keywords(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    keywords: Vec<Keyword>,
+) -> Result<(), Error> {
+    let modifier = Modifier {
+        power: 0,
+        toughness: 0,
+        keywords,
+    };
+    if !modifier.is_valid() || (catalog.schema_version() < 6 && modifier.requires_v6()) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "invalid zone-object keyword modifier",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    let applied_turn = state.turn_sequence();
+    let keyword_timestamp = if catalog.schema_version() >= 6 {
+        Some(state.next_timestamp()?)
+    } else {
+        None
+    };
+    state.continuous_effects.push(TimedModifier {
+        target,
+        duration: Duration::ZoneObject,
+        applied_turn,
+        modifier,
+        declaration_rule: None,
+        keyword_timestamp,
+        keyword_loss: Vec::new(),
+    });
+    Ok(())
+}
+
 /// Resolve a quantity-scaled stat delta at resolution time (CR 611.2c) and
 /// install it on `recipients` until end of turn. Returns `Ok(false)` when the
 /// quantity receiver is unavailable or the resolved modifier is empty.
@@ -1933,6 +2024,7 @@ mod tests {
                 target_groups: Vec::new(),
             }],
             source: test_provenance(),
+            saga_final_chapter: None,
         }
     }
 

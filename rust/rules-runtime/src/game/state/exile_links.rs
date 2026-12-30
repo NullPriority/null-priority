@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Catalog, ObjectRef, SeatId, State, StateError, Zone};
+use super::{Catalog, ObjectKind, ObjectRef, SeatId, State, StateError, Zone};
 use crate::game::events::{self, EventId, EventKind, ZoneArrival};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -60,6 +60,25 @@ impl State {
         self.exile_links_for_source(source, lifetime)
             .next()
             .is_some()
+    }
+
+    /// Return every unique source with `ReturnOnSourceDeparture` links that is
+    /// no longer on the battlefield. Phased-out permanents remain on the
+    /// battlefield per CR 702.26d and are not treated as departed.
+    pub(crate) fn departed_return_on_departure_sources(&self) -> Vec<ObjectRef> {
+        let mut seen = BTreeSet::new();
+        let mut departed = Vec::new();
+        for link in &self.exile_links {
+            if link.lifetime != ExileLinkLifetime::ReturnOnSourceDeparture
+                || !seen.insert(link.source)
+            {
+                continue;
+            }
+            if self.require_battlefield_object(link.source).is_err() {
+                departed.push(link.source);
+            }
+        }
+        departed
     }
 
     pub(crate) fn exile_link_subjects_for_source(
@@ -302,6 +321,28 @@ impl State {
             }
         }
         Ok(())
+    }
+
+    /// Bind exile links for `arrivals`, skipping tokens and copies (CR 111.7 /
+    /// 111.8) while delegating all source/occurrence validation to
+    /// `bind_exile_links`.
+    pub(crate) fn bind_card_exile_links(
+        &mut self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+        arrivals: &[ZoneArrival],
+    ) -> Result<(), StateError> {
+        let card_arrivals: Vec<ZoneArrival> = arrivals
+            .iter()
+            .cloned()
+            .filter(|arrival| {
+                arrival.destination == Zone::Exile
+                    && !self.object(arrival.object).is_ok_and(|card| {
+                        matches!(card.kind, ObjectKind::Token | ObjectKind::Copy)
+                    })
+            })
+            .collect();
+        self.bind_exile_links(source, lifetime, &card_arrivals)
     }
 
     /// Called by the effect which produced the actual exile arrivals. A source
@@ -636,6 +677,131 @@ mod tests {
         // Exact subject drain removes the remaining link.
         let single = state.drain_exile_link_for_subject(exiled_b).unwrap();
         assert_eq!(single.subject, exiled_b);
+        assert!(state.all_exile_links().is_empty());
+    }
+
+    #[test]
+    fn departed_return_on_departure_sources_preserves_phased_out_permanents() {
+        let mut state = super::super::tests::match_state(404, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let phased_source = fixture_card(&mut state, alice, Zone::Battlefield);
+        let departed_source = fixture_card(&mut state, alice, Zone::Battlefield);
+        let linked_effect_source = fixture_card(&mut state, alice, Zone::Battlefield);
+        let victim_a = fixture_card(&mut state, bob, Zone::Exile);
+        let victim_b = fixture_card(&mut state, bob, Zone::Exile);
+        let victim_c = fixture_card(&mut state, bob, Zone::Exile);
+
+        state.object_mut(phased_source).unwrap().phased_out = true;
+        let _moved_source = state
+            .move_object(departed_source, Zone::Graveyard, None)
+            .unwrap();
+        let _moved_linked = state
+            .move_object(linked_effect_source, Zone::Graveyard, None)
+            .unwrap();
+
+        state.exile_links.push(ExileLink {
+            source: phased_source,
+            subject: victim_a,
+            arrival_event: EventId(1),
+            lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+        });
+        state.exile_links.push(ExileLink {
+            source: departed_source,
+            subject: victim_b,
+            arrival_event: EventId(2),
+            lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+        });
+        state.exile_links.push(ExileLink {
+            source: linked_effect_source,
+            subject: victim_c,
+            arrival_event: EventId(3),
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+        });
+
+        assert_eq!(
+            state.departed_return_on_departure_sources(),
+            vec![departed_source]
+        );
+    }
+
+    #[test]
+    fn bind_card_exile_links_skips_tokens_and_copies() {
+        let mut state = super::super::tests::match_state(405, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let source = fixture_card(&mut state, alice, Zone::Battlefield);
+        let card_victim = fixture_card(&mut state, bob, Zone::Battlefield);
+        let token_victim = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-token".into(),
+                    owner: bob,
+                    controller: bob,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Token,
+            )
+            .unwrap();
+        let copy_victim = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-copy".into(),
+                    owner: bob,
+                    controller: bob,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Copy,
+            )
+            .unwrap();
+
+        let token_arrival = ZoneArrival {
+            event: EventId(999),
+            previous: token_victim,
+            object: token_victim,
+            destination: Zone::Exile,
+            departure: crate::game::events::ZoneDeparture {
+                object: token_victim,
+                origin: Zone::Battlefield,
+                definition: "fixture-token".into(),
+                owner: bob,
+                controller: bob,
+                physical: None,
+                commander: None,
+                discard_actor: None,
+            },
+        };
+        let copy_arrival = ZoneArrival {
+            event: EventId(998),
+            previous: copy_victim,
+            object: copy_victim,
+            destination: Zone::Exile,
+            departure: crate::game::events::ZoneDeparture {
+                object: copy_victim,
+                origin: Zone::Battlefield,
+                definition: "fixture-copy".into(),
+                owner: bob,
+                controller: bob,
+                physical: None,
+                commander: None,
+                discard_actor: None,
+            },
+        };
+        let _ = card_victim;
+
+        // Tokens and copies are skipped before bind_exile_links validates committed events.
+        state
+            .bind_card_exile_links(
+                source,
+                ExileLinkLifetime::ReturnOnSourceDeparture,
+                &[token_arrival, copy_arrival],
+            )
+            .unwrap();
+
         assert!(state.all_exile_links().is_empty());
     }
 }

@@ -75,14 +75,18 @@ impl IntrinsicRule {
         designations: &mut DesignationState,
         entry: Option<&StackEntry>,
     ) -> Result<bool, Error> {
-        self.validate(state)?;
         match self {
             Self::MonarchDraw => {
-                let Some(monarch) = designations.monarch() else {
+                // CR 724.2a: draw for the monarch at trigger time (entry controller),
+                // falling back to the current monarch when invoked without a stack entry.
+                let Some(monarch) = entry
+                    .map(|active| active.object.controller)
+                    .or_else(|| designations.monarch())
+                else {
                     return Ok(false);
                 };
                 if !state.player(monarch)?.in_game {
-                    return Err(invalid_state("monarch names a departed seat"));
+                    return Ok(false);
                 }
                 let drawn = state.draw(monarch, 1).map_err(|error| match entry {
                     Some(active) => effect_error(active, error),
@@ -104,6 +108,10 @@ impl IntrinsicRule {
                 Ok(true)
             }
             Self::AcquireMonarch { player } => {
+                // CR 724.2b: if the recipient left the game before resolution, no-op.
+                if !state.player(player)?.in_game {
+                    return Ok(false);
+                }
                 if designations.monarch() == Some(player) {
                     return Ok(false);
                 }
@@ -205,6 +213,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -409,19 +418,16 @@ mod tests {
                 .unwrap()
         );
         state.player_mut(BOB).unwrap().in_game = false;
-        assert_eq!(
-            IntrinsicRule::AcquireMonarch { player: BOB }
+        // CR 724.2b: departed recipient gracefully no-ops.
+        assert!(
+            !IntrinsicRule::AcquireMonarch { player: BOB }
                 .execute_monarch(&mut state, &catalog, &mut designations, None)
-                .unwrap_err()
-                .code,
-            ErrorCode::InvalidState
+                .unwrap()
         );
-        assert_eq!(
-            IntrinsicRule::MonarchDraw
+        assert!(
+            !IntrinsicRule::MonarchDraw
                 .execute_monarch(&mut state, &catalog, &mut designations, None)
-                .unwrap_err()
-                .code,
-            ErrorCode::InvalidState
+                .unwrap()
         );
 
         for rule in [

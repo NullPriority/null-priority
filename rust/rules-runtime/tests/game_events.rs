@@ -147,6 +147,9 @@ fn modifier(
             effect,
             label: label.into(),
             expires_after_turn: None,
+            combat: None,
+            application_group: None,
+            source: None,
         },
     )
     .unwrap()
@@ -1987,6 +1990,7 @@ mod v6_event_witnesses {
             aura_enchant: None,
             abilities,
             source: card_provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -2042,6 +2046,7 @@ mod v6_event_witnesses {
                 target_groups: Vec::new(),
             }],
             source: card_provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -2254,6 +2259,7 @@ mod v6_event_witnesses {
                 }],
             )],
             source: card_provenance(),
+            saga_final_chapter: None,
         };
         let creature = creature_def(
             CREATURE_A,
@@ -2905,6 +2911,9 @@ mod v6_event_witnesses {
                 effect: DamageModifierEffect::Add { amount: 2 },
                 label: "Add 2".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -2915,6 +2924,9 @@ mod v6_event_witnesses {
                 effect: DamageModifierEffect::Multiply { factor: 2 },
                 label: "Double".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -2928,6 +2940,9 @@ mod v6_event_witnesses {
                 },
                 label: "Prevent 3".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -3095,6 +3110,7 @@ mod v6_event_witnesses {
             )],
             aura_enchant: Some(enchant),
             source: card_provenance(),
+            saga_final_chapter: None,
         };
 
         let object_enchant = AuraEnchant {
@@ -3281,6 +3297,9 @@ mod v6_event_witnesses {
                 },
                 label: "Blocked shield".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -3361,6 +3380,9 @@ mod v6_event_witnesses {
                 effect: DamageModifierEffect::Add { amount: 2 },
                 label: "A add 2".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -3371,6 +3393,9 @@ mod v6_event_witnesses {
                 effect: DamageModifierEffect::Multiply { factor: 2 },
                 label: "A double".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -3381,6 +3406,9 @@ mod v6_event_witnesses {
                 effect: DamageModifierEffect::Add { amount: 1 },
                 label: "B add 1".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -3391,6 +3419,9 @@ mod v6_event_witnesses {
                 effect: DamageModifierEffect::Multiply { factor: 2 },
                 label: "B double".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();

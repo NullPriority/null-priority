@@ -2,6 +2,10 @@
 //!
 //! Directly reuses `crate::game::artifacts::*` as the single source of truth.
 
+use crate::game::artifacts::instruction_path::{
+    InstructionBranch, InstructionChild, InstructionPath,
+};
+pub(crate) use crate::game::artifacts::instruction_path::MAX_CHILD_DEPTH;
 use crate::game::artifacts::{CardDefinition, CardType, Keyword, ManaColor, TokenDefinition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
@@ -102,6 +106,8 @@ pub struct LoweringContext<'a> {
     pub schema_version: u16,
     pub current_ability: Option<&'a AbilityIR>,
     pub current_instruction_index: Option<usize>,
+    pub instruction_children: [Option<InstructionChild>; MAX_CHILD_DEPTH],
+    pub instruction_child_depth: u8,
     pub current_mode: Option<u8>,
 }
 
@@ -115,6 +121,8 @@ impl<'a> LoweringContext<'a> {
             schema_version,
             current_ability: None,
             current_instruction_index: None,
+            instruction_children: [None; MAX_CHILD_DEPTH],
+            instruction_child_depth: 0,
             current_mode: None,
         }
     }
@@ -149,6 +157,8 @@ impl<'a> LoweringContext<'a> {
             schema_version: self.schema_version,
             current_ability: Some(ability),
             current_instruction_index: None,
+            instruction_children: [None; MAX_CHILD_DEPTH],
+            instruction_child_depth: 0,
             current_mode: None,
         })
     }
@@ -156,8 +166,36 @@ impl<'a> LoweringContext<'a> {
     pub fn for_instruction(&self, index: usize) -> Self {
         Self {
             current_instruction_index: Some(index),
+            instruction_children: [None; MAX_CHILD_DEPTH],
+            instruction_child_depth: 0,
             ..*self
         }
+    }
+
+    pub fn with_instruction_child(&self, branch: InstructionBranch, index: usize) -> Self {
+        let mut next = *self;
+        let depth = usize::from(self.instruction_child_depth);
+        if depth < MAX_CHILD_DEPTH {
+            if let Ok(slot) = u16::try_from(index) {
+                next.instruction_children[depth] = Some(InstructionChild { branch, slot });
+                next.instruction_child_depth = self.instruction_child_depth + 1;
+            }
+        }
+        next
+    }
+
+    pub fn instruction_path(&self) -> Option<InstructionPath> {
+        let root = self.current_instruction_index?;
+        let mut path = InstructionPath::flat(root)?;
+        let depth = usize::from(self.instruction_child_depth).min(MAX_CHILD_DEPTH);
+        for child in self.instruction_children[..depth].iter().flatten() {
+            path = path.child(child.branch, usize::from(child.slot))?;
+        }
+        Some(path)
+    }
+
+    pub fn has_instruction_children(&self) -> bool {
+        self.instruction_child_depth > 0
     }
 
     pub fn for_mode(&self, mode: u8) -> LoweringResult<Self> {
@@ -748,5 +786,43 @@ mod tests {
         assert!(exact_json_eq(&big_a, &big_a));
         assert!(!exact_json_eq(&big_a, &big_b));
         assert!(!exact_json_eq(&big_a, &big_f));
+    }
+
+    #[test]
+    fn instruction_child_path_tracks_and_bounds_depth() {
+        let record = CardRecord::default();
+        let program = CardProgram {
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                ..FaceIR::default()
+            }],
+            ..CardProgram::default()
+        };
+
+        let root = sample_context(&record, &program, 6).for_instruction(2);
+        assert!(!root.has_instruction_children());
+        assert_eq!(root.instruction_path(), InstructionPath::flat(2));
+
+        let nested = root
+            .with_instruction_child(InstructionBranch::Then, 0)
+            .with_instruction_child(InstructionBranch::OptionBranch { index: 1 }, 3);
+        assert!(nested.has_instruction_children());
+        assert_eq!(
+            nested.instruction_path(),
+            InstructionPath::flat(2)
+                .and_then(|p| p.child(InstructionBranch::Then, 0))
+                .and_then(|p| p.child(InstructionBranch::OptionBranch { index: 1 }, 3))
+        );
+
+        let reset = nested.for_instruction(5);
+        assert!(!reset.has_instruction_children());
+        assert_eq!(reset.instruction_path(), InstructionPath::flat(5));
+
+        let capped = nested
+            .with_instruction_child(InstructionBranch::Sequence, 1)
+            .with_instruction_child(InstructionBranch::Else, 2)
+            .with_instruction_child(InstructionBranch::Optional, 4);
+        assert_eq!(capped.instruction_child_depth as usize, MAX_CHILD_DEPTH);
+        assert_eq!(capped.instruction_path().unwrap().children().len(), MAX_CHILD_DEPTH);
     }
 }

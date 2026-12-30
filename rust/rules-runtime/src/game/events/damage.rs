@@ -1,7 +1,10 @@
 use super::{CounterAmountUpdate, EventError, EventId, EventKind, emit, emit_caused, tail};
 use super::{life, modifiers, occurrences, replacement_order};
 use crate::game::artifacts::protection::ProtectionQuality;
-use crate::game::artifacts::{CardType, Catalog, CounterKind, Keyword, ManaColor};
+use crate::game::artifacts::{
+    CardType, Catalog, CounterKind, DamagePreventionScope, Keyword, ManaColor,
+    PreventionScopeContext, ResolvedScopeRefs, ScopeTargetKind,
+};
 use crate::game::combat::protection::{ProtectionSource, protected_from};
 use crate::game::layers::{CharacteristicFacts, current_characteristics};
 use crate::game::scheduler::apnap_order;
@@ -99,6 +102,33 @@ pub(super) fn validate_damage_outcomes(state: &State) -> Result<(), EventError> 
 pub struct CombatDamageSourceFacts {
     pub creature: bool,
     pub subtypes: Vec<String>,
+}
+
+/// Full V6 protection facts captured for a damage source so extended
+/// protection qualities can be evaluated alongside the V4/V5
+/// `protection_creature` fallback.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DamageProtectionFacts {
+    pub card_types: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_value: Option<u32>,
+    #[serde(default, skip_serializing_if = "SourceColors::is_empty")]
+    pub colors: SourceColors,
+}
+
+impl DamageProtectionFacts {
+    pub fn from_facts(facts: &CharacteristicFacts) -> Self {
+        Self {
+            card_types: facts.types.clone(),
+            mana_value: facts.mana_value,
+            colors: SourceColors::from_colors(&facts.colors),
+        }
+    }
+
+    pub fn to_protection_source(&self) -> ProtectionSource {
+        ProtectionSource::from_object(&self.card_types, self.colors, self.mana_value)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -268,15 +298,38 @@ pub enum DamageModifierEffect {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DynamicShieldFilter {
+    pub controller: SeatId,
+    pub scope: DamagePreventionScope,
+    #[serde(default)]
+    pub resolved_refs: ResolvedScopeRefs,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NewDamageModifier {
     pub scope: DamageScope,
     pub effect: DamageModifierEffect,
     pub label: String,
     pub expires_after_turn: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combat: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_filter: Option<DynamicShieldFilter>,
 }
 
 impl NewDamageModifier {
     fn validate(&self) -> Result<(), EventError> {
+        if let Some(filter) = &self.scope_filter {
+            filter
+                .scope
+                .validate()
+                .map_err(|_| EventError::Invalid("damage modifier scope filter is invalid"))?;
+        }
         if matches!(self.scope, DamageScope::Protection(_)) {
             return Err(EventError::Invalid(
                 "protection derives from current damage recipients",
@@ -284,6 +337,15 @@ impl NewDamageModifier {
         }
         if self.label.trim().is_empty() {
             return Err(EventError::Invalid("damage modifier has no label"));
+        }
+        if self
+            .application_group
+            .as_deref()
+            .is_some_and(|group| group.trim().is_empty())
+        {
+            return Err(EventError::Invalid(
+                "damage modifier application group is empty",
+            ));
         }
         match self.effect {
             DamageModifierEffect::Add { amount: 0 } => {
@@ -465,6 +527,31 @@ fn is_zero(count: &u32) -> bool {
     *count == 0
 }
 
+const fn card_type_token(card_type: CardType) -> &'static str {
+    match card_type {
+        CardType::Land => "land",
+        CardType::Creature => "creature",
+        CardType::Artifact => "artifact",
+        CardType::Enchantment => "enchantment",
+        CardType::Instant => "instant",
+        CardType::Sorcery => "sorcery",
+        CardType::Planeswalker => "planeswalker",
+        CardType::Battle => "battle",
+        CardType::Kindred => "kindred",
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScopeObjectFacts {
+    reference: ObjectRef,
+    controller: SeatId,
+    types: Vec<CardType>,
+    subtypes: Vec<String>,
+    colors: Vec<ManaColor>,
+    power: Option<i32>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DamageBasis {
@@ -479,10 +566,14 @@ struct DamageBasis {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     source_creatures: Vec<ObjectRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    protection_sources: Vec<(ObjectRef, DamageProtectionFacts)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     prevention_prohibitions:
         Vec<(SeatId, crate::game::artifacts::damage_rules::PreventionProhibition)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scoped_prevention_prohibitions: Vec<modifiers::ScopedPreventionRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scope_objects: Vec<ScopeObjectFacts>,
 }
 
 impl DamageBasis {
@@ -520,8 +611,10 @@ impl DamageBasis {
                 catalog_modifiers: Vec::new(),
                 combat_sources: Vec::new(),
                 source_creatures: Vec::new(),
+                protection_sources: Vec::new(),
                 prevention_prohibitions: Vec::new(),
                 scoped_prevention_prohibitions: Vec::new(),
+                scope_objects: Vec::new(),
             });
         }
         let mut references = BTreeSet::new();
@@ -671,6 +764,89 @@ impl DamageBasis {
         } else {
             Vec::new()
         };
+        let protection_sources = if catalog.schema_version() >= 6
+            && objects.iter().any(|facts| !facts.protection.is_empty())
+        {
+            let candidates: BTreeSet<_> = proposals
+                .iter()
+                .filter_map(|proposal| proposal.source.object)
+                .collect();
+            let mut captured = Vec::new();
+            for object in candidates {
+                let Ok(card) = state.object(object) else {
+                    continue;
+                };
+                if card.zone != Zone::Battlefield || card.phased_out {
+                    continue;
+                }
+                if let Some(facts) =
+                    current_characteristics(state, catalog, object)
+                        .map_err(EventError::Dependency)?
+                {
+                    captured.push((object, DamageProtectionFacts::from_facts(&facts)));
+                }
+            }
+            captured
+        } else {
+            Vec::new()
+        };
+        let scope_objects = if modifiers
+            .active
+            .iter()
+            .any(|modifier| modifier.spec.scope_filter.is_some())
+        {
+            let mut scope_refs = BTreeSet::new();
+            for proposal in proposals {
+                if let Some(source) = proposal.source.object {
+                    scope_refs.insert(source);
+                }
+                if let DamageTarget::Object(target) = proposal.target {
+                    scope_refs.insert(target);
+                }
+            }
+            for modifier in &modifiers.active {
+                match modifier.spec.effect {
+                    DamageModifierEffect::Redirect { target } => {
+                        if let DamageTarget::Object(object) = target {
+                            scope_refs.insert(object);
+                        }
+                    }
+                    DamageModifierEffect::Prevent {
+                        aftermath: Some(PreventionAftermath::Reflect { source, target }),
+                        ..
+                    } => {
+                        if let Some(object) = source.object {
+                            scope_refs.insert(object);
+                        }
+                        if let DamageTarget::Object(object) = target {
+                            scope_refs.insert(object);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+            let mut captured = Vec::new();
+            for object in scope_refs {
+                if let Some(facts) = read.current(object).map_err(EventError::Dependency)? {
+                    captured.push(ScopeObjectFacts {
+                        reference: facts.reference,
+                        controller: facts.controller,
+                        types: facts.types,
+                        subtypes: facts
+                            .subtypes
+                            .into_iter()
+                            .map(|subtype| subtype.to_ascii_lowercase())
+                            .collect(),
+                        colors: facts.colors,
+                        power: facts.power,
+                    });
+                }
+            }
+            captured
+        } else {
+            Vec::new()
+        };
         let basis = Self {
             apnap,
             life,
@@ -679,8 +855,10 @@ impl DamageBasis {
             catalog_modifiers,
             combat_sources,
             source_creatures,
+            protection_sources,
             prevention_prohibitions,
             scoped_prevention_prohibitions,
+            scope_objects,
         };
         for proposal in proposals {
             basis.validate_proposal(proposal)?;
@@ -733,6 +911,10 @@ impl DamageBasis {
                         },
                         label: "Protection".into(),
                         expires_after_turn: None,
+                        combat: None,
+                        application_group: None,
+                        source: None,
+                        scope_filter: None,
                     },
                 }),
         );
@@ -744,6 +926,10 @@ impl DamageBasis {
                     effect: DamageModifierEffect::Prevent { amount: PreventionAmount::All, aftermath: None },
                     label: "Remove a shield counter".into(),
                     expires_after_turn: None,
+                    combat: None,
+                    application_group: None,
+                    source: None,
+                    scope_filter: None,
                 },
             }));
         active
@@ -846,6 +1032,29 @@ impl DamageRow {
     }
 }
 
+fn applied_application_group<'a>(
+    basis: &'a DamageBasis,
+    modifier_id: ModifierId,
+) -> Option<&'a str> {
+    if let Some(offset) = modifier_id
+        .0
+        .checked_sub(modifiers::CATALOG_MODIFIER_ID)
+        .filter(|_| modifier_id.0 < modifiers::PROTECTION_MODIFIER_ID)
+        .and_then(|offset| usize::try_from(offset).ok())
+    {
+        return basis
+            .catalog_modifiers
+            .get(offset)
+            .and_then(|other| other.application_group.as_deref());
+    }
+    basis
+        .modifiers
+        .active
+        .iter()
+        .find(|other| other.id == modifier_id)
+        .and_then(|other| other.spec.application_group.as_deref())
+}
+
 fn applicable(
     basis: &DamageBasis,
     row: &DamageRow,
@@ -871,16 +1080,10 @@ fn applicable(
             return Ok(false);
         };
         if let Some(group) = provider.application_group.as_deref()
-            && row.applied.iter().any(|application| {
-                application
-                    .modifier
-                    .0
-                    .checked_sub(modifiers::CATALOG_MODIFIER_ID)
-                    .filter(|_| application.modifier.0 < modifiers::PROTECTION_MODIFIER_ID)
-                    .and_then(|prev| usize::try_from(prev).ok())
-                    .and_then(|prev| basis.catalog_modifiers.get(prev))
-                    .is_some_and(|other| other.application_group.as_deref() == Some(group))
-            })
+            && row
+                .applied
+                .iter()
+                .any(|application| applied_application_group(basis, application.modifier) == Some(group))
         {
             return Ok(false);
         }
@@ -903,6 +1106,28 @@ fn applicable(
             target_types,
         ));
     }
+    if modifier
+        .spec
+        .combat
+        .is_some_and(|required| required != row.proposal.combat)
+    {
+        return Ok(false);
+    }
+    if modifier
+        .spec
+        .source
+        .is_some_and(|required| row.proposal.source.object != Some(required))
+    {
+        return Ok(false);
+    }
+    if let Some(group) = modifier.spec.application_group.as_deref()
+        && row
+            .applied
+            .iter()
+            .any(|application| applied_application_group(basis, application.modifier) == Some(group))
+    {
+        return Ok(false);
+    }
     let in_scope = match modifier.spec.scope {
         DamageScope::Any => true,
         DamageScope::ControlledBy(controller) => actor == controller,
@@ -918,13 +1143,22 @@ fn applicable(
                 .find(|facts| facts.object == object)
                 .ok_or(EventError::Invalid("protection recipient is missing"))?;
             let source = row.proposal.source;
-            protected_from(
-                &recipient.protection,
-                source
-                    .protection_creature
-                    .map(|creature| ProtectionSource::new(creature, source.colors)),
-            )
-            .map_err(EventError::Dependency)?
+            let protection_source = source
+                .object
+                .and_then(|src| {
+                    basis
+                        .protection_sources
+                        .iter()
+                        .find(|(candidate, _)| *candidate == src)
+                        .map(|(_, facts)| facts.to_protection_source())
+                })
+                .or_else(|| {
+                    source
+                        .protection_creature
+                        .map(|creature| ProtectionSource::new(creature, source.colors))
+                });
+            protected_from(&recipient.protection, protection_source)
+                .map_err(EventError::Dependency)?
         }
         DamageScope::ControllerSourcesToOpponents { controller, .. } => {
             actor != controller
@@ -941,13 +1175,117 @@ fn applicable(
                     })
         }
     };
-    Ok(in_scope
-        && match modifier.spec.effect {
-            DamageModifierEffect::Redirect { target } => {
-                target != row.current && basis.chooser(target).is_ok()
+    if !in_scope {
+        return Ok(false);
+    }
+    if let Some(ref filter) = modifier.spec.scope_filter {
+        let source_facts = match row.proposal.source.object {
+            Some(object) => basis
+                .scope_objects
+                .iter()
+                .find(|facts| facts.reference == object),
+            None => None,
+        };
+        let (unpacked_source_colors, unpacked_source_colors_len) =
+            row.proposal.source.colors.unpack();
+        let source_colors = if let Some(facts) = source_facts {
+            facts.colors.as_slice()
+        } else {
+            &unpacked_source_colors[..unpacked_source_colors_len]
+        };
+        let mut source_characteristics_owned: Vec<String> = Vec::new();
+        if let Some(facts) = source_facts {
+            source_characteristics_owned.extend(
+                facts
+                    .types
+                    .iter()
+                    .copied()
+                    .map(|t| card_type_token(t).to_owned()),
+            );
+            source_characteristics_owned.extend(facts.subtypes.iter().cloned());
+        } else if row.proposal.source.protection_creature == Some(true) {
+            source_characteristics_owned.push("creature".to_owned());
+        }
+        let source_characteristics: Vec<&str> = source_characteristics_owned
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let (target_kind, target_object, target_controller, target_facts) = match row.current {
+            DamageTarget::Player(seat) => (ScopeTargetKind::Player, None, seat, None),
+            DamageTarget::Object(object) => {
+                let recipient = basis
+                    .objects
+                    .iter()
+                    .find(|facts| facts.object == object)
+                    .ok_or(EventError::Invalid("damage recipient is missing"))?;
+                let scope_target = basis
+                    .scope_objects
+                    .iter()
+                    .find(|facts| facts.reference == object);
+                (
+                    ScopeTargetKind::Permanent,
+                    Some(object),
+                    scope_target.map_or(recipient.controller, |facts| facts.controller),
+                    scope_target,
+                )
             }
-            _ => true,
-        })
+        };
+        let mut target_characteristics_owned: Vec<String> = Vec::new();
+        if let DamageTarget::Object(object) = row.current {
+            if let Some(facts) = target_facts {
+                target_characteristics_owned.extend(
+                    facts
+                        .types
+                        .iter()
+                        .copied()
+                        .map(|t| card_type_token(t).to_owned()),
+                );
+                target_characteristics_owned.extend(facts.subtypes.iter().cloned());
+            } else if let Some(recipient) = basis.objects.iter().find(|facts| facts.object == object)
+            {
+                target_characteristics_owned.extend(
+                    recipient
+                        .card_types
+                        .iter()
+                        .copied()
+                        .map(|t| card_type_token(t).to_owned()),
+                );
+            }
+        }
+        let target_characteristics: Vec<&str> = target_characteristics_owned
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let target_colors = if let Some(facts) = target_facts {
+            facts.colors.as_slice()
+        } else {
+            &[]
+        };
+        let ctx = PreventionScopeContext {
+            scope_controller: filter.controller,
+            resolved_refs: filter.resolved_refs,
+            source_object: row.proposal.source.object,
+            source_controller: source_facts
+                .map_or(row.proposal.source.controller, |facts| facts.controller),
+            source_characteristics: &source_characteristics,
+            source_colors,
+            source_power: source_facts.and_then(|facts| facts.power),
+            target_kind,
+            target_object,
+            target_controller,
+            target_characteristics: &target_characteristics,
+            target_colors,
+        };
+        if !filter.scope.matches(&ctx) {
+            return Ok(false);
+        }
+    }
+    Ok(match modifier.spec.effect {
+        DamageModifierEffect::Redirect { target } => {
+            target != row.current && basis.chooser(target).is_ok()
+        }
+        _ => true,
+    })
 }
 
 fn shared_next_instance(modifier: &DamageModifier) -> bool {
@@ -1170,6 +1508,10 @@ mod protection_tests {
                 effect,
                 label: label.into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
+                scope_filter: None,
             },
         };
         let shield = modifier(
@@ -1215,8 +1557,10 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: Vec::new(),
             source_creatures: Vec::new(),
+            protection_sources: Vec::new(),
             prevention_prohibitions: Vec::new(),
             scoped_prevention_prohibitions: Vec::new(),
+            scope_objects: Vec::new(),
         };
         for prevention_prohibited in [false, true] {
             let proposal = DamageProposal {
@@ -1293,8 +1637,10 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protection_sources: vec![],
             prevention_prohibitions: vec![(alice, rule)],
             scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
         };
         let make_proposal = |controller, creature, combat| DamageProposal {
             source: DamageSource {
@@ -1365,8 +1711,10 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
         };
         let make = |prevention_prohibited| DamageProposal {
             source: DamageSource {
@@ -1428,6 +1776,10 @@ mod protection_tests {
                             effect: DamageModifierEffect::Add { amount: 2 },
                             label: "Add 2".into(),
                             expires_after_turn: None,
+                            combat: None,
+                            application_group: None,
+                            source: None,
+                            scope_filter: None,
                         },
                     },
                     DamageModifier {
@@ -1437,6 +1789,10 @@ mod protection_tests {
                             effect: DamageModifierEffect::Multiply { factor: 3 },
                             label: "Triple".into(),
                             expires_after_turn: None,
+                            combat: None,
+                            application_group: None,
+                            source: None,
+                            scope_filter: None,
                         },
                     },
                 ],
@@ -1446,8 +1802,10 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
         };
         let proposal = DamageProposal {
             source: DamageSource {
@@ -1520,6 +1878,10 @@ mod protection_tests {
                         },
                         label: "Half".into(),
                         expires_after_turn: None,
+                        combat: None,
+                        application_group: None,
+                        source: None,
+                        scope_filter: None,
                     },
                 }],
                 last_modifier: 1,
@@ -1528,8 +1890,10 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
         };
         let source = DamageSource {
             object: Some(source_obj),
@@ -1585,6 +1949,10 @@ mod protection_tests {
                         },
                         label: "Prevent 2".into(),
                         expires_after_turn: None,
+                        combat: None,
+                        application_group: None,
+                        source: None,
+                        scope_filter: None,
                     },
                 }],
                 last_modifier: 1,
@@ -1593,8 +1961,10 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
         };
         let make = |amount, prevention_prohibited| DamageProposal {
             source: DamageSource {
@@ -1643,6 +2013,8 @@ mod protection_tests {
             name: "Phyrexian Test".into(),
             types: vec![CardType::Creature],
             subtypes: vec![],
+            all_creature_types: false,
+            basic: false,
             legendary: false,
             snow: false,
             world: false,
@@ -1702,6 +2074,10 @@ mod protection_tests {
                     },
                     label: format!("Fog {offset}"),
                     expires_after_turn: None,
+                    combat: None,
+                    application_group: None,
+                    source: None,
+                    scope_filter: None,
                 },
             },
             qualified_sources: vec![source],
@@ -1717,6 +2093,7 @@ mod protection_tests {
             catalog_modifiers: vec![make_cat(0), make_cat(1)],
             combat_sources: vec![],
             source_creatures: vec![],
+            protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![modifiers::ScopedPreventionRule {
                 controller: alice,
@@ -1725,6 +2102,7 @@ mod protection_tests {
                 combat_only: true,
                 qualified_sources: vec![],
             }],
+            scope_objects: vec![],
         };
         let proposal = DamageProposal {
             source,
@@ -1756,8 +2134,441 @@ mod protection_tests {
             },
             label: "Invalid zero".into(),
             expires_after_turn: None,
+            combat: None,
+            application_group: None,
+            source: None,
+            scope_filter: None,
         };
         assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn v6_protection_facts_override_fallback_and_respect_prohibition() {
+        use crate::game::artifacts::object_predicate::ManaValueFilter;
+
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let source_obj = ObjectRef {
+            id: ObjectId(20),
+            incarnation: 1,
+        };
+        let protected = ObjectRef {
+            id: ObjectId(21),
+            incarnation: 1,
+        };
+        let basis = DamageBasis {
+            apnap: vec![alice, bob],
+            life: vec![],
+            objects: vec![ObjectFacts {
+                object: protected,
+                controller: bob,
+                marked_damage: 0,
+                deathtouch_damage: false,
+                protection: vec![ProtectionQuality::ManaValue(ManaValueFilter::Equal(3))],
+                shield_counters: 0,
+                is_creature: true,
+                is_planeswalker: false,
+                is_battle: false,
+                loyalty_counters: 0,
+                defense_counters: 0,
+                minus_one_counters: 0,
+                card_types: vec![CardType::Creature],
+            }],
+            modifiers: ModifierState::default(),
+            catalog_modifiers: vec![],
+            combat_sources: vec![],
+            source_creatures: vec![],
+            protection_sources: vec![(
+                source_obj,
+                DamageProtectionFacts {
+                    card_types: vec![CardType::Instant],
+                    mana_value: Some(3),
+                    colors: SourceColors::from_colors(&[ManaColor::Red]),
+                },
+            )],
+            prevention_prohibitions: vec![],
+            scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
+        };
+        let make = |prevention_prohibited| DamageProposal {
+            source: DamageSource {
+                object: Some(source_obj),
+                controller: alice,
+                keywords: DamageKeywords {
+                    prevention_prohibited,
+                    ..Default::default()
+                },
+                colors: SourceColors::from_colors(&[ManaColor::Red]),
+                protection_creature: None,
+            },
+            target: DamageTarget::Object(protected),
+            amount: 3,
+            combat: false,
+        };
+
+        let DamageProgress::Complete(prevented) = run(vec![make(false)], basis.clone(), &[]).unwrap()
+        else {
+            panic!("single protection rule resolves deterministically");
+        };
+        assert_eq!(prevented.results[0].amount, 0);
+        assert_eq!(prevented.results[0].applied[0].prevented, 3);
+
+        let DamageProgress::Complete(prohibited) = run(vec![make(true)], basis, &[]).unwrap()
+        else {
+            panic!("CR 615.12 prohibited protection resolves deterministically");
+        };
+        assert_eq!(prohibited.results[0].amount, 3);
+        assert_eq!(prohibited.results[0].applied[0].prevented, 0);
+    }
+
+    #[test]
+    fn dynamic_modifier_honors_combat_source_and_application_group() {
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let src_a = ObjectRef {
+            id: ObjectId(30),
+            incarnation: 1,
+        };
+        let src_b = ObjectRef {
+            id: ObjectId(31),
+            incarnation: 1,
+        };
+        let basis = DamageBasis {
+            apnap: vec![alice, bob],
+            life: vec![],
+            objects: vec![],
+            modifiers: ModifierState {
+                active: vec![
+                    DamageModifier {
+                        id: ModifierId(1),
+                        spec: NewDamageModifier {
+                            scope: DamageScope::Any,
+                            effect: DamageModifierEffect::Add { amount: 2 },
+                            label: "Combat src_a group".into(),
+                            expires_after_turn: None,
+                            combat: Some(true),
+                            application_group: Some("dyn-group".into()),
+                            source: Some(src_a),
+                            scope_filter: None,
+                        },
+                    },
+                    DamageModifier {
+                        id: ModifierId(2),
+                        spec: NewDamageModifier {
+                            scope: DamageScope::Any,
+                            effect: DamageModifierEffect::Add { amount: 5 },
+                            label: "Duplicate group".into(),
+                            expires_after_turn: None,
+                            combat: Some(true),
+                            application_group: Some("dyn-group".into()),
+                            source: Some(src_a),
+                            scope_filter: None,
+                        },
+                    },
+                ],
+                last_modifier: 2,
+                ..Default::default()
+            },
+            catalog_modifiers: vec![],
+            combat_sources: vec![],
+            source_creatures: vec![],
+            protection_sources: vec![],
+            prevention_prohibitions: vec![],
+            scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
+        };
+        let make = |object, combat| DamageProposal {
+            source: DamageSource {
+                object: Some(object),
+                controller: alice,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: None,
+            },
+            target: DamageTarget::Player(bob),
+            amount: 1,
+            combat,
+        };
+
+        // Non-combat or different source must not match.
+        let DamageProgress::Complete(noncombat) =
+            run(vec![make(src_a, false)], basis.clone(), &[]).unwrap()
+        else {
+            panic!("noncombat damage skips combat-only modifier");
+        };
+        assert_eq!(noncombat.results[0].amount, 1);
+
+        let DamageProgress::Complete(other_src) =
+            run(vec![make(src_b, true)], basis.clone(), &[]).unwrap()
+        else {
+            panic!("other source skips source-scoped modifier");
+        };
+        assert_eq!(other_src.results[0].amount, 1);
+
+        // Matching combat damage from src_a applies only one member of dyn-group.
+        let DamageProgress::Awaiting(wait) =
+            run(vec![make(src_a, true)], basis.clone(), &[]).unwrap()
+        else {
+            panic!("bob chooses between members of the application group");
+        };
+        let first = wait
+            .choice
+            .alternatives
+            .iter()
+            .find(|opt| opt.label == "Combat src_a group")
+            .unwrap()
+            .selection;
+        let DamageProgress::Complete(draft) =
+            run(vec![make(src_a, true)], basis, &[first]).unwrap()
+        else {
+            panic!("second member of the same application group must not apply");
+        };
+        assert_eq!(draft.results[0].amount, 3);
+        assert_eq!(draft.results[0].applied.len(), 1);
+    }
+
+    #[test]
+    fn combat_only_prevention_ignores_noncombat_damage() {
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let basis = DamageBasis {
+            apnap: vec![alice, bob],
+            life: vec![],
+            objects: vec![],
+            modifiers: ModifierState {
+                active: vec![DamageModifier {
+                    id: ModifierId(1),
+                    spec: NewDamageModifier {
+                        scope: DamageScope::Any,
+                        effect: DamageModifierEffect::Prevent {
+                            amount: PreventionAmount::All,
+                            aftermath: None,
+                        },
+                        label: "Fog".into(),
+                        expires_after_turn: Some(1),
+                        combat: Some(true),
+                        application_group: None,
+                        source: None,
+                        scope_filter: None,
+                    },
+                }],
+                last_modifier: 1,
+                ..Default::default()
+            },
+            catalog_modifiers: vec![],
+            combat_sources: vec![],
+            source_creatures: vec![],
+            protection_sources: vec![],
+            prevention_prohibitions: vec![],
+            scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
+        };
+        let make = |combat| DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: alice,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: None,
+            },
+            target: DamageTarget::Player(bob),
+            amount: 5,
+            combat,
+        };
+
+        let DamageProgress::Complete(combat_draft) =
+            run(vec![make(true)], basis.clone(), &[]).unwrap()
+        else {
+            panic!("single combat-only shield resolves deterministically");
+        };
+        assert_eq!(combat_draft.results[0].amount, 0);
+        assert_eq!(combat_draft.results[0].applied[0].prevented, 5);
+
+        let DamageProgress::Complete(noncombat_draft) =
+            run(vec![make(false)], basis, &[]).unwrap()
+        else {
+            panic!("noncombat damage skips combat-only shield");
+        };
+        assert_eq!(noncombat_draft.results[0].amount, 5);
+        assert!(noncombat_draft.results[0].applied.is_empty());
+    }
+
+    #[test]
+    fn prevention_application_group_dedups_even_after_first_shield_is_spent() {
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let first_shield = DamageModifier {
+            id: ModifierId(1),
+            spec: NewDamageModifier {
+                scope: DamageScope::Any,
+                effect: DamageModifierEffect::Prevent {
+                    amount: PreventionAmount::NextInstance { limit: Some(2) },
+                    aftermath: None,
+                },
+                label: "Group shield A".into(),
+                expires_after_turn: Some(1),
+                combat: Some(true),
+                application_group: Some("stack:1".into()),
+                source: None,
+                scope_filter: None,
+            },
+        };
+        let second_shield = DamageModifier {
+            id: ModifierId(2),
+            spec: NewDamageModifier {
+                scope: DamageScope::Any,
+                effect: DamageModifierEffect::Prevent {
+                    amount: PreventionAmount::NextInstance { limit: Some(2) },
+                    aftermath: None,
+                },
+                label: "Group shield B".into(),
+                expires_after_turn: Some(1),
+                combat: Some(true),
+                application_group: Some("stack:1".into()),
+                source: None,
+                scope_filter: None,
+            },
+        };
+        let basis = DamageBasis {
+            apnap: vec![alice, bob],
+            life: vec![],
+            objects: vec![],
+            modifiers: ModifierState {
+                active: vec![first_shield.clone(), second_shield.clone()],
+                last_modifier: 2,
+                ..Default::default()
+            },
+            catalog_modifiers: vec![],
+            combat_sources: vec![],
+            source_creatures: vec![],
+            protection_sources: vec![],
+            prevention_prohibitions: vec![],
+            scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
+        };
+        let proposal = DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: alice,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: None,
+            },
+            target: DamageTarget::Player(bob),
+            amount: 5,
+            combat: true,
+        };
+
+        let DamageProgress::Awaiting(wait) = run(vec![proposal], basis.clone(), &[]).unwrap()
+        else {
+            panic!("bob chooses which paired shield applies first");
+        };
+        let pick_a = wait
+            .choice
+            .alternatives
+            .iter()
+            .find(|opt| opt.label == "Group shield A")
+            .unwrap()
+            .selection;
+        let DamageProgress::Complete(draft) = run(vec![proposal], basis, &[pick_a]).unwrap() else {
+            panic!("spent shield in same application_group must still block paired shield");
+        };
+        assert_eq!(draft.results[0].amount, 3);
+        assert_eq!(draft.results[0].applied.len(), 1);
+        assert_eq!(draft.results[0].applied[0].prevented, 2);
+        assert_eq!(draft.modifiers, vec![second_shield]);
+
+        let mut empty_group = first_shield.spec;
+        empty_group.application_group = Some("   ".into());
+        assert!(empty_group.validate().is_err());
+    }
+
+    #[test]
+    fn legacy_new_damage_modifier_defaults_optional_fields_to_none() {
+        let legacy = serde_json::json!({
+            "scope": { "kind": "any" },
+            "effect": { "kind": "prevent", "amount": { "kind": "all" }, "aftermath": null },
+            "label": "Legacy shield",
+            "expires_after_turn": 1
+        });
+        let spec: NewDamageModifier = serde_json::from_value(legacy).unwrap();
+        assert_eq!(spec.combat, None);
+        assert_eq!(spec.application_group, None);
+        assert_eq!(spec.source, None);
+        assert!(spec.validate().is_ok());
+
+        let roundtrip = serde_json::to_value(&spec).unwrap();
+        let object = roundtrip.as_object().unwrap();
+        assert!(!object.contains_key("combat"));
+        assert!(!object.contains_key("application_group"));
+        assert!(!object.contains_key("source"));
+
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let basis = DamageBasis {
+            apnap: vec![alice, bob],
+            life: vec![],
+            objects: vec![],
+            modifiers: ModifierState {
+                active: vec![
+                    DamageModifier {
+                        id: ModifierId(1),
+                        spec,
+                    },
+                    DamageModifier {
+                        id: ModifierId(2),
+                        spec: NewDamageModifier {
+                            scope: DamageScope::Any,
+                            effect: DamageModifierEffect::Add { amount: 2 },
+                            label: "Legacy add".into(),
+                            expires_after_turn: None,
+                            combat: None,
+                            application_group: None,
+                            source: None,
+                            scope_filter: None,
+                        },
+                    },
+                ],
+                last_modifier: 2,
+                ..Default::default()
+            },
+            catalog_modifiers: vec![],
+            combat_sources: vec![],
+            source_creatures: vec![],
+            protection_sources: vec![],
+            prevention_prohibitions: vec![],
+            scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
+        };
+        let make = |combat| DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: alice,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: None,
+            },
+            target: DamageTarget::Player(bob),
+            amount: 4,
+            combat,
+        };
+
+        for combat in [true, false] {
+            let DamageProgress::Awaiting(wait) =
+                run(vec![make(combat)], basis.clone(), &[]).unwrap()
+            else {
+                panic!("none-group modifiers must both apply to combat={combat}");
+            };
+            let pick_add = wait
+                .choice
+                .alternatives
+                .iter()
+                .find(|opt| opt.label == "Legacy add")
+                .unwrap()
+                .selection;
+            let DamageProgress::Complete(draft) =
+                run(vec![make(combat)], basis.clone(), &[pick_add]).unwrap()
+            else {
+                panic!("second modifier with application_group=None must still apply");
+            };
+            assert_eq!(draft.results[0].applied.len(), 2);
+            assert_eq!(draft.results[0].amount, 0);
+        }
     }
 }
 
@@ -1800,6 +2611,12 @@ fn seal_damage_row(
                         .combat_sources
                         .iter()
                         .any(|(source, facts)| *source == object && facts.creature)
+                    || basis
+                        .protection_sources
+                        .iter()
+                        .any(|(source, facts)| {
+                            *source == object && facts.card_types.contains(&CardType::Creature)
+                        })
             })
         });
         modifiers::apply_prevention_prohibitions(

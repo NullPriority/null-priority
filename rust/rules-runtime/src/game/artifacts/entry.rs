@@ -1,6 +1,6 @@
 //! Closed instructions applied to a permanent as it enters (or replaces a discard).
 
-use super::quantity::{AmountExpr, BoundAmountRef, ObjectRead, QueryDomain};
+use super::quantity::{AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, ZoneScope};
 use super::{CardDefinition, CardType, CounterKind, ManaCost, ObjectPredicate};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -258,6 +258,26 @@ pub enum EntryRule {
     IfKickedCounters {
         spec: super::cost::KickerEntryCounterSpec,
     },
+    Bloodthirst {
+        amount: u32,
+    },
+    Sunburst {
+        counter: CounterKind,
+    },
+    IfMultikickedCounters {
+        counter: CounterKind,
+    },
+    OptionalCounters {
+        counter: CounterKind,
+        amount: u32,
+    },
+    Riot {
+        amount: u32,
+    },
+    Tribute {
+        amount: u32,
+        link_id: String,
+    },
     OpponentDiscardToBattlefield {
         #[serde(default)]
         entry_counters: u32,
@@ -402,7 +422,13 @@ impl EntryRule {
             Self::PlusOneCounters { .. }
             | Self::Counters { .. }
             | Self::DynamicCounters { .. }
-            | Self::IfKickedCounters { .. } => EntryAxis::Counters,
+            | Self::IfKickedCounters { .. }
+            | Self::Bloodthirst { .. }
+            | Self::Sunburst { .. }
+            | Self::IfMultikickedCounters { .. }
+            | Self::OptionalCounters { .. }
+            | Self::Riot { .. }
+            | Self::Tribute { .. } => EntryAxis::Counters,
             Self::IntrinsicCounter { .. } => EntryAxis::IntrinsicCounters,
             Self::OpponentDiscardToBattlefield { .. } | Self::MadnessDiscard { .. } => {
                 EntryAxis::ZoneDestination
@@ -428,6 +454,12 @@ impl EntryRule {
             Self::IntrinsicCounter { .. }
             | Self::DynamicCounters { .. }
             | Self::IfKickedCounters { .. }
+            | Self::Bloodthirst { .. }
+            | Self::Sunburst { .. }
+            | Self::IfMultikickedCounters { .. }
+            | Self::OptionalCounters { .. }
+            | Self::Riot { .. }
+            | Self::Tribute { .. }
             | Self::OpponentDiscardToBattlefield { .. }
             | Self::MadnessDiscard { .. }
             | Self::TappedUnlessControlledBasicTypes { .. }
@@ -563,6 +595,12 @@ impl EntryRule {
             Self::OpponentDiscardToBattlefield { .. }
             | Self::EntersAsCopy { .. }
             | Self::ModifiesEntryCounters { .. }
+            | Self::Bloodthirst { .. }
+            | Self::Sunburst { .. }
+            | Self::IfMultikickedCounters { .. }
+            | Self::OptionalCounters { .. }
+            | Self::Riot { .. }
+            | Self::Tribute { .. }
                 if definition.has_type(CardType::Instant)
                     || definition.has_type(CardType::Sorcery) =>
             {
@@ -645,6 +683,10 @@ impl EntryRule {
                             | QueryDomain::ControllerDevotion(_)
                             | QueryDomain::ControllerHandCount
                             | QueryDomain::AttachedToSource
+                            | QueryDomain::Graveyard { .. }
+                            | QueryDomain::Hand {
+                                scope: ZoneScope::AllPlayers,
+                            }
                     ) =>
                     {
                         quantity.validate_stable()
@@ -656,6 +698,37 @@ impl EntryRule {
                 }
             }
             Self::IfKickedCounters { spec } => spec.validate(),
+            Self::Bloodthirst { amount }
+            | Self::OptionalCounters { amount, .. }
+            | Self::Riot { amount } => {
+                if !is_bounded_positive(*amount) {
+                    return Err(invalid_artifact(
+                        "entry counter amount must be positive and bounded",
+                    ));
+                }
+                Ok(())
+            }
+            Self::Sunburst { counter } | Self::IfMultikickedCounters { counter } => {
+                if !matches!(counter, CounterKind::PlusOnePlusOne | CounterKind::Charge) {
+                    return Err(invalid_artifact(
+                        "entry counter kind must be +1/+1 or charge",
+                    ));
+                }
+                Ok(())
+            }
+            Self::Tribute { amount, link_id } => {
+                if !is_bounded_positive(*amount) {
+                    return Err(invalid_artifact(
+                        "tribute counter amount must be positive and bounded",
+                    ));
+                }
+                if link_id.is_empty() || link_id.trim() != link_id {
+                    return Err(invalid_artifact(
+                        "tribute link_id must be nonempty and trimmed",
+                    ));
+                }
+                Ok(())
+            }
             Self::OpponentDiscardToBattlefield { entry_counters } => {
                 if matches!(entry_counters, 0 | 2) {
                     Ok(())
@@ -1099,6 +1172,66 @@ mod tests {
             offset: 0,
         };
         assert!(mana_value.validate().is_ok());
+
+        let graveyard = EntryRule::DynamicCounters {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Graveyard {
+                        scope: ZoneScope::AllPlayers,
+                    },
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            },
+            coefficient: 1,
+            offset: 0,
+        };
+        assert!(graveyard.validate().is_ok());
+
+        let all_hands = EntryRule::DynamicCounters {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Hand {
+                        scope: ZoneScope::AllPlayers,
+                    },
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Hand],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            },
+            coefficient: 1,
+            offset: 0,
+        };
+        assert!(all_hands.validate().is_ok());
+
+        let opponent_hand = EntryRule::DynamicCounters {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Hand {
+                        scope: ZoneScope::Opponent,
+                    },
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Hand],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            },
+            coefficient: 1,
+            offset: 0,
+        };
+        assert!(opponent_hand.validate().is_err());
     }
 
     #[test]
@@ -1258,5 +1391,139 @@ mod tests {
             type_directed_counters: false,
         };
         assert!(bad_copy_kw.validate().is_err());
+    }
+
+    #[test]
+    fn validates_and_roundtrips_v6_counter_entry_variants() {
+        let bloodthirst = EntryRule::Bloodthirst { amount: 2 };
+        let sunburst = EntryRule::Sunburst {
+            counter: CounterKind::Charge,
+        };
+        let multikicked = EntryRule::IfMultikickedCounters {
+            counter: CounterKind::PlusOnePlusOne,
+        };
+        let optional = EntryRule::OptionalCounters {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: 3,
+        };
+        let riot = EntryRule::Riot { amount: 1 };
+        let tribute = EntryRule::Tribute {
+            amount: 4,
+            link_id: "tribute_1".into(),
+        };
+
+        for rule in [
+            &bloodthirst,
+            &sunburst,
+            &multikicked,
+            &optional,
+            &riot,
+            &tribute,
+        ] {
+            assert_eq!(rule.stacking_axis(), EntryAxis::Counters);
+            assert!(rule.requires_v6());
+            assert!(rule.validate().is_ok());
+            let wire = serde_json::to_string(rule).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), *rule);
+        }
+
+        // Reject unknown fields via enum-level deny_unknown_fields.
+        assert!(
+            serde_json::from_str::<EntryRule>(
+                r#"{"kind":"bloodthirst","amount":1,"extra":true}"#
+            )
+            .is_err()
+        );
+
+        // Validation failure cases.
+        assert!(EntryRule::Bloodthirst { amount: 0 }.validate().is_err());
+        assert!(EntryRule::Riot { amount: 0 }.validate().is_err());
+        assert!(
+            EntryRule::OptionalCounters {
+                counter: CounterKind::PlusOnePlusOne,
+                amount: 0,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::Sunburst {
+                counter: CounterKind::Loyalty,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::IfMultikickedCounters {
+                counter: CounterKind::Page,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::Tribute {
+                amount: 0,
+                link_id: "tribute_1".into(),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::Tribute {
+                amount: 2,
+                link_id: String::new(),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::Tribute {
+                amount: 2,
+                link_id: " padded ".into(),
+            }
+            .validate()
+            .is_err()
+        );
+
+        // Permanent-only enforcement in validate_for_definition.
+        let make_def = |id: &str, name: &str, card_type: CardType| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: Vec::new(),
+            source: crate::game::artifacts::CardProvenance {
+                oracle_source_hash: "0".into(),
+                rulings_source_hash: "0".into(),
+                card_program_fingerprint: "0".into(),
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        };
+        let instant_def = make_def("inst", "Instant", CardType::Instant);
+        let creature_def = make_def("cr", "Creature", CardType::Creature);
+        for rule in [
+            &bloodthirst,
+            &sunburst,
+            &multikicked,
+            &optional,
+            &riot,
+            &tribute,
+        ] {
+            assert!(rule.validate_for_definition(&instant_def).is_err());
+            assert!(rule.validate_for_definition(&creature_def).is_ok());
+        }
     }
 }

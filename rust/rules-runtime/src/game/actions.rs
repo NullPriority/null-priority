@@ -43,7 +43,10 @@ pub(crate) use resolution_payment::{
 };
 pub use rules::{ActionRuleModes, AnnouncementTiming, CastSourcePlacement, LegendarySorceryRule};
 pub use targets::{TargetContext, target_index, target_is_legal};
-pub(crate) use targets::{announced_targets, count_legal_targets, trigger_target_slots};
+pub(crate) use targets::{
+    WardCost, WardTriggerCandidate, announced_targets, count_legal_targets, trigger_target_slots,
+    ward_trigger_candidates,
+};
 
 use super::artifacts::cast_permissions::{CastMethod, CastPermission};
 use super::artifacts::cost::{

@@ -219,9 +219,10 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::ImmediateManaRider { .. }
         | AbilityKind::BlockerRestriction { .. }
         | AbilityKind::AttackTax { .. }
+        | AbilityKind::UntapStepRule { .. }
         | AbilityKind::Entry { .. } => false,
         AbilityKind::CastCost { modifier } => {
-            modifier.quantity.is_none() && !modifier.applies_to_self
+            modifier.quantity.is_none() && !modifier.applies_to_self && !modifier.requires_v6()
         }
         AbilityKind::Continuous { modifier } => {
             !matches!(&modifier.recipients, RecipientBinding::SourceObject { .. })
@@ -369,35 +370,58 @@ fn is_ordinary_equip_target(targets: &[TargetRequirement]) -> bool {
     is_ordinary_equip_target_for_version(targets, 0)
 }
 
-fn is_v6_non_creature_keyword_allowed(keyword: super::Keyword) -> bool {
+fn is_v6_non_creature_keyword_allowed(card: &CardDefinition, keyword: super::Keyword) -> bool {
     // Explicit v6 allowlist of CR keywords that legitimately appear on
     // non-creature permanents or spells. Kept wildcard-safe so concurrent
     // Keyword additions default to rejected on non-creatures.
-    matches!(
-        keyword,
+    let instant_or_sorcery = card.has_type(CardType::Instant) || card.has_type(CardType::Sorcery);
+    let vehicle = card.has_type(CardType::Artifact) && has_subtype(card, "vehicle");
+    match keyword {
         super::Keyword::Flash
-            | super::Keyword::SplitSecond
-            | super::Keyword::Cascade
-            | super::Keyword::Storm
-            | super::Keyword::Rebound
-            | super::Keyword::Changeling
-            | super::Keyword::Devoid
-            | super::Keyword::Extort
-            | super::Keyword::Prowess
-            | super::Keyword::Convoke
-            | super::Keyword::Delve
-            | super::Keyword::Protection
-            | super::Keyword::Ward
-            | super::Keyword::Hexproof
-            | super::Keyword::Shroud
-            | super::Keyword::Indestructible
-            | super::Keyword::Phasing
-            | super::Keyword::Banding
-            | super::Keyword::Modular
-            | super::Keyword::Sunburst
-            | super::Keyword::Persist
-            | super::Keyword::Undying
-    )
+        | super::Keyword::SplitSecond
+        | super::Keyword::Cascade
+        | super::Keyword::Storm
+        | super::Keyword::Rebound
+        | super::Keyword::Changeling
+        | super::Keyword::Devoid
+        | super::Keyword::Extort
+        | super::Keyword::Prowess
+        | super::Keyword::Convoke
+        | super::Keyword::Delve
+        | super::Keyword::Protection
+        | super::Keyword::Ward
+        | super::Keyword::Hexproof
+        | super::Keyword::Shroud
+        | super::Keyword::Indestructible
+        | super::Keyword::Phasing
+        | super::Keyword::Banding
+        | super::Keyword::Modular
+        | super::Keyword::Sunburst
+        | super::Keyword::Persist
+        | super::Keyword::Undying => true,
+        // CR 702.80a: spells may have wither (e.g. Puncture Blast).
+        // CR 301.7b: non-creature Artifact Vehicles may also carry wither.
+        super::Keyword::Wither => instant_or_sorcery || vehicle,
+        // CR 301.7b: non-creature Artifact Vehicles may carry combat keywords.
+        // Kept in exact parity with `lowering::battles_vehicles::is_v6_vehicle_keyword_allowed`.
+        super::Keyword::Flying
+        | super::Keyword::Vigilance
+        | super::Keyword::Menace
+        | super::Keyword::Trample
+        | super::Keyword::Reach
+        | super::Keyword::Haste
+        | super::Keyword::FirstStrike
+        | super::Keyword::DoubleStrike
+        | super::Keyword::Lifelink
+        | super::Keyword::Deathtouch
+        | super::Keyword::Defender
+        | super::Keyword::Skulk
+        | super::Keyword::Shadow
+        | super::Keyword::Horsemanship
+        | super::Keyword::Infect
+        | super::Keyword::Toxic => vehicle,
+        _ => false,
+    }
 }
 
 fn validate_keyword_gating(
@@ -411,7 +435,7 @@ fn validate_keyword_gating(
     let non_creature_keyword_rejected = !creature
         && card.keywords.iter().copied().any(|keyword| {
             if version >= 6 {
-                !is_v6_non_creature_keyword_allowed(keyword)
+                !is_v6_non_creature_keyword_allowed(card, keyword)
             } else {
                 version < 4
                     || !card.has_type(CardType::Artifact)
@@ -507,12 +531,18 @@ fn validate_card_types(
         || (card.snow && (version < 5 || instant_or_sorcery || card.token))
         || (card.world && (version < 6 || card.token || card.card_types != [CardType::Enchantment]))
         || invalid_saga
-        || (land || card.token) != card.mana_cost.is_none()
+        || if version >= 6 {
+            (land || card.token) && card.mana_cost.is_some()
+        } else {
+            (land || card.token) != card.mana_cost.is_none()
+        }
     {
         return Err(invalid(
             "unsupported card form, cost, characteristics or token",
         ));
     }
+
+    validate_saga_final_chapter(card, card.saga_final_chapter, version)?;
 
     if aura != card.aura_enchant.is_some() || (version < 3 && card.aura_enchant.is_some()) {
         return Err(invalid(
@@ -602,11 +632,29 @@ fn validate_card_header(
             _ => None,
         })
         .collect();
-    let actual_power = card.power.is_some() ^ definitions.contains(&EffectiveStat::Power);
-    let actual_toughness =
-        card.toughness.is_some() ^ definitions.contains(&EffectiveStat::Toughness);
-    if flags.creature != actual_power || flags.creature != actual_toughness || definitions.len() > 1
-    {
+    let power_definitions = definitions
+        .iter()
+        .filter(|axis| **axis == EffectiveStat::Power)
+        .count();
+    let toughness_definitions = definitions
+        .iter()
+        .filter(|axis| **axis == EffectiveStat::Toughness)
+        .count();
+    let actual_power = card.power.is_some() ^ (power_definitions == 1);
+    let actual_toughness = card.toughness.is_some() ^ (toughness_definitions == 1);
+    // CR 301.7b: non-creature Artifact Vehicles have printed power/toughness under v6+.
+    let vehicle_printed_pt = version >= 6
+        && card.has_type(CardType::Artifact)
+        && has_subtype(card, "vehicle")
+        && card.power.is_some()
+        && card.toughness.is_some();
+    let expects_pt = flags.creature || vehicle_printed_pt;
+    let invalid_definitions = if version >= 6 {
+        power_definitions > 1 || toughness_definitions > 1
+    } else {
+        definitions.len() > 1
+    };
+    if expects_pt != actual_power || expects_pt != actual_toughness || invalid_definitions {
         return Err(invalid(
             "unsupported card form, cost, characteristics or token",
         ));
@@ -773,7 +821,16 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             }
         )
     });
-    let has_attachment_form = has_equip || aura;
+    let has_bestow = version >= 6
+        && card.abilities.iter().any(|ability| {
+            matches!(
+                ability.kind,
+                AbilityKind::CastPermission {
+                    permission: super::CastPermission::Bestow { .. }
+                }
+            )
+        });
+    let has_attachment_form = has_equip || aura || has_bestow;
     let has_kicker = card
         .spell_ability()
         .is_some_and(|spell| spell.costs.as_ref().is_some_and(|cost| cost.kicker.is_some()));
@@ -954,7 +1011,8 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 }
             }
             AbilityKind::Triggered { event } => {
-                if instant_or_sorcery
+                if (instant_or_sorcery
+                    && !matches!(event, TriggerEvent::DelayedBoundary))
                     || (ability.instructions.is_empty() && ability.modes.is_empty())
                     || !event.is_closed()
                     || (version < 4 && event.requires_v4())
@@ -1015,6 +1073,9 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     &invalid,
                 )?;
                 modifier.validate().map_err(invalid)?;
+                if version < 6 && modifier.requires_v6() {
+                    return Err(invalid("cast cost modifier requires schema-v6"));
+                }
                 if modifier.predicate.requires_v5() {
                     return Err(invalid(
                         "cast price qualifier is outside this versioned prospective source scope",
@@ -1059,6 +1120,9 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 definition
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?;
+                if version < 6 && (definition.offset != 0 || definition.requires_v6()) {
+                    return Err(invalid("stat definition offset or option requires schema-v6"));
+                }
                 check_quantity_version(
                     &definition.quantity,
                     version,
@@ -1116,6 +1180,14 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                         "attack tax requires a fixed generic cost or enchantment scaling",
                     ));
                 }
+            }
+            AbilityKind::UntapStepRule { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 6 {
+                    return Err(invalid("untap step rule requires schema-v6"));
+                }
+                rule.validate()
+                    .map_err(|error| invalid(&error.to_string()))?;
             }
             AbilityKind::QualifiedContinuousGroup { modifiers } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
@@ -1216,10 +1288,28 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             "Soulbond lacks an authenticated sibling entry role",
         ));
     }
-    let nonmana_land = version >= 4
-        && land
+    let nonmana_land = land
         && !card.basic
-        && matches!(card.abilities.as_slice(), [ability] if nonmana_search_land(ability));
+        && ((version >= 4
+            && matches!(card.abilities.as_slice(), [ability] if nonmana_search_land(ability)))
+            || (version >= 6
+                && card.abilities.iter().any(nonmana_search_land)
+                && card.abilities.iter().all(|ability| {
+                    matches!(
+                        ability.kind,
+                        AbilityKind::Activated { .. }
+                            | AbilityKind::Triggered { .. }
+                            | AbilityKind::Continuous { .. }
+                            | AbilityKind::QualifiedContinuous { .. }
+                            | AbilityKind::QualifiedContinuousGroup { .. }
+                            | AbilityKind::DamageRule { .. }
+                            | AbilityKind::Entry { .. }
+                            | AbilityKind::CastCost { .. }
+                            | AbilityKind::AttackTax { .. }
+                            | AbilityKind::UntapStepRule { .. }
+                            | AbilityKind::UnlimitedHandSize
+                    )
+                })));
     if version >= 5 && land && !distinct_intrinsic_mana(card, mana_count) {
         return Err(invalid(
             "multiple basic land subtypes require exact distinct intrinsic mana abilities",
@@ -1237,6 +1327,56 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             return Err(invalid(
                 "printed mana cost is inconsistent with its color identity",
             ));
+        }
+    }
+    validate_delayed_trigger_companions(card, version, &invalid)?;
+    Ok(())
+}
+
+fn validate_delayed_trigger_companions(
+    card: &CardDefinition,
+    version: u16,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    for ability in &card.abilities {
+        let mut error: Option<ArtifactError> = None;
+        for body in ability.all_instruction_bodies() {
+            super::instruction_path::visit_instruction_paths(body, |_, operation| {
+                if error.is_some() {
+                    return;
+                }
+                if let Operation::ScheduleDelayedTrigger { ability_id, .. } = operation {
+                    if version < 6 {
+                        error = Some(invalid(
+                            "delayed trigger scheduling requires schema-v6",
+                        ));
+                        return;
+                    }
+                    let mut matches = card
+                        .abilities
+                        .iter()
+                        .filter(|sibling| sibling.id == *ability_id);
+                    match (matches.next(), matches.next()) {
+                        (Some(companion), None)
+                            if companion.id != ability.id
+                                && matches!(
+                                    companion.kind,
+                                    AbilityKind::Triggered {
+                                        event: TriggerEvent::DelayedBoundary
+                                    }
+                                ) => {}
+                        _ => {
+                            error = Some(invalid(
+                                "delayed trigger scheduling requires a unique sibling DelayedBoundary companion ability",
+                            ));
+                        }
+                    }
+                }
+            })
+            .map_err(invalid)?;
+            if let Some(err) = error {
+                return Err(err);
+            }
         }
     }
     Ok(())
@@ -1432,10 +1572,11 @@ fn validate_ability_targets(
                 invalid,
             )?;
             if predicate.token.is_some()
-                || predicate
-                    .keywords_all
-                    .iter()
-                    .any(|keyword| *keyword != super::Keyword::Defender)
+                || (version < 6
+                    && predicate
+                        .keywords_all
+                        .iter()
+                        .any(|keyword| *keyword != super::Keyword::Defender))
             {
                 return Err(invalid(
                     "typed keyword or token predicate is outside this target scope",
@@ -1531,8 +1672,6 @@ fn validate_ability_amounts(
 }
 
 /// Validate Saga `final_chapter` metadata against a loaded `CardDefinition`.
-/// Wired into `validate_card_types` once `CardDefinition` carries `final_chapter`.
-#[allow(dead_code)]
 pub(crate) fn validate_saga_final_chapter(
     card: &CardDefinition,
     final_chapter: Option<u32>,
@@ -1681,6 +1820,13 @@ fn validate_immediate_mana_rider(
             if version < 6 || !has_color_designation || !matches_subject {
                 return Err(invalid(
                     "chosen-color mana rider requires a V6 Aura with choose_color entry and matching land/forest enchant predicate",
+                ));
+            }
+        }
+        ImmediateManaRider::TriggeredManaChoice { .. } => {
+            if version < 6 {
+                return Err(invalid(
+                    "triggered mana choice rider requires schema-v6",
                 ));
             }
         }
@@ -1928,7 +2074,7 @@ pub(super) fn materialize_tokens(
             id: token.id.clone(),
             name: token.name.clone(),
             card_types: token.card_types.clone(),
-            legendary: false,
+            legendary: token.legendary,
             basic: false,
             snow: false,
             world: false,
@@ -1943,6 +2089,7 @@ pub(super) fn materialize_tokens(
             aura_enchant: None,
             abilities: token.abilities.clone(),
             source,
+            saga_final_chapter: None,
         });
     }
     for card in cards {
@@ -2237,6 +2384,7 @@ mod tests {
                 card_program_fingerprint: "0".repeat(64),
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -2282,6 +2430,7 @@ mod tests {
                 mana,
                 tap_source: false,
                 sacrifice_source: false,
+                exile_source: false,
                 life_payment: 0,
                 loyalty_delta: None,
                 crew_power: None,
@@ -2358,6 +2507,7 @@ mod tests {
                         mana: zero_mana(),
                         tap_source: true,
                         sacrifice_source: false,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
@@ -2746,11 +2896,26 @@ mod tests {
         // Saga final_chapter validation.
         let mut saga = base_card(vec![CardType::Enchantment]);
         saga.subtypes = vec!["saga".into()];
+        saga.abilities = vec![AbilityDefinition {
+            id: format!("{CARD_A}:spell:front"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }];
         assert!(validate_saga_final_chapter(&saga, Some(3), 6).is_ok());
         assert!(validate_saga_final_chapter(&saga, Some(0), 6).is_err());
         assert!(validate_saga_final_chapter(&saga, Some(3), 5).is_err());
         let non_saga = base_card(vec![CardType::Creature]);
         assert!(validate_saga_final_chapter(&non_saga, Some(3), 6).is_err());
+        saga.saga_final_chapter = Some(3);
+        assert!(validate_card(&saga, 6).is_ok());
+        assert!(validate_card(&saga, 5).is_err());
+        saga.saga_final_chapter = Some(0);
+        assert!(validate_card(&saga, 6).is_err());
 
         // KindredTypeFilter inside AnyGraveyard target predicate validated on v6.
         let mut kindred_spell = base_card(vec![CardType::Sorcery]);
@@ -2915,5 +3080,458 @@ mod tests {
             non_creature.keywords = vec![keyword];
             assert!(validate_keyword_gating(&non_creature, false, 6, &invalid).is_err());
         }
+    }
+
+    #[test]
+    fn v6_stat_definitions_vehicles_and_scoped_keywords_validate_strictly() {
+        use super::super::Keyword;
+        use super::super::quantity::DefinedStat;
+
+        let battlefield_creatures = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: equip_target_predicate(),
+            reduction: QueryReduction::Count,
+        };
+        let stat_ability = |id: &str, characteristic: EffectiveStat, offset: i32| {
+            AbilityDefinition {
+                id: id.into(),
+                kind: AbilityKind::StatDefinition {
+                    definition: DefinedStat {
+                        characteristic,
+                        quantity: battlefield_creatures.clone(),
+                        offset,
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }
+        };
+        let empty_spell = || AbilityDefinition {
+            id: format!("{CARD_A}:spell:front"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+
+        // Per-axis StatDefinition uniqueness: */* allowed on v6, rejected on v5.
+        let mut star_star = base_card(vec![CardType::Creature]);
+        star_star.abilities = vec![
+            empty_spell(),
+            stat_ability(&format!("{CARD_A}:stat:power"), EffectiveStat::Power, 0),
+            stat_ability(
+                &format!("{CARD_A}:stat:toughness"),
+                EffectiveStat::Toughness,
+                0,
+            ),
+        ];
+        assert!(validate_card(&star_star, 6).is_ok());
+        assert!(validate_card(&star_star, 5).is_err());
+
+        // Duplicate Power StatDefinition fails even on v6.
+        let mut dup_power = base_card(vec![CardType::Creature]);
+        dup_power.toughness = Some(2);
+        dup_power.abilities = vec![
+            empty_spell(),
+            stat_ability(&format!("{CARD_A}:stat:p0"), EffectiveStat::Power, 0),
+            stat_ability(&format!("{CARD_A}:stat:p1"), EffectiveStat::Power, 0),
+        ];
+        assert!(validate_card(&dup_power, 6).is_err());
+
+        // Non-zero offset requires v6; v6-only QueryDomain requires v6.
+        let mut offset_stat = base_card(vec![CardType::Creature]);
+        offset_stat.toughness = Some(2);
+        offset_stat.abilities = vec![
+            empty_spell(),
+            stat_ability(&format!("{CARD_A}:stat:power"), EffectiveStat::Power, 1),
+        ];
+        assert!(validate_card(&offset_stat, 6).is_ok());
+        assert!(validate_card(&offset_stat, 5).is_err());
+
+        let mut v6_domain_stat = base_card(vec![CardType::Creature]);
+        v6_domain_stat.toughness = Some(2);
+        v6_domain_stat.abilities = vec![
+            empty_spell(),
+            AbilityDefinition {
+                id: format!("{CARD_A}:stat:power"),
+                kind: AbilityKind::StatDefinition {
+                    definition: DefinedStat {
+                        characteristic: EffectiveStat::Power,
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::ControllerDevotion(ManaColor::Red),
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                ..ObjectPredicate::default()
+                            },
+                            reduction: QueryReduction::Count,
+                        },
+                        offset: 0,
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        assert!(validate_card(&v6_domain_stat, 6).is_ok());
+        assert!(validate_card(&v6_domain_stat, 5).is_err());
+
+        // Vehicle printed P/T (CR 301.7b) allowed on v6, rejected on v5 and non-vehicles.
+        let mut vehicle = base_card(vec![CardType::Artifact]);
+        vehicle.subtypes = vec!["vehicle".into()];
+        vehicle.power = Some(3);
+        vehicle.toughness = Some(3);
+        vehicle.abilities = vec![empty_spell()];
+        assert!(validate_card(&vehicle, 6).is_ok());
+        assert!(validate_card(&vehicle, 5).is_err());
+
+        let mut non_vehicle = vehicle.clone();
+        non_vehicle.subtypes.clear();
+        assert!(validate_card(&non_vehicle, 6).is_err());
+
+        let mut partial_vehicle = vehicle.clone();
+        partial_vehicle.toughness = None;
+        assert!(validate_card(&partial_vehicle, 6).is_err());
+
+        // Vehicle combat keywords allowed only on Artifact Vehicles under v6
+        // (exact 17-keyword parity with `lowering::battles_vehicles::is_v6_vehicle_keyword_allowed`).
+        let invalid = |reason: &str| ArtifactError::new(reason);
+        for keyword in [
+            Keyword::Flying,
+            Keyword::Vigilance,
+            Keyword::Menace,
+            Keyword::Trample,
+            Keyword::Reach,
+            Keyword::Haste,
+            Keyword::FirstStrike,
+            Keyword::DoubleStrike,
+            Keyword::Lifelink,
+            Keyword::Deathtouch,
+            Keyword::Defender,
+            Keyword::Skulk,
+            Keyword::Shadow,
+            Keyword::Horsemanship,
+            Keyword::Infect,
+            Keyword::Wither,
+            Keyword::Toxic,
+        ] {
+            let mut kw_vehicle = vehicle.clone();
+            kw_vehicle.keywords = vec![keyword];
+            assert!(validate_keyword_gating(&kw_vehicle, false, 6, &invalid).is_ok());
+            assert!(validate_keyword_gating(&kw_vehicle, false, 5, &invalid).is_err());
+
+            let mut kw_artifact = base_card(vec![CardType::Artifact]);
+            kw_artifact.keywords = vec![keyword];
+            assert!(validate_keyword_gating(&kw_artifact, false, 6, &invalid).is_err());
+        }
+        let mut vehicle_annihilator = vehicle.clone();
+        vehicle_annihilator.keywords = vec![Keyword::Annihilator];
+        assert!(validate_keyword_gating(&vehicle_annihilator, false, 6, &invalid).is_err());
+
+        // Bestow grants attachment form on schema-v6+ (CR 702.103).
+        let mut bestow_card = base_card(vec![CardType::Enchantment, CardType::Creature]);
+        bestow_card.power = Some(2);
+        bestow_card.toughness = Some(2);
+        bestow_card.abilities = vec![
+            empty_spell(),
+            AbilityDefinition {
+                id: format!("{CARD_A}:cast:bestow"),
+                kind: AbilityKind::CastPermission {
+                    permission: super::super::CastPermission::Bestow {
+                        mana: ManaCost {
+                            generic: 3,
+                            colored: [1, 0, 0, 0, 0, 0],
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        assert!(validate_card(&bestow_card, 6).is_ok());
+        assert!(validate_card(&bestow_card, 5).is_err());
+
+        // Wither allowed on Instant/Sorcery under v6 (CR 702.80a), rejected elsewhere / < v6.
+        for spell_type in [CardType::Instant, CardType::Sorcery] {
+            let mut wither_spell = base_card(vec![spell_type]);
+            wither_spell.keywords = vec![Keyword::Wither];
+            assert!(validate_keyword_gating(&wither_spell, false, 6, &invalid).is_ok());
+            assert!(validate_keyword_gating(&wither_spell, false, 5, &invalid).is_err());
+        }
+        let mut wither_enchant = base_card(vec![CardType::Enchantment]);
+        wither_enchant.keywords = vec![Keyword::Wither];
+        assert!(validate_keyword_gating(&wither_enchant, false, 6, &invalid).is_err());
+    }
+
+    #[test]
+    fn v6_target_keywords_all_allows_non_defender_keywords_and_keeps_token_gated() {
+        use super::super::Keyword;
+
+        let mut destroy_flying = base_card(vec![CardType::Instant]);
+        destroy_flying.abilities.push(AbilityDefinition {
+            id: format!("{CARD_A}:spell:front"),
+            kind: AbilityKind::Spell,
+            targets: vec![TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            }],
+            instructions: vec![Operation::Destroy { target: 0 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+        assert!(validate_card(&destroy_flying, 6).is_ok());
+        assert!(validate_card(&destroy_flying, 5).is_err());
+
+        // Defender remains allowed on v4+.
+        let mut destroy_defender = destroy_flying.clone();
+        if let TargetRequirement::Object { predicate } =
+            &mut destroy_defender.abilities[0].targets[0]
+        {
+            predicate.keywords_all = vec![Keyword::Defender];
+        }
+        assert!(validate_card(&destroy_defender, 4).is_ok());
+
+        // Token predicate on target remains rejected even on v6.
+        let mut token_target = destroy_flying;
+        if let TargetRequirement::Object { predicate } = &mut token_target.abilities[0].targets[0]
+        {
+            predicate.keywords_all.clear();
+            predicate.token = Some(true);
+        }
+        assert!(validate_card(&token_target, 6).is_err());
+    }
+
+    #[test]
+    fn delayed_trigger_schedule_requires_v6_delayed_boundary_companion() {
+        use super::super::instruction::DelayedScheduleTiming;
+
+        let companion_id = format!("{CARD_A}:trigger:front:delayed:0");
+        let make_card = |companion: Option<AbilityDefinition>, target_id: &str| {
+            let mut card = base_card(vec![CardType::Sorcery]);
+            card.abilities.push(AbilityDefinition {
+                id: format!("{CARD_A}:spell:front"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![Operation::ScheduleDelayedTrigger {
+                    timing: DelayedScheduleTiming::NextAnyUpkeep,
+                    ability_id: target_id.into(),
+                    bind_source: false,
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            });
+            if let Some(comp) = companion {
+                card.abilities.push(comp);
+            }
+            card
+        };
+
+        let valid_companion = AbilityDefinition {
+            id: companion_id.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::DelayedBoundary,
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+
+        // Valid v6 DelayedBoundary companion.
+        let valid = make_card(Some(valid_companion.clone()), &companion_id);
+        assert!(validate_card(&valid, 6).is_ok());
+        assert!(validate_card(&valid, 5).is_err());
+
+        // Missing companion fails closed.
+        let missing = make_card(None, &companion_id);
+        assert!(validate_card(&missing, 6).is_err());
+
+        // Self-reference fails closed.
+        let self_ref_id = format!("{CARD_A}:spell:front");
+        let self_ref = make_card(Some(valid_companion.clone()), &self_ref_id);
+        assert!(validate_card(&self_ref, 6).is_err());
+
+        // Non-DelayedBoundary triggered companion fails closed.
+        let mut wrong_event = valid_companion;
+        wrong_event.kind = AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        };
+        let bad_event_card = make_card(Some(wrong_event), &companion_id);
+        assert!(validate_card(&bad_event_card, 6).is_err());
+    }
+
+    #[test]
+    fn untap_step_rule_requires_v6_and_validates_descriptor() {
+        use super::super::{UntapStepRule, UntapStepRuleKind};
+
+        let make_card = |rule: UntapStepRule| {
+            let mut card = base_card(vec![CardType::Enchantment]);
+            card.abilities = vec![
+                AbilityDefinition {
+                    id: format!("{CARD_A}:spell:front"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{CARD_A}:static:front:untap"),
+                    kind: AbilityKind::UntapStepRule { rule },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ];
+            card
+        };
+
+        let valid = make_card(UntapStepRule::new(UntapStepRuleKind::ProhibitSource {
+            source_must_be_untapped: false,
+        }));
+        assert!(validate_card(&valid, 6).is_ok());
+        assert!(validate_card(&valid, 5).is_err());
+
+        let invalid = make_card(UntapStepRule::new(
+            UntapStepRuleKind::FixedSelectionLimit {
+                max: 0,
+                predicate: None,
+                source_must_be_untapped: false,
+            },
+        ));
+        assert!(validate_card(&invalid, 6).is_err());
+    }
+
+    #[test]
+    fn v6_allows_multi_ability_nonmana_search_land_without_weakening_v5() {
+        use super::super::activation_requirements::ActivationRequirements;
+        use super::super::library::{BasicLandDestination, LibraryInstruction};
+        use super::super::{ActivationAccess, ActivationCost};
+
+        let fetch_ability = AbilityDefinition {
+            id: format!("{CARD_A}:activated:front:0"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: zero_mana(),
+                        tap_source: true,
+                        sacrifice_source: true,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::Library {
+                instruction: LibraryInstruction::SearchBasicLand {
+                    destination: BasicLandDestination::BattlefieldTapped,
+                },
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let utility_ability = AbilityDefinition {
+            id: format!("{CARD_A}:activated:front:1"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 1,
+                            colored: [0; 6],
+                        },
+                        tap_source: true,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+
+        let mut card = base_card(vec![CardType::Land]);
+        card.mana_cost = None;
+        card.abilities = vec![fetch_ability, utility_ability.clone()];
+        assert!(validate_card(&card, 6).is_ok());
+        assert!(validate_card(&card, 5).is_err());
+
+        // A land with only a non-search utility ability still fails closed on v6.
+        let mut no_search = base_card(vec![CardType::Land]);
+        no_search.mana_cost = None;
+        no_search.abilities = vec![utility_ability];
+        assert!(validate_card(&no_search, 6).is_err());
+    }
+
+    #[test]
+    fn v6_allows_nonland_absent_mana_cost_and_keeps_v5_strict() {
+        let mut card = base_card(vec![CardType::Sorcery]);
+        card.mana_cost = None;
+        card.abilities = vec![AbilityDefinition {
+            id: format!("{CARD_A}:spell:front"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }];
+        assert!(validate_card(&card, 6).is_ok());
+        assert!(validate_card(&card, 5).is_err());
+
+        // Lands and tokens must still never carry a printed mana cost on v6.
+        let mut land_with_cost = base_card(vec![CardType::Land]);
+        land_with_cost.abilities = vec![mana_ability(&format!("{CARD_A}:mana:0"), ManaColor::Colorless)];
+        assert!(validate_card(&land_with_cost, 6).is_err());
     }
 }

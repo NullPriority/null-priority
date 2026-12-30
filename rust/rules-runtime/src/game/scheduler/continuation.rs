@@ -8,7 +8,7 @@ use super::{
 use crate::game::artifacts::{AbilityKind, ActivationResult, Catalog};
 use crate::game::events;
 use crate::game::state::{SeatId, State, Zone};
-use crate::game::wire::{Error, ErrorCode};
+use crate::game::wire::{Error, ErrorCode, Target};
 use crate::game::{combat, effects, sba};
 use std::collections::BTreeSet;
 pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), Error> {
@@ -326,56 +326,71 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
             ));
         }
     }
-    let instruction_count = match &object.program.ability {
-        Some(id) => {
-            let ability = card
-                .abilities
-                .iter()
-                .find(|ability| ability.id == *id)
-                .ok_or_else(|| {
-                    Error::new(
-                        ErrorCode::InvalidArtifact,
-                        "Ability is outside its stack card",
-                    )
-                })?;
-            let matches = match object.kind {
-                StackKind::Spell => {
-                    use crate::game::artifacts::cast_permissions::CastMethod;
-                    let overload = entry
-                        .paid_cost
-                        .as_ref()
-                        .is_some_and(|paid| paid.declaration.cast_method == CastMethod::Overload);
-                    matches!(ability.kind, AbilityKind::Spell) && !overload
-                        || matches!(ability.kind, AbilityKind::OverloadedSpell { .. }) && overload
-                }
-                StackKind::TriggeredAbility => {
-                    matches!(ability.kind, AbilityKind::Triggered { .. })
-                }
-                StackKind::ActivatedAbility => matches!(&ability.kind,
-                    AbilityKind::Activated { activation } if matches!(activation.result, ActivationResult::Stack)
-                ),
-            };
-            if !matches {
-                return Err(invalid_state("Stack operation does not match its artifact"));
-            }
-            crate::game::actions::validate_stack_declaration(entry, ability)?;
-            let parts = crate::game::actions::bound_mode_parts(
-                ability,
-                crate::game::actions::stack_mode_ids(entry),
-            )?;
-            let source_damage = parts
-                .iter()
-                .flat_map(|part| part.instructions)
-                .any(crate::game::artifacts::Operation::uses_damage_source);
-            placement::validate_stack_receipt(catalog, state, entry, ability)?;
-            validate_paid_action(catalog, state, entry, ability, source_damage)?;
-            parts.iter().try_fold(0usize, |count, part| {
-                count
-                    .checked_add(part.instructions.len())
-                    .ok_or_else(|| invalid_state("Announced instruction count overflow"))
-            })?
+    let instruction_count = if object.kind == StackKind::TriggeredAbility
+        && entry.ward_payment.is_some()
+    {
+        if object.source.is_none()
+            || !matches!(
+                object.targets.as_slice(),
+                [Target::Stack { .. }]
+            )
+            || entry.instruction != 0
+        {
+            return Err(invalid_state("Ward trigger stack entry is invalid"));
         }
-        None => return Err(invalid_state("Stack object has no executable ability")),
+        0
+    } else {
+        match &object.program.ability {
+            Some(id) => {
+                let ability = card
+                    .abilities
+                    .iter()
+                    .find(|ability| ability.id == *id)
+                    .ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::InvalidArtifact,
+                            "Ability is outside its stack card",
+                        )
+                    })?;
+                let matches = match object.kind {
+                    StackKind::Spell => {
+                        use crate::game::artifacts::cast_permissions::CastMethod;
+                        let overload = entry.paid_cost.as_ref().is_some_and(|paid| {
+                            paid.declaration.cast_method == CastMethod::Overload
+                        });
+                        matches!(ability.kind, AbilityKind::Spell) && !overload
+                            || matches!(ability.kind, AbilityKind::OverloadedSpell { .. })
+                                && overload
+                    }
+                    StackKind::TriggeredAbility => {
+                        matches!(ability.kind, AbilityKind::Triggered { .. })
+                    }
+                    StackKind::ActivatedAbility => matches!(&ability.kind,
+                        AbilityKind::Activated { activation } if matches!(activation.result, ActivationResult::Stack)
+                    ),
+                };
+                if !matches {
+                    return Err(invalid_state("Stack operation does not match its artifact"));
+                }
+                crate::game::actions::validate_stack_declaration(entry, ability)?;
+                let parts = crate::game::actions::bound_mode_parts(
+                    ability,
+                    crate::game::actions::stack_mode_ids(entry),
+                )?;
+                let source_damage = parts
+                    .iter()
+                    .flat_map(|part| part.instructions)
+                    .any(crate::game::artifacts::Operation::uses_damage_source);
+                placement::validate_stack_receipt(catalog, state, entry, ability)?;
+                validate_paid_action(catalog, state, entry, ability, source_damage)?;
+                parts.iter().try_fold(0usize, |count, part| {
+                    count
+                        .checked_add(part.instructions.len())
+                        .ok_or_else(|| invalid_state("Announced instruction count overflow"))
+                })?
+            }
+            None => return Err(invalid_state("Stack object has no executable ability")),
+        }
     };
     if entry.instruction > instruction_count || (!entry.targets_checked && entry.instruction != 0) {
         return Err(invalid_state("Stack instruction cursor is invalid"));
@@ -416,6 +431,9 @@ fn validate_paid_action(
         }
         AbilityKind::Activated { activation } if activation.cost.sacrifice_source => {
             Some((Zone::Battlefield, PaidDepartureKind::Sacrifice))
+        }
+        AbilityKind::Activated { activation } if activation.cost.exile_source => {
+            Some((Zone::Battlefield, PaidDepartureKind::Exile))
         }
         _ => None,
     };
@@ -617,6 +635,7 @@ fn validate_paid_action(
                     SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
                     SelectedOperation::Discard => PaidDepartureKind::Discard,
                     SelectedOperation::Exile => PaidDepartureKind::Exile,
+                    SelectedOperation::ReturnToOwnerHand => PaidDepartureKind::ReturnToOwnerHand,
                     SelectedOperation::Tap => unreachable!("handled above"),
                 };
                 let receipt = events::paid_selected_departure(

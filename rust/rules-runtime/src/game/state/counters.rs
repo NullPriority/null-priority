@@ -35,7 +35,33 @@ impl State {
             | CounterKind::Blaze
             | CounterKind::Spore
             | CounterKind::Level
-            | CounterKind::Defense => true,
+            | CounterKind::Defense
+            | CounterKind::Intervention
+            | CounterKind::Hour
+            | CounterKind::Doom
+            | CounterKind::Resonance
+            | CounterKind::Omen
+            | CounterKind::Ore
+            | CounterKind::Task
+            | CounterKind::Reprieve
+            | CounterKind::Soul
+            | CounterKind::Mining
+            | CounterKind::Film
+            | CounterKind::Javelin
+            | CounterKind::Growth
+            | CounterKind::Polyp
+            | CounterKind::Brick
+            | CounterKind::Arrowhead
+            | CounterKind::Sleight
+            | CounterKind::Shell
+            | CounterKind::Credit
+            | CounterKind::Net
+            | CounterKind::Cage
+            | CounterKind::Dream
+            | CounterKind::Wish
+            | CounterKind::Healing
+            | CounterKind::Tide
+            | CounterKind::Fade => true,
             CounterKind::Shield => {
                 self.rules_profile().edition() == super::RulesEdition::StateAuthority
             }
@@ -176,10 +202,8 @@ impl State {
         self.has_counter(object, "level")
     }
 
-    // Glue note: permanent placement/transfer/snapshot validation for "brick" requires
-    // adding `CounterKind::Brick` in `artifacts/instruction.rs`.
     pub fn has_brick_counter(&self, object: ObjectRef) -> bool {
-        self.has_counter(object, "brick")
+        self.has_counter(object, CounterKind::Brick.name())
     }
 
     pub fn has_keyword_counter(
@@ -781,5 +805,43 @@ mod tests {
         assert!(!state.has_keyword_counter_for(a, Keyword::Flying));
         assert!(!state.has_keyword_counter_for(a, Keyword::Defender));
         assert!(state.has_any_counter(a));
+    }
+
+    #[test]
+    fn supports_all_v6_named_counter_kinds() {
+        let state = super::super::tests::match_state(503, 2);
+        for kind in [
+            CounterKind::Intervention,
+            CounterKind::Hour,
+            CounterKind::Doom,
+            CounterKind::Resonance,
+            CounterKind::Omen,
+            CounterKind::Ore,
+            CounterKind::Task,
+            CounterKind::Reprieve,
+            CounterKind::Soul,
+            CounterKind::Mining,
+            CounterKind::Film,
+            CounterKind::Javelin,
+            CounterKind::Growth,
+            CounterKind::Polyp,
+            CounterKind::Brick,
+            CounterKind::Arrowhead,
+            CounterKind::Sleight,
+            CounterKind::Shell,
+            CounterKind::Credit,
+            CounterKind::Net,
+            CounterKind::Cage,
+            CounterKind::Dream,
+            CounterKind::Wish,
+            CounterKind::Healing,
+            CounterKind::Tide,
+            CounterKind::Fade,
+        ] {
+            assert!(
+                state.supports_counter_kind(kind),
+                "{kind:?} should be supported"
+            );
+        }
     }
 }

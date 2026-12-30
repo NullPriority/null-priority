@@ -2,6 +2,7 @@
 
 use super::activation::{
     ActivationAccess, ActivationResult, ActivationTiming, ManaColorDomain, ManaOutput,
+    ManaSpendRestriction,
 };
 use super::instruction_path::{InstructionPath, MAX_CHILD_DEPTH};
 use super::library::LibraryInstruction;
@@ -23,6 +24,8 @@ pub struct TokenDefinition {
     pub definition_sha256: String,
     pub name: String,
     pub card_types: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legendary: bool,
     pub subtypes: Vec<String>,
     pub colors: Vec<ManaColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,6 +41,8 @@ pub struct TokenDefinition {
 pub(crate) enum PredefinedTokenKind {
     /// Mana-producing artifact token (`Treasure`, `Gold`).
     AnyColorMana,
+    /// Restricted mana-producing artifact token (`Powerstone`).
+    RestrictedMana,
     /// Stack-resolving non-mana ability token (`Food`, `Clue`, `Map`, `Shard`).
     StackAbility,
     /// Fixed creature / artifact-creature archetype (`Germ`, `Walker`).
@@ -232,10 +237,8 @@ pub(crate) const PREDEFINED_TOKENS: &[PredefinedTokenSpec] = &[
         generic: 0,
         tap_source: true,
         min_version: 6,
-        kind: PredefinedTokenKind::Blocked {
-            reason: "Powerstone token requires ManaSpendRestriction::NonartifactSpellProhibited",
-        },
-        error: "Powerstone token lacks nonartifact-spell mana spend restriction support",
+        kind: PredefinedTokenKind::RestrictedMana,
+        error: "Powerstone result lacks its exact typed restricted token mana activation",
     },
     PredefinedTokenSpec {
         profile: "two_transform_incubator_v1",
@@ -286,7 +289,9 @@ pub(crate) fn predefined_ability_token_by_subtype(
         spec.subtype == subtype
             && matches!(
                 spec.kind,
-                PredefinedTokenKind::AnyColorMana | PredefinedTokenKind::StackAbility
+                PredefinedTokenKind::AnyColorMana
+                    | PredefinedTokenKind::RestrictedMana
+                    | PredefinedTokenKind::StackAbility
             )
     })
 }
@@ -318,11 +323,14 @@ impl TokenDefinition {
             && unique(&self.colors)
             && unique(&self.keywords)
             && ((self.card_types == [CardType::Creature]
-                || version >= 5 && self.card_types == [CardType::Artifact, CardType::Creature])
+                || version >= 5 && self.card_types == [CardType::Artifact, CardType::Creature]
+                || version >= 6 && is_valid_compound_creature_token_types(&self.card_types))
+                && (!self.legendary || version >= 6)
                 && self.power.is_some()
                 && self.toughness.is_some()
-                && self.abilities.is_empty()
+                && valid_creature_token_abilities(&self.id, &self.abilities, version)
                 || version >= 5
+                    && !self.legendary
                     && is_uncolored_predefined_header(
                         &self.card_types,
                         &self.colors,
@@ -338,6 +346,48 @@ impl TokenDefinition {
                         Some(version),
                     ))
     }
+}
+
+fn is_valid_compound_creature_token_types(card_types: &[CardType]) -> bool {
+    if !card_types.contains(&CardType::Creature) || !unique(card_types) {
+        return false;
+    }
+    let only_allowed = card_types.iter().all(|card_type| {
+        matches!(
+            card_type,
+            CardType::Artifact | CardType::Creature | CardType::Enchantment | CardType::Land
+        )
+    });
+    if !only_allowed {
+        return false;
+    }
+    let has_artifact = card_types.contains(&CardType::Artifact);
+    let has_enchantment = card_types.contains(&CardType::Enchantment);
+    let has_land = card_types.contains(&CardType::Land);
+    matches!(
+        (has_artifact, has_enchantment, has_land),
+        (true, false, false) | (false, true, false) | (true, true, false) | (false, false, true)
+    )
+}
+
+fn valid_creature_token_abilities(
+    id: &str,
+    abilities: &[AbilityDefinition],
+    version: u16,
+) -> bool {
+    if abilities.is_empty() {
+        return true;
+    }
+    if version < 6 {
+        return false;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    abilities.iter().all(|ability| {
+        seen.insert(ability.id.as_str())
+            && ability.has_valid_id_prefix(id)
+            && !ability.id.ends_with(':')
+            && !matches!(ability.kind, AbilityKind::Spell)
+    })
 }
 
 fn is_uncolored_predefined_header(
@@ -381,16 +431,20 @@ fn exact_predefined_ability_token(
     let AbilityKind::Activated { activation } = &ability.kind else {
         return false;
     };
+    let is_restricted_mana = spec.kind == PredefinedTokenKind::RestrictedMana;
+    let expected_sacrifice = !is_restricted_mana;
+    let expected_spend_restriction = is_restricted_mana
+        .then_some(ManaSpendRestriction::NonartifactSpellProhibited);
     if ability.id != format!("{id}:{}", spec.ability_suffix)
         || ability.costs.is_some()
         || !ability.modes.is_empty()
         || activation.access != ActivationAccess::BattlefieldController
         || activation.timing != spec.timing
         || activation.cost.tap_source != spec.tap_source
-        || !activation.cost.sacrifice_source
+        || activation.cost.sacrifice_source != expected_sacrifice
         || activation.cost.mana.generic != spec.generic
         || activation.cost.mana.colored != [0; 6]
-        || activation.spend_restriction.is_some()
+        || activation.spend_restriction != expected_spend_restriction
         || activation.requirements != Default::default()
     {
         return false;
@@ -416,6 +470,11 @@ fn exact_predefined_ability_token(
             ability.targets.is_empty()
                 && ability.instructions.is_empty()
                 && is_any_color_mana(&activation.result)
+        }
+        "powerstone" => {
+            ability.targets.is_empty()
+                && ability.instructions.is_empty()
+                && is_colorless_mana(&activation.result)
         }
         "food" => {
             ability.targets.is_empty()
@@ -447,6 +506,11 @@ fn is_any_color_mana(result: &ActivationResult) -> bool {
         if colors == &[ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green])
 }
 
+fn is_colorless_mana(result: &ActivationResult) -> bool {
+    matches!(result, ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+        if colors == &[ManaColor::Colorless])
+}
+
 pub(crate) fn is_exact_treasure(card: &CardDefinition) -> bool {
     matches!(card.subtypes.as_slice(), [subtype] if subtype == "treasure")
         && is_exact_ability_token(card)
@@ -454,35 +518,39 @@ pub(crate) fn is_exact_treasure(card: &CardDefinition) -> bool {
 
 #[allow(dead_code)]
 pub(crate) fn is_exact_ability_token(card: &CardDefinition) -> bool {
-    is_uncolored_predefined_header(
-        &card.card_types,
-        &card.colors,
-        &card.keywords,
-        card.power,
-        card.toughness,
-    ) && exact_predefined_ability_token(
-        &card.id,
-        &card.card_types,
-        &card.subtypes,
-        &card.abilities,
-        None,
-    )
+    !card.legendary
+        && is_uncolored_predefined_header(
+            &card.card_types,
+            &card.colors,
+            &card.keywords,
+            card.power,
+            card.toughness,
+        )
+        && exact_predefined_ability_token(
+            &card.id,
+            &card.card_types,
+            &card.subtypes,
+            &card.abilities,
+            None,
+        )
 }
 
 pub(crate) fn is_exact_ability_token_for_pack(card: &CardDefinition, version: u16) -> bool {
-    is_uncolored_predefined_header(
-        &card.card_types,
-        &card.colors,
-        &card.keywords,
-        card.power,
-        card.toughness,
-    ) && exact_predefined_ability_token(
-        &card.id,
-        &card.card_types,
-        &card.subtypes,
-        &card.abilities,
-        Some(version),
-    )
+    !card.legendary
+        && is_uncolored_predefined_header(
+            &card.card_types,
+            &card.colors,
+            &card.keywords,
+            card.power,
+            card.toughness,
+        )
+        && exact_predefined_ability_token(
+            &card.id,
+            &card.card_types,
+            &card.subtypes,
+            &card.abilities,
+            Some(version),
+        )
 }
 
 #[cfg(test)]
@@ -508,6 +576,7 @@ mod tests {
             definition_sha256: String::new(),
             name: "Test Token".to_string(),
             card_types,
+            legendary: false,
             subtypes: subtypes.into_iter().map(str::to_string).collect(),
             colors,
             power,
@@ -537,6 +606,7 @@ mod tests {
                         },
                         tap_source: spec.tap_source,
                         sacrifice_source: true,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
@@ -613,6 +683,7 @@ mod tests {
                 card_program_fingerprint: "0".repeat(64),
                 commander_legal: false,
             },
+                saga_final_chapter: None,
         };
         assert!(!is_exact_ability_token_for_pack(&shard_card, 5));
         assert!(is_exact_ability_token_for_pack(&shard_card, 6));
@@ -672,12 +743,312 @@ mod tests {
         for profile in [
             "one_tap_sac_discard_draw_card_v1",
             "tap_sac_exile_top_play_this_turn_v1",
-            "tap_add_colorless_nonartifact_restriction_v1",
             "two_transform_incubator_v1",
             "two_tap_sac_draw_card_v1",
         ] {
             let spec = predefined_token_by_profile(profile).unwrap();
             assert!(matches!(spec.kind, PredefinedTokenKind::Blocked { reason } if !reason.is_empty()));
+        }
+    }
+
+    fn scion_sacrifice_mana_ability(ability_id: &str) -> AbilityDefinition {
+        AbilityDefinition {
+            id: ability_id.to_string(),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: super::super::activation::ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: true,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::OneFrom(
+                        ManaColorDomain::FixedColors(vec![ManaColor::Colorless]),
+                    )),
+                    spend_restriction: None,
+                    requirements: Default::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn creature_and_artifact_creature_tokens_allow_abilities_in_v6() {
+        let token_id = "token:card:resolve:0:0";
+        let scion_ability = scion_sacrifice_mana_ability(&format!("{token_id}:mana:0"));
+
+        let creature = make_token(
+            vec![CardType::Creature],
+            vec!["eldrazi", "scion"],
+            Vec::new(),
+            Some(1),
+            Some(1),
+            vec![scion_ability.clone()],
+        );
+        assert!(!creature.validate_shape());
+        assert!(!creature.validate_for_pack(5));
+        assert!(creature.validate_for_pack(6));
+
+        let artifact_creature = make_token(
+            vec![CardType::Artifact, CardType::Creature],
+            vec!["construct"],
+            Vec::new(),
+            Some(1),
+            Some(1),
+            vec![scion_ability.clone()],
+        );
+        assert!(!artifact_creature.validate_for_pack(5));
+        assert!(artifact_creature.validate_for_pack(6));
+
+        // Wrong ability id prefix rejected.
+        let bad_prefix = make_token(
+            vec![CardType::Creature],
+            vec!["eldrazi", "scion"],
+            Vec::new(),
+            Some(1),
+            Some(1),
+            vec![scion_sacrifice_mana_ability("other:mana:0")],
+        );
+        assert!(!bad_prefix.validate_for_pack(6));
+
+        // Trailing colon in ability id rejected.
+        let trailing_colon = make_token(
+            vec![CardType::Creature],
+            vec!["eldrazi", "scion"],
+            Vec::new(),
+            Some(1),
+            Some(1),
+            vec![scion_sacrifice_mana_ability(&format!("{token_id}:mana:"))],
+        );
+        assert!(!trailing_colon.validate_for_pack(6));
+
+        // Duplicate ability ids rejected.
+        let duplicate_id = make_token(
+            vec![CardType::Creature],
+            vec!["eldrazi", "scion"],
+            Vec::new(),
+            Some(1),
+            Some(1),
+            vec![scion_ability.clone(), scion_ability],
+        );
+        assert!(!duplicate_id.validate_for_pack(6));
+
+        // Spell ability on a creature token rejected.
+        let spell_on_token = make_token(
+            vec![CardType::Creature],
+            vec!["eldrazi", "scion"],
+            Vec::new(),
+            Some(1),
+            Some(1),
+            vec![AbilityDefinition {
+                id: format!("{token_id}:spell:0"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+        );
+        assert!(!spell_on_token.validate_for_pack(6));
+    }
+
+    #[test]
+    fn powerstone_token_validates_with_nonartifact_restriction_in_v6() {
+        let token_id = "token:card:resolve:0:0";
+        let spec = predefined_token_by_profile("tap_add_colorless_nonartifact_restriction_v1")
+            .expect("powerstone spec present");
+        assert_eq!(spec.kind, PredefinedTokenKind::RestrictedMana);
+        assert_eq!(predefined_ability_token_by_subtype("powerstone"), Some(spec));
+
+        let powerstone_ability = AbilityDefinition {
+            id: format!("{token_id}:{}", spec.ability_suffix),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: spec.timing,
+                    cost: super::super::activation::ActivationCost {
+                        mana: ManaCost {
+                            generic: spec.generic,
+                            colored: [0; 6],
+                        },
+                        tap_source: spec.tap_source,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::OneFrom(
+                        ManaColorDomain::FixedColors(vec![ManaColor::Colorless]),
+                    )),
+                    spend_restriction: Some(ManaSpendRestriction::NonartifactSpellProhibited),
+                    requirements: Default::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+
+        let powerstone_def = make_token(
+            spec.card_types.to_vec(),
+            vec![spec.subtype],
+            Vec::new(),
+            None,
+            None,
+            vec![powerstone_ability.clone()],
+        );
+        assert!(!powerstone_def.validate_for_pack(5));
+        assert!(powerstone_def.validate_for_pack(6));
+
+        let powerstone_card = CardDefinition {
+            id: powerstone_def.id.clone(),
+            name: powerstone_def.name.clone(),
+            card_types: powerstone_def.card_types.clone(),
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: true,
+            subtypes: powerstone_def.subtypes.clone(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: powerstone_def.abilities.clone(),
+            source: crate::game::artifacts::CardProvenance {
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                card_program_fingerprint: "0".repeat(64),
+                commander_legal: false,
+            },
+                saga_final_chapter: None,
+        };
+        assert!(!is_exact_ability_token_for_pack(&powerstone_card, 5));
+        assert!(is_exact_ability_token_for_pack(&powerstone_card, 6));
+
+        let mut legendary_card = powerstone_card.clone();
+        legendary_card.legendary = true;
+        assert!(!is_exact_ability_token_for_pack(&legendary_card, 6));
+
+        // Legendary predefined Powerstone rejected.
+        let mut legendary_powerstone = powerstone_def.clone();
+        legendary_powerstone.legendary = true;
+        assert!(!legendary_powerstone.validate_for_pack(6));
+
+        // Missing spend restriction rejected.
+        let mut unrestricted = powerstone_def.clone();
+        if let AbilityKind::Activated { activation } = &mut unrestricted.abilities[0].kind {
+            activation.spend_restriction = None;
+        }
+        assert!(!unrestricted.validate_for_pack(6));
+
+        // Sacrifice cost rejected (Powerstones do not sacrifice themselves).
+        let mut sacrificial = powerstone_def.clone();
+        if let AbilityKind::Activated { activation } = &mut sacrificial.abilities[0].kind {
+            activation.cost.sacrifice_source = true;
+        }
+        assert!(!sacrificial.validate_for_pack(6));
+
+        // Non-colorless mana output rejected.
+        let mut colored = powerstone_def.clone();
+        if let AbilityKind::Activated { activation } = &mut colored.abilities[0].kind {
+            activation.result = ActivationResult::Mana(ManaOutput::OneFrom(
+                ManaColorDomain::FixedColors(vec![ManaColor::Blue]),
+            ));
+        }
+        assert!(!colored.validate_for_pack(6));
+    }
+
+    #[test]
+    fn legendary_field_serde_default_and_skip_and_version_gate() {
+        let non_legendary = make_token(
+            vec![CardType::Creature],
+            vec!["elf"],
+            vec![ManaColor::Green],
+            Some(1),
+            Some(1),
+            Vec::new(),
+        );
+        let serialized = serde_json::to_value(&non_legendary).expect("serialize non-legendary");
+        assert!(
+            serialized.get("legendary").is_none(),
+            "legendary=false must be skipped during serialization"
+        );
+        let round_trip: TokenDefinition =
+            serde_json::from_value(serialized).expect("deserialize missing legendary");
+        assert!(!round_trip.legendary);
+
+        let mut legendary = non_legendary;
+        legendary.legendary = true;
+        let serialized_leg = serde_json::to_value(&legendary).expect("serialize legendary");
+        assert_eq!(serialized_leg.get("legendary"), Some(&serde_json::json!(true)));
+        let round_trip_leg: TokenDefinition =
+            serde_json::from_value(serialized_leg).expect("deserialize legendary");
+        assert!(round_trip_leg.legendary);
+
+        assert!(!legendary.validate_for_pack(5));
+        assert!(legendary.validate_for_pack(6));
+    }
+
+    #[test]
+    fn compound_creature_token_types_validate_in_v6_and_reject_invalid() {
+        for types in [
+            vec![CardType::Enchantment, CardType::Creature],
+            vec![CardType::Creature, CardType::Enchantment],
+            vec![CardType::Artifact, CardType::Creature, CardType::Enchantment],
+            vec![CardType::Land, CardType::Creature],
+        ] {
+            let token = make_token(
+                types,
+                vec!["glimmer"],
+                vec![ManaColor::Green],
+                Some(1),
+                Some(1),
+                Vec::new(),
+            );
+            assert!(!token.validate_for_pack(5));
+            assert!(token.validate_for_pack(6));
+        }
+
+        for invalid in [
+            vec![CardType::Instant, CardType::Creature],
+            vec![CardType::Sorcery, CardType::Creature],
+            vec![CardType::Creature, CardType::Creature],
+            vec![CardType::Land, CardType::Enchantment, CardType::Creature],
+            vec![CardType::Land],
+        ] {
+            let token = make_token(
+                invalid,
+                vec!["invalid"],
+                vec![ManaColor::Green],
+                Some(1),
+                Some(1),
+                Vec::new(),
+            );
+            assert!(!token.validate_for_pack(6));
         }
     }
 }

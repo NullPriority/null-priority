@@ -246,15 +246,42 @@ pub(super) fn bound_player_set(
             Ok(player.in_game.then_some(seat).into_iter().collect())
         }
         RecipientRef::TargetController { slot } => {
-            let Some(Target::Object { object }) = entry.object.targets.get(usize::from(*slot))
-            else {
-                return Err(invalid_state(
-                    "target controller requires its exact announced object",
-                ));
+            let target = entry
+                .object
+                .targets
+                .get(usize::from(*slot))
+                .ok_or_else(|| invalid_state("missing announced instruction target"))?;
+            let controller = match *target {
+                Target::Object { object } => {
+                    return Ok(bound_object_controller(state, entry, object)?
+                        .into_iter()
+                        .collect());
+                }
+                Target::Stack { stack: id } => {
+                    if let Some(snapshot) = entry
+                        .counter_target_snapshot
+                        .as_ref()
+                        .filter(|snap| snap.stack == id && snap.countered)
+                    {
+                        snapshot.controller
+                    } else if let Some(live) =
+                        stack(state).iter().find(|candidate| candidate.id == id)
+                    {
+                        live.object.controller
+                    } else {
+                        return Err(invalid_state(
+                            "target controller requires a live or countered stack snapshot",
+                        ));
+                    }
+                }
+                Target::Player { .. } => {
+                    return Err(invalid_state(
+                        "target controller requires its exact announced object or stack entry",
+                    ));
+                }
             };
-            Ok(bound_object_controller(state, entry, *object)?
-                .into_iter()
-                .collect())
+            let player = state.player(controller).map_err(invalid_state)?;
+            Ok(player.in_game.then_some(controller).into_iter().collect())
         }
         RecipientRef::TargetOwner { slot } => {
             let receipt = prior_zone_target(state, entry, usize::from(*slot))?;
@@ -504,11 +531,13 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
     }
     if entry.object.kind == StackKind::ActivatedAbility {
         if !entry.paid_cost.as_ref().is_some_and(|receipt| {
-            receipt.source_damage.is_some_and(|seal| {
-                entry.object.source.is_some_and(|source| {
-                    sealed_damage_matches_source(seal, source, entry.object.controller)
+            paid_receipt_matches_frame(receipt, entry)
+                && receipt.source_damage.is_some_and(|seal| {
+                    entry.object.source.is_some_and(|source| {
+                        receipt.announced_source == source
+                            && sealed_damage_matches_source(seal, source, entry.object.controller)
+                    })
                 })
-            })
         }) {
             return Err(invalid_state(
                 "activated damage lacks its exact pre-cost source",

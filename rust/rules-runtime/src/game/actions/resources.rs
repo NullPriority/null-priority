@@ -112,9 +112,15 @@ impl SpendContext {
             && (self.card_types & card_type_bit(CardType::Creature)) != 0
     }
 
+    pub(super) const fn allows_nonartifact_prohibited(self) -> bool {
+        !matches!(self.purpose, SpendPurpose::Spell)
+            || (self.card_types & card_type_bit(CardType::Artifact)) != 0
+    }
+
     pub(super) const fn permits(self, rule: ManaSpendRule) -> bool {
         match rule {
             ManaSpendRule::CreatureSpellOnly => self.allows_creature_only(),
+            ManaSpendRule::NonartifactSpellProhibited => self.allows_nonartifact_prohibited(),
             ManaSpendRule::SpellTypesAny(mask) => {
                 matches!(self.purpose, SpendPurpose::Spell) && (self.card_types & mask) != 0
             }
@@ -137,6 +143,7 @@ impl SpendContext {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) enum ManaSpendRule {
     CreatureSpellOnly,
+    NonartifactSpellProhibited,
     SpellTypesAny(u16),
     SpellColorsAny(u8),
     CastFromZonesAny(u8),
@@ -144,11 +151,24 @@ pub(super) enum ManaSpendRule {
     SnowOnly,
 }
 
-impl From<ManaSpendRestriction> for ManaSpendRule {
-    fn from(value: ManaSpendRestriction) -> Self {
+impl From<&ManaSpendRestriction> for ManaSpendRule {
+    fn from(value: &ManaSpendRestriction) -> Self {
         match value {
             ManaSpendRestriction::CreatureSpellOnly => Self::CreatureSpellOnly,
+            ManaSpendRestriction::NonartifactSpellProhibited => Self::NonartifactSpellProhibited,
+            ManaSpendRestriction::SpellTypesAny(types) => Self::SpellTypesAny(
+                types
+                    .iter()
+                    .copied()
+                    .fold(0u16, |acc, kind| acc | card_type_bit(kind)),
+            ),
         }
+    }
+}
+
+impl From<ManaSpendRestriction> for ManaSpendRule {
+    fn from(value: ManaSpendRestriction) -> Self {
+        Self::from(&value)
     }
 }
 
@@ -176,7 +196,7 @@ impl SpendScope {
         self.context().permits(rule)
     }
 
-    pub(super) fn permits_restriction(self, restriction: ManaSpendRestriction) -> bool {
+    pub(super) fn permits_restriction(self, restriction: &ManaSpendRestriction) -> bool {
         self.permits_rule(ManaSpendRule::from(restriction))
     }
 }
@@ -704,5 +724,72 @@ mod tests {
             .after_lots(Some(ManaColor::Green), [(SIMIC, None, false)])
             .unwrap();
         assert_eq!(after.snow_total(), GREEN_I64);
+    }
+
+    #[test]
+    fn spell_types_any_restriction_matches_geosurge_and_paintmage() {
+        let geosurge =
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact, CardType::Creature]);
+        let paintmage =
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Instant, CardType::Sorcery]);
+
+        let artifact = SpendScope::Context(SpendContext::spell(
+            [CardType::Artifact],
+            [],
+            Zone::Hand,
+            false,
+        ));
+        let creature = SpendScope::Context(SpendContext::spell(
+            [CardType::Creature],
+            [ManaColor::Red],
+            Zone::Hand,
+            false,
+        ));
+        let instant = SpendScope::Context(SpendContext::spell(
+            [CardType::Instant],
+            [ManaColor::Blue],
+            Zone::Hand,
+            false,
+        ));
+        let sorcery = SpendScope::Context(SpendContext::spell(
+            [CardType::Sorcery],
+            [ManaColor::Red],
+            Zone::Hand,
+            false,
+        ));
+        let enchantment = SpendScope::Context(SpendContext::spell(
+            [CardType::Enchantment],
+            [],
+            Zone::Hand,
+            false,
+        ));
+        let ability = SpendScope::Context(SpendContext::OTHER);
+
+        assert!(artifact.permits_restriction(&geosurge));
+        assert!(creature.permits_restriction(&geosurge));
+        assert!(!instant.permits_restriction(&geosurge));
+        assert!(!sorcery.permits_restriction(&geosurge));
+        assert!(!enchantment.permits_restriction(&geosurge));
+        assert!(!ability.permits_restriction(&geosurge));
+
+        assert!(instant.permits_restriction(&paintmage));
+        assert!(sorcery.permits_restriction(&paintmage));
+        assert!(!artifact.permits_restriction(&paintmage));
+        assert!(!creature.permits_restriction(&paintmage));
+        assert!(!enchantment.permits_restriction(&paintmage));
+        assert!(!ability.permits_restriction(&paintmage));
+
+        assert_eq!(
+            ManaSpendRule::from(geosurge),
+            ManaSpendRule::SpellTypesAny(
+                card_type_bit(CardType::Artifact) | card_type_bit(CardType::Creature)
+            )
+        );
+        assert_eq!(
+            ManaSpendRule::from(paintmage),
+            ManaSpendRule::SpellTypesAny(
+                card_type_bit(CardType::Instant) | card_type_bit(CardType::Sorcery)
+            )
+        );
     }
 }

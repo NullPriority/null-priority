@@ -206,7 +206,7 @@ pub fn prepare_aura_entry(
                 target_context(controller, source),
                 &spec.target_requirement(),
                 &Target::Object { object: recipient },
-            )? && attachment_allowed_by_protection(&read, protection_source, recipient)?
+            )? && attachment_allowed_by_protection(&read, &protection_source, recipient)?
                 && !state.attachment_chain_cycles(source, recipient)?;
             Ok(if legal {
                 prepared(AttachmentTarget::Object(recipient), AuraPlacement::Spell)
@@ -234,7 +234,7 @@ pub fn prepare_aura_entry(
                 },
             )? {
                 if recipient != source
-                    && attachment_allowed_by_protection(&read, protection_source, recipient)?
+                    && attachment_allowed_by_protection(&read, &protection_source, recipient)?
                     && !state.attachment_chain_cycles(source, recipient)?
                 {
                     candidates.push(recipient);
@@ -660,7 +660,7 @@ pub fn prepare_equipment_attachment(
                 &Target::Object { object: recipient },
             )? && attachment_allowed_by_protection(
                 &read,
-                ProtectionSource::from_facts(&facts),
+                &ProtectionSource::from_facts(&facts),
                 recipient,
             )? && !state.attachment_chain_cycles(source, recipient)?
         }
@@ -797,13 +797,13 @@ fn eligible_attachment_recipient(
 
 fn attachment_allowed_by_protection(
     read: &CharacteristicRead<'_>,
-    source: ProtectionSource,
+    source: &ProtectionSource,
     recipient: ObjectRef,
 ) -> Result<bool, Error> {
     let Some(facts) = read.current(recipient)? else {
         return Ok(false);
     };
-    Ok(!protected_from(&facts.protection, Some(source))?)
+    Ok(!protected_from(&facts.protection, Some(source.clone()))?)
 }
 
 fn validate_single_attachment_kind(
@@ -949,6 +949,7 @@ mod tests {
                 card_program_fingerprint: "0".repeat(64),
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 

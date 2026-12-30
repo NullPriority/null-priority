@@ -1045,6 +1045,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -1124,6 +1125,8 @@ mod tests {
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
             trigger_declaration: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),
                 kind: StackKind::Spell,
@@ -1150,6 +1153,8 @@ mod tests {
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
             trigger_declaration: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
             object: StackObject {
                 controller: SeatId(1),
                 kind: StackKind::TriggeredAbility,

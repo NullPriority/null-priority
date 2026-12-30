@@ -18,13 +18,14 @@ use super::context::{
     exact_u16, exact_u32, is_version_one, keyword_from_name, mana_color_from_symbol,
 };
 use super::input::AbilityIR;
-use super::predicates::lower_object_predicate;
+use super::predicates::{lower_object_predicate, lower_object_predicate_ext};
+use crate::game::artifacts::action_targets::AffectedSpellController;
 use crate::game::artifacts::cost::{
     CostSlotId, CostSpec, ExtendedManaCost, KickerEntryCounterSpec, KickerEntryKeyword,
     ObjectCost, RepeatableAddon, parse_special_mana_symbol,
 };
 use crate::game::artifacts::object_predicate::{
-    ControllerRelation, ManaValueFilter, ObjectPredicate, PowerBound,
+    ControllerRelation, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, PowerBound,
 };
 use crate::game::artifacts::quantity::{EffectiveStat, QueryDomain, QueryQuantity, QueryReduction};
 use crate::game::artifacts::selected_cost::{
@@ -36,6 +37,8 @@ use crate::game::state::Zone;
 const SACRIFICE_CAPABILITY: &str = "casting.additional_cost.fixed_sacrifice";
 const DISCARD_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_discard";
 const EXILE_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_exile";
+const RETURN_TO_OWNER_HAND_CAPABILITY: &str =
+    "casting.additional_cost.zone_change.fixed_return_to_owner_hand";
 const TAP_CAPABILITY: &str = "casting.additional_cost.fixed_tap";
 const COLOR_TAP_CAPABILITY: &str = "casting.additional_cost.fixed_color_tap";
 const FOUR_FLYING_TAP_CAPABILITY: &str = "casting.alternative_cost.white_and_four_flying_taps";
@@ -48,10 +51,12 @@ const TAP_ADDITIONAL_COST_KIND: &str = "fixed_tap";
 const LIFE_PAYMENT_COST_KIND: &str = "fixed_life_payment";
 const COUNTER_PLACEMENT_COST_KIND: &str = "counter_placement";
 const FIXED_MANA_PAYMENT_COST_KIND: &str = "fixed_mana_payment";
+const SACRIFICE_ONE_COST: &str = "sacrifice_one";
 const DISCARD_ONE_COST: &str = "discard_one";
 const EXILE_ONE_FROM_GRAVEYARD_COST: &str = "exile_one_from_graveyard";
 const EXILE_ONE_FROM_HAND_COST: &str = "exile_one_from_hand";
 const EXILE_ONE_FROM_BATTLEFIELD_COST: &str = "exile_one_from_battlefield";
+const RETURN_ONE_TO_OWNER_HAND_COST: &str = "return_one_to_owner_hand";
 
 const KICKER_CAPABILITY_ID: &str = "casting.kicker.fixed_mana";
 const KICKER_COST_HANDLER_ID: &str = "casting.kicker.fixed-mana.v1";
@@ -659,8 +664,36 @@ pub fn lower_escape_lifecycle(
 fn lower_sacrifice_cost(
     descriptor: &Map<String, Value>,
     schema_version: u16,
+    is_zone_change: bool,
 ) -> LoweringResult<ObjectCost> {
-    if !has_exact_keys(
+    if is_zone_change {
+        if schema_version < 6 {
+            return Err(LoweringError::native(
+                "Zone-change sacrifice additional cost requires schema-v6",
+            ));
+        }
+        if !has_exact_keys(
+            descriptor,
+            &[
+                "schema_version",
+                "kind",
+                "operation",
+                "count",
+                "choice_field",
+                "predicate",
+            ],
+        ) || !is_version_one(&descriptor["schema_version"])
+            || exact_str(&descriptor["kind"], "sacrifice cost")? != ZONE_CHANGE_COST_KIND
+            || exact_str(&descriptor["operation"], "sacrifice cost operation")?
+                != SACRIFICE_ONE_COST
+            || exact_str(&descriptor["choice_field"], "sacrifice cost choice_field")?
+                != "sacrifice_cards"
+        {
+            return Err(LoweringError::native(
+                "Native zone-change sacrifice price requires a closed v1 descriptor",
+            ));
+        }
+    } else if !has_exact_keys(
         descriptor,
         &["schema_version", "kind", "count", "choice_field", "predicate"],
     ) || !is_version_one(&descriptor["schema_version"])
@@ -845,19 +878,38 @@ fn lower_exile_cost(
         ));
     }
     let operation = exact_str(&descriptor["operation"], "exile cost operation")?;
-    match operation {
-        EXILE_ONE_FROM_GRAVEYARD_COST => {}
-        EXILE_ONE_FROM_HAND_COST | EXILE_ONE_FROM_BATTLEFIELD_COST => {
-            return Err(LoweringError::native(format!(
-                "Exile additional cost operation {operation:?} is outside SelectedCost::validate() (only OwnGraveyard is admitted)"
-            )));
-        }
-        other => {
-            return Err(LoweringError::native(format!(
-                "Unsupported exile additional cost operation {other:?}"
-            )));
-        }
-    }
+    let (access, expected_zone, expected_zone_name, source_relation, requires_controller, zone_error) =
+        match operation {
+            EXILE_ONE_FROM_GRAVEYARD_COST => (
+                PayerAccess::OwnGraveyard,
+                Zone::Graveyard,
+                "graveyard",
+                SourceRelation::Another,
+                false,
+                "Native exile price requires cards in the payer's own graveyard",
+            ),
+            EXILE_ONE_FROM_HAND_COST => (
+                PayerAccess::OwnHand,
+                Zone::Hand,
+                "hand",
+                SourceRelation::Another,
+                false,
+                "Native exile price requires cards in the payer's own hand",
+            ),
+            EXILE_ONE_FROM_BATTLEFIELD_COST => (
+                PayerAccess::ControlledBattlefield,
+                Zone::Battlefield,
+                "battlefield",
+                SourceRelation::Eligible,
+                true,
+                "Native exile price requires controlled permanents on the battlefield",
+            ),
+            other => {
+                return Err(LoweringError::native(format!(
+                    "Unsupported exile additional cost operation {other:?}"
+                )));
+            }
+        };
     let count = exact_u16(&descriptor["count"], "exile cost count")?;
     if count == 0 {
         return Err(LoweringError::native(
@@ -870,15 +922,30 @@ fn lower_exile_cost(
     let zones = raw_pred
         .get("zones")
         .and_then(Value::as_array)
-        .filter(|arr| arr.len() == 1 && arr[0].as_str() == Some("graveyard"));
-    let owner = raw_pred.get("owner").and_then(Value::as_str);
+        .filter(|arr| arr.len() == 1 && arr[0].as_str() == Some(expected_zone_name));
     let known = raw_pred.get("known_to_actor").and_then(Value::as_bool);
-    if zones.is_none() || owner != Some("$actor") || known != Some(true) {
-        return Err(LoweringError::native(
-            "Native exile price requires cards in the payer's own graveyard",
-        ));
-    }
-    let predicate =
+    let predicate = if requires_controller {
+        let controller = raw_pred.get("controller").and_then(Value::as_str);
+        if zones.is_none() || controller != Some("$actor") || known != Some(true) {
+            return Err(LoweringError::native(zone_error));
+        }
+        let mut cleaned = raw_pred.clone();
+        cleaned.remove("controller");
+        cleaned.remove("known_to_actor");
+        Some(lower_object_predicate(
+            &Value::Object(cleaned),
+            &[expected_zone],
+            ControllerRelation::Any,
+            false,
+            schema_version,
+            false,
+            false,
+        )?)
+    } else {
+        let owner = raw_pred.get("owner").and_then(Value::as_str);
+        if zones.is_none() || owner != Some("$actor") || known != Some(true) {
+            return Err(LoweringError::native(zone_error));
+        }
         if other_query_fields_are_default(raw_pred, &["zones", "owner", "known_to_actor"]) {
             None
         } else {
@@ -887,20 +954,94 @@ fn lower_exile_cost(
             cleaned.remove("known_to_actor");
             Some(lower_object_predicate(
                 &Value::Object(cleaned),
-                &[Zone::Graveyard],
+                &[expected_zone],
                 ControllerRelation::Any,
                 false,
                 schema_version,
                 false,
                 false,
             )?)
-        };
+        }
+    };
     let term = SelectedCost {
         operation: SelectedOperation::Exile,
-        access: PayerAccess::OwnGraveyard,
-        source_relation: SourceRelation::Another,
+        access,
+        source_relation,
         count,
         predicate,
+    };
+    term.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(ObjectCost::Selected { term })
+}
+
+fn lower_return_to_owner_hand_cost(
+    descriptor: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<ObjectCost> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "Return-to-hand additional cost requires schema-v6",
+        ));
+    }
+    if !has_exact_keys(
+        descriptor,
+        &[
+            "schema_version",
+            "kind",
+            "operation",
+            "count",
+            "choice_field",
+            "predicate",
+        ],
+    ) || !is_version_one(&descriptor["schema_version"])
+        || exact_str(&descriptor["kind"], "return-to-hand cost")? != ZONE_CHANGE_COST_KIND
+        || exact_str(&descriptor["operation"], "return-to-hand cost operation")?
+            != RETURN_ONE_TO_OWNER_HAND_COST
+        || exact_str(&descriptor["choice_field"], "return-to-hand choice_field")? != "return_cards"
+    {
+        return Err(LoweringError::native(
+            "Native return-to-hand price requires a closed v1 descriptor",
+        ));
+    }
+    let count = exact_u16(&descriptor["count"], "return-to-hand cost count")?;
+    if count == 0 {
+        return Err(LoweringError::native(
+            "Native return-to-hand price requires a positive count",
+        ));
+    }
+    let raw_pred = descriptor["predicate"].as_object().ok_or_else(|| {
+        LoweringError::native("Return-to-hand additional-cost predicate is malformed")
+    })?;
+    let zones = raw_pred
+        .get("zones")
+        .and_then(Value::as_array)
+        .filter(|arr| arr.len() == 1 && arr[0].as_str() == Some("battlefield"));
+    let controller = raw_pred.get("controller").and_then(Value::as_str);
+    let known = raw_pred.get("known_to_actor").and_then(Value::as_bool);
+    if zones.is_none() || controller != Some("$actor") || known != Some(true) {
+        return Err(LoweringError::native(
+            "Native return-to-hand price requires controlled permanents on the battlefield",
+        ));
+    }
+    let mut cleaned = raw_pred.clone();
+    cleaned.remove("controller");
+    cleaned.remove("known_to_actor");
+    let predicate = lower_object_predicate(
+        &Value::Object(cleaned),
+        &[Zone::Battlefield],
+        ControllerRelation::Any,
+        false,
+        schema_version,
+        false,
+        false,
+    )?;
+    let term = SelectedCost {
+        operation: SelectedOperation::ReturnToOwnerHand,
+        access: PayerAccess::ControlledBattlefield,
+        source_relation: SourceRelation::Eligible,
+        count,
+        predicate: Some(predicate),
     };
     term.validate()
         .map_err(|err| LoweringError::native(err.to_string()))?;
@@ -1201,7 +1342,7 @@ fn lower_life_payment_cost(descriptor: &Map<String, Value>) -> LoweringResult<Ob
 }
 
 fn parse_extended_mana_cost(complex_symbols: &[String]) -> LoweringResult<Option<ExtendedManaCost>> {
-    if complex_symbols.is_empty() || complex_symbols == ["X"] {
+    if complex_symbols.is_empty() || complex_symbols.iter().all(|symbol| symbol == "X") {
         return Ok(None);
     }
     if complex_symbols.iter().any(|symbol| symbol == "X") {
@@ -1242,18 +1383,48 @@ fn printed_x_units(
         .as_ref()
         .and_then(Value::as_object)
         .is_some_and(|obj| obj.contains_key("count_parameter"));
+    let x_count = complex_symbols.iter().filter(|s| s.as_str() == "X").count();
+    let all_x = x_count == complex_symbols.len();
+    let has_declared_amount = ability.has_capability(DECLARED_AMOUNT_CAPABILITY)
+        || (ctx.schema_version >= 6 && ability.destination.as_deref() == Some("battlefield"));
     if ctx.schema_version < 4
-        || complex_symbols != ["X"]
+        || !all_x
+        || (ctx.schema_version < 6 && x_count != 1)
         || ability.event != "resolve"
         || ability.active_zone != "stack"
-        || !ability.has_capability(DECLARED_AMOUNT_CAPABILITY)
+        || !has_declared_amount
         || has_count_parameter
     {
         return Err(LoweringError::native(
             "Printed X lacks a closed native amount and fixed target shape",
         ));
     }
-    Ok(1)
+    u16::try_from(x_count)
+        .map_err(|_| LoweringError::native("Printed X count exceeds supported u16 range"))
+}
+
+/// Return the printed `{X}` unit count for a permanent face that has no
+/// authored `resolve` spell program (schema v6+, e.g. Benevolent Hydra,
+/// Walking Ballista, Altered Ego).
+///
+/// Leaves pre-v6 behavior, non-X symbols, and instant/sorcery spells unchanged:
+/// returns `Ok(0)` when `schema_version < 6` or no `"X"` is present, and rejects
+/// `"X"` combined with hybrid/twobrid/Phyrexian/snow symbols.
+pub fn permanent_printed_x_units(
+    schema_version: u16,
+    complex_symbols: &[String],
+) -> LoweringResult<u16> {
+    if schema_version < 6 || !complex_symbols.iter().any(|s| s == "X") {
+        return Ok(0);
+    }
+    let x_count = complex_symbols.iter().filter(|s| s.as_str() == "X").count();
+    if x_count != complex_symbols.len() {
+        return Err(LoweringError::native(
+            "Printed {X} combined with hybrid/twobrid/Phyrexian/snow symbols is not yet supported in CostSpec",
+        ));
+    }
+    u16::try_from(x_count)
+        .map_err(|_| LoweringError::native("Printed X count exceeds supported u16 range"))
 }
 
 fn separate_fixed_resolution(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> bool {
@@ -1437,11 +1608,14 @@ pub fn lower_spell_cost(
         let kind = descriptor.get("kind").and_then(Value::as_str);
         let payment = match kind {
             Some(SACRIFICE_COST_KIND) if ability.has_capability(SACRIFICE_CAPABILITY) => {
-                lower_sacrifice_cost(descriptor, ctx.schema_version)?
+                lower_sacrifice_cost(descriptor, ctx.schema_version, false)?
             }
             Some(ZONE_CHANGE_COST_KIND) => {
                 let op = descriptor.get("operation").and_then(Value::as_str);
-                if op == Some(DISCARD_ONE_COST) && ability.has_capability(DISCARD_CAPABILITY) {
+                if op == Some(SACRIFICE_ONE_COST) && ability.has_capability(SACRIFICE_CAPABILITY) {
+                    lower_sacrifice_cost(descriptor, ctx.schema_version, true)?
+                } else if op == Some(DISCARD_ONE_COST) && ability.has_capability(DISCARD_CAPABILITY)
+                {
                     lower_discard_cost(descriptor, ctx.schema_version)?
                 } else if matches!(
                     op,
@@ -1453,6 +1627,10 @@ pub fn lower_spell_cost(
                 ) && ability.has_capability(EXILE_CAPABILITY)
                 {
                     lower_exile_cost(descriptor, ctx.schema_version)?
+                } else if op == Some(RETURN_ONE_TO_OWNER_HAND_COST)
+                    && ability.has_capability(RETURN_TO_OWNER_HAND_CAPABILITY)
+                {
+                    lower_return_to_owner_hand_cost(descriptor, ctx.schema_version)?
                 } else {
                     return Err(LoweringError::native(
                         "Additional price lacks its admitted kind and capability",
@@ -1632,11 +1810,26 @@ fn lower_self_public_reduction(
             .ok_or_else(|| LoweringError::native("unsupported public cast price metric"))?,
         "public cast price metric kind",
     )?;
-    let quantity = if kind == "object_count"
+    let is_object_count_v1 = has_exact_keys(
+        metric,
+        &[
+            "color",
+            "kind",
+            "maximum",
+            "minimum",
+            "queries",
+            "require_all",
+            "schema_version",
+            "turn_fact",
+        ],
+    ) && is_version_one(&metric["schema_version"]);
+    let is_object_count_v2 = kind == "object_count"
+        && ctx.schema_version >= 6
         && has_exact_keys(
             metric,
             &[
                 "color",
+                "counter_name",
                 "kind",
                 "maximum",
                 "minimum",
@@ -1646,8 +1839,9 @@ fn lower_self_public_reduction(
                 "turn_fact",
             ],
         )
-        && is_version_one(&metric["schema_version"])
-    {
+        && exact_u32(&metric["schema_version"], "object count metric schema_version")? == 2
+        && metric["counter_name"].is_null();
+    let quantity = if kind == "object_count" && (is_object_count_v1 || is_object_count_v2) {
         let queries = metric["queries"]
             .as_array()
             .filter(|arr| arr.len() == 1)
@@ -1668,6 +1862,7 @@ fn lower_self_public_reduction(
         let controller = match scope {
             "all_zones" => ControllerRelation::Any,
             "controller_zone" => ControllerRelation::ContextController,
+            "opponents_combined" if ctx.schema_version >= 6 => ControllerRelation::Opponent,
             _ => {
                 return Err(LoweringError::native(
                     "public count price needs an exact supported battlefield scope",
@@ -1675,16 +1870,17 @@ fn lower_self_public_reduction(
             }
         };
         let query_val = fold_singleton_subtypes_all(&raw_count["query"])?;
-        let predicate = lower_object_predicate(
+        let predicate = lower_object_predicate_ext(
             &query_val,
-            &[Zone::Battlefield],
-            controller,
-            false,
+            Some(&[Zone::Battlefield]),
+            Some(controller),
+            Some(false),
             ctx.schema_version,
+            ctx.schema_version >= 6,
             false,
             false,
         )?;
-        if predicate.power.is_some() {
+        if predicate.power.is_some() && ctx.schema_version < 6 {
             return Err(LoweringError::native(
                 "public count price needs earlier battlefield facts",
             ));
@@ -1728,9 +1924,12 @@ fn lower_self_public_reduction(
             zones: vec![Zone::Stack],
             ..ObjectPredicate::default()
         },
+        affected_controller: AffectedSpellController::SourceController,
         generic_reduction,
+        generic_increase: 0,
         quantity: Some(quantity),
         applies_to_self: true,
+        condition: None,
     };
     modifier
         .validate()
@@ -1942,9 +2141,12 @@ pub fn lower_cost_modifier(
         )?;
         let modifier = CastCostModifier {
             predicate,
+            affected_controller: AffectedSpellController::SourceController,
             generic_reduction,
+            generic_increase: 0,
             quantity: None,
             applies_to_self: false,
+            condition: None,
         };
         modifier
             .validate()
@@ -1967,20 +2169,25 @@ pub fn lower_cost_modifier(
         .as_object()
         .ok_or_else(|| LoweringError::native("invalid typed fixed spell price modifier"))?;
 
-    let affected_controller = modifier_map
+    let affected_controller = match modifier_map
         .get("affected_controller")
-        .and_then(Value::as_str);
+        .and_then(Value::as_str)
+    {
+        Some("source_controller") => AffectedSpellController::SourceController,
+        Some("all_players") => AffectedSpellController::AllPlayers,
+        Some("source_opponents") => AffectedSpellController::Opponents,
+        other => {
+            return Err(LoweringError::native(format!(
+                "fixed spell reduction affected_controller {other:?} is outside CastCostModifier"
+            )));
+        }
+    };
     let ordinal = modifier_map.get("ordinal").and_then(Value::as_str);
     let turn_relation = modifier_map.get("turn_relation").and_then(Value::as_str);
     let requires_x_cost = modifier_map
         .get("requires_x_cost")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    if affected_controller != Some("source_controller") {
-        return Err(LoweringError::native(format!(
-            "fixed spell reduction affected_controller {affected_controller:?} is outside CastCostModifier (source_controller only)"
-        )));
-    }
     if ordinal != Some("any") {
         return Err(LoweringError::native(format!(
             "fixed spell reduction ordinal {ordinal:?} has no CastCostModifier ordinal field yet"
@@ -2022,26 +2229,23 @@ pub fn lower_cost_modifier(
     let predicates_any = modifier_map
         .get("predicates_any")
         .and_then(Value::as_array)
-        .filter(|arr| arr.len() == 1)
+        .filter(|arr| {
+            arr.len() == 1
+                || (ctx.schema_version >= 6 && (2..=MAX_ANY_OF_BRANCHES).contains(&arr.len()))
+        })
         .ok_or_else(|| {
             LoweringError::native(
                 "fixed spell reduction has unrepresented ordinal, origin, union or price terms",
             )
         })?;
 
-    let generic_reduction = if handler_version == Some(2) {
-        let adjustment = exact_i32(
+    let adjustment = if handler_version == Some(2) {
+        exact_i32(
             modifier_map
                 .get("generic_adjustment")
                 .unwrap_or(&Value::Null),
             "generic_adjustment",
-        )?;
-        if !(-65535..0).contains(&adjustment) {
-            return Err(LoweringError::native(
-                "only fixed generic spell discounts are admitted",
-            ));
-        }
-        (-adjustment) as u16
+        )?
     } else {
         let (symbol, adjustment) = match modifier_map.get("mana_adjustment") {
             Some(Value::Object(obj)) => {
@@ -2086,15 +2290,18 @@ pub fn lower_cost_modifier(
                 "color-specific spell reduction {symbol:?} cannot be lowered into CastCostModifier.generic_reduction"
             )));
         }
-        if !(-65535..0).contains(&adjustment) {
-            return Err(LoweringError::native(
-                "only fixed generic spell discounts are admitted",
-            ));
-        }
-        (-adjustment) as u16
+        adjustment
+    };
+    let (generic_reduction, generic_increase) = if (-65535..0).contains(&adjustment) {
+        ((-adjustment) as u16, 0u16)
+    } else if (1..=65535).contains(&adjustment) {
+        (0u16, adjustment as u16)
+    } else {
+        return Err(LoweringError::native(
+            "only fixed nonzero bounded generic spell cost adjustments are admitted",
+        ));
     };
 
-    let query = &predicates_any[0];
     let mod_version = exact_u32(
         modifier_map
             .get("schema_version")
@@ -2110,7 +2317,9 @@ pub fn lower_cost_modifier(
         })?;
         let power = exact_i32(power_val, "minimum_spell_power")?;
         if power < 0
-            || !is_creature_only_stack_query(query)
+            || generic_increase > 0
+            || predicates_any.len() != 1
+            || !is_creature_only_stack_query(&predicates_any[0])
             || !ability.has_capability(MINIMUM_SPELL_POWER_CAPABILITY)
         {
             return Err(LoweringError::native(
@@ -2126,15 +2335,35 @@ pub fn lower_cost_modifier(
         ));
     };
 
-    let mut predicate = lower_object_predicate(
-        query,
-        &[Zone::Stack],
-        ControllerRelation::Any,
-        false,
-        ctx.schema_version,
-        false,
-        false,
-    )?;
+    let mut predicate = if predicates_any.len() == 1 {
+        lower_object_predicate(
+            &predicates_any[0],
+            &[Zone::Stack],
+            ControllerRelation::Any,
+            false,
+            ctx.schema_version,
+            false,
+            false,
+        )?
+    } else {
+        let mut branches = Vec::with_capacity(predicates_any.len());
+        for query in predicates_any {
+            branches.push(lower_object_predicate(
+                query,
+                &[Zone::Stack],
+                ControllerRelation::Any,
+                false,
+                ctx.schema_version,
+                false,
+                false,
+            )?);
+        }
+        ObjectPredicate {
+            zones: vec![Zone::Stack],
+            any_of: branches,
+            ..ObjectPredicate::default()
+        }
+    };
     predicate.power = power_bound;
     if mana_value_filter.is_some() {
         predicate.mana_value = mana_value_filter;
@@ -2142,9 +2371,12 @@ pub fn lower_cost_modifier(
 
     let modifier = CastCostModifier {
         predicate,
+        affected_controller,
         generic_reduction,
+        generic_increase,
         quantity: None,
         applies_to_self: false,
+        condition: None,
     };
     modifier
         .validate()
@@ -2496,6 +2728,96 @@ mod tests {
     }
 
     #[test]
+    fn lowers_zone_change_sacrifice_one_v1_and_rejects_adjacent_versions() {
+        let rec = base_record("oid", "Sacrifice two creatures. Draw three cards.", Some("{1}{B}"));
+        let sac_spell = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![SACRIFICE_CAPABILITY.to_string()],
+            cost_schema: Some(json!({
+                "additional_costs": [{
+                    "schema_version": 1,
+                    "kind": "zone_change",
+                    "operation": "sacrifice_one",
+                    "count": 2,
+                    "choice_field": "sacrifice_cards",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$actor",
+                        "known_to_actor": true,
+                        "types_all": ["creature"]
+                    }
+                }]
+            })),
+            ..AbilityIR::default()
+        };
+        let prog = base_program(
+            "oid",
+            "Sacrifice two creatures. Draw three cards.",
+            Some("{1}{B}"),
+            vec![sac_spell.clone()],
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let spec = lower_spell_cost(&ctx, &sac_spell).unwrap().unwrap();
+        assert_eq!(spec.objects.len(), 1);
+        assert!(matches!(
+            &spec.objects[0],
+            ObjectCost::Selected { term }
+                if term.operation == SelectedOperation::Sacrifice
+                    && term.access == PayerAccess::ControlledBattlefield
+                    && term.source_relation == SourceRelation::Eligible
+                    && term.count == 2
+                    && term.predicate.as_ref().is_some_and(|p| p.types_all == [CardType::Creature])
+        ));
+
+        // Reject dynamic X sacrifice (v3 with count_parameter)
+        let dynamic_x_sac = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [{
+                    "schema_version": 3,
+                    "kind": "zone_change",
+                    "operation": "sacrifice_one",
+                    "count_parameter": "x",
+                    "choice_field": "sacrifice_cards",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$actor",
+                        "known_to_actor": true,
+                        "types_all": ["creature"]
+                    }
+                }]
+            })),
+            ..sac_spell.clone()
+        };
+        assert!(lower_spell_cost(&ctx, &dynamic_x_sac).is_err());
+
+        // Reject damage-dealt-this-turn sacrifice (v9)
+        let damage_dealt_sac = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [{
+                    "schema_version": 9,
+                    "kind": "zone_change",
+                    "operation": "sacrifice_one",
+                    "count": 1,
+                    "choice_field": "sacrifice_cards",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$actor",
+                        "known_to_actor": true,
+                        "types_all": ["creature"]
+                    }
+                }]
+            })),
+            ..sac_spell
+        };
+        assert!(lower_spell_cost(&ctx, &damage_dealt_sac).is_err());
+    }
+
+    #[test]
     fn lowers_extended_mana_costs_and_rejects_mixed_x() {
         let hybrid_spell = AbilityIR {
             key: "oid:spell:front".to_string(),
@@ -2794,5 +3116,741 @@ mod tests {
             ..base_ab
         };
         assert!(lower_cost_modifier(&ctx, &zero_obj_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_public_count_reduction_with_token_qualifier_on_v6_and_rejects_v5() {
+        let rec = base_record(
+            "oid",
+            "This spell costs {1} less to cast for each token you control.",
+            Some("{4}{G}"),
+        );
+        let prog = base_program(
+            "oid",
+            "This spell costs {1} less to cast for each token you control.",
+            Some("{4}{G}"),
+            vec![],
+        );
+        let ab = AbilityIR {
+            key: "oid:static:front:n1".to_string(),
+            ability_id: "static:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: FIXED_SPELL_COST_REDUCTION_EVENT.to_string(),
+            active_zone: "all".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![SELF_SPELL_COST_REDUCTION_CAPABILITY_ID.to_string()],
+            handlers: vec![json!({
+                "handler_id": SELF_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 1,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "reduction": {
+                    "schema_version": 1,
+                    "terms": [{
+                        "schema_version": 1,
+                        "reduction": { "GENERIC": 1 },
+                        "metric": {
+                            "color": null,
+                            "kind": "object_count",
+                            "maximum": null,
+                            "minimum": null,
+                            "queries": [{
+                                "query": {
+                                    "token": true,
+                                    "types_all": ["creature"]
+                                },
+                                "schema_version": 1,
+                                "scope": "controller_zone"
+                            }],
+                            "require_all": false,
+                            "schema_version": 1,
+                            "turn_fact": null
+                        }
+                    }]
+                }
+            })],
+            ..AbilityIR::default()
+        };
+
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx_v6, &ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        let qty = modifier.quantity.expect("expected count quantity");
+        assert_eq!(qty.predicate.token, Some(true));
+        assert_eq!(qty.predicate.types_all, vec![CardType::Creature]);
+
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        assert!(lower_cost_modifier(&ctx_v5, &ab).is_err());
+    }
+
+    #[test]
+    fn lowers_multi_x_and_permanent_spell_x_on_v6_and_rejects_adjacent() {
+        // Multi-X spell (e.g. Empty the Pits: {X}{X}{B}{B}{B}{B})
+        let multi_x_spell = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![DECLARED_AMOUNT_CAPABILITY.to_string()],
+            ..AbilityIR::default()
+        };
+        let multi_rec = base_record("oid", "Create X 2/2 tokens.", Some("{X}{X}{B}{B}{B}{B}"));
+        let multi_prog = base_program(
+            "oid",
+            "Create X 2/2 tokens.",
+            Some("{X}{X}{B}{B}{B}{B}"),
+            vec![multi_x_spell.clone()],
+        );
+        let spec = lower_spell_cost(&LoweringContext::new(&multi_rec, &multi_prog, 6), &multi_x_spell)
+            .unwrap()
+            .expect("expected CostSpec");
+        assert_eq!(spec.x_units, 2);
+        assert!(spec.extended_mana.is_none());
+
+        // Reject multi-X on schema v5
+        assert!(
+            lower_spell_cost(&LoweringContext::new(&multi_rec, &multi_prog, 5), &multi_x_spell)
+                .is_err()
+        );
+
+        // Permanent spell X cost binding without declared_effect_amount (e.g. Ivy Elemental)
+        let perm_x_spell = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("battlefield".to_string()),
+            trust_level: "trusted".to_string(),
+            ..AbilityIR::default()
+        };
+        let perm_rec = base_record("oid", "Enters with X +1/+1 counters.", Some("{X}{G}"));
+        let perm_prog = base_program(
+            "oid",
+            "Enters with X +1/+1 counters.",
+            Some("{X}{G}"),
+            vec![perm_x_spell.clone()],
+        );
+        let perm_spec = lower_spell_cost(&LoweringContext::new(&perm_rec, &perm_prog, 6), &perm_x_spell)
+            .unwrap()
+            .expect("expected CostSpec");
+        assert_eq!(perm_spec.x_units, 1);
+
+        // Reject permanent X without declared_effect_amount on schema v5
+        assert!(
+            lower_spell_cost(&LoweringContext::new(&perm_rec, &perm_prog, 5), &perm_x_spell)
+                .is_err()
+        );
+
+        // Reject instant/sorcery X without declared_effect_amount even on schema v6
+        let non_perm_no_cap = AbilityIR {
+            destination: Some("graveyard".to_string()),
+            ..perm_x_spell
+        };
+        let non_perm_rec = base_record("oid", "Draw X cards.", Some("{X}{U}"));
+        let non_perm_prog = base_program(
+            "oid",
+            "Draw X cards.",
+            Some("{X}{U}"),
+            vec![non_perm_no_cap.clone()],
+        );
+        assert!(
+            lower_spell_cost(
+                &LoweringContext::new(&non_perm_rec, &non_perm_prog, 6),
+                &non_perm_no_cap,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_exile_from_hand_and_exile_from_battlefield() {
+        let rec = base_record("oid", "Exile a card from your hand.", Some("{1}{U}"));
+        let exile_hand_spell = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![EXILE_CAPABILITY.to_string()],
+            cost_schema: Some(json!({
+                "additional_costs": [{
+                    "schema_version": 1,
+                    "kind": "zone_change",
+                    "operation": "exile_one_from_hand",
+                    "count": 1,
+                    "choice_field": "exile_cards",
+                    "predicate": {
+                        "zones": ["hand"],
+                        "owner": "$actor",
+                        "known_to_actor": true
+                    }
+                }]
+            })),
+            ..AbilityIR::default()
+        };
+        let prog = base_program(
+            "oid",
+            "Exile a card from your hand.",
+            Some("{1}{U}"),
+            vec![exile_hand_spell.clone()],
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let spec = lower_spell_cost(&ctx, &exile_hand_spell)
+            .unwrap()
+            .expect("expected CostSpec");
+        assert_eq!(
+            spec.objects,
+            vec![ObjectCost::Selected {
+                term: SelectedCost {
+                    operation: SelectedOperation::Exile,
+                    access: PayerAccess::OwnHand,
+                    source_relation: SourceRelation::Another,
+                    count: 1,
+                    predicate: None,
+                }
+            }]
+        );
+
+        let exile_bf_spell = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [{
+                    "schema_version": 1,
+                    "kind": "zone_change",
+                    "operation": "exile_one_from_battlefield",
+                    "count": 1,
+                    "choice_field": "exile_cards",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$actor",
+                        "known_to_actor": true,
+                        "types_all": ["creature"]
+                    }
+                }]
+            })),
+            ..exile_hand_spell.clone()
+        };
+        let bf_spec = lower_spell_cost(&ctx, &exile_bf_spell)
+            .unwrap()
+            .expect("expected CostSpec");
+        assert_eq!(bf_spec.objects.len(), 1);
+        assert!(matches!(
+            &bf_spec.objects[0],
+            ObjectCost::Selected { term }
+                if term.operation == SelectedOperation::Exile
+                    && term.access == PayerAccess::ControlledBattlefield
+                    && term.source_relation == SourceRelation::Eligible
+                    && term.count == 1
+                    && term.predicate.as_ref().is_some_and(|p| p.types_all == [CardType::Creature])
+        ));
+
+        // Reject exile from battlefield without controller: "$actor" or on schema v5
+        let bad_exile_bf = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [{
+                    "schema_version": 1,
+                    "kind": "zone_change",
+                    "operation": "exile_one_from_battlefield",
+                    "count": 1,
+                    "choice_field": "exile_cards",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "owner": "$actor",
+                        "known_to_actor": true
+                    }
+                }]
+            })),
+            ..exile_hand_spell
+        };
+        assert!(lower_spell_cost(&ctx, &bad_exile_bf).is_err());
+        assert!(lower_spell_cost(&LoweringContext::new(&rec, &prog, 5), &exile_bf_spell).is_err());
+    }
+
+    #[test]
+    fn lowers_return_one_to_owner_hand_and_rejects_invalid() {
+        let rec = base_record(
+            "oid",
+            "As an additional cost to cast this spell, return a land you control to its owner's hand.",
+            Some("{U}{U}"),
+        );
+        let bounce_spell = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![RETURN_TO_OWNER_HAND_CAPABILITY.to_string()],
+            cost_schema: Some(json!({
+                "additional_costs": [{
+                    "schema_version": 1,
+                    "kind": "zone_change",
+                    "operation": "return_one_to_owner_hand",
+                    "count": 1,
+                    "choice_field": "return_cards",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$actor",
+                        "known_to_actor": true,
+                        "types_all": ["land"]
+                    }
+                }]
+            })),
+            ..AbilityIR::default()
+        };
+        let prog = base_program("oid", &rec.oracle_text, Some("{U}{U}"), vec![bounce_spell.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let spec = lower_spell_cost(&ctx, &bounce_spell)
+            .unwrap()
+            .expect("expected CostSpec");
+        assert_eq!(spec.objects.len(), 1);
+        assert!(matches!(
+            &spec.objects[0],
+            ObjectCost::Selected { term }
+                if term.operation == SelectedOperation::ReturnToOwnerHand
+                    && term.access == PayerAccess::ControlledBattlefield
+                    && term.source_relation == SourceRelation::Eligible
+                    && term.count == 1
+                    && term.predicate.as_ref().is_some_and(|p| p.types_all == [CardType::Land])
+        ));
+
+        let no_cap = AbilityIR {
+            capability_dependencies: Vec::new(),
+            ..bounce_spell.clone()
+        };
+        assert!(lower_spell_cost(&ctx, &no_cap).is_err());
+        assert!(lower_spell_cost(&LoweringContext::new(&rec, &prog, 5), &bounce_spell).is_err());
+
+        let wrong_choice = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [{
+                    "schema_version": 1,
+                    "kind": "zone_change",
+                    "operation": "return_one_to_owner_hand",
+                    "count": 1,
+                    "choice_field": "exile_cards",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$actor",
+                        "known_to_actor": true
+                    }
+                }]
+            })),
+            ..bounce_spell
+        };
+        assert!(lower_spell_cost(&ctx, &wrong_choice).is_err());
+    }
+
+    #[test]
+    fn lowers_self_public_opponents_scope_power_filter_and_v2_state_predicates() {
+        let rec = base_record("oid", "Self reduction test", Some("{6}{G}"));
+        let prog = base_program("oid", "Self reduction test", Some("{6}{G}"), vec![]);
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+
+        let make_ab = |metric: Value| AbilityIR {
+            key: "oid:static:front:n1".to_string(),
+            ability_id: "static:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: FIXED_SPELL_COST_REDUCTION_EVENT.to_string(),
+            active_zone: "all".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![SELF_SPELL_COST_REDUCTION_CAPABILITY_ID.to_string()],
+            handlers: vec![json!({
+                "handler_id": SELF_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 1,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "reduction": {
+                    "schema_version": 1,
+                    "terms": [{
+                        "schema_version": 1,
+                        "reduction": { "GENERIC": 1 },
+                        "metric": metric
+                    }]
+                }
+            })],
+            ..AbilityIR::default()
+        };
+
+        // Primeval Protector: opponents_combined scope
+        let opp_ab = make_ab(json!({
+            "color": null,
+            "kind": "object_count",
+            "maximum": null,
+            "minimum": null,
+            "queries": [{
+                "query": { "types_all": ["creature"], "zones": ["battlefield"] },
+                "schema_version": 1,
+                "scope": "opponents_combined"
+            }],
+            "require_all": false,
+            "schema_version": 1,
+            "turn_fact": null
+        }));
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx_v6, &opp_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        assert_eq!(
+            modifier.quantity.unwrap().predicate.controller,
+            ControllerRelation::Opponent
+        );
+        assert!(lower_cost_modifier(&ctx_v5, &opp_ab).is_err());
+
+        // Spectral Denial: numeric_characteristic power >= 4
+        let power_ab = make_ab(json!({
+            "color": null,
+            "kind": "object_count",
+            "maximum": null,
+            "minimum": null,
+            "queries": [{
+                "query": {
+                    "types_all": ["creature"],
+                    "zones": ["battlefield"],
+                    "numeric_characteristic": {
+                        "characteristic": "power",
+                        "comparison": "at_least",
+                        "value": 4
+                    }
+                },
+                "schema_version": 1,
+                "scope": "controller_zone"
+            }],
+            "require_all": false,
+            "schema_version": 1,
+            "turn_fact": null
+        }));
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx_v6, &power_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        assert_eq!(
+            modifier.quantity.unwrap().predicate.power,
+            Some(PowerBound::AtLeast(4))
+        );
+        assert!(lower_cost_modifier(&ctx_v5, &power_ab).is_err());
+
+        // Hamza: schema_version 2 object_count with +1/+1 counter state_predicate
+        let counter_ab = make_ab(json!({
+            "color": null,
+            "counter_name": null,
+            "kind": "object_count",
+            "maximum": null,
+            "minimum": null,
+            "queries": [{
+                "query": {
+                    "types_all": ["creature"],
+                    "zones": ["battlefield"],
+                    "state_predicate": {
+                        "counter_name": "+1/+1",
+                        "entered_this_turn": false,
+                        "minimum_counter_count": 1,
+                        "tapped": null
+                    }
+                },
+                "schema_version": 1,
+                "scope": "controller_zone"
+            }],
+            "require_all": false,
+            "schema_version": 2,
+            "turn_fact": null
+        }));
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx_v6, &counter_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        assert!(
+            modifier
+                .quantity
+                .unwrap()
+                .predicate
+                .state_predicate
+                .and_then(|s| s.counter_minimum)
+                .is_some_and(|c| c.counter_name == "+1/+1" && c.minimum == 1)
+        );
+        assert!(lower_cost_modifier(&ctx_v5, &counter_ab).is_err());
+
+        // Embercleave: schema_version 2 object_count with attacking: true
+        let attacking_ab = make_ab(json!({
+            "color": null,
+            "counter_name": null,
+            "kind": "object_count",
+            "maximum": null,
+            "minimum": null,
+            "queries": [{
+                "query": {
+                    "types_all": ["creature"],
+                    "zones": ["battlefield"],
+                    "state_predicate": {
+                        "attacking": true,
+                        "blocking": null,
+                        "modified": null,
+                        "monstrous": null
+                    }
+                },
+                "schema_version": 1,
+                "scope": "controller_zone"
+            }],
+            "require_all": false,
+            "schema_version": 2,
+            "turn_fact": null
+        }));
+        assert!(lower_cost_modifier(&ctx_v6, &attacking_ab).unwrap().is_some());
+
+        // Walking Skyscraper: modified: true must still fail closed
+        let modified_ab = make_ab(json!({
+            "color": null,
+            "counter_name": null,
+            "kind": "object_count",
+            "maximum": null,
+            "minimum": null,
+            "queries": [{
+                "query": {
+                    "types_all": ["creature"],
+                    "zones": ["battlefield"],
+                    "state_predicate": { "modified": true }
+                },
+                "schema_version": 1,
+                "scope": "controller_zone"
+            }],
+            "require_all": false,
+            "schema_version": 2,
+            "turn_fact": null
+        }));
+        assert!(lower_cost_modifier(&ctx_v6, &modified_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_fixed_query_predicates_any_union_on_v6_and_rejects_v5() {
+        let rec = base_record("oid", "Historic spells you cast cost {1} less.", Some("{4}"));
+        let prog = base_program("oid", &rec.oracle_text, Some("{4}"), vec![]);
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+
+        let union_ab = AbilityIR {
+            key: "oid:static:front:n1".to_string(),
+            ability_id: "static:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: FIXED_SPELL_COST_REDUCTION_EVENT.to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![FIXED_SPELL_COST_REDUCTION_CAPABILITY_ID.to_string()],
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 2,
+                    "affected_controller": "source_controller",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "predicates_any": [
+                        { "types_all": ["artifact"], "zones": [] },
+                        { "supertypes_all": ["legendary"], "zones": [] },
+                        { "subtypes_all": ["saga"], "zones": [] }
+                    ],
+                    "mana_adjustment": { "GENERIC": -1 }
+                }
+            })],
+            ..AbilityIR::default()
+        };
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx_v6, &union_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        assert_eq!(modifier.generic_reduction, 1);
+        assert_eq!(modifier.predicate.zones, vec![Zone::Stack]);
+        assert_eq!(modifier.predicate.any_of.len(), 3);
+        assert_eq!(modifier.predicate.any_of[0].types_all, vec![CardType::Artifact]);
+        assert_eq!(modifier.predicate.any_of[1].legendary, Some(true));
+        assert_eq!(modifier.predicate.any_of[2].subtypes_all, vec!["saga"]);
+
+        assert!(lower_cost_modifier(&ctx_v5, &union_ab).is_err());
+
+        // Reject > MAX_ANY_OF_BRANCHES
+        let too_many: Vec<Value> = (0..=MAX_ANY_OF_BRANCHES)
+            .map(|_| json!({ "types_all": ["artifact"], "zones": [] }))
+            .collect();
+        let over_ab = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 2,
+                    "affected_controller": "source_controller",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "predicates_any": too_many,
+                    "mana_adjustment": { "GENERIC": -1 }
+                }
+            })],
+            ..union_ab
+        };
+        assert!(lower_cost_modifier(&ctx_v6, &over_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_tax_and_symmetrical_cast_cost_modifiers() {
+        let rec = base_record("oid", "Spells cost {1} more to cast.", Some("{2}"));
+        let prog = base_program("oid", "Spells cost {1} more to cast.", Some("{2}"), vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+
+        let base_ab = AbilityIR {
+            key: "oid:static:front:n1".to_string(),
+            ability_id: "static:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: FIXED_SPELL_COST_REDUCTION_EVENT.to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![FIXED_SPELL_COST_REDUCTION_CAPABILITY_ID.to_string()],
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 2,
+                    "affected_controller": "all_players",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "predicates_any": [{ "types_all": [] }],
+                    "mana_adjustment": { "GENERIC": 1 }
+                }
+            })],
+            ..AbilityIR::default()
+        };
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx, &base_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        assert_eq!(modifier.affected_controller, AffectedSpellController::AllPlayers);
+        assert_eq!(modifier.generic_increase, 1);
+        assert_eq!(modifier.generic_reduction, 0);
+
+        let opp_ab = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 2,
+                    "affected_controller": "source_opponents",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "predicates_any": [{ "types_all": [] }],
+                    "mana_adjustment": { "GENERIC": 2 }
+                }
+            })],
+            ..base_ab.clone()
+        };
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx, &opp_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        assert_eq!(modifier.affected_controller, AffectedSpellController::Opponents);
+        assert_eq!(modifier.generic_increase, 2);
+        assert_eq!(modifier.generic_reduction, 0);
+
+        let sym_discount_ab = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 2,
+                    "affected_controller": "all_players",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "predicates_any": [{ "types_any": ["instant", "sorcery"] }],
+                    "mana_adjustment": { "GENERIC": -2 }
+                }
+            })],
+            ..base_ab.clone()
+        };
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx, &sym_discount_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        assert_eq!(modifier.affected_controller, AffectedSpellController::AllPlayers);
+        assert_eq!(modifier.generic_reduction, 2);
+        assert_eq!(modifier.generic_increase, 0);
+
+        let unknown_ctrl_ab = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 2,
+                    "affected_controller": "target_player",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "predicates_any": [{ "types_all": [] }],
+                    "mana_adjustment": { "GENERIC": 1 }
+                }
+            })],
+            ..base_ab.clone()
+        };
+        assert!(lower_cost_modifier(&ctx, &unknown_ctrl_ab).is_err());
+
+        let zero_ab = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 2,
+                    "affected_controller": "all_players",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "predicates_any": [{ "types_all": [] }],
+                    "mana_adjustment": { "GENERIC": 0 }
+                }
+            })],
+            ..base_ab
+        };
+        assert!(lower_cost_modifier(&ctx, &zero_ab).is_err());
+    }
+
+    #[test]
+    fn permanent_printed_x_units_handles_v6_and_rejects_mixed_symbols() {
+        let single_x = vec!["X".to_string()];
+        let double_x = vec!["X".to_string(), "X".to_string()];
+        let hybrid = vec!["W/U".to_string()];
+        let mixed = vec!["X".to_string(), "G/P".to_string()];
+
+        assert_eq!(permanent_printed_x_units(6, &single_x).unwrap(), 1);
+        assert_eq!(permanent_printed_x_units(6, &double_x).unwrap(), 2);
+        assert_eq!(permanent_printed_x_units(6, &[]).unwrap(), 0);
+        assert_eq!(permanent_printed_x_units(6, &hybrid).unwrap(), 0);
+        assert_eq!(permanent_printed_x_units(5, &single_x).unwrap(), 0);
+        assert!(permanent_printed_x_units(6, &mixed).is_err());
     }
 }

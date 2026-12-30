@@ -167,6 +167,7 @@ fn mountain_def(pin_char: &str) -> CardDefinition {
             target_groups: Vec::new(),
         }],
         source: card_provenance(pin_char),
+        saga_final_chapter: None,
     }
 }
 
@@ -202,6 +203,7 @@ fn commander_bear_def(pin_char: &str) -> CardDefinition {
             target_groups: Vec::new(),
         }],
         source: card_provenance(pin_char),
+        saga_final_chapter: None,
     }
 }
 
@@ -240,6 +242,7 @@ fn spark_def(pin_char: &str) -> CardDefinition {
             target_groups: Vec::new(),
         }],
         source: card_provenance(pin_char),
+        saga_final_chapter: None,
     }
 }
 

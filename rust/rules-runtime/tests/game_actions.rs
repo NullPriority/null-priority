@@ -3733,6 +3733,7 @@ mod v6_actions_tests {
             aura_enchant: None,
             abilities: Vec::new(),
             source: source_pin(),
+            saga_final_chapter: None,
         }
     }
 

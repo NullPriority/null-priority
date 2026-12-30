@@ -5,7 +5,8 @@ use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::library::LibraryInstruction;
 use crate::game::artifacts::private_selection::{
     ApnapAction, ApnapSelection, ApnapZone, HandSelection, LandPlacement, LandSearch,
-    LandSelector, LibraryRestDestination, LibrarySelection,
+    LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
+    LibrarySelection,
 };
 use crate::game::artifacts::{CardDefinition, CardType, Catalog, Operation};
 use crate::game::scheduler::{StackEntry, replies};
@@ -16,7 +17,7 @@ use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Ta
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum PrivateOperand {
     Library(LibrarySelection),
@@ -40,6 +41,7 @@ pub(crate) enum Placement {
     GraveyardAsDiscard,
     Graveyard,
     LibraryTop,
+    LibraryThird,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,12 +74,14 @@ pub(crate) struct ChoiceBounds {
     pub ordered: bool,
 }
 
-fn is_executable_library_selection(selection: LibrarySelection) -> bool {
+fn is_executable_library_selection(selection: &LibrarySelection) -> bool {
     selection.validate().is_ok()
         && (selection.is_closed()
             || matches!(
                 selection,
                 LibrarySelection::TopToHandAndRest { .. }
+                    | LibrarySelection::TopFilteredToHandAndRest { .. }
+                    | LibrarySelection::SearchLibrary { .. }
                     | LibrarySelection::SearchLand {
                         search: LandSearch {
                             placement: LandPlacement::HandRevealed,
@@ -101,39 +105,56 @@ impl PrivateOperand {
         match operation {
             Operation::Library {
                 instruction: LibraryInstruction::Selection { selection },
-            } if is_executable_library_selection(*selection) => Some(Self::Library(*selection)),
+            } if is_executable_library_selection(selection) => {
+                Some(Self::Library(selection.clone()))
+            }
             Operation::Library {
                 instruction: instruction @ LibraryInstruction::SearchTargetControllerBasic { .. },
-            } => instruction.selection().map(Self::Library),
+            } => instruction.clone().selection().map(Self::Library),
             Operation::SelectFromHand { instruction }
-                if is_executable_hand_selection(*instruction) =>
+                if is_executable_hand_selection(instruction.clone()) =>
             {
-                Some(Self::Hand(*instruction))
+                Some(Self::Hand(instruction.clone()))
             }
             _ => None,
         }
     }
 
-    fn scope(self) -> PrivateZoneScope {
+    fn scope(&self) -> PrivateZoneScope {
         match self {
             Self::Library(LibrarySelection::OrderTop { count }) => PrivateZoneScope::LibraryTop {
-                requested: usize::from(count),
+                requested: usize::from(*count),
             },
             Self::Library(LibrarySelection::TopToHand { look }) => PrivateZoneScope::LibraryTop {
-                requested: usize::from(look),
+                requested: usize::from(*look),
             },
             Self::Library(LibrarySelection::TopToHandAndRest { look, .. }) => {
                 PrivateZoneScope::LibraryTop {
-                    requested: usize::from(look),
+                    requested: usize::from(*look),
                 }
             }
-            Self::Library(LibrarySelection::SearchLand { .. }) => PrivateZoneScope::Library,
+            Self::Library(LibrarySelection::TopFilteredToHandAndRest { look_count, .. }) => {
+                PrivateZoneScope::LibraryTop {
+                    requested: usize::from(*look_count),
+                }
+            }
+            Self::Library(
+                LibrarySelection::SearchLand { .. } | LibrarySelection::SearchLibrary { .. },
+            ) => PrivateZoneScope::Library,
             Self::Hand(_) => PrivateZoneScope::Hand,
         }
     }
 
-    fn bounds(self, eligible: usize) -> ChoiceBounds {
+    fn bounds(&self, eligible: usize) -> ChoiceBounds {
         let (minimum, maximum, ordered) = match self {
+            // CR 701.19b: only a restricted search may fail to find.
+            Self::Library(LibrarySelection::SearchLibrary {
+                filter, max_count, ..
+            }) => {
+                let maximum = eligible.min(usize::from(*max_count));
+                let minimum = if filter.is_empty() { maximum } else { 0 };
+                (minimum, maximum, false)
+            }
             Self::Library(selection) => selection.selection_bounds(eligible),
             Self::Hand(selection) => selection.selection_bounds(eligible),
         };
@@ -143,6 +164,126 @@ impl PrivateOperand {
             ordered,
         }
     }
+}
+
+fn filter_uses_announced_x(filter: &LibraryCardFilter) -> bool {
+    filter.mana_value_at_most_announced_x || filter.any_of.iter().any(filter_uses_announced_x)
+}
+
+fn matches_supertype(definition: &CardDefinition, supertype: &str) -> bool {
+    if supertype.eq_ignore_ascii_case("legendary") {
+        definition.legendary
+    } else if supertype.eq_ignore_ascii_case("basic") {
+        definition.basic
+    } else if supertype.eq_ignore_ascii_case("snow") {
+        definition.snow
+    } else if supertype.eq_ignore_ascii_case("world") {
+        definition.world
+    } else {
+        false
+    }
+}
+
+pub(super) fn matches_library_card_filter(
+    definition: &CardDefinition,
+    filter: &LibraryCardFilter,
+    announced_x: Option<u32>,
+) -> bool {
+    if !filter
+        .types_all
+        .iter()
+        .all(|card_type| definition.has_type(*card_type))
+    {
+        return false;
+    }
+    if !filter.types_any.is_empty()
+        && !filter
+            .types_any
+            .iter()
+            .any(|card_type| definition.has_type(*card_type))
+    {
+        return false;
+    }
+    if !filter.subtypes_all.iter().all(|wanted| {
+        definition
+            .subtypes
+            .iter()
+            .any(|actual| actual.eq_ignore_ascii_case(wanted))
+    }) {
+        return false;
+    }
+    if !filter.subtypes_any.is_empty()
+        && !filter.subtypes_any.iter().any(|wanted| {
+            definition
+                .subtypes
+                .iter()
+                .any(|actual| actual.eq_ignore_ascii_case(wanted))
+        })
+    {
+        return false;
+    }
+    if !filter
+        .supertypes_all
+        .iter()
+        .all(|supertype| matches_supertype(definition, supertype))
+    {
+        return false;
+    }
+    if filter
+        .excluded_types
+        .iter()
+        .any(|card_type| definition.has_type(*card_type))
+    {
+        return false;
+    }
+    if filter
+        .excluded_supertypes
+        .iter()
+        .any(|supertype| matches_supertype(definition, supertype))
+    {
+        return false;
+    }
+    if !filter.colors_any.is_empty()
+        && !filter
+            .colors_any
+            .iter()
+            .any(|color| definition.colors.contains(color))
+    {
+        return false;
+    }
+    if let Some(want_colorless) = filter.colorless
+        && definition.colors.is_empty() != want_colorless
+    {
+        return false;
+    }
+    if !filter.names.is_empty()
+        && !filter
+            .names
+            .iter()
+            .any(|name| definition.name.eq_ignore_ascii_case(name))
+    {
+        return false;
+    }
+    let mana_value = definition.mana_cost.map_or(0, |cost| {
+        u32::from(cost.generic) + cost.colored.iter().copied().map(u32::from).sum::<u32>()
+    });
+    if let Some(mv_filter) = filter.mana_value
+        && !mv_filter.matches(mana_value)
+    {
+        return false;
+    }
+    if filter.mana_value_at_most_announced_x && !announced_x.is_some_and(|x| mana_value <= x) {
+        return false;
+    }
+    if !filter.any_of.is_empty()
+        && !filter
+            .any_of
+            .iter()
+            .any(|branch| matches_library_card_filter(definition, branch, announced_x))
+    {
+        return false;
+    }
+    true
 }
 
 pub(super) fn matches_land_selector(
@@ -219,7 +360,7 @@ impl PrivateChoice {
     ) -> Result<(), Error> {
         let actual = PrivateOperand::of(path::operation_at(catalog, entry, &self.path)?);
         if !entry.targets_checked
-            || actual != Some(self.operand)
+            || actual.as_ref() != Some(&self.operand)
             || entry.id != self.stack
             || Some(self.domain.actor()) != private_actor(state, catalog, entry, &self.path)?
             || self.domain.owner() != self.domain.actor()
@@ -267,12 +408,50 @@ impl PrivateChoice {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<Vec<ObjectRef>, Error> {
-        let selector = match self.operand {
-            PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
-                Some(search.selector)
+        if let PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest {
+            predicate,
+            ..
+        }) = &self.operand
+        {
+            let context = crate::game::layers::MatchContext {
+                controller: self.actor(),
+                source: entry.object.source,
+            };
+            let mut candidates = Vec::new();
+            for reference in self.presentation_subjects() {
+                let Some(facts) =
+                    crate::game::layers::current_characteristics(state, catalog, reference)?
+                else {
+                    continue;
+                };
+                if crate::game::layers::matches(&facts, predicate, context) {
+                    candidates.push(reference);
+                }
             }
-            PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => None,
+            return Ok(candidates);
+        }
+        let (land_selector, card_filter) = match &self.operand {
+            PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
+                (Some(search.selector), None)
+            }
+            PrivateOperand::Library(LibrarySelection::SearchLibrary { filter, .. }) => {
+                (None, Some(filter))
+            }
+            PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => {
+                (None, None)
+            }
             _ => return Ok(self.presentation_subjects()),
+        };
+        let announced_x = match card_filter {
+            Some(filter) if filter_uses_announced_x(filter) => Some(
+                super::bindings::paid_spell_declaration(catalog, entry)?
+                    .1
+                    .announced_x
+                    .ok_or_else(|| {
+                        invalid_state("library search X filter is missing its announced value")
+                    })?,
+            ),
+            _ => None,
         };
         let mut candidates = Vec::new();
         for reference in self.presentation_subjects() {
@@ -282,7 +461,11 @@ impl PrivateChoice {
             let definition = catalog.card(&card.definition).ok_or_else(|| {
                 invalid_state("private selection lacks its authorized immutable card facts")
             })?;
-            if matches_land_selector(definition, selector) {
+            let matches = match card_filter {
+                Some(filter) => matches_library_card_filter(definition, filter, announced_x),
+                None => matches_land_selector(definition, land_selector),
+            };
+            if matches {
                 candidates.push(reference);
             }
         }
@@ -339,13 +522,13 @@ impl PrivateChoice {
             placement,
             reveal,
         };
-        match self.operand {
+        match &self.operand {
             PrivateOperand::Library(LibrarySelection::OrderTop { .. }) => {
                 Ok(AcceptedPrivateChoice::OrderedTop(selected))
             }
             PrivateOperand::Library(LibrarySelection::TopToHand { look }) => {
                 let first = selected.first().copied();
-                let put_bottom = if look == 3 {
+                let put_bottom = if *look == 3 {
                     selected.into_iter().skip(1).collect()
                 } else {
                     self.domain
@@ -364,8 +547,8 @@ impl PrivateChoice {
                 let planned = crate::game::artifacts::private_selection::plan_top_to_hand_and_rest(
                     self.domain.subjects(),
                     &selected,
-                    take,
-                    rest,
+                    *take,
+                    *rest,
                 )?;
                 let chosen_moves = planned
                     .to_hand
@@ -389,11 +572,68 @@ impl PrivateChoice {
                     put_graveyard,
                 })
             }
+            PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest {
+                rest,
+                selected_reveal,
+                public_reveal,
+                ..
+            }) => {
+                let mut seen = BTreeSet::new();
+                for &object in &selected {
+                    if !self.domain.subjects().contains(&object) || !seen.insert(object) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "selected filtered library card is duplicate or outside inspected domain",
+                        ));
+                    }
+                }
+                let chosen_moves = selected
+                    .iter()
+                    .copied()
+                    .map(|object| {
+                        chosen(object, Placement::Hand, *selected_reveal && !*public_reveal)
+                    })
+                    .collect();
+                let remaining: Vec<ObjectRef> = self
+                    .domain
+                    .subjects()
+                    .iter()
+                    .copied()
+                    .filter(|object| !seen.contains(object))
+                    .collect();
+                let (put_bottom, put_graveyard) = match *rest {
+                    LibraryRestDestination::Bottom => (remaining, Vec::new()),
+                    LibraryRestDestination::Graveyard => (
+                        Vec::new(),
+                        remaining
+                            .into_iter()
+                            .map(|object| chosen(object, Placement::Graveyard, false))
+                            .collect(),
+                    ),
+                };
+                Ok(AcceptedPrivateChoice::SelectTopAndRest {
+                    chosen: chosen_moves,
+                    put_bottom,
+                    put_graveyard,
+                })
+            }
             PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
                 let moves = selected
                     .into_iter()
                     .enumerate()
                     .map(|(index, object)| search_move(object, search.placement, index))
+                    .collect();
+                Ok(AcceptedPrivateChoice::Search(moves))
+            }
+            PrivateOperand::Library(LibrarySelection::SearchLibrary {
+                destination,
+                reveal,
+                ..
+            }) => {
+                let placement = search_destination_placement(*destination);
+                let moves = selected
+                    .into_iter()
+                    .map(|object| chosen(object, placement, *reveal))
                     .collect();
                 Ok(AcceptedPrivateChoice::Search(moves))
             }
@@ -431,7 +671,7 @@ impl PrivateChoice {
                 let cards = crate::game::artifacts::private_selection::plan_put_to_library_top(
                     self.domain.subjects(),
                     &selected,
-                    count,
+                    *count,
                 )?;
                 // `selected[0]` is drawn first (top of library), and zone moves
                 // push into `library` in order, so reverse before proposing.
@@ -444,6 +684,39 @@ impl PrivateChoice {
                 ))
             }
         }
+    }
+}
+
+fn shuffle_objects(
+    state: &mut State,
+    entry: &StackEntry,
+    stream: &str,
+    objects: &mut [ObjectRef],
+) -> Result<(), Error> {
+    if objects.len() <= 1 {
+        return Ok(());
+    }
+    for i in (1..objects.len()).rev() {
+        let upper = u64::try_from(i + 1)
+            .map_err(|_| invalid_state("library remainder shuffle range exceeds u64"))?;
+        let j = state
+            .random_below(Some(stream), upper)
+            .map_err(|error| effect_error(entry, error))?;
+        let j = usize::try_from(j)
+            .map_err(|_| invalid_state("library remainder shuffle index exceeds usize"))?;
+        objects.swap(i, j);
+    }
+    Ok(())
+}
+
+fn search_destination_placement(destination: LibrarySearchDestination) -> Placement {
+    match destination {
+        LibrarySearchDestination::Hand => Placement::Hand,
+        LibrarySearchDestination::Battlefield => Placement::Battlefield,
+        LibrarySearchDestination::BattlefieldTapped => Placement::BattlefieldTapped,
+        LibrarySearchDestination::Graveyard => Placement::Graveyard,
+        LibrarySearchDestination::LibraryTop => Placement::LibraryTop,
+        LibrarySearchDestination::LibraryThird => Placement::LibraryThird,
     }
 }
 
@@ -468,7 +741,7 @@ impl Placement {
             Self::Hand => Zone::Hand,
             Self::Battlefield | Self::BattlefieldTapped => Zone::Battlefield,
             Self::GraveyardAsDiscard | Self::Graveyard => Zone::Graveyard,
-            Self::LibraryTop => Zone::Library,
+            Self::LibraryTop | Self::LibraryThird => Zone::Library,
         }
     }
 }
@@ -500,7 +773,7 @@ impl PrivateChoice {
         let observed = self.authorized_inspection(state, catalog, entry, viewer)?;
         Ok(AuthorizedPrivatePrompt {
             owner: self.domain.owner(),
-            operand: self.operand,
+            operand: self.operand.clone(),
             ordered: self
                 .operand
                 .bounds(self.eligible(state, catalog, entry)?.len())
@@ -514,6 +787,21 @@ impl PrivateChoice {
             state
                 .begin_scry_knowledge(self.actor(), requested, self.domain.subjects())
                 .map_err(|error| effect_error(entry, error))?;
+        }
+        if matches!(
+            &self.operand,
+            PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest {
+                public_reveal: true,
+                ..
+            })
+        ) {
+            crate::game::events::publish_selected_library_reveal(
+                state,
+                self.domain.owner(),
+                self.domain.subjects(),
+                super::cause(entry),
+            )
+            .map_err(|error| effect_error(entry, error))?;
         }
         Ok(())
     }
@@ -547,6 +835,21 @@ impl PrivateChoice {
                 .finish_scry(self.actor(), requested, self.domain.subjects(), &order, &[])
                 .map_err(|error| effect_error(entry, error))?;
             return Ok(super::completed(true));
+        }
+        let shuffle_before_placement = matches!(
+            &self.operand,
+            PrivateOperand::Library(LibrarySelection::SearchLibrary { destination, .. })
+                if destination.shuffles_before_placement()
+        );
+        if shuffle_before_placement {
+            if catalog.schema_version() >= 5 {
+                events::shuffle_library_for_effect(state, self.domain.owner(), super::cause(entry))
+                    .map_err(|error| effect_error(entry, error))?;
+            } else {
+                state
+                    .shuffle_library(self.domain.owner())
+                    .map_err(|error| effect_error(entry, error))?;
+            }
         }
         let (proposals, options, revealed) =
             plan.zone_proposals(state, entry, self.domain.owner(), self.actor())?;
@@ -597,6 +900,13 @@ impl PrivateChoice {
             }
         };
         let owner = self.domain.owner();
+        let random_remainder = matches!(
+            &self.operand,
+            PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest {
+                random_remainder: true,
+                ..
+            })
+        );
         let parcel = match &plan {
             AcceptedPrivateChoice::SelectTop { chosen, put_bottom } => {
                 let removals = chosen
@@ -618,9 +928,14 @@ impl PrivateChoice {
                     .iter()
                     .map(|move_card| move_card.object)
                     .collect::<Vec<_>>();
+                let mut bottom = put_bottom.clone();
+                if random_remainder && bottom.len() > 1 {
+                    let stream = format!("library-bottom-order:{}", owner.0);
+                    shuffle_objects(state, entry, &stream, &mut bottom)?;
+                }
                 Some(
                     state
-                        .prepare_library_parcel(&self.domain, &removals, &[], put_bottom)
+                        .prepare_library_parcel(&self.domain, &removals, &[], &bottom)
                         .map_err(|error| effect_error(entry, error))?,
                 )
             }
@@ -669,14 +984,39 @@ impl PrivateChoice {
             }
         }
         if matches!(plan, AcceptedPrivateChoice::Search(_)) {
-            super::library::finish_search(
-                state,
-                catalog,
-                entry,
-                self.actor(),
-                owner,
-                arrivals.len(),
-            )?;
+            let shuffle_before_placement = matches!(
+                &self.operand,
+                PrivateOperand::Library(LibrarySelection::SearchLibrary { destination, .. })
+                    if destination.shuffles_before_placement()
+            );
+            if shuffle_before_placement {
+                events::publish_library_result(
+                    state,
+                    catalog,
+                    events::CommittedLibraryAction {
+                        actor: self.actor(),
+                        library_owner: owner,
+                        kind: events::LibraryActionKind::Search {
+                            searched: true,
+                            moved: u32::try_from(arrivals.len()).map_err(|_| {
+                                invalid_state("search result exceeds its checked bound")
+                            })?,
+                            shuffled: true,
+                        },
+                        cause: super::cause(entry),
+                    },
+                )
+                .map_err(|error| effect_error(entry, error))?;
+            } else {
+                super::library::finish_search(
+                    state,
+                    catalog,
+                    entry,
+                    self.actor(),
+                    owner,
+                    arrivals.len(),
+                )?;
+            }
         }
         if is_discard {
             events::publish_effect_discard(
@@ -743,6 +1083,14 @@ impl AcceptedPrivateChoice {
             proposals.push(proposal);
             if selection.placement == Placement::BattlefieldTapped {
                 options.enters_tapped.push(selection.object);
+            }
+            if selection.placement == Placement::LibraryThird {
+                options
+                    .library_positions
+                    .push(crate::game::events::LibraryPlacement {
+                        object: selection.object,
+                        position: crate::game::state::LibraryPosition::FromTop(3),
+                    });
             }
             if selection.reveal {
                 revealed.push(selection.object);
@@ -948,10 +1296,14 @@ fn apnap_eligible_for(
 }
 
 fn apnap_bounds(selection: &ApnapSelection, eligible_len: usize) -> ChoiceBounds {
-    let exact = eligible_len.min(usize::from(selection.count));
+    let maximum = eligible_len.min(usize::from(selection.count));
+    let minimum = match selection.minimum {
+        Some(min) => eligible_len.min(usize::from(min)),
+        None => maximum,
+    };
     ChoiceBounds {
-        minimum: exact,
-        maximum: exact,
+        minimum,
+        maximum,
         ordered: false,
     }
 }
@@ -1443,6 +1795,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         };
         let catalog = fixture_catalog_with_tokens(vec![def], vec![]).unwrap();
         let owner = SeatId(0);
@@ -1484,6 +1837,8 @@ mod tests {
             note: None,
             public_announcement: None,
             paid_cost: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
             previous_effect_result: None,
             action_announcement: None,
             trigger_context: Default::default(),
@@ -1579,6 +1934,7 @@ mod tests {
                     ..crate::game::artifacts::ObjectPredicate::default()
                 },
                 count: 1,
+                minimum: None,
                 hidden: true,
                 action: ApnapAction::Discard,
             },
@@ -1602,5 +1958,457 @@ mod tests {
         assert_eq!(apnap_proposals[0].discard_actor, Some(opponent));
         assert!(apnap_proposals[0].is_opponent_discard());
         assert!(apnap_demands.contains_key(&card));
+    }
+
+    #[test]
+    fn search_library_bounds_follow_fail_to_find_and_destination_mapping() {
+        let unrestricted = LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter::default(),
+            max_count: 1,
+            destination: LibrarySearchDestination::Hand,
+            reveal: false,
+        };
+        assert!(is_executable_library_selection(&unrestricted));
+        let op = PrivateOperand::Library(unrestricted);
+        assert_eq!(op.scope(), PrivateZoneScope::Library);
+        assert_eq!(
+            op.bounds(3),
+            ChoiceBounds {
+                minimum: 1,
+                maximum: 1,
+                ordered: false,
+            }
+        );
+        assert_eq!(
+            op.bounds(0),
+            ChoiceBounds {
+                minimum: 0,
+                maximum: 0,
+                ordered: false,
+            }
+        );
+
+        let restricted = LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter {
+                types_all: vec![CardType::Creature],
+                ..LibraryCardFilter::default()
+            },
+            max_count: 2,
+            destination: LibrarySearchDestination::BattlefieldTapped,
+            reveal: true,
+        };
+        assert!(is_executable_library_selection(&restricted));
+        assert_eq!(
+            PrivateOperand::Library(restricted).bounds(5),
+            ChoiceBounds {
+                minimum: 0,
+                maximum: 2,
+                ordered: false,
+            }
+        );
+
+        assert_eq!(
+            search_destination_placement(LibrarySearchDestination::Hand),
+            Placement::Hand
+        );
+        assert_eq!(
+            search_destination_placement(LibrarySearchDestination::Battlefield),
+            Placement::Battlefield
+        );
+        assert_eq!(
+            search_destination_placement(LibrarySearchDestination::BattlefieldTapped),
+            Placement::BattlefieldTapped
+        );
+        assert_eq!(
+            search_destination_placement(LibrarySearchDestination::Graveyard),
+            Placement::Graveyard
+        );
+        assert_eq!(
+            search_destination_placement(LibrarySearchDestination::LibraryTop),
+            Placement::LibraryTop
+        );
+        assert_eq!(
+            search_destination_placement(LibrarySearchDestination::LibraryThird),
+            Placement::LibraryThird
+        );
+        assert!(LibrarySearchDestination::LibraryTop.shuffles_before_placement());
+        assert!(LibrarySearchDestination::LibraryThird.shuffles_before_placement());
+        assert!(!LibrarySearchDestination::Hand.shuffles_before_placement());
+    }
+
+    #[test]
+    fn library_card_filter_evaluates_all_fields_and_announced_x() {
+        use crate::game::artifacts::object_predicate::ManaValueFilter;
+        use crate::game::artifacts::{CardProvenance, ManaColor, ManaCost};
+
+        let pin = "1".repeat(64);
+        let creature = CardDefinition {
+            snow: true,
+            world: false,
+            id: "20000000-0000-0000-0000-000000000010".into(),
+            name: "Snow Elf".into(),
+            card_types: vec![CardType::Creature],
+            legendary: true,
+            basic: false,
+            token: false,
+            subtypes: vec!["Elf".into(), "Scout".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        };
+        let filter = LibraryCardFilter {
+            types_all: vec![CardType::Creature],
+            types_any: vec![CardType::Artifact, CardType::Creature],
+            subtypes_all: vec!["elf".into()],
+            subtypes_any: vec!["wizard".into(), "scout".into()],
+            supertypes_all: vec!["legendary".into(), "snow".into()],
+            colors_any: vec![ManaColor::Green],
+            colorless: Some(false),
+            names: vec!["snow elf".into()],
+            mana_value: Some(ManaValueFilter::AtMost(3)),
+            mana_value_at_most_announced_x: true,
+            any_of: vec![LibraryCardFilter {
+                subtypes_all: vec!["scout".into()],
+                ..LibraryCardFilter::default()
+            }],
+            ..LibraryCardFilter::default()
+        };
+        assert!(matches_library_card_filter(&creature, &filter, Some(3)));
+        assert!(!matches_library_card_filter(&creature, &filter, Some(2)));
+        assert!(!matches_library_card_filter(&creature, &filter, None));
+        let excluded_type = LibraryCardFilter {
+            excluded_types: vec![CardType::Creature],
+            ..LibraryCardFilter::default()
+        };
+        assert!(!matches_library_card_filter(&creature, &excluded_type, None));
+        let excluded_supertype = LibraryCardFilter {
+            excluded_supertypes: vec!["legendary".into()],
+            ..LibraryCardFilter::default()
+        };
+        assert!(!matches_library_card_filter(
+            &creature,
+            &excluded_supertype,
+            None
+        ));
+    }
+
+    #[test]
+    fn apnap_bounds_honors_optional_minimum() {
+        let base = ApnapSelection {
+            players: crate::game::artifacts::RecipientRef::AllPlayers,
+            zone: ApnapZone::Battlefield,
+            predicate: crate::game::artifacts::ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..crate::game::artifacts::ObjectPredicate::default()
+            },
+            count: 3,
+            minimum: None,
+            hidden: false,
+            action: ApnapAction::ReturnToHand,
+        };
+        assert_eq!(
+            apnap_bounds(&base, 2),
+            ChoiceBounds {
+                minimum: 2,
+                maximum: 2,
+                ordered: false,
+            }
+        );
+        let optional = ApnapSelection {
+            minimum: Some(0),
+            ..base.clone()
+        };
+        assert_eq!(
+            apnap_bounds(&optional, 5),
+            ChoiceBounds {
+                minimum: 0,
+                maximum: 3,
+                ordered: false,
+            }
+        );
+        let partial = ApnapSelection {
+            minimum: Some(2),
+            ..base
+        };
+        assert_eq!(
+            apnap_bounds(&partial, 1),
+            ChoiceBounds {
+                minimum: 1,
+                maximum: 1,
+                ordered: false,
+            }
+        );
+    }
+
+    #[test]
+    fn top_filtered_to_hand_and_rest_filters_plans_shuffles_and_sends_rest_to_graveyard() {
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, ActivationSpec, CardProvenance, ManaColor,
+            ObjectPredicate, fixture_catalog_with_tokens,
+        };
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let pin = "1".repeat(64);
+        let land_id = "20000000-0000-0000-0000-000000000021";
+        let creature_id = "20000000-0000-0000-0000-000000000022";
+        let land_def = CardDefinition {
+            snow: false,
+            world: false,
+            id: land_id.into(),
+            name: "Forest".into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            token: false,
+            subtypes: vec!["forest".into()],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{land_id}:mana"),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec::from_v1(ManaColor::Green),
+                },
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        };
+        let creature_def = CardDefinition {
+            snow: false,
+            world: false,
+            id: creature_id.into(),
+            name: "Grizzly Bears".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["bear".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![],
+            color_identity: vec![],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{creature_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_with_tokens(vec![land_def, creature_def], vec![]).unwrap();
+        let owner = SeatId(0);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "top-filtered-test".into(),
+                seed: 7,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: creature_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: land_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: creature_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: owner,
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: creature_id.into(),
+                    ability: Some(format!("{creature_id}:spell")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+
+        let selection = LibrarySelection::TopFilteredToHandAndRest {
+            look_count: 3,
+            minimum: 0,
+            maximum: 2,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Library],
+                types_all: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            },
+            rest: LibraryRestDestination::Graveyard,
+            random_remainder: false,
+            selected_reveal: true,
+            public_reveal: false,
+        };
+        assert!(is_executable_library_selection(&selection));
+        let operand = PrivateOperand::Library(selection);
+        assert_eq!(
+            operand.scope(),
+            PrivateZoneScope::LibraryTop { requested: 3 }
+        );
+        assert_eq!(
+            operand.bounds(1),
+            ChoiceBounds {
+                minimum: 0,
+                maximum: 1,
+                ordered: false,
+            }
+        );
+
+        let domain = state
+            .inspect_private_domain(owner, owner, operand.scope())
+            .unwrap();
+        let choice = PrivateChoice {
+            stack: entry.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand,
+            domain,
+        };
+
+        let eligible = choice.eligible(&state, &catalog, &entry).unwrap();
+        assert_eq!(eligible.len(), 1);
+        let land_ref = eligible[0];
+
+        // Choosing the matching land moves it to hand (revealed) and sends the
+        // two non-matching creatures to the graveyard.
+        let plan = choice.plan(vec![land_ref]).unwrap();
+        match plan {
+            AcceptedPrivateChoice::SelectTopAndRest {
+                chosen,
+                put_bottom,
+                put_graveyard,
+            } => {
+                assert_eq!(
+                    chosen,
+                    vec![ChosenMove {
+                        object: land_ref,
+                        placement: Placement::Hand,
+                        reveal: true,
+                    }]
+                );
+                assert!(put_bottom.is_empty());
+                assert_eq!(put_graveyard.len(), 2);
+                assert!(put_graveyard
+                    .iter()
+                    .all(|m| m.placement == Placement::Graveyard && !m.reveal));
+            }
+            other => panic!("unexpected plan: {other:?}"),
+        }
+
+        // Fail-to-find (`minimum == 0`): empty selection sends all 3 to graveyard.
+        let fail_to_find = choice.plan(Vec::new()).unwrap();
+        match fail_to_find {
+            AcceptedPrivateChoice::SelectTopAndRest {
+                chosen,
+                put_bottom,
+                put_graveyard,
+            } => {
+                assert!(chosen.is_empty());
+                assert!(put_bottom.is_empty());
+                assert_eq!(put_graveyard.len(), 3);
+            }
+            other => panic!("unexpected plan: {other:?}"),
+        }
+
+        // Random remainder shuffle uses `state.random_below` and preserves the set.
+        let mut to_shuffle = choice.domain.subjects().to_vec();
+        let original_set: BTreeSet<ObjectRef> = to_shuffle.iter().copied().collect();
+        let stream = format!("library-bottom-order:{}", owner.0);
+        let rng_before = state.rng_position(Some(&stream));
+        shuffle_objects(&mut state, &entry, &stream, &mut to_shuffle).unwrap();
+        let rng_after = state.rng_position(Some(&stream));
+        assert!(rng_after > rng_before);
+        let shuffled_set: BTreeSet<ObjectRef> = to_shuffle.iter().copied().collect();
+        assert_eq!(shuffled_set, original_set);
     }
 }

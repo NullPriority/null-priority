@@ -1,0 +1,1698 @@
+//! Wave-9 closed land-search and filtered library-search lowering helpers.
+//!
+//! Covers every shape mined from `np_project_v6_wave5/results.jsonl` and
+//! `corpus_enriched_jsonl` that is honestly representable on existing
+//! `LibraryInstruction` / `LibrarySelection` / `LandSelector` / `LibraryCardFilter`
+//! variants without inventing runtime semantics or adding mirror structs.
+//!
+//! # Wave-5 mining summary (findings / solo-blocked cards)
+//!
+//! | Reason bucket | Total / Solo | Recoverable on existing IR |
+//! |---|---|---|
+//! | `land search subtype selector is outside admitted land types` | 22 / 22 | **22 / 22** (all fetchlands, `Farseek`, `Safewright Quest`, `Spoils of Victory`, `Sprouting Goblin`, `Perilous Forays`, `Sand Scout`) |
+//! | `land search selector is unsupported` | 40 / 35 | **37 / 32** (`Prismatic Vista`, `Terramorph`, Panoramas, MH3 Landscapes, Tarkir Monuments, `Into the North`, `Spirit of the Aldergard`, `Koth`, etc.; 3 fail closed: `Fabled Passage` v38, `Stoic Farmer` `conditional_placement`, 1 targeted) |
+//! | `#9` `land search selector, split destination, reveal or shuffle timing is unsupported` | 224 / 187 | **154 / 126** (`Squadron Hawk`, `Nature's Rhythm`, `Blighted Woodland`, `Armillary Sphere`, `Ranger's Path`, `Skyshroud Claim`, `Hour of Promise`, `Far Wanderings`, `Summoner's Pact`, `Eye of Ugin`, `Treasure Mage`, `Trophy Mage`, `Brightglass Gearhulk`, `Ramosian Commander`, `Sazh Katzroy`, `Open the Gates`, `Nissa's Triumph`, `Buried Alive`, etc.) |
+//! | `#52` `search requires untargeted library search with shuffle_after: true` | 113 / 84 | **0 / 0** (needs new artifact/runtime contracts below) |
+//! | `search maximum must be u16` | 20 / 13 | **0 / 0** (needs dynamic `max_count` / `all_eligible` bound) |
+//!
+//! **Combined recoverable on existing `LibrarySelection::SearchLibrary`:**
+//! **213 cards (180 solo-blocked)** with zero new enum variants and zero changes
+//! to `effects/private_selection.rs`, `view/library.rs`, `policy/library.rs`, or
+//! `effects/admission.rs` (V6 `validate_ordered_leaf` already admits
+//! `LibrarySelection::SearchLibrary` for `Spell`, `stack_activation`, and `Triggered`).
+//!
+//! # Design note: exact missing `LandSelector` / `LibrarySelection` variants & fields
+//!
+//! `LandSelector` currently only supports single basic subtypes
+//! (`Basic | Forest | Plains | Island | Swamp | Mountain | AnyLand`). For V6+,
+//! `LibrarySelection::SearchLibrary { filter: LibraryCardFilter, .. }` already
+//! expresses `SubtypesAny` and `BasicOrSubtype` directly without touching
+//! `LandSelector` (preserving V5 wire compatibility). If a future V5/policy update
+//! prefers dedicated typed land selectors, the exact missing variants are:
+//!
+//! ```text
+//! // Optional typed land-selector extensions (NOT needed in V6 because SearchLibrary covers them):
+//! //   LandSelector::SubtypesAny(Vec<String>)        // fetchlands, Farseek, Safewright Quest, Sand Scout
+//! //   LandSelector::BasicOrSubtype(Vec<String>)     // Panoramas, MH3 Landscapes, Tarkir Monuments
+//! //   LandSelector::SnowLand                        // Into the North, Spirit of the Aldergard
+//! //
+//! // genuinely missing artifact/runtime contracts (cannot be lowered onto existing variants):
+//! //   1. LandPlacement::SplitFirstTwoTappedRemainderHand (Viewpoint Synchronization; general `allocation`, 7 cards)
+//! //   2. LibrarySelection::SearchLibrary { min_count: u16, .. }
+//! //      CR 701.19b forbids fail-to-find for unrestricted searches (`selector: {}`, min > 0):
+//! //      Entomb, Diabolic Intent, Rune-Scarred Demon, Final Parting, Behold the Beyond (21 cards).
+//! //   3. LibrarySearchDestination::LibraryTop | LibraryThird + shuffle_after: bool
+//! //      #52 top-of-library tutors: Imperial Seal, Sylvan Tutor, Enlightened Tutor,
+//! //      Merrow Harbinger, Dune Mover, Sterling Grove, Long-Term Plans (~42 cards).
+//! //   4. Targeted / opponent library search (`searching_player`, `library_player`, non-empty `targets`)
+//! //      #52 partner-with (Lore Weaver, 54 cards), Extract, Jester's Cap, Exploding Borders,
+//! //      Mwonvuli Acid-Moss, Fertilid, Scheming Symmetry (~65 cards).
+//! //   5. LibraryCardFilter extensions for `qualification` / `predicate: "qualified_library_query"`
+//! //      (excluded_types, excluded_supertypes: Unmarked Grave, Shield-Wall Sentinel, 10 cards).
+//! //   6. Distinct/shared selection constraints (`different_names`, `shared_land_type`: Myriad Landscape)
+//! //      and `conditional_placement` (Archdruid's Charm, Stoic Farmer, 4 cards).
+//! //   7. Dynamic count bounds (`count.maximum: "all_eligible"` / `bound`: Traverse the Outlands,
+//! //      Andromedan Automatons, Sarkhan Unbroken, The World Tree, Iname, Death Aspect, 20 cards).
+//! //   8. High op-level schema versions (`op.schema_version > 5`, e.g. Fabled Passage v38, v7/v9/v13/v25 riders).
+//! ```
+//!
+//! # Wiring into `lowering/mod.rs` and `lowering/instructions.rs`
+//!
+//! Standalone module — do not edit existing files until wiring pass:
+//! 1. `lowering/mod.rs`: `pub mod w9_land_search;`
+//! 2. `lowering/instructions.rs`: either swap `("search", lower_search)` in
+//!    `OPCODE_TABLE` to `("search", super::w9_land_search::lower_search_w9)`, OR
+//!    call `return super::w9_land_search::try_lower_search_library_v6(ctx, map, targets);`
+//!    in place of the trailing `Err(err("land search selector, split destination, ..."))`
+//!    and subtype-rejection arms of `lower_search`.
+
+use serde_json::{Map, Value};
+
+use crate::game::artifacts::action_targets::TargetRequirement;
+use crate::game::artifacts::instruction::Operation;
+use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction};
+use crate::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
+use crate::game::artifacts::private_selection::{
+    LandPlacement, LandSearch, LandSelector, LibraryCardFilter, LibrarySearchDestination,
+    LibrarySelection,
+};
+use crate::game::artifacts::{CardType, ManaColor, TokenDefinition};
+
+use super::context::{
+    LoweringContext, LoweringError, LoweringResult, card_type_from_name, mana_color_from_symbol,
+};
+
+const LIBRARY_SPLIT_EVENTS: &[(&str, &str)] = &[
+    ("resolve", "stack"),
+    ("activate", "battlefield"),
+    ("permanent.enter.self", "battlefield"),
+    ("creature.attacks", "battlefield"),
+];
+
+const ALLOWED_SEARCH_OP_KEYS: &[&str] = &[
+    "op",
+    "zone",
+    "count",
+    "selector",
+    "destination",
+    "shuffle_after",
+    "shuffle_before_placement",
+    "enters_tapped_override",
+    "reveal",
+    "schema_version",
+];
+
+const ALLOWED_SELECTOR_KEYS: &[&str] = &[
+    "types",
+    "types_any",
+    "subtypes",
+    "subtypes_any",
+    "supertypes",
+    "excluded_types",
+    "excluded_supertypes",
+    "colors_any",
+    "colorless",
+    "names",
+    "mana_value",
+    "alternatives",
+];
+
+const ALLOWED_SUPERTYPES: &[&str] = &["basic", "legendary", "snow", "world"];
+
+/// Mirrors `MAX_LIBRARY_FILTER_DEPTH` in `artifacts/private_selection.rs`.
+const MAX_LIBRARY_FILTER_DEPTH: usize = 4;
+
+/// Maximum `op.schema_version` admitted for plain `SearchLibrary` lowering.
+/// Higher versions (e.g. `Fabled Passage` v38, custom v7/v9/v13/v25 riders) fail closed.
+const MAX_PLAIN_SEARCH_OP_SCHEMA_VERSION: u16 = 5;
+
+/// Validated untargeted library search envelope shared by `SearchLibrary` lowering.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ValidatedSearchEnvelope<'a> {
+    pub min_count: u16,
+    pub max_count: u16,
+    pub selector: &'a Map<String, Value>,
+    pub destination: LibrarySearchDestination,
+    pub reveal: bool,
+}
+
+fn err(message: impl Into<String>) -> LoweringError {
+    LoweringError::native(message)
+}
+
+fn str_field<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    map.get(key).and_then(Value::as_str)
+}
+
+fn as_u16(value: &Value) -> Option<u16> {
+    value.as_u64().and_then(|raw| u16::try_from(raw).ok())
+}
+
+fn as_u32(value: &Value) -> Option<u32> {
+    value.as_u64().and_then(|raw| u32::try_from(raw).ok())
+}
+
+fn exact_keys(map: &Map<String, Value>, expected: &[&str]) -> bool {
+    map.len() == expected.len() && expected.iter().all(|key| map.contains_key(*key))
+}
+
+fn has_only_allowed_keys(map: &Map<String, Value>, allowed: &[&str]) -> Option<String> {
+    map.keys()
+        .find(|key| !allowed.contains(&key.as_str()))
+        .cloned()
+}
+
+fn single_str_array(value: &Value) -> Option<&str> {
+    let items = value.as_array()?;
+    (items.len() == 1).then_some(())?;
+    items[0].as_str()
+}
+
+fn is_single_str_array(value: &Value, expected: &str) -> bool {
+    single_str_array(value) == Some(expected)
+}
+
+fn is_basic_land_selector(selector: &Map<String, Value>) -> bool {
+    exact_keys(selector, &["supertypes", "types"])
+        && is_single_str_array(&selector["supertypes"], "basic")
+        && is_single_str_array(&selector["types"], "land")
+}
+
+fn require_event_zone_in(ctx: &LoweringContext<'_>, allowed: &[(&str, &str)]) -> LoweringResult<()> {
+    let ability = ctx
+        .current_ability
+        .ok_or_else(|| err("instruction lacks its checked source ability"))?;
+    if allowed.contains(&(ability.event.as_str(), ability.active_zone.as_str())) {
+        Ok(())
+    } else {
+        Err(err(format!(
+            "instruction event/zone ({}, {}) is not admitted",
+            ability.event, ability.active_zone
+        )))
+    }
+}
+
+fn is_spell_source(ctx: &LoweringContext<'_>) -> bool {
+    ctx.current_ability
+        .is_some_and(|ab| ab.event == "resolve" && ab.active_zone == "stack")
+}
+
+fn require_spell_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
+    if !is_spell_source(ctx) {
+        return Err(err(
+            "library search announced-X mana-value filter requires a resolving spell",
+        ));
+    }
+    if !ctx
+        .record
+        .mana_cost
+        .as_deref()
+        .is_some_and(|cost| cost.contains("{X}"))
+    {
+        return Err(err("announced X amount requires an {X} printed mana cost"));
+    }
+    Ok(())
+}
+
+/// Drop-in handler matching `OPCODE_TABLE`'s `("search", Handler)` signature.
+///
+/// Preserves every existing V4/V5/V6 `SearchBasicLand` and `LandSelector` fast path
+/// first, then lowers remaining V6+ restricted untargeted library searches onto
+/// `LibrarySelection::SearchLibrary`.
+pub(super) fn lower_search_w9(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if let Some(op) = lower_existing_land_search_fast_path(ctx, map, targets)? {
+        return Ok(op);
+    }
+    try_lower_search_library_v6(ctx, map, targets)
+}
+
+/// Existing closed `SearchBasicLand` and `LandSelector` fast paths from
+/// `lowering/instructions.rs::lower_search`, preserved verbatim for V4/V5/V6 parity.
+pub(super) fn lower_existing_land_search_fast_path(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    if ctx.schema_version < 4 {
+        return Err(err("search requires schema version 4+"));
+    }
+    require_event_zone_in(ctx, LIBRARY_SPLIT_EVENTS)?;
+    if !targets.is_empty()
+        || str_field(map, "zone") != Some("library")
+        || map.get("shuffle_after").and_then(Value::as_bool) != Some(true)
+    {
+        return Err(err(
+            "search requires untargeted library search with shuffle_after: true",
+        ));
+    }
+    let count = map
+        .get("count")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("search count bounds must be an object"))?;
+    let min = as_u16(count.get("minimum").unwrap_or(&Value::Null))
+        .ok_or_else(|| err("search minimum must be u16"))?;
+    let max = as_u16(count.get("maximum").unwrap_or(&Value::Null))
+        .ok_or_else(|| err("search maximum must be u16"))?;
+    let selector = map
+        .get("selector")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("search selector must be an object"))?;
+    let dest = str_field(map, "destination")
+        .ok_or_else(|| err("search requires string field `destination`"))?;
+
+    // Single basic land -> battlefield tapped (classic ramp).
+    if is_basic_land_selector(selector)
+        && min == 1
+        && max == 1
+        && dest == "battlefield"
+        && exact_keys(
+            map,
+            &[
+                "op",
+                "count",
+                "destination",
+                "enters_tapped_override",
+                "selector",
+                "shuffle_after",
+                "zone",
+            ],
+        )
+        && map["enters_tapped_override"].as_bool() == Some(true)
+    {
+        return Ok(Some(Operation::Library {
+            instruction: LibraryInstruction::SearchBasicLand {
+                destination: BasicLandDestination::BattlefieldTapped,
+            },
+        }));
+    }
+
+    // Single basic land -> hand revealed (e.g. Bushwhack mode 1).
+    if ctx.schema_version >= 6
+        && is_basic_land_selector(selector)
+        && min == 1
+        && max == 1
+        && dest == "hand"
+        && exact_keys(
+            map,
+            &[
+                "op",
+                "count",
+                "destination",
+                "reveal",
+                "selector",
+                "shuffle_after",
+                "zone",
+            ],
+        )
+        && map["reveal"].as_bool() == Some(true)
+    {
+        return Ok(Some(Operation::Library {
+            instruction: LibraryInstruction::SearchBasicLand {
+                destination: BasicLandDestination::HandRevealed,
+            },
+        }));
+    }
+
+    // Single subtyped or any land search (V5: Forest/Plains -> battlefield;
+    // V6: Forest/Plains/Island/Swamp/Mountain/AnyLand -> battlefield, tapped, or hand revealed).
+    if ctx.schema_version >= 5
+        && min == 1
+        && max == 1
+        && is_single_str_array(selector.get("types").unwrap_or(&Value::Null), "land")
+    {
+        let land_selector = if exact_keys(selector, &["types", "subtypes_any"]) {
+            match single_str_array(&selector["subtypes_any"]) {
+                Some("forest") => Some(LandSelector::Forest),
+                Some("plains") => Some(LandSelector::Plains),
+                Some("island") if ctx.schema_version >= 6 => Some(LandSelector::Island),
+                Some("swamp") if ctx.schema_version >= 6 => Some(LandSelector::Swamp),
+                Some("mountain") if ctx.schema_version >= 6 => Some(LandSelector::Mountain),
+                // Multi-subtype fetchlands / Farseek / Safewright Quest fall through to SearchLibrary in V6+.
+                _ => None,
+            }
+        } else if ctx.schema_version >= 6 && exact_keys(selector, &["types"]) {
+            Some(LandSelector::AnyLand)
+        } else {
+            None
+        };
+
+        if let Some(land_selector) = land_selector {
+            let placement = if dest == "battlefield"
+                && exact_keys(
+                    map,
+                    &[
+                        "op",
+                        "zone",
+                        "count",
+                        "selector",
+                        "destination",
+                        "shuffle_after",
+                    ],
+                )
+                && (ctx.schema_version >= 6
+                    || matches!(land_selector, LandSelector::Forest | LandSelector::Plains))
+            {
+                Some(LandPlacement::Battlefield)
+            } else if ctx.schema_version >= 6
+                && dest == "battlefield"
+                && exact_keys(
+                    map,
+                    &[
+                        "op",
+                        "zone",
+                        "count",
+                        "selector",
+                        "destination",
+                        "enters_tapped_override",
+                        "shuffle_after",
+                    ],
+                )
+                && map["enters_tapped_override"].as_bool() == Some(true)
+            {
+                Some(LandPlacement::BattlefieldTapped)
+            } else if ctx.schema_version >= 6
+                && dest == "hand"
+                && exact_keys(
+                    map,
+                    &[
+                        "op",
+                        "zone",
+                        "count",
+                        "selector",
+                        "destination",
+                        "reveal",
+                        "shuffle_after",
+                    ],
+                )
+                && map["reveal"].as_bool() == Some(true)
+            {
+                Some(LandPlacement::HandRevealed)
+            } else {
+                None
+            };
+
+            if let Some(placement) = placement {
+                return Ok(Some(Operation::Library {
+                    instruction: LibraryInstruction::Selection {
+                        selection: LibrarySelection::SearchLand {
+                            search: LandSearch {
+                                selector: land_selector,
+                                placement,
+                            },
+                        },
+                    },
+                }));
+            }
+        }
+    }
+
+    // 0..=2 basic lands: first tapped to battlefield, second to hand (V5+).
+    if ctx.schema_version >= 5
+        && is_basic_land_selector(selector)
+        && min == 0
+        && max == 2
+        && dest == "hand"
+        && map.get("reveal").and_then(Value::as_bool) == Some(true)
+        && map.get("shuffle_before_placement").and_then(Value::as_bool) == Some(false)
+        && map.get("schema_version").and_then(as_u16) == Some(5)
+        && let Some(alloc) = map.get("allocation").and_then(Value::as_object)
+        && exact_keys(
+            alloc,
+            &[
+                "first_count",
+                "first_destination",
+                "first_tapped",
+                "remainder_destination",
+            ],
+        )
+        && as_u16(&alloc["first_count"]) == Some(1)
+        && str_field(alloc, "first_destination") == Some("battlefield")
+        && alloc["first_tapped"].as_bool() == Some(true)
+        && str_field(alloc, "remainder_destination") == Some("hand")
+    {
+        return Ok(Some(Operation::Library {
+            instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLand {
+                    search: LandSearch {
+                        selector: LandSelector::Basic,
+                        placement: LandPlacement::FirstTappedSecondToHand,
+                    },
+                },
+            },
+        }));
+    }
+
+    Ok(None)
+}
+
+/// Lower any closed V6+ untargeted restricted library search onto
+/// `LibrarySelection::SearchLibrary`.
+///
+/// Fails closed on:
+/// - `schema_version < 6`, unsupported event/zone, or non-empty `targets`
+/// - `zone != "library"`, `shuffle_after != true`, or `shuffle_before_placement != false`
+/// - unknown op keys (`allocation`, `conditional_placement`, `qualification`,
+///   `different_names`, `shared_land_type`, `searching_player`, `library_player`, etc.)
+/// - `op.schema_version > 5` (e.g. `Fabled Passage` v38)
+/// - unrestricted empty selectors (CR 701.19b forbids fail-to-find without a stated quality)
+/// - filtered `hand` searches without explicit `reveal: true`
+/// - `graveyard` searches with `reveal: true`
+/// - dynamic/non-u16 `count.maximum` (`"all_eligible"`, `null`)
+/// - unknown selector keys or unsupported `mana_value` / color / type / depth values
+pub(super) fn try_lower_search_library_v6(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "land search selector, split destination, reveal or shuffle timing is unsupported",
+        ));
+    }
+    let env = validate_search_op_envelope(ctx, map, targets)?;
+    let (filter, uses_announced_x) = lower_library_card_filter(env.selector)?;
+    if uses_announced_x {
+        require_spell_announced_x(ctx)?;
+    }
+
+    let selection = LibrarySelection::SearchLibrary {
+        filter,
+        max_count: env.max_count,
+        destination: env.destination,
+        reveal: env.reveal,
+    };
+    selection.validate().map_err(|e| err(e.detail))?;
+
+    Ok(Operation::Library {
+        instruction: LibraryInstruction::Selection { selection },
+    })
+}
+
+/// Validate the top-level `search` JSON envelope for `LibrarySelection::SearchLibrary`.
+pub(super) fn validate_search_op_envelope<'a>(
+    ctx: &LoweringContext<'_>,
+    map: &'a Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<ValidatedSearchEnvelope<'a>> {
+    require_event_zone_in(ctx, LIBRARY_SPLIT_EVENTS)?;
+    if !targets.is_empty() || str_field(map, "zone") != Some("library") {
+        return Err(err(
+            "search requires untargeted library search",
+        ));
+    }
+    if let Some(bad_key) = has_only_allowed_keys(map, ALLOWED_SEARCH_OP_KEYS) {
+        return Err(err(format!(
+            "land search op carries unsupported field `{bad_key}`"
+        )));
+    }
+    if let Some(sv_val) = map.get("schema_version") {
+        let sv = as_u16(sv_val).ok_or_else(|| err("search op schema_version must be u16"))?;
+        if !(1..=MAX_PLAIN_SEARCH_OP_SCHEMA_VERSION).contains(&sv) {
+            return Err(err(format!(
+                "search op schema_version {sv} exceeds admitted plain SearchLibrary version"
+            )));
+        }
+    }
+
+    let count = map
+        .get("count")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("search count bounds must be an object"))?;
+    let min_count = as_u16(count.get("minimum").unwrap_or(&Value::Null))
+        .ok_or_else(|| err("search minimum must be u16"))?;
+    let max_count = as_u16(count.get("maximum").unwrap_or(&Value::Null))
+        .ok_or_else(|| err("search maximum must be u16"))?;
+    if max_count == 0 || min_count > max_count {
+        return Err(err(format!(
+            "search count bounds ({min_count}..={max_count}) are invalid"
+        )));
+    }
+
+    let selector = map
+        .get("selector")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("search selector must be an object"))?;
+
+    let (destination, reveal) = validate_search_destination(map)?;
+
+    Ok(ValidatedSearchEnvelope {
+        min_count,
+        max_count,
+        selector,
+        destination,
+        reveal,
+    })
+}
+
+/// Validate `destination`, `enters_tapped_override`, and `reveal` consistency.
+pub(super) fn validate_search_destination(
+    map: &Map<String, Value>,
+) -> LoweringResult<(LibrarySearchDestination, bool)> {
+    let dest = str_field(map, "destination")
+        .ok_or_else(|| err("search requires string field `destination`"))?;
+    let enters_tapped = match map.get("enters_tapped_override") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_bool()
+                .ok_or_else(|| err("search enters_tapped_override must be a boolean"))?,
+        ),
+    };
+    let explicit_reveal = match map.get("reveal") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_bool()
+                .ok_or_else(|| err("search reveal must be a boolean"))?,
+        ),
+    };
+
+    match dest {
+        "battlefield" => {
+            if map.get("shuffle_after").and_then(Value::as_bool) != Some(true) {
+                return Err(err(
+                    "search requires untargeted library search with shuffle_after: true",
+                ));
+            }
+            if let Some(sbp) = map.get("shuffle_before_placement")
+                && sbp.as_bool() != Some(false)
+            {
+                return Err(err(
+                    "land search shuffle_before_placement must be false when present",
+                ));
+            }
+            let destination = match enters_tapped {
+                Some(true) => LibrarySearchDestination::BattlefieldTapped,
+                Some(false) | None => LibrarySearchDestination::Battlefield,
+            };
+            Ok((destination, explicit_reveal.unwrap_or(false)))
+        }
+        "hand" => {
+            if map.get("shuffle_after").and_then(Value::as_bool) != Some(true) {
+                return Err(err(
+                    "search requires untargeted library search with shuffle_after: true",
+                ));
+            }
+            if let Some(sbp) = map.get("shuffle_before_placement")
+                && sbp.as_bool() != Some(false)
+            {
+                return Err(err(
+                    "land search shuffle_before_placement must be false when present",
+                ));
+            }
+            if enters_tapped.is_some() {
+                return Err(err(
+                    "search enters_tapped_override is only valid for battlefield destination",
+                ));
+            }
+            // CR 701.19b: searching a hidden library for a card with a stated quality
+            // and putting it into hand requires revealing the chosen card(s).
+            if explicit_reveal != Some(true) {
+                return Err(err(
+                    "filtered library search to hand requires explicit reveal: true",
+                ));
+            }
+            Ok((LibrarySearchDestination::Hand, true))
+        }
+        "graveyard" => {
+            if map.get("shuffle_after").and_then(Value::as_bool) != Some(true) {
+                return Err(err(
+                    "search requires untargeted library search with shuffle_after: true",
+                ));
+            }
+            if let Some(sbp) = map.get("shuffle_before_placement")
+                && sbp.as_bool() != Some(false)
+            {
+                return Err(err(
+                    "land search shuffle_before_placement must be false when present",
+                ));
+            }
+            if enters_tapped.is_some() {
+                return Err(err(
+                    "search enters_tapped_override is only valid for battlefield destination",
+                ));
+            }
+            if explicit_reveal == Some(true) {
+                return Err(err(
+                    "library search to graveyard does not use reveal: true",
+                ));
+            }
+            Ok((LibrarySearchDestination::Graveyard, false))
+        }
+        "library_top" | "library_third" => {
+            if enters_tapped.is_some() {
+                return Err(err(
+                    "search enters_tapped_override is only valid for battlefield destination",
+                ));
+            }
+            if map.get("shuffle_after").and_then(Value::as_bool) != Some(false)
+                || map.get("shuffle_before_placement").and_then(Value::as_bool) != Some(true)
+            {
+                return Err(err(
+                    "library top/third search requires shuffle_after: false and shuffle_before_placement: true",
+                ));
+            }
+            let destination = if dest == "library_top" {
+                LibrarySearchDestination::LibraryTop
+            } else {
+                LibrarySearchDestination::LibraryThird
+            };
+            Ok((destination, explicit_reveal.unwrap_or(false)))
+        }
+        other => Err(err(format!("unsupported library search destination `{other}`"))),
+    }
+}
+
+/// Strictly lower a search selector JSON object into a validated `LibraryCardFilter`.
+///
+/// Returns `(filter, uses_announced_x)`. Fails closed on empty/unrestricted selectors
+/// because `LibrarySelection::SearchLibrary` always permits failing to find (CR 701.19b).
+pub(super) fn lower_library_card_filter(
+    selector: &Map<String, Value>,
+) -> LoweringResult<(LibraryCardFilter, bool)> {
+    let filter = lower_library_card_filter_depth(selector, 0)?;
+    if filter.is_empty() {
+        return Err(err(
+            "unrestricted library search requires mandatory-selection support (fail-to-find not allowed)",
+        ));
+    }
+    filter.validate().map_err(|e| err(e.detail))?;
+    let uses_x = filter_uses_announced_x(&filter);
+    Ok((filter, uses_x))
+}
+
+fn lower_library_card_filter_depth(
+    selector: &Map<String, Value>,
+    depth: usize,
+) -> LoweringResult<LibraryCardFilter> {
+    if depth > MAX_LIBRARY_FILTER_DEPTH {
+        return Err(err("library card filter nesting exceeds maximum depth"));
+    }
+    if let Some(bad_key) = has_only_allowed_keys(selector, ALLOWED_SELECTOR_KEYS) {
+        return Err(err(format!(
+            "land search selector carries unsupported field `{bad_key}`"
+        )));
+    }
+
+    let mut filter = LibraryCardFilter::default();
+
+    if let Some(val) = selector.get("types") {
+        filter.types_all = parse_card_type_list(val, "selector.types")?;
+    }
+    if let Some(val) = selector.get("types_any") {
+        filter.types_any = parse_card_type_list(val, "selector.types_any")?;
+    }
+    if let Some(val) = selector.get("subtypes") {
+        filter.subtypes_all = parse_nonempty_lower_list(val, "selector.subtypes")?;
+    }
+    if let Some(val) = selector.get("subtypes_any") {
+        filter.subtypes_any = parse_nonempty_lower_list(val, "selector.subtypes_any")?;
+    }
+    if let Some(val) = selector.get("supertypes") {
+        let supertypes = parse_nonempty_lower_list(val, "selector.supertypes")?;
+        for st in &supertypes {
+            if !ALLOWED_SUPERTYPES.contains(&st.as_str()) {
+                return Err(err(format!("unsupported library search supertype `{st}`")));
+            }
+        }
+        filter.supertypes_all = supertypes;
+    }
+    if let Some(val) = selector.get("excluded_types") {
+        filter.excluded_types = parse_card_type_list(val, "selector.excluded_types")?;
+    }
+    if let Some(val) = selector.get("excluded_supertypes") {
+        let supertypes = parse_nonempty_lower_list(val, "selector.excluded_supertypes")?;
+        for st in &supertypes {
+            if !ALLOWED_SUPERTYPES.contains(&st.as_str()) {
+                return Err(err(format!(
+                    "unsupported library search excluded supertype `{st}`"
+                )));
+            }
+        }
+        filter.excluded_supertypes = supertypes;
+    }
+    if let Some(val) = selector.get("colors_any") {
+        let arr = val
+            .as_array()
+            .ok_or_else(|| err("selector.colors_any must be an array"))?;
+        if arr.is_empty() {
+            return Err(err("selector.colors_any must not be empty"));
+        }
+        let mut colors = Vec::with_capacity(arr.len());
+        for entry in arr {
+            let symbol = entry
+                .as_str()
+                .ok_or_else(|| err("selector.colors_any entries must be strings"))?;
+            match mana_color_from_symbol(symbol) {
+                Some(color) if color != ManaColor::Colorless => colors.push(color),
+                _ => {
+                    return Err(err(format!(
+                        "unsupported library search color `{symbol}`"
+                    )));
+                }
+            }
+        }
+        filter.colors_any = colors;
+    }
+    if let Some(val) = selector.get("colorless") {
+        filter.colorless = Some(
+            val.as_bool()
+                .ok_or_else(|| err("selector.colorless must be a boolean"))?,
+        );
+    }
+    if let Some(val) = selector.get("names") {
+        let arr = val
+            .as_array()
+            .ok_or_else(|| err("selector.names must be an array"))?;
+        if arr.is_empty() {
+            return Err(err("selector.names must not be empty"));
+        }
+        let mut names = Vec::with_capacity(arr.len());
+        for entry in arr {
+            let name = entry
+                .as_str()
+                .ok_or_else(|| err("selector.names entries must be strings"))?;
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return Err(err("selector.names entries must not be empty"));
+            }
+            names.push(trimmed.to_string());
+        }
+        filter.names = names;
+    }
+    if let Some(val) = selector.get("mana_value") {
+        let (mv_filter, uses_x) = parse_search_mana_value(val)?;
+        filter.mana_value = mv_filter;
+        filter.mana_value_at_most_announced_x = uses_x;
+    }
+    if let Some(val) = selector.get("alternatives") {
+        let arr = val
+            .as_array()
+            .ok_or_else(|| err("selector.alternatives must be an array"))?;
+        if arr.is_empty() || arr.len() > MAX_ANY_OF_BRANCHES {
+            return Err(err(format!(
+                "selector.alternatives length must be in 1..={MAX_ANY_OF_BRANCHES}"
+            )));
+        }
+        let mut branches = Vec::with_capacity(arr.len());
+        for entry in arr {
+            let branch_map = entry
+                .as_object()
+                .ok_or_else(|| err("selector.alternatives entries must be objects"))?;
+            let branch = lower_library_card_filter_depth(branch_map, depth + 1)?;
+            if branch.is_empty() {
+                return Err(err("selector.alternatives branch must not be empty"));
+            }
+            branches.push(branch);
+        }
+        filter.any_of = branches;
+    }
+
+    Ok(filter)
+}
+
+fn parse_card_type_list(value: &Value, label: &str) -> LoweringResult<Vec<CardType>> {
+    let arr = value
+        .as_array()
+        .ok_or_else(|| err(format!("{label} must be an array")))?;
+    if arr.is_empty() {
+        return Err(err(format!("{label} must not be empty")));
+    }
+    let mut out = Vec::with_capacity(arr.len());
+    for entry in arr {
+        let name = entry
+            .as_str()
+            .ok_or_else(|| err(format!("{label} entries must be strings")))?;
+        let card_type = card_type_from_name(name)
+            .ok_or_else(|| err(format!("unsupported library search card type `{name}`")))?;
+        out.push(card_type);
+    }
+    Ok(out)
+}
+
+fn parse_nonempty_lower_list(value: &Value, label: &str) -> LoweringResult<Vec<String>> {
+    let arr = value
+        .as_array()
+        .ok_or_else(|| err(format!("{label} must be an array")))?;
+    if arr.is_empty() {
+        return Err(err(format!("{label} must not be empty")));
+    }
+    let mut out = Vec::with_capacity(arr.len());
+    for entry in arr {
+        let text = entry
+            .as_str()
+            .ok_or_else(|| err(format!("{label} entries must be strings")))?;
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return Err(err(format!("{label} entries must not be empty")));
+        }
+        out.push(trimmed.to_ascii_lowercase());
+    }
+    Ok(out)
+}
+
+/// Parse corpus search `mana_value` bounds:
+/// - `{"equal": n}`
+/// - `{"minimum": n}` or `{"at_least": n}`
+/// - `{"maximum": n}` or `{"at_most": n}`
+/// - `{"maximum": {"kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1}}`
+fn parse_search_mana_value(value: &Value) -> LoweringResult<(Option<ManaValueFilter>, bool)> {
+    let map = value
+        .as_object()
+        .ok_or_else(|| err("selector.mana_value must be an object"))?;
+    if map.len() != 1 {
+        return Err(err("selector.mana_value must contain exactly one bound key"));
+    }
+    let (key, bound_val) = map.iter().next().expect("checked len == 1");
+    if let Some(bound_obj) = bound_val.as_object() {
+        if matches!(key.as_str(), "maximum" | "at_most")
+            && exact_keys(bound_obj, &["kind", "coefficient", "schema_version"])
+            && str_field(bound_obj, "kind") == Some("cast_x_effect_amount")
+            && as_u16(&bound_obj["coefficient"]) == Some(1)
+            && as_u16(&bound_obj["schema_version"]) == Some(1)
+        {
+            return Ok((None, true));
+        }
+        return Err(err(format!(
+            "unsupported dynamic selector.mana_value bound under `{key}`"
+        )));
+    }
+    let bound = as_u32(bound_val).ok_or_else(|| err("selector.mana_value bound must be u32"))?;
+    let filter = match key.as_str() {
+        "equal" => ManaValueFilter::Equal(bound),
+        "minimum" | "at_least" => ManaValueFilter::AtLeast(bound),
+        "maximum" | "at_most" => ManaValueFilter::AtMost(bound),
+        other => {
+            return Err(err(format!(
+                "unsupported selector.mana_value key `{other}`"
+            )));
+        }
+    };
+    Ok((Some(filter), false))
+}
+
+/// Returns `true` if `filter` or any nested `any_of` branch references announced `{X}`.
+pub(super) fn filter_uses_announced_x(filter: &LibraryCardFilter) -> bool {
+    filter.mana_value_at_most_announced_x || filter.any_of.iter().any(filter_uses_announced_x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn make_ctx(event: &str, zone: &str, mana_cost: Option<&str>) -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            key: format!("card-1:{event}:front:n1"),
+            ability_id: format!("card-1:{event}:front:n1"),
+            face_id: Some("front".to_string()),
+            event: event.to_string(),
+            active_zone: zone.to_string(),
+            destination: (event == "resolve").then(|| "graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "card-1".to_string(),
+            name: "Test Card".to_string(),
+            layout: "normal".to_string(),
+            type_line: if event == "resolve" {
+                "Sorcery"
+            } else {
+                "Land"
+            }
+            .to_string(),
+            mana_cost: mana_cost.map(str::to_string),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "card-1".to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: record.type_line.clone(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    fn lower(
+        event: &str,
+        zone: &str,
+        mana_cost: Option<&str>,
+        schema_version: u16,
+        effect: Value,
+        targets: &[TargetRequirement],
+    ) -> LoweringResult<Operation> {
+        let (record, program) = make_ctx(event, zone, mana_cost);
+        let base = LoweringContext::new(&record, &program, schema_version);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let mut derivatives = Vec::new();
+        lower_search_w9(&ctx, effect.as_object().unwrap(), targets, &mut derivatives)
+    }
+
+    #[test]
+    fn preserves_existing_basic_and_single_subtype_fast_paths() {
+        let ramp = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "supertypes": ["basic"], "types": ["land"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "shuffle_after": true,
+        });
+        assert_eq!(
+            lower("resolve", "stack", Some("{1}{G}"), 4, ramp, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::SearchBasicLand {
+                    destination: BasicLandDestination::BattlefieldTapped,
+                },
+            }
+        );
+
+        let forest = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "subtypes_any": ["forest"] },
+            "destination": "battlefield",
+            "shuffle_after": true,
+        });
+        assert_eq!(
+            lower("activate", "battlefield", None, 5, forest, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLand {
+                        search: LandSearch {
+                            selector: LandSelector::Forest,
+                            placement: LandPlacement::Battlefield,
+                        },
+                    },
+                },
+            }
+        );
+
+        let split = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": 2 },
+            "selector": { "supertypes": ["basic"], "types": ["land"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 5,
+            "allocation": {
+                "first_count": 1,
+                "first_destination": "battlefield",
+                "first_tapped": true,
+                "remainder_destination": "hand",
+            },
+        });
+        assert_eq!(
+            lower("resolve", "stack", Some("{2}{G}"), 5, split, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLand {
+                        search: LandSearch {
+                            selector: LandSelector::Basic,
+                            placement: LandPlacement::FirstTappedSecondToHand,
+                        },
+                    },
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn lowers_fetchlands_farseek_and_safewright_quest_in_v6() {
+        let misty = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "subtypes_any": ["forest", "island"] },
+            "destination": "battlefield",
+            "shuffle_after": true,
+        });
+        assert_eq!(
+            lower("activate", "battlefield", None, 6, misty.clone(), &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            types_all: vec![CardType::Land],
+                            subtypes_any: vec!["forest".into(), "island".into()],
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::Battlefield,
+                        reveal: false,
+                    },
+                },
+            }
+        );
+        // V5 must still fail closed.
+        assert!(lower("activate", "battlefield", None, 5, misty, &[]).is_err());
+
+        let farseek = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "subtypes_any": ["island", "mountain", "plains", "swamp"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "shuffle_after": true,
+        });
+        assert!(matches!(
+            lower("resolve", "stack", Some("{1}{G}"), 6, farseek, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        destination: LibrarySearchDestination::BattlefieldTapped,
+                        reveal: false,
+                        max_count: 1,
+                        ..
+                    },
+                },
+            }
+        ));
+
+        let safewright = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "subtypes_any": ["forest", "plains"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+        });
+        assert!(matches!(
+            lower("resolve", "stack", Some("{G/W}"), 6, safewright, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                        max_count: 1,
+                        ..
+                    },
+                },
+            }
+        ));
+    }
+
+    #[test]
+    fn lowers_basic_or_subtype_untapped_basic_and_snow_land_searches() {
+        let panorama = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": {
+                "types": ["land"],
+                "supertypes": ["basic"],
+                "subtypes_any": ["forest", "island", "plains"],
+            },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "shuffle_after": true,
+        });
+        assert_eq!(
+            lower("activate", "battlefield", None, 6, panorama, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            types_all: vec![CardType::Land],
+                            supertypes_all: vec!["basic".into()],
+                            subtypes_any: vec!["forest".into(), "island".into(), "plains".into()],
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::BattlefieldTapped,
+                        reveal: false,
+                    },
+                },
+            }
+        );
+
+        let prismatic_vista = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "supertypes": ["basic"] },
+            "destination": "battlefield",
+            "shuffle_after": true,
+        });
+        assert!(matches!(
+            lower("activate", "battlefield", None, 6, prismatic_vista, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        destination: LibrarySearchDestination::Battlefield,
+                        max_count: 1,
+                        ..
+                    },
+                },
+            }
+        ));
+
+        let into_the_north = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "supertypes": ["snow"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "shuffle_after": true,
+        });
+        assert_eq!(
+            lower("resolve", "stack", Some("{1}{G}"), 6, into_the_north, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            types_all: vec![CardType::Land],
+                            supertypes_all: vec!["snow".into()],
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::BattlefieldTapped,
+                        reveal: false,
+                    },
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn lowers_multi_land_and_general_search_library_shapes() {
+        let blighted = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": 2 },
+            "selector": { "types": ["land"], "supertypes": ["basic"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "shuffle_after": true,
+        });
+        assert!(matches!(
+            lower("activate", "battlefield", None, 6, blighted, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        max_count: 2,
+                        destination: LibrarySearchDestination::BattlefieldTapped,
+                        ..
+                    },
+                },
+            }
+        ));
+
+        let squadron_hawk = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": 3 },
+            "selector": { "names": ["Squadron Hawk"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 2,
+        });
+        assert!(matches!(
+            lower("permanent.enter.self", "battlefield", None, 6, squadron_hawk, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        max_count: 3,
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                        ..
+                    },
+                },
+            }
+        ));
+
+        let summoners_pact = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "colors_any": ["G"], "types": ["creature"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+        });
+        assert_eq!(
+            lower("resolve", "stack", Some("{0}"), 6, summoners_pact, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            types_all: vec![CardType::Creature],
+                            colors_any: vec![ManaColor::Green],
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                    },
+                },
+            }
+        );
+
+        let eye_of_ugin = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "colorless": true, "types": ["creature"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 2,
+        });
+        assert!(matches!(
+            lower("activate", "battlefield", None, 6, eye_of_ugin, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                        ..
+                    },
+                },
+            }
+        ));
+
+        let treasure_mage = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "mana_value": { "minimum": 6 }, "types": ["artifact"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 2,
+        });
+        assert_eq!(
+            lower("permanent.enter.self", "battlefield", None, 6, treasure_mage, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            types_all: vec![CardType::Artifact],
+                            mana_value: Some(ManaValueFilter::AtLeast(6)),
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                    },
+                },
+            }
+        );
+
+        let sazh = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": {
+                "alternatives": [
+                    { "subtypes_any": ["bird"] },
+                    { "supertypes": ["basic"], "types": ["land"] },
+                ],
+            },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 3,
+        });
+        assert_eq!(
+            lower("permanent.enter.self", "battlefield", None, 6, sazh, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            any_of: vec![
+                                LibraryCardFilter {
+                                    subtypes_any: vec!["bird".into()],
+                                    ..Default::default()
+                                },
+                                LibraryCardFilter {
+                                    types_all: vec![CardType::Land],
+                                    supertypes_all: vec!["basic".into()],
+                                    ..Default::default()
+                                },
+                            ],
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                    },
+                },
+            }
+        );
+
+        let buried_alive = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": 3 },
+            "selector": { "types": ["creature"] },
+            "destination": "graveyard",
+            "reveal": false,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 2,
+        });
+        assert!(matches!(
+            lower("resolve", "stack", Some("{2}{B}"), 6, buried_alive, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        max_count: 3,
+                        destination: LibrarySearchDestination::Graveyard,
+                        reveal: false,
+                        ..
+                    },
+                },
+            }
+        ));
+    }
+
+    #[test]
+    fn announced_x_filter_requires_spell_with_x_cost() {
+        let natures_rhythm = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": {
+                "types": ["creature"],
+                "mana_value": {
+                    "maximum": {
+                        "kind": "cast_x_effect_amount",
+                        "coefficient": 1,
+                        "schema_version": 1,
+                    }
+                }
+            },
+            "destination": "battlefield",
+            "reveal": false,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 2,
+        });
+        assert!(matches!(
+            lower("resolve", "stack", Some("{X}{G}{G}"), 6, natures_rhythm.clone(), &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary { filter, .. },
+                },
+            } if filter.mana_value_at_most_announced_x && filter_uses_announced_x(&filter)
+        ));
+        assert!(lower("resolve", "stack", Some("{1}{G}{G}"), 6, natures_rhythm.clone(), &[]).is_err());
+        assert!(lower("activate", "battlefield", Some("{X}{G}"), 6, natures_rhythm, &[]).is_err());
+    }
+
+    #[test]
+    fn fails_closed_on_all_unsupported_search_shapes() {
+        // Empty/unrestricted selector (Entomb) -> mandatory search missing.
+        let entomb = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": {},
+            "destination": "graveyard",
+            "reveal": false,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 2,
+        });
+        assert!(lower("resolve", "stack", Some("{B}"), 6, entomb, &[]).is_err());
+
+        // High op schema_version (Fabled Passage v38).
+        let fabled = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "supertypes": ["basic"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "reveal": false,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 38,
+        });
+        assert!(lower("activate", "battlefield", None, 6, fabled, &[]).is_err());
+
+        // shared_land_type (Myriad Landscape).
+        let myriad = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": 2 },
+            "selector": { "types": ["land"], "supertypes": ["basic"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "reveal": false,
+            "shared_land_type": true,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 2,
+        });
+        assert!(lower("activate", "battlefield", None, 6, myriad, &[]).is_err());
+
+        // Split allocation with first_count == 2 (Viewpoint Synchronization).
+        let viewpoint = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": 3 },
+            "selector": { "types": ["land"], "supertypes": ["basic"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 5,
+            "allocation": {
+                "first_count": 2,
+                "first_destination": "battlefield",
+                "first_tapped": true,
+                "remainder_destination": "hand",
+            },
+        });
+        assert!(lower("resolve", "stack", Some("{4}{G}"), 6, viewpoint, &[]).is_err());
+
+        // conditional_placement (Archdruid's Charm).
+        let charm = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types_any": ["creature", "land"] },
+            "destination": "hand",
+            "reveal": true,
+            "conditional_placement": { "card_type": "land", "enters_tapped": true, "kind": "card_type" },
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 4,
+        });
+        assert!(lower("resolve", "stack", Some("{G}{G}{G}"), 6, charm, &[]).is_err());
+
+        // Hand search without explicit reveal: true (Harrow anomaly).
+        let hand_no_reveal = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": 2 },
+            "selector": { "types": ["land"], "supertypes": ["basic"] },
+            "destination": "hand",
+            "reveal": false,
+            "shuffle_after": true,
+            "shuffle_before_placement": false,
+            "schema_version": 5,
+        });
+        assert!(lower("resolve", "stack", Some("{2}{G}"), 6, hand_no_reveal, &[]).is_err());
+
+        // library_top requires shuffle_before_placement: true (reject false).
+        let top_tutor = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["creature"] },
+            "destination": "library_top",
+            "reveal": true,
+            "shuffle_after": false,
+            "shuffle_before_placement": false,
+            "schema_version": 2,
+        });
+        assert!(lower("resolve", "stack", Some("{G}"), 6, top_tutor, &[]).is_err());
+
+        // library_top with shuffle_after: true must fail closed.
+        let top_bad_shuffle = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["creature"] },
+            "destination": "library_top",
+            "reveal": true,
+            "shuffle_after": true,
+            "shuffle_before_placement": true,
+            "schema_version": 2,
+        });
+        assert!(lower("resolve", "stack", Some("{G}"), 6, top_bad_shuffle, &[]).is_err());
+
+        // Non-empty targets (#52 Exploding Borders / Lore Weaver).
+        let targeted = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["land"], "supertypes": ["basic"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "shuffle_after": true,
+        });
+        assert!(lower(
+            "resolve",
+            "stack",
+            Some("{2}{R}{G}"),
+            6,
+            targeted,
+            &[TargetRequirement::Player],
+        )
+        .is_err());
+
+        // Dynamic max_count ("all_eligible").
+        let all_eligible = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": "all_eligible" },
+            "selector": { "names": ["Andromedan Automatons"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+            "schema_version": 2,
+        });
+        assert!(lower("permanent.enter.self", "battlefield", None, 6, all_eligible, &[]).is_err());
+
+        // Colorless symbol inside colors_any rejected (must use colorless: true).
+        let bad_color = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "colors_any": ["C"], "types": ["creature"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true,
+        });
+        assert!(lower("resolve", "stack", Some("{1}"), 6, bad_color, &[]).is_err());
+    }
+
+    #[test]
+    fn lowers_library_top_library_third_and_excluded_filters() {
+        let enlightened = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types_any": ["artifact", "enchantment"] },
+            "destination": "library_top",
+            "reveal": true,
+            "shuffle_after": false,
+            "shuffle_before_placement": true,
+            "schema_version": 2,
+        });
+        assert_eq!(
+            lower("resolve", "stack", Some("{W}"), 6, enlightened, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            types_any: vec![CardType::Artifact, CardType::Enchantment],
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::LibraryTop,
+                        reveal: true,
+                    },
+                },
+            }
+        );
+
+        let third_filtered = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["instant"] },
+            "destination": "library_third",
+            "reveal": false,
+            "shuffle_after": false,
+            "shuffle_before_placement": true,
+            "schema_version": 2,
+        });
+        assert_eq!(
+            lower("resolve", "stack", Some("{2}{U}"), 6, third_filtered, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            types_all: vec![CardType::Instant],
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::LibraryThird,
+                        reveal: false,
+                    },
+                },
+            }
+        );
+
+        let excluded = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": {
+                "excluded_types": ["land"],
+                "excluded_supertypes": ["legendary"],
+            },
+            "destination": "graveyard",
+            "reveal": false,
+            "shuffle_after": true,
+        });
+        assert_eq!(
+            lower("resolve", "stack", Some("{1}{B}"), 6, excluded, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            excluded_types: vec![CardType::Land],
+                            excluded_supertypes: vec!["legendary".into()],
+                            ..Default::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::Graveyard,
+                        reveal: false,
+                    },
+                },
+            }
+        );
+
+        let bad_excluded_st = json!({
+            "excluded_supertypes": ["mythic"],
+        });
+        assert!(lower_library_card_filter(bad_excluded_st.as_object().unwrap()).is_err());
+    }
+}

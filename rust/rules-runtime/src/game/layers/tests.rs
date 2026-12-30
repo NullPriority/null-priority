@@ -85,6 +85,7 @@ fn card(
             card_program_fingerprint: "c".repeat(64),
             commander_legal: true,
         },
+            saga_final_chapter: None,
     }
 }
 
@@ -595,6 +596,7 @@ fn set_fixture() -> (Catalog, State) {
                         },
                         tap_source: false,
                         sacrifice_source: false,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
@@ -898,6 +900,7 @@ fn defined_power_reads_early_creature_count_and_adds_later_modifiers() {
             definition: DefinedStat {
                 characteristic: EffectiveStat::Power,
                 quantity: quantity.clone(),
+                offset: 0,
             },
         },
         targets: Vec::new(),
@@ -2900,6 +2903,7 @@ fn live_token_selector_does_not_claim_token_status_in_old_receipts() {
         toughness: Some(2),
         keywords: Vec::new(),
         abilities: Vec::new(),
+        legendary: false,
     };
     let catalog = fixture_catalog_with_tokens(definitions, vec![definition]).unwrap();
     let mut state = State::from_fixture(&catalog, fixture()).unwrap();
@@ -3953,6 +3957,7 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
                         },
                         tap_source: false,
                         sacrifice_source: false,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,

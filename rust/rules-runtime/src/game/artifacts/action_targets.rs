@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ObjectPredicate;
 use super::cost::CostSlotId;
-use super::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+use super::quantity::{PublicCondition, QueryDomain, QueryQuantity, QueryReduction};
 use crate::game::state::{SeatId, Zone};
 
 pub(super) fn is_false(value: &bool) -> bool {
@@ -73,7 +73,9 @@ pub enum TargetRequirement {
     AnyTarget,
     PermanentOrPlayer,
     Player,
+    PlayerOrPlaneswalker,
     OpponentPlayer,
+    OpponentPlayerOrPlaneswalker,
     TargetController,
     Creature,
     Planeswalker,
@@ -114,7 +116,10 @@ pub enum TargetRequirement {
 
 impl TargetRequirement {
     pub fn is_opponent_only(&self) -> bool {
-        matches!(self, Self::OpponentPlayer)
+        matches!(
+            self,
+            Self::OpponentPlayer | Self::OpponentPlayerOrPlaneswalker
+        )
     }
 
     pub fn is_player(&self) -> bool {
@@ -123,7 +128,9 @@ impl TargetRequirement {
             Self::AnyTarget
                 | Self::PermanentOrPlayer
                 | Self::Player
+                | Self::PlayerOrPlaneswalker
                 | Self::OpponentPlayer
+                | Self::OpponentPlayerOrPlaneswalker
                 | Self::TargetController
         )
     }
@@ -176,7 +183,9 @@ impl TargetRequirement {
         matches!(
             self,
             Self::PermanentOrPlayer
+                | Self::PlayerOrPlaneswalker
                 | Self::OpponentPlayer
+                | Self::OpponentPlayerOrPlaneswalker
                 | Self::TargetController
                 | Self::Battle
                 | Self::ObjectAlternatives { .. }
@@ -208,7 +217,9 @@ impl TargetRequirement {
             Self::AnyTarget
             | Self::PermanentOrPlayer
             | Self::Player
+            | Self::PlayerOrPlaneswalker
             | Self::OpponentPlayer
+            | Self::OpponentPlayerOrPlaneswalker
             | Self::TargetController
             | Self::Creature
             | Self::Planeswalker
@@ -222,6 +233,8 @@ impl TargetRequirement {
         match self {
             Self::AnyTarget
             | Self::PermanentOrPlayer
+            | Self::PlayerOrPlaneswalker
+            | Self::OpponentPlayerOrPlaneswalker
             | Self::Creature
             | Self::Planeswalker
             | Self::Battle
@@ -640,34 +653,85 @@ pub struct DamageShare {
     pub amount: u32,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AffectedSpellController {
+    #[default]
+    SourceController,
+    AllPlayers,
+    Opponents,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CastCostModifier {
     pub predicate: ObjectPredicate,
+    #[serde(default)]
     pub generic_reduction: u16,
+    #[serde(default)]
+    pub generic_increase: u16,
+    #[serde(default)]
+    pub affected_controller: AffectedSpellController,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quantity: Option<QueryQuantity>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub applies_to_self: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<PublicCondition>,
 }
 
 impl CastCostModifier {
+    pub fn requires_v6(&self) -> bool {
+        self.condition.is_some()
+            || self.quantity.as_ref().is_some_and(QueryQuantity::requires_v6)
+            || (!self.applies_to_self && self.quantity.is_some())
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
-        validate_positive_u16(self.generic_reduction, "cast cost reductions must be positive")?;
-        if self.applies_to_self != self.quantity.is_some() {
+        if self.generic_reduction == 0 && self.generic_increase == 0 {
+            return Err("cast cost modifiers must be positive");
+        }
+        if self.generic_reduction > 0 && self.generic_increase > 0 {
+            return Err("cast cost modifiers cannot both reduce and increase cost");
+        }
+        if self.applies_to_self && self.quantity.is_none() {
             return Err("self cast reductions require one admitted quantity");
+        }
+        if let Some(condition) = &self.condition {
+            condition
+                .validate()
+                .map_err(|_| "invalid cast cost modifier condition")?;
         }
         if let Some(quantity) = &self.quantity {
             quantity
                 .validate()
-                .map_err(|_| "invalid self cast reduction quantity")?;
-            if quantity.domain != QueryDomain::Battlefield
+                .map_err(|_| "invalid cast cost modifier quantity")?;
+            let domain_ok = match quantity.domain {
+                QueryDomain::Battlefield
+                | QueryDomain::BasicLandTypes { .. }
+                | QueryDomain::ControllerDevotion(_)
+                | QueryDomain::ControllerDevotionColors(_)
+                | QueryDomain::ControllerHandCount
+                | QueryDomain::Graveyard { .. }
+                | QueryDomain::Exile { .. }
+                | QueryDomain::Hand { .. }
+                | QueryDomain::ControllerExperienceCounters => true,
+                // A spell being cast is not on the battlefield yet, so source
+                // counters are only readable for ambient battlefield modifiers.
+                QueryDomain::SourceCounter { .. } => !self.applies_to_self,
+                // TurnHistory is not yet evaluated in layers::read_quantity_wide,
+                // AttachedToSource has no receiver on cast, and Library is hidden.
+                QueryDomain::TurnHistory(_)
+                | QueryDomain::AttachedToSource
+                | QueryDomain::Library { .. } => false,
+            };
+            if !domain_ok
                 || !matches!(
                     quantity.reduction,
                     QueryReduction::Count | QueryReduction::Sum(_)
                 )
             {
-                return Err("self cast reductions require a stable battlefield count");
+                return Err("cast cost modifier quantity requires an admitted stable domain");
             }
         }
         Ok(())
@@ -953,5 +1017,209 @@ mod tests {
         );
         assert!(TargetRequirement::Creature.matches_zone(Zone::Battlefield));
         assert!(!TargetRequirement::Player.matches_zone(Zone::Battlefield));
+    }
+
+    #[test]
+    fn opponent_player_or_planeswalker_and_cost_modifier_extensions() {
+        let req = TargetRequirement::OpponentPlayerOrPlaneswalker;
+        assert!(req.is_opponent_only());
+        assert!(req.is_player());
+        assert!(req.requires_v6());
+        assert!(!req.requires_v4());
+        assert!(req.validate().is_ok());
+        assert!(req.matches_zone(Zone::Battlefield));
+        assert!(!req.matches_zone(Zone::Graveyard));
+
+        let pop_req = TargetRequirement::PlayerOrPlaneswalker;
+        assert!(!pop_req.is_opponent_only());
+        assert!(pop_req.is_player());
+        assert!(!pop_req.is_stack());
+        assert!(!pop_req.is_battlefield_object());
+        assert!(pop_req.requires_v6());
+        assert!(!pop_req.requires_v4());
+        assert!(pop_req.validate().is_ok());
+        assert!(pop_req.matches_zone(Zone::Battlefield));
+        assert!(!pop_req.matches_zone(Zone::Graveyard));
+        let pop_json = serde_json::to_string(&pop_req).expect("serialize PlayerOrPlaneswalker");
+        assert_eq!(pop_json, r#""player_or_planeswalker""#);
+        let pop_roundtrip: TargetRequirement =
+            serde_json::from_str(&pop_json).expect("deserialize PlayerOrPlaneswalker");
+        assert_eq!(pop_roundtrip, pop_req);
+
+        let legacy_mod_json = r#"{"predicate":{},"generic_reduction":1}"#;
+        let legacy_mod: CastCostModifier =
+            serde_json::from_str(legacy_mod_json).expect("legacy CastCostModifier");
+        assert_eq!(legacy_mod.generic_reduction, 1);
+        assert_eq!(legacy_mod.generic_increase, 0);
+        assert_eq!(
+            legacy_mod.affected_controller,
+            AffectedSpellController::SourceController
+        );
+        assert!(legacy_mod.validate().is_ok());
+
+        let tax_mod = CastCostModifier {
+            predicate: ObjectPredicate::default(),
+            generic_reduction: 0,
+            generic_increase: 2,
+            affected_controller: AffectedSpellController::Opponents,
+            quantity: None,
+            applies_to_self: false,
+            condition: None,
+        };
+        assert!(tax_mod.validate().is_ok());
+        assert!(!tax_mod.requires_v6());
+        assert_eq!(legacy_mod.condition, None);
+        assert!(!legacy_mod.requires_v6());
+
+        let zero_mod = CastCostModifier {
+            generic_increase: 0,
+            ..tax_mod.clone()
+        };
+        assert!(zero_mod.validate().is_err());
+
+        let both_mod = CastCostModifier {
+            generic_reduction: 1,
+            ..tax_mod
+        };
+        assert!(both_mod.validate().is_err());
+    }
+
+    #[test]
+    fn cast_cost_modifier_condition_and_quantity_domains_validate() {
+        use crate::game::artifacts::ManaColor;
+        use crate::game::artifacts::instruction::CounterKind;
+        use crate::game::artifacts::quantity::{TurnMetric, ZoneScope};
+
+        let base = CastCostModifier {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Stack],
+                ..ObjectPredicate::default()
+            },
+            generic_reduction: 1,
+            generic_increase: 0,
+            affected_controller: AffectedSpellController::SourceController,
+            quantity: None,
+            applies_to_self: false,
+            condition: None,
+        };
+
+        let cond_mod = CastCostModifier {
+            condition: Some(PublicCondition::ControllerControlsOwnCommander),
+            ..base.clone()
+        };
+        assert!(cond_mod.validate().is_ok());
+        assert!(cond_mod.requires_v6());
+        let json = serde_json::to_string(&cond_mod).expect("serialize conditioned CastCostModifier");
+        let roundtrip: CastCostModifier =
+            serde_json::from_str(&json).expect("deserialize conditioned CastCostModifier");
+        assert_eq!(roundtrip, cond_mod);
+
+        let bad_cond = CastCostModifier {
+            condition: Some(PublicCondition::SourceCounterAtLeast {
+                counter: CounterKind::PlusOnePlusOne,
+                minimum: 0,
+            }),
+            ..base.clone()
+        };
+        assert!(bad_cond.validate().is_err());
+
+        let self_no_qty = CastCostModifier {
+            applies_to_self: true,
+            ..base.clone()
+        };
+        assert!(self_no_qty.validate().is_err());
+
+        let bf_qty = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: battlefield_creature(),
+            reduction: QueryReduction::Count,
+        };
+        let ambient_scaled = CastCostModifier {
+            quantity: Some(bf_qty),
+            applies_to_self: false,
+            ..base.clone()
+        };
+        assert!(ambient_scaled.validate().is_ok());
+        assert!(ambient_scaled.requires_v6());
+
+        for domain in [
+            QueryDomain::BasicLandTypes {
+                scope: ZoneScope::Controller,
+            },
+            QueryDomain::ControllerDevotion(ManaColor::Green),
+        ] {
+            let m = CastCostModifier {
+                quantity: Some(QueryQuantity {
+                    domain,
+                    predicate: battlefield_creature(),
+                    reduction: QueryReduction::Count,
+                }),
+                applies_to_self: true,
+                ..base.clone()
+            };
+            assert!(m.validate().is_ok());
+            assert!(m.requires_v6());
+        }
+
+        let exp_mod = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::ControllerExperienceCounters,
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            }),
+            applies_to_self: false,
+            ..base.clone()
+        };
+        assert!(exp_mod.validate().is_ok());
+        assert!(exp_mod.requires_v6());
+
+        let source_counter_qty = QueryQuantity {
+            domain: QueryDomain::SourceCounter {
+                counter: CounterKind::PlusOnePlusOne,
+            },
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        let ambient_counter = CastCostModifier {
+            quantity: Some(source_counter_qty.clone()),
+            applies_to_self: false,
+            ..base.clone()
+        };
+        assert!(ambient_counter.validate().is_ok());
+        let self_counter = CastCostModifier {
+            quantity: Some(source_counter_qty),
+            applies_to_self: true,
+            ..base.clone()
+        };
+        assert!(self_counter.validate().is_err());
+
+        let turn_history = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            }),
+            applies_to_self: false,
+            ..base.clone()
+        };
+        assert!(turn_history.validate().is_err());
+
+        let library_mod = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::Library {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Library],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            }),
+            applies_to_self: false,
+            ..base
+        };
+        assert!(library_mod.validate().is_err());
     }
 }

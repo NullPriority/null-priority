@@ -20,6 +20,7 @@ pub struct DelayedTriggerRef(DelayedTriggerId);
 pub enum DelayClock {
     EndStep { turn: u64 },
     Upkeep { turn: u64, active: SeatId },
+    AnyUpkeep { turn: u64 },
 }
 
 impl DelayClock {
@@ -33,7 +34,7 @@ impl DelayClock {
 
     fn first_turn(self) -> u64 {
         match self {
-            Self::EndStep { turn } | Self::Upkeep { turn, .. } => turn,
+            Self::EndStep { turn } | Self::Upkeep { turn, .. } | Self::AnyUpkeep { turn } => turn,
         }
     }
 
@@ -47,6 +48,7 @@ impl DelayClock {
                     active: actual_active,
                 },
             ) => active == actual_active && actual >= turn,
+            (Self::AnyUpkeep { turn }, Self::Upkeep { turn: actual, .. }) => actual >= turn,
             _ => false,
         }
     }
@@ -1025,6 +1027,34 @@ mod tests {
             turn: 4,
             active: SeatId(1),
         }));
+    }
+
+    #[test]
+    fn any_upkeep_clock_matches_any_seat_and_serde_round_trips() {
+        let any_upkeep = DelayClock::AnyUpkeep { turn: 2 };
+        assert_eq!(any_upkeep.first_turn(), 2);
+        assert!(!any_upkeep.is_due(DelayClock::Upkeep {
+            turn: 1,
+            active: SeatId(0),
+        }));
+        assert!(any_upkeep.is_due(DelayClock::Upkeep {
+            turn: 2,
+            active: SeatId(0),
+        }));
+        assert!(any_upkeep.is_due(DelayClock::Upkeep {
+            turn: 2,
+            active: SeatId(1),
+        }));
+        assert!(any_upkeep.is_due(DelayClock::Upkeep {
+            turn: 3,
+            active: SeatId(0),
+        }));
+        assert!(!any_upkeep.is_due(DelayClock::EndStep { turn: 2 }));
+
+        let json = serde_json::to_string(&any_upkeep).unwrap();
+        assert_eq!(json, r#"{"boundary":"any_upkeep","turn":2}"#);
+        let decoded: DelayClock = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, any_upkeep);
     }
 
     #[test]

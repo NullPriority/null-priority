@@ -735,6 +735,7 @@ mod native_e2e {
                 target_groups: Vec::new(),
             }],
             source: card_provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -786,6 +787,7 @@ mod native_e2e {
                 },
             ],
             source: card_provenance(),
+            saga_final_chapter: None,
         }
     }
 

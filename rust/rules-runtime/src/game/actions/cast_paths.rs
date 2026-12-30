@@ -358,6 +358,9 @@ pub(super) fn cast_permission_disposition(
         CastPermission::Megamorph { .. } => {
             CastPermissionDisposition::RequiresExternalHook("megamorph_face_down_cast")
         }
+        CastPermission::Sneak { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("sneak_unblocked_attacker_bounce")
+        }
         CastPermission::Disguise { .. } => {
             CastPermissionDisposition::RequiresExternalHook("disguise_face_down_cast")
         }
@@ -478,7 +481,10 @@ pub(super) fn alternate_hand_path_ready<'a>(
         return None;
     }
     match permission {
-        CastPermission::Evoke { mana } if hooks.evoke_etb_sacrifice => Some(CastPath {
+        CastPermission::Evoke {
+            mana,
+            extended_mana: None,
+        } if hooks.evoke_etb_sacrifice => Some(CastPath {
             method: CastMethod::Evoke,
             authority: OriginAuthority::AlternateCost,
             base: *mana,
@@ -806,21 +812,15 @@ pub(super) fn source_paths<'a>(
         return Ok(Vec::new());
     }
 
-    let printed_price = definition
-        .mana_cost
-        .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell price"))?;
-    let printed = |authority| CastPath {
-        method: CastMethod::Printed,
-        authority,
-        base: printed_price,
-        alternate_ability: None,
-    };
+    let printed = |authority| printed_cast_path(definition.mana_cost, authority);
 
     let mut paths = Vec::new();
     if card.owner == player.id {
         match card.zone {
             Zone::Hand => {
-                paths.push(printed(OriginAuthority::Ordinary));
+                if let Some(path) = printed(OriginAuthority::Ordinary) {
+                    paths.push(path);
+                }
                 for rule in permissions() {
                     match rule {
                         CastPermission::Spectacle { mana }
@@ -858,8 +858,10 @@ pub(super) fn source_paths<'a>(
                 }
             }
             Zone::Command => {
-                if let Some(designation) = card.commander {
-                    paths.push(printed(OriginAuthority::Commander(designation)));
+                if let Some(designation) = card.commander
+                    && let Some(path) = printed(OriginAuthority::Commander(designation))
+                {
+                    paths.push(path);
                 }
             }
             Zone::Graveyard | Zone::Exile => {
@@ -870,7 +872,9 @@ pub(super) fn source_paths<'a>(
                                 && !card.face_down
                                 && zones.contains(&card.zone) =>
                         {
-                            paths.push(printed(OriginAuthority::PrintedPublicZone));
+                            if let Some(path) = printed(OriginAuthority::PrintedPublicZone) {
+                                paths.push(path);
+                            }
                         }
                         CastPermission::Flashback { mana }
                             if !card.face_down && card.zone == Zone::Graveyard =>
@@ -926,8 +930,10 @@ pub(super) fn source_paths<'a>(
     {
         if let Some(grant) = state.play_permission(player.id, card.reference()) {
             let authority = OriginAuthority::GrantedExile(grant.id);
-            if !can_cast_rebound_now {
-                paths.push(printed(authority));
+            if !can_cast_rebound_now
+                && let Some(path) = printed(authority)
+            {
+                paths.push(path);
             }
             if grant.price == PermittedPlayPrice::PrintedOrWithoutBaseManaCost {
                 paths.push(CastPath {
@@ -967,6 +973,18 @@ pub(super) fn source_paths<'a>(
         }
     }
     Ok(paths)
+}
+
+fn printed_cast_path(
+    mana_cost: Option<ManaCost>,
+    authority: OriginAuthority,
+) -> Option<CastPath<'static>> {
+    mana_cost.map(|base| CastPath {
+        method: CastMethod::Printed,
+        authority,
+        base,
+        alternate_ability: None,
+    })
 }
 
 pub(crate) fn restricted_window_permits(
@@ -1554,7 +1572,10 @@ mod tests {
             );
         }
         for perm in [
-            CastPermission::Evoke { mana },
+            CastPermission::Evoke {
+                mana,
+                extended_mana: None,
+            },
             CastPermission::Bestow { mana },
             CastPermission::Emerge {
                 mana,
@@ -1574,7 +1595,10 @@ mod tests {
             CastPermission::Mayhem { mana: Some(mana) },
             CastPermission::Morph { mana },
             CastPermission::Megamorph { mana },
-            CastPermission::Disguise { mana },
+            CastPermission::Disguise {
+                mana,
+                extended_mana: None,
+            },
             CastPermission::Cloak { mana },
         ] {
             assert!(matches!(
@@ -1582,5 +1606,21 @@ mod tests {
                 CastPermissionDisposition::RequiresExternalHook(_)
             ));
         }
+    }
+
+    #[test]
+    fn printed_cast_path_omits_absent_mana_cost_and_includes_zero() {
+        assert!(printed_cast_path(None, OriginAuthority::Ordinary).is_none());
+
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let path = printed_cast_path(Some(zero), OriginAuthority::Ordinary)
+            .expect("{0} spell must offer Printed cast path");
+        assert_eq!(path.method, CastMethod::Printed);
+        assert_eq!(path.authority, OriginAuthority::Ordinary);
+        assert_eq!(path.base, zero);
+        assert_eq!(path.alternate_ability, None);
     }
 }

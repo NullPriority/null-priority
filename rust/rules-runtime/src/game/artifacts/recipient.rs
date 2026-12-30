@@ -126,13 +126,18 @@ pub struct DamageBatch {
 }
 
 impl DamageBatch {
-    /// A second explicit group is presently closed only when the primary
-    /// group contains players and the second contains battlefield objects.
+    /// A second explicit group is presently closed when one group contains
+    /// players (`Opponents` or `AllPlayers`) and the other contains
+    /// battlefield objects, in either order.
     pub fn has_closed_groups(&self) -> bool {
         match self.recipients.as_slice() {
             [primary] => primary.is_closed_damage_primary(),
             [primary, secondary] => {
-                primary.is_opponent_group() && secondary.predicate().is_some()
+                ((primary.is_opponent_group() || *primary == RecipientRef::AllPlayers)
+                    && secondary.predicate().is_some())
+                    || (primary.predicate().is_some()
+                        && (secondary.is_opponent_group()
+                            || *secondary == RecipientRef::AllPlayers))
             }
             _ => false,
         }
@@ -224,11 +229,17 @@ impl OptionalControlled {
             || self.actor == RecipientRef::Controller
                 && matches!(
                     self.body.as_slice(),
+                    [Operation::AddSourceCounters { count, .. }] if *count > 0
+                )
+            || self.actor == RecipientRef::Controller
+                && matches!(
+                    self.body.as_slice(),
                     [Operation::Library {
                         instruction: LibraryInstruction::SearchBasicLand { .. }
                             | LibraryInstruction::Selection { .. }
                             | LibraryInstruction::Shuffle
                     }] | [Operation::ReturnToHand { target: 0 }]
+                        | [Operation::Reanimate { .. }]
                         | [Operation::Damage {
                             amount: 1,
                             target: 0
@@ -329,5 +340,101 @@ mod tests {
             },
         };
         assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn damage_batch_has_closed_groups_allows_all_players_plus_battlefield() {
+        let battlefield = RecipientRef::Battlefield {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        };
+        let batch = DamageBatch {
+            amount: AmountExpr::Fixed(3),
+            recipients: vec![RecipientRef::AllPlayers, battlefield.clone()],
+        };
+        assert!(batch.has_closed_groups());
+
+        let opponents_batch = DamageBatch {
+            amount: AmountExpr::Fixed(3),
+            recipients: vec![RecipientRef::Opponents, battlefield.clone()],
+        };
+        assert!(opponents_batch.has_closed_groups());
+
+        let reversed_all = DamageBatch {
+            amount: AmountExpr::Fixed(3),
+            recipients: vec![battlefield.clone(), RecipientRef::AllPlayers],
+        };
+        assert!(reversed_all.has_closed_groups());
+
+        let reversed_opponents = DamageBatch {
+            amount: AmountExpr::Fixed(3),
+            recipients: vec![battlefield.clone(), RecipientRef::Opponents],
+        };
+        assert!(reversed_opponents.has_closed_groups());
+
+        let both_battlefield = DamageBatch {
+            amount: AmountExpr::Fixed(3),
+            recipients: vec![battlefield.clone(), battlefield],
+        };
+        assert!(!both_battlefield.has_closed_groups());
+
+        let non_battlefield = DamageBatch {
+            amount: AmountExpr::Fixed(3),
+            recipients: vec![RecipientRef::AllPlayers, RecipientRef::Controller],
+        };
+        assert!(!non_battlefield.has_closed_groups());
+    }
+
+    #[test]
+    fn optional_controlled_has_closed_body_allows_reanimate() {
+        let controller_reanimate = OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::Reanimate {
+                target: 0,
+                entry_counter: None,
+            }],
+        };
+        assert!(controller_reanimate.has_closed_body());
+
+        let opponent_reanimate = OptionalControlled {
+            actor: RecipientRef::Opponents,
+            body: vec![Operation::Reanimate {
+                target: 0,
+                entry_counter: None,
+            }],
+        };
+        assert!(!opponent_reanimate.has_closed_body());
+    }
+
+    #[test]
+    fn optional_controlled_has_closed_body_allows_positive_add_source_counters() {
+        let positive = OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::AddSourceCounters {
+                kind: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+                count: 1,
+            }],
+        };
+        assert!(positive.has_closed_body());
+
+        let zero = OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::AddSourceCounters {
+                kind: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+                count: 0,
+            }],
+        };
+        assert!(!zero.has_closed_body());
+
+        let non_controller = OptionalControlled {
+            actor: RecipientRef::Opponents,
+            body: vec![Operation::AddSourceCounters {
+                kind: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+                count: 1,
+            }],
+        };
+        assert!(!non_controller.has_closed_body());
     }
 }

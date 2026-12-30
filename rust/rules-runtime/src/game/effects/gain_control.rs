@@ -1,0 +1,1292 @@
+//! CR 613.1b Layer 2 control-changing effects (`Operation::GainControl`).
+//!
+//! Stateless over its own storage: every function operates on the caller-owned
+//! `Vec<ControlEffect>` journal intended to live on `State::control_effects`,
+//! reusing `LayerStep::Control`, `SourceContinuityHistory`,
+//! `combat::remove_from_combat`, and `events::change_permanent_control_caused`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use super::{cause, effect_error, invalid_artifact, invalid_state};
+use crate::game::artifacts::Catalog;
+use crate::game::combat;
+use crate::game::events::{self, EventId};
+use crate::game::layers::{
+    Duration, LayerStep, SourceContinuitySnapshot, order_layer_effects, source_continuity_holds,
+};
+use crate::game::scheduler::StackEntry;
+use crate::game::state::{ControlHistoryMode, ObjectRef, SeatId, State, Zone};
+use crate::game::wire::{Error, ErrorCode, Target};
+
+/// One Layer 2 control-effect entry persisted in `State::control_effects`.
+///
+/// - `timestamp == 0`: immutable initial-custody origin baseline (CR 800.4a).
+/// - `timestamp > 0`: CR 613.7 acquisition timestamp from `State::next_timestamp()`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlEffect {
+    pub target: ObjectRef,
+    pub controller: SeatId,
+    pub timestamp: u64,
+    pub applied_turn: u64,
+    pub duration: Duration,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_source: Option<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_controller: Option<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_snapshot: Option<SourceContinuitySnapshot>,
+}
+
+impl ControlEffect {
+    /// CR 613.1b: Permanent control-changing effects apply in Layer 2.
+    pub const fn layer_step(&self) -> LayerStep {
+        LayerStep::Control
+    }
+
+    pub const fn is_origin(&self) -> bool {
+        self.timestamp == 0
+    }
+}
+
+/// The closed set of permanent-control durations admitted for `Operation::GainControl`.
+pub const fn is_admitted_control_duration(duration: Duration) -> bool {
+    matches!(
+        duration,
+        Duration::UntilEndOfTurn
+            | Duration::ZoneObject
+            | Duration::UntilSourceLeaves
+            | Duration::UntilSourceControlChanges
+            | Duration::UntilSourceLeavesOrUntaps
+            | Duration::UntilSourceControlChangesOrUntaps
+    )
+}
+
+/// Fail-closed validation for an `Operation::GainControl` operand pair.
+pub fn validate_gain_control_operand(duration: Duration, source_bound: bool) -> Result<(), Error> {
+    if !is_admitted_control_duration(duration) {
+        return Err(invalid_artifact(
+            "unsupported gain_control duration for permanent control",
+        ));
+    }
+    if source_bound != duration.source_bound() {
+        return Err(invalid_artifact(
+            "gain_control source_bound flag does not match duration",
+        ));
+    }
+    Ok(())
+}
+
+/// Resolve and commit one `Operation::GainControl` instruction.
+///
+/// `source_snapshot` is the `SourceContinuitySnapshot` captured when the
+/// resolving ability was placed on the stack (Phase 4b CR 611.2b check).
+/// Returns `Ok(true)` when a control effect was appended and synchronized,
+/// or `Ok(false)` when the target, controller, or source-bound precondition
+/// no longer held at resolution time.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_gain_control(
+    state: &mut State,
+    journal: &mut Vec<ControlEffect>,
+    entry: &StackEntry,
+    target_slot: u8,
+    duration: Duration,
+    source_bound: bool,
+    source_snapshot: Option<SourceContinuitySnapshot>,
+) -> Result<bool, Error> {
+    validate_gain_control_operand(duration, source_bound)?;
+
+    let raw_target = *entry
+        .object
+        .targets
+        .get(usize::from(target_slot))
+        .ok_or_else(|| invalid_state("missing announced gain_control target"))?;
+    let Target::Object { object: target } = raw_target else {
+        return Err(invalid_state("gain_control target must be an object"));
+    };
+
+    let (current_controller, live_target) = match state.object(target) {
+        Ok(card) => (
+            card.controller,
+            card.zone == Zone::Battlefield && !card.phased_out,
+        ),
+        Err(_) => return Ok(false),
+    };
+    if !live_target {
+        return Ok(false);
+    }
+
+    let controller = entry.object.controller;
+    // CR 800.4b: an effect cannot give control to a player who has left the game.
+    if !state.player(controller).is_ok_and(|player| player.in_game) {
+        return Ok(false);
+    }
+
+    let (duration_source, duration_controller, duration_snapshot) = if duration.source_bound() {
+        let Some(source) = entry.object.source else {
+            return Ok(false);
+        };
+        let (source_live, source_tapped, source_controller) = match state.object(source) {
+            Ok(card) => (
+                card.zone == Zone::Battlefield && !card.phased_out,
+                card.tapped,
+                card.controller,
+            ),
+            Err(_) => return Ok(false),
+        };
+        if !source_live {
+            return Ok(false);
+        }
+        if state.rules_profile().state_modes().control_history != ControlHistoryMode::Continuity {
+            return Err(effect_error(
+                entry,
+                invalid_state("source-bound gain_control requires continuity rules"),
+            ));
+        }
+        let history = state
+            .start_source_continuity(source)
+            .map_err(|error| effect_error(entry, error))?;
+        if duration.requires_tapped_source() && !source_tapped {
+            return Ok(false);
+        }
+        if duration.requires_source_controller() && source_controller != controller {
+            return Ok(false);
+        }
+        // CR 611.2b: verify stack-push continuity before committing the effect.
+        if let Some(captured) = source_snapshot
+            && !source_continuity_holds(duration, history, captured)?
+        {
+            return Ok(false);
+        }
+        let duration_controller = duration.requires_source_controller().then_some(controller);
+        (Some(source), duration_controller, Some(history.snapshot()))
+    } else {
+        (None, None, None)
+    };
+
+    let applied_turn = state.turn_sequence();
+    // Record an immutable origin baseline before the first control effect touches
+    // this incarnation so expiration and CR 800.4a elimination preserve prior custody.
+    if !journal
+        .iter()
+        .any(|effect| effect.target == target && effect.is_origin())
+    {
+        journal.push(ControlEffect {
+            target,
+            controller: current_controller,
+            timestamp: 0,
+            applied_turn,
+            duration: Duration::ZoneObject,
+            duration_source: None,
+            duration_controller: None,
+            duration_snapshot: None,
+        });
+    }
+
+    // CR 613.7: always allocate a new timestamp, even when controller is unchanged,
+    // so a newer control-changing effect outlasts an earlier steal's expiration.
+    let timestamp = state
+        .next_timestamp()
+        .map_err(|error| effect_error(entry, error))?;
+    journal.push(ControlEffect {
+        target,
+        controller,
+        timestamp,
+        applied_turn,
+        duration,
+        duration_source,
+        duration_controller,
+        duration_snapshot,
+    });
+
+    synchronize_control_effects(state, journal, cause(entry))?;
+    Ok(true)
+}
+
+/// Evaluate Layer 2 projected controllers purely from live battlefield custody
+/// and `effects` (CR 613.1b, CR 613.7).
+///
+/// Seeds every referenced live battlefield incarnation (`target` or
+/// `duration_source`) with its current `card.controller`, applies `timestamp == 0`
+/// origin rows first, then applies `timestamp > 0` rows in strict
+/// `(timestamp, index)` order.
+pub fn projected_controllers(
+    state: &State,
+    effects: &[ControlEffect],
+) -> Result<BTreeMap<ObjectRef, SeatId>, Error> {
+    let mut projected = BTreeMap::new();
+    for effect in effects {
+        seed_live_battlefield_controller(state, effect.target, &mut projected);
+        if let Some(source) = effect.duration_source {
+            seed_live_battlefield_controller(state, source, &mut projected);
+        }
+    }
+
+    for effect in effects.iter().filter(|effect| effect.is_origin()) {
+        if projected.contains_key(&effect.target) {
+            projected.insert(effect.target, effect.controller);
+        }
+    }
+
+    let mut timed: Vec<(u64, usize, &ControlEffect)> = effects
+        .iter()
+        .enumerate()
+        .filter(|(_, effect)| !effect.is_origin())
+        .map(|(index, effect)| (effect.timestamp, index, effect))
+        .collect();
+    timed.sort_by_key(|&(timestamp, index, _)| (timestamp, index));
+
+    for (_, _, effect) in timed {
+        if projected.contains_key(&effect.target) {
+            projected.insert(effect.target, effect.controller);
+        }
+    }
+    Ok(projected)
+}
+
+fn seed_live_battlefield_controller(
+    state: &State,
+    object: ObjectRef,
+    projected: &mut BTreeMap<ObjectRef, SeatId>,
+) {
+    if !projected.contains_key(&object)
+        && let Ok(card) = state.object(object)
+        && card.zone == Zone::Battlefield
+        && card.reference() == object
+    {
+        projected.insert(object, card.controller);
+    }
+}
+
+/// Select the next expired source-bound effect index in CR 613.8b/c dependency
+/// order (prerequisites before dependents, breaking cycles by `(timestamp, index)`).
+pub fn next_expired_control_index(
+    state: &State,
+    effects: &[ControlEffect],
+    projected: &BTreeMap<ObjectRef, SeatId>,
+) -> Result<Option<usize>, Error> {
+    let mut expired = Vec::new();
+    for (index, effect) in effects.iter().enumerate() {
+        if effect.is_origin() || !effect.duration.source_bound() {
+            continue;
+        }
+        if source_bound_expired(state, effect, projected)? {
+            expired.push(index);
+        }
+    }
+    if expired.len() <= 1 {
+        return Ok(expired.into_iter().next());
+    }
+    order_layer_effects(
+        &mut expired,
+        |&index| effects[index].timestamp,
+        |&dependent, &prerequisite| {
+            effects[dependent].duration_source == Some(effects[prerequisite].target)
+        },
+    );
+    Ok(expired.into_iter().next())
+}
+
+fn source_bound_expired(
+    state: &State,
+    effect: &ControlEffect,
+    projected: &BTreeMap<ObjectRef, SeatId>,
+) -> Result<bool, Error> {
+    let Some(source) = effect.duration_source else {
+        return Ok(true);
+    };
+    let Ok(source_card) = state.object(source) else {
+        return Ok(true);
+    };
+    if source_card.zone != Zone::Battlefield
+        || source_card.phased_out
+        || source_card.reference() != source
+    {
+        return Ok(true);
+    }
+    let Some(&source_controller) = projected.get(&source) else {
+        return Ok(true);
+    };
+    if !state
+        .player(source_controller)
+        .is_ok_and(|player| player.in_game)
+    {
+        return Ok(true);
+    }
+    if effect.duration.requires_source_controller()
+        && effect.duration_controller != Some(source_controller)
+    {
+        return Ok(true);
+    }
+    if effect.duration.requires_tapped_source() && !source_card.tapped {
+        return Ok(true);
+    }
+    let snapshot = effect.duration_snapshot.ok_or_else(|| {
+        invalid_state("source-bound control effect missing duration_snapshot")
+    })?;
+    let history = source_card.source_continuity.ok_or_else(|| {
+        invalid_state("source-bound control source missing source_continuity")
+    })?;
+    Ok(!source_continuity_holds(effect.duration, history, snapshot)?)
+}
+
+/// Converge expired source-bound effects, apply Layer 2 controller transitions
+/// (removing transitioned permanents from combat per CR 506.4 and emitting
+/// `EventKind::ControlChanged`), and then prune stale / orphan rows.
+///
+/// Important: orphan `timestamp == 0` origin rows are pruned ONLY AFTER
+/// controller transitions commit, so expiring the last active steal reverts
+/// the permanent to its origin controller first.
+pub(crate) fn synchronize_control_effects(
+    state: &mut State,
+    journal: &mut Vec<ControlEffect>,
+    cause: Option<EventId>,
+) -> Result<bool, Error> {
+    if journal.is_empty() {
+        return Ok(false);
+    }
+
+    let mut changed = false;
+    let max_outer = journal.len().saturating_mul(2).saturating_add(2);
+    let mut converged = false;
+
+    for _ in 0..max_outer {
+        let projected = converge_expirations(state, journal)?;
+        let transitions: Vec<(ObjectRef, SeatId)> = projected
+            .into_iter()
+            .filter(|&(target, new_controller)| {
+                state.object(target).is_ok_and(|card| {
+                    card.zone == Zone::Battlefield
+                        && !card.phased_out
+                        && card.controller != new_controller
+                }) && state
+                    .player(new_controller)
+                    .is_ok_and(|player| player.in_game)
+            })
+            .collect();
+
+        let mut transitioned = BTreeSet::new();
+        for (target, new_controller) in transitions {
+            // CR 506.4: a permanent whose controller changes is removed from combat.
+            combat::remove_from_combat(state, target)?;
+            let _ = cause;
+            events::change_permanent_control(state, target, new_controller)?;
+            transitioned.insert(target);
+            changed = true;
+        }
+
+        // Now that all transitions from removed effects have committed, drop
+        // dead targets and orphan `timestamp == 0` origin rows.
+        prune_stale_control_effects(state, journal);
+
+        let needs_cascade = !transitioned.is_empty()
+            && journal.iter().any(|effect| {
+                effect
+                    .duration_source
+                    .is_some_and(|source| transitioned.contains(&source))
+            });
+        if !needs_cascade {
+            converged = true;
+            break;
+        }
+    }
+
+    if !converged {
+        return Err(invalid_state(
+            "source-bound control effects did not converge",
+        ));
+    }
+    Ok(changed)
+}
+
+fn converge_expirations(
+    state: &State,
+    journal: &mut Vec<ControlEffect>,
+) -> Result<BTreeMap<ObjectRef, SeatId>, Error> {
+    let max_steps = journal.len().saturating_add(1);
+    for _ in 0..max_steps {
+        let projected = projected_controllers(state, journal)?;
+        if let Some(index) = next_expired_control_index(state, journal, &projected)? {
+            journal.remove(index);
+            continue;
+        }
+        return Ok(projected);
+    }
+    Err(invalid_state(
+        "source-bound control expiration did not converge",
+    ))
+}
+
+/// Remove entries whose `target` left the battlefield (CR 400.7) and any orphan
+/// `timestamp == 0` origin row whose `target` has no remaining active effect.
+pub fn prune_stale_control_effects(state: &State, journal: &mut Vec<ControlEffect>) -> usize {
+    let initial = journal.len();
+    journal.retain(|effect| {
+        state.object(effect.target).is_ok_and(|card| {
+            card.zone == Zone::Battlefield && card.reference() == effect.target
+        })
+    });
+    let active_targets: BTreeSet<ObjectRef> = journal
+        .iter()
+        .filter(|effect| !effect.is_origin())
+        .map(|effect| effect.target)
+        .collect();
+    journal.retain(|effect| !effect.is_origin() || active_targets.contains(&effect.target));
+    initial - journal.len()
+}
+
+/// CR 514.2 cleanup boundary: drop `UntilEndOfTurn` control effects and
+/// immediately synchronize so affected permanents revert before pruning origins.
+pub(crate) fn expire_end_of_turn_control(
+    state: &mut State,
+    journal: &mut Vec<ControlEffect>,
+) -> Result<bool, Error> {
+    let before = journal.len();
+    journal.retain(|effect| !effect.duration.expires_on_turn_end());
+    if journal.len() == before {
+        return Ok(false);
+    }
+    synchronize_control_effects(state, journal, None)
+}
+
+/// CR 800.4a: drop only non-origin control effects granting control to any
+/// departing seat, preserving `timestamp == 0` origins and surviving foreign steals.
+pub fn end_player_control_effects(
+    journal: &mut Vec<ControlEffect>,
+    departing: &[SeatId],
+) -> usize {
+    if departing.is_empty() {
+        return 0;
+    }
+    let cohort: BTreeSet<SeatId> = departing.iter().copied().collect();
+    let initial = journal.len();
+    journal.retain(|effect| effect.is_origin() || !cohort.contains(&effect.controller));
+    initial - journal.len()
+}
+
+/// CR 800.4a helper for `State::eliminate_many`: remove departing seats'
+/// control effects, converge any source-bound expirations triggered by their
+/// departure, and compute `(permanent, surviving_controller)` assignments for
+/// every live battlefield permanent currently controlled by a departing seat
+/// whose owner remains in the game.
+///
+/// Falls back to `card.owner` when no surviving foreign `ControlEffect` holds
+/// the permanent; preserves surviving intermediate thieves (A owns X, B stole X
+/// permanently, C stole X until EOT, C leaves -> returns to B, not A).
+pub fn eliminate_players_release(
+    state: &State,
+    journal: &mut Vec<ControlEffect>,
+    departing: &[SeatId],
+) -> Result<Vec<(ObjectRef, SeatId)>, Error> {
+    let cohort: BTreeSet<SeatId> = departing.iter().copied().collect();
+    end_player_control_effects(journal, departing);
+
+    let projected = if journal.is_empty() {
+        BTreeMap::new()
+    } else {
+        converge_expirations_for_departure(state, journal, &cohort)?
+    };
+
+    let mut released = Vec::new();
+    for card in state.battlefield() {
+        if cohort.contains(&card.owner) || !cohort.contains(&card.controller) {
+            continue;
+        }
+        let target = card.reference();
+        let next = projected
+            .get(&target)
+            .copied()
+            .filter(|seat| {
+                !cohort.contains(seat) && state.player(*seat).is_ok_and(|player| player.in_game)
+            })
+            .unwrap_or(card.owner);
+        released.push((target, next));
+    }
+    released.sort_by_key(|&(target, _)| target);
+    Ok(released)
+}
+
+fn converge_expirations_for_departure(
+    state: &State,
+    journal: &mut Vec<ControlEffect>,
+    departing: &BTreeSet<SeatId>,
+) -> Result<BTreeMap<ObjectRef, SeatId>, Error> {
+    let max_steps = journal.len().saturating_add(1);
+    for _ in 0..max_steps {
+        let projected = projected_controllers(state, journal)?;
+        let expired = next_expired_control_index_with_departing(state, journal, &projected, departing)?;
+        if let Some(index) = expired {
+            journal.remove(index);
+            continue;
+        }
+        return Ok(projected);
+    }
+    Err(invalid_state(
+        "source-bound control expiration during elimination did not converge",
+    ))
+}
+
+fn next_expired_control_index_with_departing(
+    state: &State,
+    effects: &[ControlEffect],
+    projected: &BTreeMap<ObjectRef, SeatId>,
+    departing: &BTreeSet<SeatId>,
+) -> Result<Option<usize>, Error> {
+    let mut expired = Vec::new();
+    for (index, effect) in effects.iter().enumerate() {
+        if effect.is_origin() || !effect.duration.source_bound() {
+            continue;
+        }
+        let source_departing = effect
+            .duration_source
+            .and_then(|source| state.object(source).ok())
+            .is_some_and(|card| departing.contains(&card.owner));
+        if source_departing || source_bound_expired(state, effect, projected)? {
+            expired.push(index);
+        }
+    }
+    if expired.len() <= 1 {
+        return Ok(expired.into_iter().next());
+    }
+    order_layer_effects(
+        &mut expired,
+        |&index| effects[index].timestamp,
+        |&dependent, &prerequisite| {
+            effects[dependent].duration_source == Some(effects[prerequisite].target)
+        },
+    );
+    Ok(expired.into_iter().next())
+}
+
+/// Fail-closed snapshot validator matching `layers::validate_journal`.
+pub fn validate_control_journal(
+    state: &State,
+    catalog: &Catalog,
+    effects: &[ControlEffect],
+) -> Result<(), Error> {
+    if effects.is_empty() {
+        return Ok(());
+    }
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "control_effects journal requires catalog schema version 6 or later",
+        ));
+    }
+    let current_turn = state.turn_sequence();
+    let current_timestamp = state.timestamp();
+    let mut seen_origins = BTreeSet::new();
+
+    for effect in effects {
+        if effect.layer_step() != LayerStep::Control {
+            return Err(invalid_state("control effect must target Layer 2"));
+        }
+        if !is_admitted_control_duration(effect.duration) {
+            return Err(invalid_state("malformed control effect duration"));
+        }
+        if effect.applied_turn > current_turn {
+            return Err(invalid_state(
+                "control effect applied_turn exceeds current turn sequence",
+            ));
+        }
+        if effect.timestamp > current_timestamp {
+            return Err(invalid_state(
+                "control effect timestamp exceeds state timestamp",
+            ));
+        }
+        if !state.recognized_incarnation(effect.target) {
+            return Err(invalid_state(
+                "control effect references unknown object incarnation",
+            ));
+        }
+        if state.player(effect.controller).is_err() {
+            return Err(invalid_state("control effect references unknown seat"));
+        }
+
+        if effect.is_origin() {
+            if effect.duration != Duration::ZoneObject
+                || effect.duration_source.is_some()
+                || effect.duration_controller.is_some()
+                || effect.duration_snapshot.is_some()
+            {
+                return Err(invalid_state("malformed control-origin baseline row"));
+            }
+            if !seen_origins.insert(effect.target) {
+                return Err(invalid_state("duplicate control-origin baseline row"));
+            }
+        } else {
+            if effect.duration.source_bound() {
+                let valid_source = effect
+                    .duration_source
+                    .is_some_and(|source| state.recognized_incarnation(source));
+                let valid_controller =
+                    effect.duration_controller.is_some() == effect.duration.requires_source_controller();
+                if !valid_source || effect.duration_snapshot.is_none() || !valid_controller {
+                    return Err(invalid_state(
+                        "malformed source-bound control effect metadata",
+                    ));
+                }
+            } else if effect.duration_source.is_some()
+                || effect.duration_controller.is_some()
+                || effect.duration_snapshot.is_some()
+            {
+                return Err(invalid_state(
+                    "non-source-bound control effect carries source metadata",
+                ));
+            }
+            if effect.duration.expires_on_turn_end() && effect.applied_turn != current_turn {
+                return Err(invalid_state(
+                    "until_end_of_turn control effect survived past its turn",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, Keyword,
+        ManaColor, ManaCost, Operation, TargetRequirement, fixture_catalog_v6,
+    };
+    use crate::game::combat::{self, AttackAssignment};
+    use crate::game::events::EventKind;
+    use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+    use crate::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, StackId,
+    };
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+    const C: SeatId = SeatId(2);
+    const CREATURE: &str = "20000000-0000-0000-0000-000000000001";
+    const SOURCE: &str = "20000000-0000-0000-0000-000000000002";
+    const SPELL: &str = "20000000-0000-0000-0000-000000000003";
+
+    fn card_def(id: &str, name: &str, card_type: CardType, keywords: Vec<Keyword>) -> CardDefinition {
+        let is_creature = card_type == CardType::Creature;
+        let pin = "2".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: is_creature.then_some(2),
+            toughness: is_creature.then_some(2),
+            keywords,
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        }
+    }
+
+    fn v6_catalog(keywords: Vec<Keyword>) -> Catalog {
+        let spell = CardDefinition {
+            abilities: vec![AbilityDefinition {
+                id: format!("{SPELL}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![TargetRequirement::Creature],
+                instructions: vec![Operation::GainControl {
+                    target: 0,
+                    duration: Duration::UntilEndOfTurn,
+                    source_bound: false,
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            ..card_def(SPELL, "Act of Borrowing", CardType::Instant, vec![])
+        };
+        fixture_catalog_v6(vec![
+            card_def(CREATURE, "Subject", CardType::Creature, keywords),
+            card_def(SOURCE, "Silumgar Fixture", CardType::Creature, vec![]),
+            spell,
+        ])
+        .unwrap()
+    }
+
+    fn fixture_card(definition: &str, owner: SeatId, controller: SeatId, zone: Zone) -> FixtureCard {
+        FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller,
+            zone,
+            tapped: false,
+            commander: false,
+        }
+    }
+
+    fn state_with(catalog: &Catalog, first_player: SeatId, players: usize, cards: Vec<FixtureCard>) -> State {
+        let labels = ["A", "B", "C"];
+        let fixture = Fixture {
+            game_id: "fixture-gain-control".into(),
+            seed: 42,
+            first_player,
+            config: GameConfig::default(),
+            players: labels[..players]
+                .iter()
+                .map(|label| FixturePlayer {
+                    label: (*label).into(),
+                    life: 40,
+                })
+                .collect(),
+            cards,
+        };
+        State::from_fixture(catalog, fixture).unwrap()
+    }
+
+    fn stack_entry(
+        id: u64,
+        controller: SeatId,
+        kind: StackKind,
+        source: Option<ObjectRef>,
+        target: ObjectRef,
+    ) -> StackEntry {
+        StackEntry {
+            id: StackId(id),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller,
+                kind,
+                source,
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}:spell")),
+                },
+                targets: vec![Target::Object { object: target }],
+            },
+            instruction: 0,
+            targets_checked: true,
+        }
+    }
+
+    fn card_ref(state: &State, owner: SeatId, zone: Zone, definition: &str) -> ObjectRef {
+        state
+            .objects_in(owner, zone)
+            .iter()
+            .copied()
+            .map(|id| state.card(id).unwrap())
+            .find(|card| card.definition == definition)
+            .unwrap()
+            .reference()
+    }
+
+    #[test]
+    fn until_end_of_turn_steals_emits_event_and_reverts_at_cleanup() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            B,
+            2,
+            vec![fixture_card(CREATURE, A, A, Zone::Battlefield)],
+        );
+        let target = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let mut journal = Vec::new();
+        let entry = stack_entry(1, B, StackKind::Spell, None, target);
+
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                0,
+                Duration::UntilEndOfTurn,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(target).unwrap().controller, B);
+        assert_eq!(journal.len(), 2); // origin baseline + active EOT row
+        assert!(events::journal(&state).iter().any(|event| matches!(
+            event.kind,
+            EventKind::ControlChanged { permanent, previous, controller, .. }
+                if permanent == target && previous == A && controller == B
+        )));
+        validate_control_journal(&state, &catalog, &journal).unwrap();
+
+        assert!(expire_end_of_turn_control(&mut state, &mut journal).unwrap());
+        assert_eq!(state.object(target).unwrap().controller, A);
+        assert!(journal.is_empty()); // orphan origin baseline pruned after reversion
+        assert!(events::journal(&state).iter().any(|event| matches!(
+            event.kind,
+            EventKind::ControlChanged { permanent, previous, controller, .. }
+                if permanent == target && previous == B && controller == A
+        )));
+    }
+
+    #[test]
+    fn until_end_of_turn_stacks_over_zone_object_and_reverts_to_earlier_thief() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            3,
+            vec![fixture_card(CREATURE, A, A, Zone::Battlefield)],
+        );
+        let target = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let mut journal = Vec::new();
+
+        // B steals permanently (t1), then C steals until end of turn (t2).
+        let b_entry = stack_entry(1, B, StackKind::Spell, None, target);
+        let c_entry = stack_entry(2, C, StackKind::Spell, None, target);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &b_entry,
+                0,
+                Duration::ZoneObject,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &c_entry,
+                0,
+                Duration::UntilEndOfTurn,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(target).unwrap().controller, C);
+
+        // CR 613.7 + CR 514.2: expiring C reverts to B, not owner A.
+        assert!(expire_end_of_turn_control(&mut state, &mut journal).unwrap());
+        assert_eq!(state.object(target).unwrap().controller, B);
+        assert_eq!(journal.len(), 2); // origin(A) + ZoneObject(B)
+    }
+
+    #[test]
+    fn same_controller_refresh_keeps_later_zone_object_after_cleanup() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            B,
+            2,
+            vec![fixture_card(CREATURE, A, A, Zone::Battlefield)],
+        );
+        let target = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let mut journal = Vec::new();
+
+        let eot = stack_entry(1, B, StackKind::Spell, None, target);
+        let perm = stack_entry(2, B, StackKind::Spell, None, target);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &eot,
+                0,
+                Duration::UntilEndOfTurn,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &perm,
+                0,
+                Duration::ZoneObject,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        let _ = expire_end_of_turn_control(&mut state, &mut journal).unwrap();
+        assert_eq!(state.object(target).unwrap().controller, B);
+        assert_eq!(journal.len(), 2);
+    }
+
+    #[test]
+    fn zone_object_survives_cleanup_and_source_departure_but_prunes_on_target_leave() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            B,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, B, B, Zone::Battlefield),
+            ],
+        );
+        let target = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let source = card_ref(&state, B, Zone::Battlefield, SOURCE);
+        let mut journal = Vec::new();
+        let entry = stack_entry(1, B, StackKind::TriggeredAbility, Some(source), target);
+
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                0,
+                Duration::ZoneObject,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(target).unwrap().controller, B);
+
+        // Source leaves battlefield and cleanup runs: ZoneObject persists.
+        state.move_object(source, Zone::Graveyard, None).unwrap();
+        assert!(!expire_end_of_turn_control(&mut state, &mut journal).unwrap());
+        assert!(!synchronize_control_effects(&mut state, &mut journal, None).unwrap());
+        assert_eq!(state.object(target).unwrap().controller, B);
+
+        // CR 400.7: target leaves battlefield -> both active and origin rows pruned.
+        state.move_object(target, Zone::Hand, None).unwrap();
+        assert_eq!(prune_stale_control_effects(&state, &mut journal), 2);
+        assert!(journal.is_empty());
+    }
+
+    #[test]
+    fn until_source_leaves_expires_on_source_departure_and_fizzles_when_source_is_gone() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            B,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, B, B, Zone::Battlefield),
+            ],
+        );
+        let target = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let source = card_ref(&state, B, Zone::Battlefield, SOURCE);
+        let mut journal = Vec::new();
+
+        let snap = state.start_source_continuity(source).unwrap().snapshot();
+        let entry = stack_entry(1, B, StackKind::TriggeredAbility, Some(source), target);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                0,
+                Duration::UntilSourceLeaves,
+                true,
+                Some(snap),
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(target).unwrap().controller, B);
+        validate_control_journal(&state, &catalog, &journal).unwrap();
+
+        // Source leaves battlefield -> stolen creature returns to A and journal clears.
+        state.move_object(source, Zone::Graveyard, None).unwrap();
+        assert!(synchronize_control_effects(&mut state, &mut journal, None).unwrap());
+        assert_eq!(state.object(target).unwrap().controller, A);
+        assert!(journal.is_empty());
+
+        // Trigger resolving after source already departed does not steal.
+        assert!(
+            !apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                0,
+                Duration::UntilSourceLeaves,
+                true,
+                Some(snap),
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(target).unwrap().controller, A);
+        assert!(journal.is_empty());
+    }
+
+    #[test]
+    fn until_source_control_changes_mutual_cycle_converges_cleanly() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            3,
+            vec![
+                fixture_card(SOURCE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, B, B, Zone::Battlefield),
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+            ],
+        );
+        let sil_a = card_ref(&state, A, Zone::Battlefield, SOURCE);
+        let sil_b = card_ref(&state, B, Zone::Battlefield, SOURCE);
+        let subject = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let mut journal = Vec::new();
+
+        // A's Silumgar steals B's Silumgar; B's Silumgar steals A's subject.
+        let snap_a = state.start_source_continuity(sil_a).unwrap().snapshot();
+        let entry_a = stack_entry(1, A, StackKind::TriggeredAbility, Some(sil_a), sil_b);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry_a,
+                0,
+                Duration::UntilSourceControlChanges,
+                true,
+                Some(snap_a),
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(sil_b).unwrap().controller, A);
+
+        // C steals A's Silumgar -> cascades expiration so B's Silumgar returns to B.
+        let entry_c = stack_entry(2, C, StackKind::Spell, None, sil_a);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry_c,
+                0,
+                Duration::ZoneObject,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(sil_a).unwrap().controller, C);
+        assert_eq!(state.object(sil_b).unwrap().controller, B);
+        assert_eq!(state.object(subject).unwrap().controller, A);
+    }
+
+    #[test]
+    fn until_source_leaves_or_untaps_expires_on_untap_and_fizzles_when_untapped() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            B,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, B, B, Zone::Battlefield),
+            ],
+        );
+        let target = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let source = card_ref(&state, B, Zone::Battlefield, SOURCE);
+        let mut journal = Vec::new();
+        let entry = stack_entry(1, B, StackKind::ActivatedAbility, Some(source), target);
+
+        // Source already untapped at resolution -> fizzles.
+        assert!(
+            !apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                0,
+                Duration::UntilSourceLeavesOrUntaps,
+                true,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(target).unwrap().controller, A);
+
+        // Tap source, capture continuity, resolve steal, then untap source.
+        state.set_tapped(source, true).unwrap();
+        let snap = state.start_source_continuity(source).unwrap().snapshot();
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                0,
+                Duration::UntilSourceControlChangesOrUntaps,
+                true,
+                Some(snap),
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(target).unwrap().controller, B);
+
+        state.set_tapped(source, false).unwrap();
+        assert!(synchronize_control_effects(&mut state, &mut journal, None).unwrap());
+        assert_eq!(state.object(target).unwrap().controller, A);
+        assert!(journal.is_empty());
+    }
+
+    #[test]
+    fn gain_control_removes_attacker_from_combat_per_cr_506_4() {
+        let catalog = v6_catalog(vec![Keyword::Haste]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![fixture_card(CREATURE, A, A, Zone::Battlefield)],
+        );
+        let attacker = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        combat::begin_combat(&mut state);
+        combat::declare_attackers(
+            &catalog,
+            &mut state,
+            A,
+            &[AttackAssignment {
+                attacker,
+                defender: B,
+                permanent: None,
+            }],
+        )
+        .unwrap();
+        assert_eq!(state.combat().attacks().count(), 1);
+
+        let mut journal = Vec::new();
+        let entry = stack_entry(1, B, StackKind::Spell, None, attacker);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                0,
+                Duration::UntilEndOfTurn,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(attacker).unwrap().controller, B);
+        assert_eq!(state.combat().attacks().count(), 0);
+    }
+
+    #[test]
+    fn elimination_helper_reverts_to_surviving_thief_then_owner_per_cr_800_4a() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            3,
+            vec![fixture_card(CREATURE, A, A, Zone::Battlefield)],
+        );
+        let target = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let mut journal = Vec::new();
+
+        let b_entry = stack_entry(1, B, StackKind::Spell, None, target);
+        let c_entry = stack_entry(2, C, StackKind::Spell, None, target);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &b_entry,
+                0,
+                Duration::ZoneObject,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &c_entry,
+                0,
+                Duration::UntilEndOfTurn,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+
+        // C leaves: X returns to surviving thief B, not owner A.
+        let release_c = eliminate_players_release(&state, &mut journal, &[C]).unwrap();
+        assert_eq!(release_c, vec![(target, B)]);
+        state.change_control(target, B).unwrap();
+
+        // B leaves next: X returns to owner A and orphan origin is pruned.
+        let release_b = eliminate_players_release(&state, &mut journal, &[B]).unwrap();
+        assert_eq!(release_b, vec![(target, A)]);
+        state.change_control(target, A).unwrap();
+        assert_eq!(prune_stale_control_effects(&state, &mut journal), 1);
+        assert!(journal.is_empty());
+    }
+
+    #[test]
+    fn validate_control_journal_rejects_malformed_rows_and_accepts_empty() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![fixture_card(CREATURE, A, A, Zone::Battlefield)],
+        );
+        let target = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        assert!(validate_control_journal(&state, &catalog, &[]).is_ok());
+
+        let bad_origin = ControlEffect {
+            target,
+            controller: A,
+            timestamp: 0,
+            applied_turn: state.turn_sequence(),
+            duration: Duration::UntilEndOfTurn,
+            duration_source: None,
+            duration_controller: None,
+            duration_snapshot: None,
+        };
+        assert!(validate_control_journal(&state, &catalog, &[bad_origin]).is_err());
+
+        let bad_source_flag = validate_gain_control_operand(Duration::UntilSourceLeaves, false);
+        assert_eq!(bad_source_flag.unwrap_err().code, ErrorCode::InvalidArtifact);
+
+        let missing_snapshot = ControlEffect {
+            target,
+            controller: B,
+            timestamp: state.next_timestamp().unwrap(),
+            applied_turn: state.turn_sequence(),
+            duration: Duration::UntilSourceLeaves,
+            duration_source: Some(target),
+            duration_controller: None,
+            duration_snapshot: None,
+        };
+        assert!(validate_control_journal(&state, &catalog, &[missing_snapshot]).is_err());
+    }
+}

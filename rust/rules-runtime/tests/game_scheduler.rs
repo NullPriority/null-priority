@@ -577,6 +577,9 @@ fn empty_blocker_domains_keep_other_defenders_and_the_full_priority_round() {
                 effect,
                 label: "combat fixture private modifier label".into(),
                 expires_after_turn: Some(1),
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -3395,6 +3398,7 @@ mod v6_scheduler_witnesses {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -3421,6 +3425,7 @@ mod v6_scheduler_witnesses {
             aura_enchant: None,
             abilities: vec![spell_ability(BEAR, Vec::new(), Vec::new())],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -3447,6 +3452,7 @@ mod v6_scheduler_witnesses {
             aura_enchant: None,
             abilities: vec![spell_ability(id, vec![TargetRequirement::Player], vec![op])],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -3480,6 +3486,7 @@ mod v6_scheduler_witnesses {
                 }],
             )],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -4187,6 +4194,7 @@ mod v6_scheduler_witnesses {
                 }],
             )],
             source: provenance(),
+            saga_final_chapter: None,
         };
         let token = TokenDefinition {
             id: token_id,
@@ -4202,6 +4210,7 @@ mod v6_scheduler_witnesses {
             toughness: Some(1),
             keywords: Vec::new(),
             abilities: Vec::new(),
+            legendary: false,
         };
         (card, token)
     }
@@ -4236,6 +4245,7 @@ mod v6_scheduler_witnesses {
                 }],
             )],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -5018,6 +5028,7 @@ mod v6_scheduler_witnesses {
                 }],
             )],
             source: provenance(),
+            saga_final_chapter: None,
         };
         let catalog = fixture_catalog_v6(vec![mountain_def(), spark_def(), storm_spark]);
         let mut game = game_with(

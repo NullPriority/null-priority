@@ -123,6 +123,7 @@ fn is_source_predicate_sealed(predicate: &ObjectPredicate) -> bool {
         && predicate.types_all.is_empty()
         && predicate.types_any.is_empty()
         && predicate.types_none.is_empty()
+        && predicate.subtypes_all.is_empty()
         && predicate.subtypes_any.is_empty()
         && predicate.legendary.is_none()
         && predicate.token.is_none()
@@ -393,6 +394,10 @@ pub(super) fn gather(
                         effect,
                         label,
                         expires_after_turn: None,
+                        combat: None,
+                        application_group: None,
+                        source: None,
+                        scope_filter: None,
                     },
                 },
                 qualified_sources,
@@ -631,6 +636,10 @@ mod tests {
                     effect: DamageModifierEffect::Multiply { factor: 2 },
                     label: "Double combat damage to opponent permanents".into(),
                     expires_after_turn: None,
+                    combat: None,
+                    application_group: None,
+                    source: None,
+                    scope_filter: None,
                 },
             },
             qualified_sources: vec![qualified],
@@ -726,5 +735,14 @@ mod tests {
         };
         assert!(predicate_rule.prohibits(&p(matched_source, false), true));
         assert!(!predicate_rule.prohibits(&p(other_source, true), true));
+    }
+
+    #[test]
+    fn source_predicate_with_subtypes_all_is_not_sealed() {
+        let mut predicate = ObjectPredicate::default();
+        assert!(super::is_source_predicate_sealed(&predicate));
+
+        predicate.subtypes_all = vec!["human".to_string(), "warrior".to_string()];
+        assert!(!super::is_source_predicate_sealed(&predicate));
     }
 }

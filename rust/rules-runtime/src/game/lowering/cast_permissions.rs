@@ -6,6 +6,7 @@
 //! Ported from `scripts/native_pack/cast_permissions.py` and the closed
 //! casting-keyword / lifecycle / face-down specifications in `quorune/`.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use ring::digest::{SHA256, digest};
@@ -15,11 +16,18 @@ use super::context::{
     LoweringContext, LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str,
     exact_u16, exact_u64, is_version_one,
 };
-use super::costs::{checked_mana_vector, fold_singleton_subtypes_all, require_matching_ordinary_cost_text};
+use super::costs::{
+    checked_mana_vector, fold_singleton_subtypes_all, parse_printed_mana_cost,
+    require_matching_ordinary_cost_text,
+};
 use super::input::AbilityIR;
 use super::predicates::lower_object_predicate;
 use crate::game::artifacts::cast_permissions::{
-    AlternativeCastCondition, CastPermission, ExileCastTiming, FlashCondition, TopOfLibraryFilter,
+    AlternativeCastCondition, CastPermission, CastRestriction, ExileCastTiming, FlashCondition,
+    TopOfLibraryFilter,
+};
+use crate::game::artifacts::cost::{
+    ExtendedManaCost, SpecialManaSymbol, parse_special_mana_symbol,
 };
 use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use crate::game::artifacts::selected_cost::{
@@ -57,6 +65,15 @@ const GRANTED_ESCAPE_HANDLER_ID: &str = "permission.cast.source-granted-escape.v
 
 const TOP_OF_LIBRARY_HANDLER_ID: &str = "permission.cast.top-of-library.v1";
 const TOP_OF_LIBRARY_CAPABILITY: &str = "casting.zone.top_of_library";
+const LIBRARY_TOP_ACTION_HANDLER_ID: &str = "permission.action.library-top-action.v1";
+const LIBRARY_TOP_ACTION_CAPABILITY: &str = "library.action.top.static";
+
+const DECLARE_ATTACKERS_RESTRICTION_HANDLER_ID: &str =
+    "ability.static.declare-attackers-cast-restriction.v1";
+const DECLARE_ATTACKERS_RESTRICTION_CAPABILITY: &str =
+    "casting.restriction.declare_attackers_window";
+const SELF_CAST_RESTRICTION_HANDLER_ID: &str = "ability.static.self-cast-restriction.v1";
+const SELF_CAST_RESTRICTION_CAPABILITY: &str = "casting.restriction.self_fixed_public_condition";
 
 const CAST_FROM_EXILE_HANDLER_ID: &str = "permission.cast.from-exile.v1";
 const CAST_FROM_EXILE_CAPABILITY: &str = "casting.zone.from_exile";
@@ -64,6 +81,7 @@ const CAST_FROM_EXILE_CAPABILITY: &str = "casting.zone.from_exile";
 const FIXED_CAST_LIFECYCLE_HANDLER_ID: &str = "casting.lifecycle.fixed-public.v1";
 const FIXED_CAST_LIFECYCLE_CAPABILITY_ID: &str = "casting.lifecycle.fixed_public";
 const FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID: &str = "casting.lifecycle.fixed_zone_cast";
+const SNEAK_COMBAT_ENTRY_CAPABILITY: &str = "combat.entry.lifecycle.fixed_public";
 const ESCAPE_EXILE_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_exile";
 const RETRACE_DISCARD_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_discard";
 
@@ -103,13 +121,9 @@ const EMERGE_CAPABILITY: &str = "casting.alternative_cost.emerge_fixed_mana";
 const EMERGE_ARTIFACT_CAPABILITY: &str = "casting.alternative_cost.emerge_from_artifact";
 
 const MORPH_HANDLER_ID: &str = "casting.morph.fixed-mana.v1";
-const MORPH_CAPABILITY: &str = "casting.morph.fixed_mana";
 const MEGAMORPH_HANDLER_ID: &str = "casting.megamorph.fixed-mana.v1";
-const MEGAMORPH_CAPABILITY: &str = "casting.megamorph.fixed_mana";
 const DISGUISE_HANDLER_ID: &str = "casting.disguise.fixed-mana.v1";
-const DISGUISE_CAPABILITY: &str = "casting.disguise.fixed_mana";
 const CLOAK_HANDLER_ID: &str = "casting.cloak.fixed-mana.v1";
-const CLOAK_CAPABILITY: &str = "casting.cloak.fixed_mana";
 const NONMANA_MORPH_HANDLER_ID: &str = "casting.morph.fixed-nonmana.v1";
 const VARIABLE_X_MORPH_HANDLER_ID: &str = "casting.morph.variable-x.v1";
 const VARIABLE_X_MEGAMORPH_HANDLER_ID: &str = "casting.megamorph.variable-x.v1";
@@ -132,6 +146,9 @@ const CAST_PERMISSION_HANDLERS: &[&str] = &[
     SELF_ZONE_PUBLIC_STATE_HANDLER_ID,
     GRANTED_ESCAPE_HANDLER_ID,
     TOP_OF_LIBRARY_HANDLER_ID,
+    LIBRARY_TOP_ACTION_HANDLER_ID,
+    DECLARE_ATTACKERS_RESTRICTION_HANDLER_ID,
+    SELF_CAST_RESTRICTION_HANDLER_ID,
     CAST_FROM_EXILE_HANDLER_ID,
     FIXED_CAST_LIFECYCLE_HANDLER_ID,
     EVOKE_HANDLER_ID,
@@ -554,39 +571,13 @@ pub fn lower_cast_permission(
         AFFINITY_V1_HANDLER_ID => lower_affinity_v1(ability),
         AFFINITY_V2_HANDLER_ID => lower_affinity_v2(ctx, ability),
         EMERGE_HANDLER_ID => lower_emerge_permission(ability),
-        MORPH_HANDLER_ID => lower_face_down_permission(
-            ability,
-            MORPH_HANDLER_ID,
-            MORPH_CAPABILITY,
-            "morph.action",
-            "morph",
-            "Native Morph",
-        ),
-        MEGAMORPH_HANDLER_ID => lower_face_down_permission(
-            ability,
-            MEGAMORPH_HANDLER_ID,
-            MEGAMORPH_CAPABILITY,
-            "megamorph.action",
-            "megamorph",
-            "Native Megamorph",
-        ),
-        DISGUISE_HANDLER_ID => lower_face_down_permission(
-            ability,
-            DISGUISE_HANDLER_ID,
-            DISGUISE_CAPABILITY,
-            "disguise.action",
-            "disguise",
-            "Native Disguise",
-        ),
-        CLOAK_HANDLER_ID => lower_face_down_permission(
-            ability,
-            CLOAK_HANDLER_ID,
-            CLOAK_CAPABILITY,
-            "cloak.action",
-            "cloak",
-            "Native Cloak",
-        ),
+        MORPH_HANDLER_ID | MEGAMORPH_HANDLER_ID | DISGUISE_HANDLER_ID | CLOAK_HANDLER_ID => {
+            super::face_down::lower_any_face_down_permission(ability)
+        }
         TOP_OF_LIBRARY_HANDLER_ID => lower_top_of_library(ability),
+        LIBRARY_TOP_ACTION_HANDLER_ID => lower_library_top_action(ability),
+        DECLARE_ATTACKERS_RESTRICTION_HANDLER_ID => lower_declare_attackers_restriction(ability),
+        SELF_CAST_RESTRICTION_HANDLER_ID => lower_self_cast_restriction(ability),
         CAST_FROM_EXILE_HANDLER_ID => lower_cast_from_exile(ability),
         _ => Ok(None),
     }
@@ -1172,6 +1163,212 @@ fn lower_top_of_library(ability: &AbilityIR) -> LoweringResult<Option<AbilityKin
     wrap_permission(CastPermission::PlayFromTopOfLibrary { filter })
 }
 
+fn is_unqualified_land_query(value: &Value) -> bool {
+    const QUERY_KEYS: &[&str] = &[
+        "colors_all",
+        "colors_any",
+        "controller",
+        "exclude_ref",
+        "excluded_types",
+        "include_phased_out",
+        "keywords_all",
+        "known_to_actor",
+        "owner",
+        "subtypes_all",
+        "supertypes_all",
+        "tapped",
+        "token",
+        "types_all",
+        "types_any",
+        "zones",
+    ];
+    let Some(query) = value.as_object() else {
+        return false;
+    };
+    if !has_exact_keys(query, QUERY_KEYS) {
+        return false;
+    }
+    let types_all_is_land = query["types_all"]
+        .as_array()
+        .is_some_and(|arr| arr.len() == 1 && arr[0].as_str() == Some("land"));
+    let empty_arrays = [
+        "colors_all",
+        "colors_any",
+        "excluded_types",
+        "keywords_all",
+        "subtypes_all",
+        "supertypes_all",
+        "types_any",
+        "zones",
+    ]
+    .iter()
+    .all(|key| query[*key].as_array().is_some_and(Vec::is_empty));
+    let null_fields = [
+        "controller",
+        "exclude_ref",
+        "known_to_actor",
+        "owner",
+        "tapped",
+        "token",
+    ]
+    .iter()
+    .all(|key| query[*key].is_null());
+    types_all_is_land
+        && empty_arrays
+        && null_fields
+        && query["include_phased_out"].as_bool() == Some(false)
+}
+
+fn lower_library_top_action(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+    let Some(checked) = closed_carrier(
+        ability,
+        &[LIBRARY_TOP_ACTION_HANDLER_ID],
+        Some("action.permission"),
+        Some("battlefield"),
+        &[LIBRARY_TOP_ACTION_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    if !has_exact_keys(
+        checked,
+        &[
+            "event",
+            "handler_id",
+            "land_queries",
+            "schema_version",
+            "spell_queries",
+        ],
+    ) || !is_version_one(&checked["schema_version"])
+        || checked["event"].as_str() != Some("action.permission")
+    {
+        return Err(LoweringError::native(
+            "library-top-action permission requires a closed v1 carrier",
+        ));
+    }
+    let spell_queries = checked["spell_queries"].as_array().ok_or_else(|| {
+        LoweringError::native("library-top-action spell_queries must be an array")
+    })?;
+    if !spell_queries.is_empty() {
+        return Err(LoweringError::native(
+            "library-top-action with spell_queries requires top_of_library_cast_origin runtime hook",
+        ));
+    }
+    let land_queries = checked["land_queries"].as_array().ok_or_else(|| {
+        LoweringError::native("library-top-action land_queries must be an array")
+    })?;
+    if land_queries.len() != 1 || !is_unqualified_land_query(&land_queries[0]) {
+        return Err(LoweringError::native(
+            "library-top-action supports only a single unqualified land query",
+        ));
+    }
+    wrap_permission(CastPermission::PlayFromTopOfLibrary {
+        filter: TopOfLibraryFilter::Lands,
+    })
+}
+
+fn lower_declare_attackers_restriction(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+    let Some(checked) = closed_carrier(
+        ability,
+        &[DECLARE_ATTACKERS_RESTRICTION_HANDLER_ID],
+        Some("cast.restriction"),
+        Some("playable"),
+        &[DECLARE_ATTACKERS_RESTRICTION_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    if !has_exact_keys(
+        checked,
+        &["event", "handler_id", "restriction", "schema_version"],
+    ) || !is_version_one(&checked["schema_version"])
+        || checked["event"].as_str() != Some("cast.restriction")
+    {
+        return Err(LoweringError::native(
+            "declare-attackers cast restriction requires a closed v1 carrier",
+        ));
+    }
+    let restriction = checked["restriction"].as_object().ok_or_else(|| {
+        LoweringError::native("declare-attackers cast restriction descriptor must be an object")
+    })?;
+    if !has_exact_keys(restriction, &["require_attacked", "schema_version"])
+        || !is_version_one(&restriction["schema_version"])
+    {
+        return Err(LoweringError::native(
+            "declare-attackers cast restriction requires closed v1 fields",
+        ));
+    }
+    let require_attacked = exact_bool(
+        &restriction["require_attacked"],
+        "declare-attackers cast restriction require_attacked",
+    )?;
+    wrap_permission(CastPermission::RestrictedWindow {
+        window: CastRestriction::DeclareAttackers { require_attacked },
+    })
+}
+
+fn lower_self_cast_restriction(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+    let Some(checked) = closed_carrier(
+        ability,
+        &[SELF_CAST_RESTRICTION_HANDLER_ID],
+        Some("cast.restriction"),
+        Some("playable"),
+        &[SELF_CAST_RESTRICTION_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    if !is_version_one(&checked["schema_version"])
+        || checked["event"].as_str() != Some("cast.restriction")
+    {
+        return Err(LoweringError::native(
+            "self-cast restriction requires a closed v1 carrier",
+        ));
+    }
+    let cond = checked
+        .get("source_condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("self-cast restriction source_condition must be an object")
+        })?;
+    let cond_kind = exact_str(&cond["kind"], "self-cast restriction source_condition.kind")?;
+    let version = checked
+        .get("intrinsic_condition_version")
+        .and_then(Value::as_u64);
+    if version == Some(4) && cond_kind == "opponent_upkeep_window" {
+        if !has_exact_keys(
+            checked,
+            &[
+                "event",
+                "handler_id",
+                "intrinsic_condition_version",
+                "schema_version",
+                "source_condition",
+            ],
+        ) || !has_exact_keys(cond, &["kind", "schema_version", "window"])
+            || !is_version_one(&cond["schema_version"])
+        {
+            return Err(LoweringError::native(
+                "opponent_upkeep_window cast restriction requires closed v1 fields",
+            ));
+        }
+        let window = match exact_str(&cond["window"], "opponent_upkeep_window window")? {
+            "entire_turn" => CastRestriction::OpponentTurn,
+            "during_upkeep" => CastRestriction::DuringOpponentUpkeep,
+            "after_upkeep" => CastRestriction::AfterOpponentUpkeep,
+            other => {
+                return Err(LoweringError::native(format!(
+                    "opponent_upkeep_window window {other:?} is outside the closed family"
+                )));
+            }
+        };
+        return wrap_permission(CastPermission::RestrictedWindow { window });
+    }
+    Err(LoweringError::native(format!(
+        "self-cast restriction source_condition {cond_kind:?} (version {version:?}) is not yet represented on CastRestriction"
+    )))
+}
+
 fn lower_cast_from_exile(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
     let Some(checked) = closed_carrier(
         ability,
@@ -1448,95 +1645,6 @@ fn lower_emerge_permission(ability: &AbilityIR) -> LoweringResult<Option<Ability
 }
 
 // ---------------------------------------------------------------------------
-// Face-down casting permissions (Morph, Megamorph, Disguise, Cloak)
-// ---------------------------------------------------------------------------
-
-fn lower_face_down_permission(
-    ability: &AbilityIR,
-    handler_id: &str,
-    capability: &str,
-    event: &str,
-    method: &str,
-    label: &str,
-) -> LoweringResult<Option<AbilityKind>> {
-    let Some(checked) = closed_carrier(
-        ability,
-        &[handler_id],
-        Some(event),
-        None,
-        &[capability],
-    )?
-    else {
-        return Ok(None);
-    };
-    if !has_exact_keys(
-        checked,
-        &[
-            "handler_id",
-            "schema_version",
-            "event",
-            REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
-            method,
-        ],
-    ) && !has_exact_keys(checked, &["handler_id", "schema_version", "event", method])
-    {
-        return Err(LoweringError::native(format!(
-            "{label} requires a closed v1 face-down handler"
-        )));
-    }
-    if !is_version_one(&checked["schema_version"])
-        || checked["event"].as_str() != Some(event)
-    {
-        return Err(LoweringError::native(format!(
-            "{label} handler version or event changed"
-        )));
-    }
-    if checked.contains_key(REQUIRES_COMPLETE_CARD_PROGRAM_FIELD)
-        && checked[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD].as_bool() != Some(true)
-    {
-        return Err(LoweringError::native(format!(
-            "{label} requires complete card program"
-        )));
-    }
-    let spec = checked[method]
-        .as_object()
-        .ok_or_else(|| LoweringError::native(format!("{label} descriptor must be an object")))?;
-    let spec_version = spec.get("schema_version").and_then(Value::as_u64);
-    if spec_version == Some(2) {
-        return Err(LoweringError::native(format!(
-            "{label} hybrid_symbols (schema_version 2) require ExtendedManaCost on CastPermission"
-        )));
-    }
-    if spec_version == Some(3) {
-        return Err(LoweringError::native(format!(
-            "{label} nonmana face-down cost (schema_version 3) is not yet represented on CastPermission"
-        )));
-    }
-    if !is_version_one(&spec["schema_version"]) {
-        return Err(LoweringError::native(format!(
-            "{label} supports fixed ordinary mana (schema_version 1) only"
-        )));
-    }
-    let valid_shape = has_exact_keys(spec, &["schema_version", "requirements"])
-        || (has_exact_keys(spec, &["schema_version", "method", "requirements"])
-            && exact_str(&spec["method"], label)? == method);
-    if !valid_shape {
-        return Err(LoweringError::native(format!(
-            "{label} descriptor fields are closed"
-        )));
-    }
-    let mana = checked_mana_vector(&spec["requirements"], true, label)?;
-    let permission = match method {
-        "morph" => CastPermission::Morph { mana },
-        "megamorph" => CastPermission::Megamorph { mana },
-        "disguise" => CastPermission::Disguise { mana },
-        "cloak" => CastPermission::Cloak { mana },
-        _ => return Ok(None),
-    };
-    wrap_permission(permission)
-}
-
-// ---------------------------------------------------------------------------
 // Fixed public cast lifecycles
 // ---------------------------------------------------------------------------
 
@@ -1578,7 +1686,7 @@ fn lower_fixed_lifecycle(
                 "Life Madness (lifecycle schema_version 9) requires life payment on CastPermission::Madness",
             ));
         }
-        ("sneak" | "web-slinging", _) => {
+        ("web-slinging", _) => {
             return Err(LoweringError::native(format!(
                 "Lifecycle kind {kind:?} has no CastPermission variant yet"
             )));
@@ -1589,7 +1697,7 @@ fn lower_fixed_lifecycle(
         "escape" | "foretell" | "plot" | "jump-start" | "rebound" | "aftermath" => 3,
         "suspend" => 2,
         "mayhem" => 4,
-        "madness" | "warp" | "buyback" | "dash" | "blitz" | "retrace" => 1,
+        "madness" | "warp" | "sneak" | "buyback" | "dash" | "blitz" | "retrace" => 1,
         other => {
             return Err(LoweringError::native(format!(
                 "Unsupported fixed cast lifecycle kind {other:?}"
@@ -1622,9 +1730,12 @@ fn lower_fixed_lifecycle(
     let mut required_caps = vec![FIXED_CAST_LIFECYCLE_CAPABILITY_ID];
     if matches!(
         kind,
-        "escape" | "foretell" | "plot" | "jump-start" | "rebound" | "aftermath"
+        "escape" | "foretell" | "plot" | "jump-start" | "rebound" | "aftermath" | "sneak"
     ) {
         required_caps.push(FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID);
+    }
+    if kind == "sneak" {
+        required_caps.push(SNEAK_COMBAT_ENTRY_CAPABILITY);
     }
     if kind == "escape" {
         required_caps.push(ESCAPE_EXILE_CAPABILITY);
@@ -1779,6 +1890,7 @@ fn lower_fixed_lifecycle(
         "plot" => CastPermission::Plot { mana },
         "madness" => CastPermission::Madness { mana },
         "warp" => CastPermission::Warp { mana },
+        "sneak" => CastPermission::Sneak { mana },
         "buyback" => CastPermission::Buyback { mana },
         "dash" => CastPermission::Dash { mana },
         "blitz" => CastPermission::Blitz { mana },
@@ -1791,6 +1903,81 @@ fn lower_fixed_lifecycle(
 // Evoke, Bestow, Alternative fixed mana (Spectacle, Plain, Surge)
 // ---------------------------------------------------------------------------
 
+fn expand_hybrid_mana_variants(
+    base: ManaCost,
+    symbols: &[SpecialManaSymbol],
+) -> LoweringResult<BTreeSet<(u16, [u16; 6])>> {
+    if symbols.len() > 8 {
+        return Err(LoweringError::native(
+            "Native Evoke hybrid symbol count exceeds expansion limit",
+        ));
+    }
+    let mut states = BTreeSet::new();
+    states.insert((base.generic, base.colored));
+    for &symbol in symbols {
+        let SpecialManaSymbol::Hybrid { left, right } = symbol else {
+            return Err(LoweringError::native(
+                "Multi-variant/hybrid Evoke supports colored hybrid symbols only",
+            ));
+        };
+        if left == right {
+            return Err(LoweringError::native(
+                "Native Evoke hybrid symbol requires two distinct colors",
+            ));
+        }
+        let mut next = BTreeSet::new();
+        for (generic, colored) in states {
+            for color in [left, right] {
+                let mut updated = colored;
+                let idx = color.index();
+                updated[idx] = updated[idx].checked_add(1).ok_or_else(|| {
+                    LoweringError::native("Native Evoke hybrid mana expansion overflow")
+                })?;
+                next.insert((generic, updated));
+            }
+        }
+        states = next;
+    }
+    Ok(states)
+}
+
+fn verify_evoke_source_line(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    line: u64,
+    oracle_line: &str,
+) -> LoweringResult<()> {
+    let face = ctx.face.ok_or_else(|| {
+        LoweringError::native("Native Evoke requires a single normal verified front face")
+    })?;
+    if face.face_id != "front"
+        || !ctx.is_current_face(ability)
+        || ctx.record.layout != "normal"
+        || !ctx.record.faces.is_empty()
+    {
+        return Err(LoweringError::native(
+            "Native Evoke requires a single normal verified front face",
+        ));
+    }
+    let oracle_lines: Vec<&str> = face.oracle_text.lines().collect();
+    let idx = usize::try_from(line).ok().and_then(|n| n.checked_sub(1));
+    let printed_line = idx
+        .and_then(|i| oracle_lines.get(i).copied())
+        .ok_or_else(|| {
+            LoweringError::native("Native Evoke does not match its verified printed source line")
+        })?;
+    let expected_ability_id = format!("static:front:n{line}");
+    if (printed_line != oracle_line && without_parenthetical_reminder(printed_line) != oracle_line)
+        || ability.source_line() != u32::try_from(line).ok()
+        || ability.ability_id != expected_ability_id
+    {
+        return Err(LoweringError::native(
+            "Native Evoke does not match its verified printed source line",
+        ));
+    }
+    Ok(())
+}
+
 fn lower_evoke_permission(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1802,18 +1989,18 @@ fn lower_evoke_permission(
     let Some(variants) = raw_evoke.get("mana_variants").and_then(Value::as_array) else {
         return Ok(None);
     };
-    if !is_version_one(raw_evoke.get("schema_version").unwrap_or(&Value::Null))
-        || variants.len() != 1
-    {
+    let raw_evoke_sv = raw_evoke.get("schema_version").and_then(Value::as_u64);
+    if !matches!(raw_evoke_sv, Some(1 | 2)) || variants.is_empty() {
         return Err(LoweringError::native(
             "Multi-variant/hybrid Evoke requires ExtendedManaCost on CastPermission::Evoke",
         ));
     }
+    verify_payment_zone(ability, "Native Evoke")?;
     let Some(checked) = closed_carrier(
         ability,
         &[EVOKE_HANDLER_ID],
         Some("cast.cost"),
-        Some("all"),
+        None,
         &[EVOKE_CAPABILITY_ID],
     )?
     else {
@@ -1839,11 +2026,68 @@ fn lower_evoke_permission(
         ));
     }
     let (line, oracle_line) = validate_ab_line(raw_evoke, "Native Evoke")?;
-    verify_front_source_line(ctx, ability, line, oracle_line, "Native Evoke")?;
+    verify_evoke_source_line(ctx, ability, line, oracle_line)?;
     let cost_text = exact_str(&raw_evoke["cost_text"], "Native Evoke cost_text")?;
-    let mana = checked_mana_vector(&variants[0], true, "Native Evoke")?;
-    require_matching_ordinary_cost_text(cost_text, mana, "Native Evoke")?;
-    wrap_permission(CastPermission::Evoke { mana })
+    if variants.len() == 1 {
+        let mana = checked_mana_vector(&variants[0], true, "Native Evoke")?;
+        require_matching_ordinary_cost_text(cost_text, mana, "Native Evoke")?;
+        return wrap_permission(CastPermission::Evoke {
+            mana,
+            extended_mana: None,
+        });
+    }
+    if raw_evoke_sv != Some(2) {
+        return Err(LoweringError::native(
+            "Multi-variant/hybrid Evoke requires schema_version 2",
+        ));
+    }
+    let (mana, complex) = parse_printed_mana_cost(Some(cost_text))?;
+    if complex.is_empty() {
+        return Err(LoweringError::native(
+            "Multi-variant/hybrid Evoke requires hybrid mana symbols in cost_text",
+        ));
+    }
+    let mut symbols = Vec::with_capacity(complex.len());
+    for raw_symbol in &complex {
+        let parsed = parse_special_mana_symbol(raw_symbol)
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        match parsed {
+            SpecialManaSymbol::Hybrid { left, right } if left != right => {
+                symbols.push(parsed);
+            }
+            _ => {
+                return Err(LoweringError::native(
+                    "Multi-variant/hybrid Evoke supports distinct colored hybrid symbols only",
+                ));
+            }
+        }
+    }
+    let extended = ExtendedManaCost {
+        symbols,
+        x_count: 0,
+    };
+    extended
+        .validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    let expected = expand_hybrid_mana_variants(mana, &extended.symbols)?;
+    let mut actual = BTreeSet::new();
+    for variant in variants {
+        let parsed = checked_mana_vector(variant, true, "Native Evoke")?;
+        if !actual.insert((parsed.generic, parsed.colored)) {
+            return Err(LoweringError::native(
+                "Multi-variant/hybrid Evoke mana_variants must be unique",
+            ));
+        }
+    }
+    if actual != expected {
+        return Err(LoweringError::native(
+            "Multi-variant/hybrid Evoke mana_variants do not match cost_text expansion",
+        ));
+    }
+    wrap_permission(CastPermission::Evoke {
+        mana,
+        extended_mana: Some(extended),
+    })
 }
 
 fn lower_bestow_permission(
@@ -1903,6 +2147,215 @@ fn lower_bestow_permission(
     wrap_permission(CastPermission::Bestow { mana })
 }
 
+fn lower_alt_object_cost(
+    ctx: &LoweringContext<'_>,
+    raw_cost: &Value,
+) -> LoweringResult<SelectedCost> {
+    let desc = raw_cost.as_object().ok_or_else(|| {
+        LoweringError::native("Alternative cast additional cost descriptor must be an object")
+    })?;
+    if !has_exact_keys(
+        desc,
+        &[
+            "schema_version",
+            "kind",
+            "operation",
+            "count",
+            "choice_field",
+            "predicate",
+        ],
+    ) || !is_version_one(&desc["schema_version"])
+        || exact_str(&desc["kind"], "alternative cast additional cost")? != "zone_change"
+    {
+        return Err(LoweringError::native(
+            "Alternative cast cost with additional_costs is not yet represented on CastPermission",
+        ));
+    }
+    let count = exact_u16(&desc["count"], "alternative cast additional cost count")?;
+    if count == 0 {
+        return Err(LoweringError::native(
+            "Alternative cast additional cost requires a positive count",
+        ));
+    }
+    let operation_str = exact_str(
+        &desc["operation"],
+        "alternative cast additional cost operation",
+    )?;
+    let choice_field = exact_str(
+        &desc["choice_field"],
+        "alternative cast additional cost choice_field",
+    )?;
+    let (operation, access, source_relation, payer_key, expected_zone) =
+        match (operation_str, choice_field) {
+            ("sacrifice_one", "sacrifice_cards") => (
+                SelectedOperation::Sacrifice,
+                PayerAccess::ControlledBattlefield,
+                SourceRelation::Eligible,
+                "controller",
+                "battlefield",
+            ),
+            ("discard_one", "discard_cards") => (
+                SelectedOperation::Discard,
+                PayerAccess::OwnHand,
+                SourceRelation::Another,
+                "owner",
+                "hand",
+            ),
+            ("exile_one_from_graveyard", "exile_cards") => (
+                SelectedOperation::Exile,
+                PayerAccess::OwnGraveyard,
+                SourceRelation::Another,
+                "owner",
+                "graveyard",
+            ),
+            ("exile_one_from_hand", "exile_cards") => (
+                SelectedOperation::Exile,
+                PayerAccess::OwnHand,
+                SourceRelation::Another,
+                "owner",
+                "hand",
+            ),
+            _ => {
+                return Err(LoweringError::native(format!(
+                    "Alternative cast cost operation {operation_str:?} is not yet represented on CastPermission"
+                )));
+            }
+        };
+    let raw_pred = desc["predicate"].as_object().ok_or_else(|| {
+        LoweringError::native("Alternative cast additional cost predicate must be an object")
+    })?;
+    let valid_zone = raw_pred
+        .get("zones")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| arr.len() == 1 && arr[0].as_str() == Some(expected_zone));
+    let payer = raw_pred.get(payer_key).and_then(Value::as_str);
+    let known = raw_pred.get("known_to_actor").and_then(Value::as_bool);
+    if !valid_zone || payer != Some("$actor") || known != Some(true) {
+        return Err(LoweringError::native(format!(
+            "Alternative cast additional cost requires payer {payer_key}=\"$actor\", known_to_actor=true, and zones=[\"{expected_zone}\"]"
+        )));
+    }
+    let mut cleaned = raw_pred.clone();
+    cleaned.remove(payer_key);
+    cleaned.remove("known_to_actor");
+    let predicate = lower_object_predicate(
+        &Value::Object(cleaned),
+        &[access.zone()],
+        ControllerRelation::Any,
+        false,
+        ctx.schema_version,
+        false,
+        false,
+    )?;
+    let term = SelectedCost {
+        operation,
+        access,
+        source_relation,
+        count,
+        predicate: Some(predicate),
+    };
+    term.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(term)
+}
+
+fn lower_alternative_with_object_cost(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw_alt: &Map<String, Value>,
+    raw_cond: &Map<String, Value>,
+    kind_str: Option<&str>,
+    condition: AlternativeCastCondition,
+    additional_costs: &[Value],
+) -> LoweringResult<Option<AbilityKind>> {
+    if !is_version_one(raw_alt.get("schema_version").unwrap_or(&Value::Null))
+        || kind_str != Some("plain")
+        || additional_costs.len() != 1
+        || ctx.schema_version < 6
+        || !is_version_one(raw_cond.get("schema_version").unwrap_or(&Value::Null))
+    {
+        return Err(LoweringError::native(
+            "Alternative cast cost with additional_costs is not yet represented on CastPermission",
+        ));
+    }
+    let Some(checked) = closed_carrier(
+        ability,
+        &[FIXED_PUBLIC_ALT_COST_HANDLER_ID],
+        Some("cast.cost"),
+        Some("all"),
+        &[FIXED_PUBLIC_ALT_COST_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    validate_complete_card_carrier(
+        checked,
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
+            "alternative_cost",
+        ],
+        FIXED_PUBLIC_ALT_COST_HANDLER_ID,
+        "cast.cost",
+        "Native alternative cast cost",
+    )?;
+    if !has_exact_keys(
+        raw_alt,
+        &[
+            "schema_version",
+            "ability_id",
+            "line_index",
+            "oracle_line",
+            "kind",
+            "condition",
+            "cost_text",
+            "mana_requirements",
+            "additional_costs",
+        ],
+    ) || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
+        || !raw_cond["basic_land_type"].is_null()
+    {
+        return Err(LoweringError::native(
+            "Native alternative cast cost requires a closed v1 descriptor",
+        ));
+    }
+    if !matches!(
+        condition,
+        AlternativeCastCondition::Always
+            | AlternativeCastCondition::NotYourTurn
+            | AlternativeCastCondition::YourTurn
+    ) {
+        return Err(LoweringError::native(
+            "Plain alternative cost has an unsupported condition",
+        ));
+    }
+    let label = "Native plain";
+    let (line, oracle_line) = validate_ab_line(raw_alt, label)?;
+    verify_front_source_line(ctx, ability, line, oracle_line, label)?;
+    let mana = if raw_alt["cost_text"].is_null() {
+        let parsed = checked_mana_vector(&raw_alt["mana_requirements"], true, label)?;
+        if parsed != ZERO_MANA {
+            return Err(LoweringError::native(
+                "Alternative cast cost with null cost_text requires zero mana_requirements",
+            ));
+        }
+        parsed
+    } else {
+        let cost_text = exact_str(&raw_alt["cost_text"], label)?;
+        let parsed = checked_mana_vector(&raw_alt["mana_requirements"], true, label)?;
+        require_matching_ordinary_cost_text(cost_text, parsed, label)?;
+        parsed
+    };
+    let object_cost = lower_alt_object_cost(ctx, &additional_costs[0])?;
+    wrap_permission(CastPermission::AlternateCostWithObjectCost {
+        mana,
+        object_cost,
+        condition,
+    })
+}
+
 fn lower_alternative_fixed_mana(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1935,11 +2388,21 @@ fn lower_alternative_fixed_mana(
             "Alternative cast cost kind {kind_str:?} is outside the closed family"
         )));
     }
-    if !matches!(raw_alt.get("additional_costs").and_then(Value::as_array), Some(arr) if arr.is_empty())
-    {
+    let Some(additional_costs) = raw_alt.get("additional_costs").and_then(Value::as_array) else {
         return Err(LoweringError::native(
             "Alternative cast cost with additional_costs is not yet represented on CastPermission",
         ));
+    };
+    if !additional_costs.is_empty() {
+        return lower_alternative_with_object_cost(
+            ctx,
+            ability,
+            raw_alt,
+            raw_cond,
+            kind_str,
+            condition,
+            additional_costs,
+        );
     }
     if matches!(raw_alt.get("cost_text"), None | Some(Value::Null))
         || !is_version_one(raw_cond.get("schema_version").unwrap_or(&Value::Null))
@@ -2243,6 +2706,11 @@ mod tests {
 
     use super::*;
     use crate::game::lowering::input::{CardProgram, CardRecord, FaceIR};
+
+    const MORPH_CAPABILITY: &str = "casting.morph.fixed_mana";
+    const MEGAMORPH_CAPABILITY: &str = "casting.megamorph.fixed_mana";
+    const DISGUISE_CAPABILITY: &str = "casting.disguise.fixed_mana";
+    const CLOAK_CAPABILITY: &str = "casting.cloak.fixed_mana";
 
     fn base_record(oracle_id: &str, oracle_text: &str) -> CardRecord {
         CardRecord {
@@ -2624,7 +3092,7 @@ mod tests {
                 "schema_version": 1,
                 "event": "disguise.action",
                 "requires_complete_card_program": true,
-                "disguise": {
+                "face_down_method": {
                     "schema_version": 1,
                     "method": "disguise",
                     "requirements": mana_json(1, 0, 1, 0, 0, 0, 0)
@@ -2638,7 +3106,8 @@ mod tests {
                     mana: ManaCost {
                         generic: 1,
                         colored: [0, 1, 0, 0, 0, 0],
-                    }
+                    },
+                    extended_mana: None,
                 }
             })
         );
@@ -2758,5 +3227,1214 @@ mod tests {
         );
         let tampered_ctx = LoweringContext::new(&rec, &tampered_prog, 5);
         assert!(overload_mana(&tampered_ctx, &tampered_alt).is_err());
+    }
+
+    #[test]
+    fn lowers_declare_attackers_and_opponent_upkeep_cast_restrictions() {
+        let text = "Cast this spell only during the declare attackers step.";
+        let rec = base_record("oid", text);
+        let prog = base_program("oid", text, vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+
+        for require_attacked in [true, false] {
+            let ab = static_ability(
+                "static:front:n1",
+                "cast.restriction",
+                "playable",
+                Some("declare-attackers-cast-restriction-v1"),
+                1,
+                0,
+                text.len() as u64,
+                &[DECLARE_ATTACKERS_RESTRICTION_CAPABILITY],
+                json!({
+                    "event": "cast.restriction",
+                    "handler_id": DECLARE_ATTACKERS_RESTRICTION_HANDLER_ID,
+                    "schema_version": 1,
+                    "restriction": {
+                        "require_attacked": require_attacked,
+                        "schema_version": 1
+                    }
+                }),
+            );
+            assert_eq!(
+                lower_cast_permission(&ctx, &ab).unwrap(),
+                Some(AbilityKind::CastPermission {
+                    permission: CastPermission::RestrictedWindow {
+                        window: CastRestriction::DeclareAttackers { require_attacked }
+                    }
+                })
+            );
+        }
+
+        let bad_zone = static_ability(
+            "static:front:n1",
+            "cast.restriction",
+            "battlefield",
+            Some("declare-attackers-cast-restriction-v1"),
+            1,
+            0,
+            text.len() as u64,
+            &[DECLARE_ATTACKERS_RESTRICTION_CAPABILITY],
+            json!({
+                "event": "cast.restriction",
+                "handler_id": DECLARE_ATTACKERS_RESTRICTION_HANDLER_ID,
+                "schema_version": 1,
+                "restriction": { "require_attacked": true, "schema_version": 1 }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &bad_zone).is_err());
+
+        for (window_str, expected) in [
+            ("entire_turn", CastRestriction::OpponentTurn),
+            ("during_upkeep", CastRestriction::DuringOpponentUpkeep),
+            ("after_upkeep", CastRestriction::AfterOpponentUpkeep),
+        ] {
+            let ab = static_ability(
+                "static:front:n1",
+                "cast.restriction",
+                "playable",
+                Some("fixed-self-cast-opponent-upkeep-v4"),
+                1,
+                0,
+                text.len() as u64,
+                &[SELF_CAST_RESTRICTION_CAPABILITY],
+                json!({
+                    "event": "cast.restriction",
+                    "handler_id": SELF_CAST_RESTRICTION_HANDLER_ID,
+                    "intrinsic_condition_version": 4,
+                    "schema_version": 1,
+                    "source_condition": {
+                        "kind": "opponent_upkeep_window",
+                        "schema_version": 1,
+                        "window": window_str
+                    }
+                }),
+            );
+            assert_eq!(
+                lower_cast_permission(&ctx, &ab).unwrap(),
+                Some(AbilityKind::CastPermission {
+                    permission: CastPermission::RestrictedWindow { window: expected }
+                })
+            );
+        }
+
+        let unsupported_cond = static_ability(
+            "static:front:n1",
+            "cast.restriction",
+            "playable",
+            Some("fixed-self-cast-own-turn-v3"),
+            1,
+            0,
+            text.len() as u64,
+            &[SELF_CAST_RESTRICTION_CAPABILITY],
+            json!({
+                "event": "cast.restriction",
+                "handler_id": SELF_CAST_RESTRICTION_HANDLER_ID,
+                "intrinsic_condition_version": 3,
+                "schema_version": 1,
+                "source_condition": {
+                    "kind": "controller_turn",
+                    "schema_version": 1
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &unsupported_cond).is_err());
+    }
+
+    #[test]
+    fn lowers_unqualified_land_only_library_top_action() {
+        let text = "You may play lands from the top of your library.";
+        let rec = base_record("oid", text);
+        let prog = base_program("oid", text, vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+
+        let land_query = json!({
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": ["land"],
+            "types_any": [],
+            "zones": []
+        });
+        let ab = static_ability(
+            "static:front:n1",
+            "action.permission",
+            "battlefield",
+            Some("play-land-library-top-v1"),
+            1,
+            0,
+            text.len() as u64,
+            &[LIBRARY_TOP_ACTION_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": LIBRARY_TOP_ACTION_HANDLER_ID,
+                "land_queries": [land_query.clone()],
+                "schema_version": 1,
+                "spell_queries": []
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &ab).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: TopOfLibraryFilter::Lands
+                }
+            })
+        );
+
+        let with_spell_query = static_ability(
+            "static:front:n1",
+            "action.permission",
+            "battlefield",
+            Some("play-and-cast-library-top-v1"),
+            1,
+            0,
+            text.len() as u64,
+            &[LIBRARY_TOP_ACTION_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": LIBRARY_TOP_ACTION_HANDLER_ID,
+                "land_queries": [land_query.clone()],
+                "schema_version": 1,
+                "spell_queries": [land_query]
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &with_spell_query).is_err());
+
+        let qualified_land = static_ability(
+            "static:front:n1",
+            "action.permission",
+            "battlefield",
+            Some("qualified-library-top-action-v2"),
+            1,
+            0,
+            text.len() as u64,
+            &[LIBRARY_TOP_ACTION_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": LIBRARY_TOP_ACTION_HANDLER_ID,
+                "land_queries": [{
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "subtypes_all": ["forest"],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": ["land"],
+                    "types_any": [],
+                    "zones": []
+                }],
+                "schema_version": 1,
+                "spell_queries": []
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &qualified_land).is_err());
+    }
+
+    #[test]
+    fn face_down_method_accepts_megamorph_and_legacy_morph_and_rejects_mismatch() {
+        let text = "Megamorph {1}{U}";
+        let rec = base_record("oid", text);
+        let prog = base_program("oid", text, vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+
+        let megamorph = static_ability(
+            "static:front:n1",
+            "megamorph.action",
+            "all",
+            None,
+            1,
+            0,
+            text.len() as u64,
+            &[MEGAMORPH_CAPABILITY],
+            json!({
+                "handler_id": MEGAMORPH_HANDLER_ID,
+                "schema_version": 1,
+                "event": "megamorph.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 1,
+                    "method": "megamorph",
+                    "requirements": mana_json(1, 0, 1, 0, 0, 0, 0)
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &megamorph).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Megamorph {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0, 1, 0, 0, 0, 0],
+                    }
+                }
+            })
+        );
+
+        let legacy_morph = static_ability(
+            "static:front:n1",
+            "morph.action",
+            "all",
+            None,
+            1,
+            0,
+            text.len() as u64,
+            &[MORPH_CAPABILITY],
+            json!({
+                "handler_id": MORPH_HANDLER_ID,
+                "schema_version": 1,
+                "event": "morph.action",
+                "requires_complete_card_program": true,
+                "morph": {
+                    "schema_version": 1,
+                    "requirements": mana_json(1, 0, 0, 0, 0, 0, 1)
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &legacy_morph).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Morph {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0, 0, 0, 0, 0, 1],
+                    }
+                }
+            })
+        );
+
+        let mismatched = static_ability(
+            "static:front:n1",
+            "disguise.action",
+            "all",
+            None,
+            1,
+            0,
+            text.len() as u64,
+            &[DISGUISE_CAPABILITY],
+            json!({
+                "handler_id": DISGUISE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 1,
+                    "method": "megamorph",
+                    "requirements": mana_json(1, 0, 1, 0, 0, 0, 0)
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &mismatched).is_err());
+
+        let missing_inner_method = static_ability(
+            "static:front:n1",
+            "disguise.action",
+            "all",
+            None,
+            1,
+            0,
+            text.len() as u64,
+            &[DISGUISE_CAPABILITY],
+            json!({
+                "handler_id": DISGUISE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 1,
+                    "requirements": mana_json(1, 0, 1, 0, 0, 0, 0)
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &missing_inner_method).is_err());
+
+        let both_keys = static_ability(
+            "static:front:n1",
+            "disguise.action",
+            "all",
+            None,
+            1,
+            0,
+            text.len() as u64,
+            &[DISGUISE_CAPABILITY],
+            json!({
+                "handler_id": DISGUISE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "disguise": {
+                    "schema_version": 1,
+                    "requirements": mana_json(1, 0, 1, 0, 0, 0, 0)
+                },
+                "face_down_method": {
+                    "schema_version": 1,
+                    "method": "disguise",
+                    "requirements": mana_json(1, 0, 1, 0, 0, 0, 0)
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &both_keys).is_err());
+
+        let v2_disguise = static_ability(
+            "static:front:n1",
+            "disguise.action",
+            "all",
+            None,
+            1,
+            0,
+            text.len() as u64,
+            &[DISGUISE_CAPABILITY],
+            json!({
+                "handler_id": DISGUISE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 2,
+                    "method": "disguise",
+                    "requirements": mana_json(2, 0, 0, 0, 0, 0, 0),
+                    "hybrid_symbols": ["B/R", "B/R"]
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &v2_disguise).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Disguise {
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [0; 6],
+                    },
+                    extended_mana: Some(ExtendedManaCost {
+                        symbols: vec![
+                            SpecialManaSymbol::Hybrid {
+                                left: ManaColor::Black,
+                                right: ManaColor::Red,
+                            },
+                            SpecialManaSymbol::Hybrid {
+                                left: ManaColor::Black,
+                                right: ManaColor::Red,
+                            },
+                        ],
+                        x_count: 0,
+                    }),
+                }
+            })
+        );
+
+        let cloak = static_ability(
+            "static:front:n1",
+            "cloak.action",
+            "all",
+            None,
+            1,
+            0,
+            text.len() as u64,
+            &[CLOAK_CAPABILITY],
+            json!({
+                "handler_id": CLOAK_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cloak.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 1,
+                    "method": "cloak",
+                    "requirements": mana_json(2, 0, 1, 0, 0, 0, 0)
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &cloak).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Cloak {
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [0, 1, 0, 0, 0, 0],
+                    }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn evoke_lowers_v2_single_variant_and_hybrid_and_rejects_bad_variants() {
+        let single_line = "Evoke {2}{U}";
+        let single_rec = base_record("oid", single_line);
+        let single_prog = base_program("oid", single_line, vec![]);
+        let single_ctx = LoweringContext::new(&single_rec, &single_prog, 6);
+        let single_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            None,
+            1,
+            0,
+            single_line.len() as u64,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": single_line,
+                    "cost_text": "{2}{U}",
+                    "mana_variants": [mana_json(2, 0, 1, 0, 0, 0, 0)]
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&single_ctx, &single_ab).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Evoke {
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [0, 1, 0, 0, 0, 0],
+                    },
+                    extended_mana: None,
+                }
+            })
+        );
+
+        let hybrid_line = "Evoke {R/W}{R/W}";
+        let hybrid_rec = base_record("oid", hybrid_line);
+        let hybrid_prog = base_program("oid", hybrid_line, vec![]);
+        let hybrid_ctx = LoweringContext::new(&hybrid_rec, &hybrid_prog, 6);
+        let hybrid_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            None,
+            1,
+            0,
+            hybrid_line.len() as u64,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": hybrid_line,
+                    "cost_text": "{R/W}{R/W}",
+                    "mana_variants": [
+                        mana_json(0, 0, 0, 0, 2, 0, 0),
+                        mana_json(0, 1, 0, 0, 1, 0, 0),
+                        mana_json(0, 2, 0, 0, 0, 0, 0)
+                    ]
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&hybrid_ctx, &hybrid_ab).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Evoke {
+                    mana: ZERO_MANA,
+                    extended_mana: Some(ExtendedManaCost {
+                        symbols: vec![
+                            SpecialManaSymbol::Hybrid {
+                                left: ManaColor::Red,
+                                right: ManaColor::White,
+                            },
+                            SpecialManaSymbol::Hybrid {
+                                left: ManaColor::Red,
+                                right: ManaColor::White,
+                            },
+                        ],
+                        x_count: 0,
+                    }),
+                }
+            })
+        );
+
+        let dup_variants = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            None,
+            1,
+            0,
+            hybrid_line.len() as u64,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": hybrid_line,
+                    "cost_text": "{R/W}{R/W}",
+                    "mana_variants": [
+                        mana_json(0, 0, 0, 0, 2, 0, 0),
+                        mana_json(0, 0, 0, 0, 2, 0, 0),
+                        mana_json(0, 2, 0, 0, 0, 0, 0)
+                    ]
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&hybrid_ctx, &dup_variants).is_err());
+
+        let missing_variant = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            None,
+            1,
+            0,
+            hybrid_line.len() as u64,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": hybrid_line,
+                    "cost_text": "{R/W}{R/W}",
+                    "mana_variants": [
+                        mana_json(0, 0, 0, 0, 2, 0, 0),
+                        mana_json(0, 2, 0, 0, 0, 0, 0)
+                    ]
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&hybrid_ctx, &missing_variant).is_err());
+
+        let twobrid_line = "Evoke {2/R}{2/R}";
+        let twobrid_rec = base_record("oid", twobrid_line);
+        let twobrid_prog = base_program("oid", twobrid_line, vec![]);
+        let twobrid_ctx = LoweringContext::new(&twobrid_rec, &twobrid_prog, 6);
+        let twobrid_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            None,
+            1,
+            0,
+            twobrid_line.len() as u64,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": twobrid_line,
+                    "cost_text": "{2/R}{2/R}",
+                    "mana_variants": [
+                        mana_json(4, 0, 0, 0, 0, 0, 0),
+                        mana_json(0, 0, 0, 0, 2, 0, 0)
+                    ]
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&twobrid_ctx, &twobrid_ab).is_err());
+
+        // Corpus shape: active_zone == "stack" and reminder text stripped in oracle_line.
+        let evoked_oracle = "When this creature enters, destroy target artifact.\nEvoke {R} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)";
+        let evoked_rec = base_record("oid", evoked_oracle);
+        let evoked_prog = base_program("oid", evoked_oracle, vec![]);
+        let evoked_ctx = LoweringContext::new(&evoked_rec, &evoked_prog, 6);
+        let evoked_ab = static_ability(
+            "static:front:n2",
+            "cast.cost",
+            "stack",
+            None,
+            2,
+            0,
+            9,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab2",
+                    "line_index": 1,
+                    "oracle_line": "Evoke {R}",
+                    "cost_text": "{R}",
+                    "mana_variants": [mana_json(0, 0, 0, 0, 1, 0, 0)]
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&evoked_ctx, &evoked_ab).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Evoke {
+                    mana: ManaCost {
+                        generic: 0,
+                        colored: [0, 0, 0, 1, 0, 0],
+                    },
+                    extended_mana: None,
+                }
+            })
+        );
+
+        let hybrid_rem_oracle = "Evoke {R/G}{R/G} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)";
+        let hybrid_rem_rec = base_record("oid", hybrid_rem_oracle);
+        let hybrid_rem_prog = base_program("oid", hybrid_rem_oracle, vec![]);
+        let hybrid_rem_ctx = LoweringContext::new(&hybrid_rem_rec, &hybrid_rem_prog, 6);
+        let hybrid_rem_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "stack",
+            None,
+            1,
+            0,
+            16,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": "Evoke {R/G}{R/G}",
+                    "cost_text": "{R/G}{R/G}",
+                    "mana_variants": [
+                        mana_json(0, 0, 0, 0, 2, 0, 0),
+                        mana_json(0, 0, 0, 0, 1, 1, 0),
+                        mana_json(0, 0, 0, 0, 0, 2, 0)
+                    ]
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&hybrid_rem_ctx, &hybrid_rem_ab).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Evoke {
+                    mana: ZERO_MANA,
+                    extended_mana: Some(ExtendedManaCost {
+                        symbols: vec![
+                            SpecialManaSymbol::Hybrid {
+                                left: ManaColor::Red,
+                                right: ManaColor::Green,
+                            },
+                            SpecialManaSymbol::Hybrid {
+                                left: ManaColor::Red,
+                                right: ManaColor::Green,
+                            },
+                        ],
+                        x_count: 0,
+                    }),
+                }
+            })
+        );
+
+        let bad_evoke_zone = static_ability(
+            "static:front:n2",
+            "cast.cost",
+            "battlefield",
+            None,
+            2,
+            0,
+            9,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab2",
+                    "line_index": 1,
+                    "oracle_line": "Evoke {R}",
+                    "cost_text": "{R}",
+                    "mana_variants": [mana_json(0, 0, 0, 0, 1, 0, 0)]
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&evoked_ctx, &bad_evoke_zone).is_err());
+
+        let bad_evoke_line = static_ability(
+            "static:front:n2",
+            "cast.cost",
+            "stack",
+            None,
+            2,
+            0,
+            9,
+            &[EVOKE_CAPABILITY_ID],
+            json!({
+                "handler_id": EVOKE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "evoke": {
+                    "schema_version": 2,
+                    "ability_id": "ab2",
+                    "line_index": 1,
+                    "oracle_line": "Evoke {U}",
+                    "cost_text": "{U}",
+                    "mana_variants": [mana_json(0, 1, 0, 0, 0, 0, 0)]
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&evoked_ctx, &bad_evoke_line).is_err());
+    }
+
+    #[test]
+    fn lowers_sneak_lifecycle_and_rejects_missing_combat_entry_cap() {
+        let line = "Sneak {2}{W}{B} (You may cast this spell for {2}{W}{B} if you also return an unblocked attacker you control to hand during the declare blockers step. It enters tapped and attacking.)";
+        let rec = base_record("oid", line);
+        let prog = base_program("oid", line, vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let handler = json!({
+            "handler_id": FIXED_CAST_LIFECYCLE_HANDLER_ID,
+            "schema_version": 1,
+            "event": "cast.cost",
+            "requires_complete_card_program": true,
+            "lifecycle": {
+                "schema_version": 1,
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": line,
+                "kind": "sneak",
+                "cost_text": "{2}{W}{B}",
+                "mana_cost": mana_json(2, 1, 0, 1, 0, 0, 0)
+            }
+        });
+        let ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            Some("fixed-public-cast-lifecycle-v1"),
+            1,
+            0,
+            line.chars().count() as u64,
+            &[
+                FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+                FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+                SNEAK_COMBAT_ENTRY_CAPABILITY,
+            ],
+            handler.clone(),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &ab).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Sneak {
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [1, 0, 1, 0, 0, 0],
+                    }
+                }
+            })
+        );
+
+        let missing_cap = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            Some("fixed-public-cast-lifecycle-v1"),
+            1,
+            0,
+            line.chars().count() as u64,
+            &[
+                FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+                FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+            ],
+            handler.clone(),
+        );
+        assert!(lower_cast_permission(&ctx, &missing_cap).is_err());
+
+        let tampered_line = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            Some("fixed-public-cast-lifecycle-v1"),
+            1,
+            0,
+            line.chars().count() as u64,
+            &[
+                FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+                FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+                SNEAK_COMBAT_ENTRY_CAPABILITY,
+            ],
+            json!({
+                "handler_id": FIXED_CAST_LIFECYCLE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "requires_complete_card_program": true,
+                "lifecycle": {
+                    "schema_version": 1,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": "Sneak {2}{W}{B}",
+                    "kind": "sneak",
+                    "cost_text": "{2}{W}{B}",
+                    "mana_cost": mana_json(2, 1, 0, 1, 0, 0, 0)
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &tampered_line).is_err());
+    }
+
+    #[test]
+    fn alt_cost_lowers_tier_a_and_b_and_rejects_tier_c() {
+        let make_pred = |zone: &str, payer_key: &str, types_all: Value, subtypes_all: Value, colors_all: Value| {
+            let mut pred = json!({
+                "colors_all": colors_all,
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": true,
+                "owner": null,
+                "subtypes_all": subtypes_all,
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": types_all,
+                "types_any": [],
+                "zones": [zone]
+            });
+            pred.as_object_mut()
+                .unwrap()
+                .insert(payer_key.to_string(), json!("$actor"));
+            pred
+        };
+        let make_alt = |line: &str, alt_sv: u64, cond_kind: &str, cost_text: Value, mana: Value, additional_costs: Value| {
+            let rec = base_record("oid", line);
+            let prog = base_program("oid", line, vec![]);
+            let ab = static_ability(
+                "static:front:n1",
+                "cast.cost",
+                "all",
+                None,
+                1,
+                0,
+                line.chars().count() as u64,
+                &[FIXED_PUBLIC_ALT_COST_CAPABILITY],
+                json!({
+                    "handler_id": FIXED_PUBLIC_ALT_COST_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "cast.cost",
+                    "requires_complete_card_program": true,
+                    "alternative_cost": {
+                        "schema_version": alt_sv,
+                        "ability_id": "ab1",
+                        "line_index": 0,
+                        "oracle_line": line,
+                        "kind": "plain",
+                        "condition": {
+                            "schema_version": 1,
+                            "kind": cond_kind,
+                            "basic_land_type": null
+                        },
+                        "cost_text": cost_text,
+                        "mana_requirements": mana,
+                        "additional_costs": additional_costs
+                    }
+                }),
+            );
+            (rec, prog, ab)
+        };
+
+        // Tier A: sacrifice_one (Mine Collapse)
+        let (rec, prog, ab) = make_alt(
+            "If it's your turn, you may sacrifice a Mountain rather than pay this spell's mana cost.",
+            1,
+            "your_turn",
+            Value::Null,
+            mana_json(0, 0, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "sacrifice_one",
+                "count": 1,
+                "choice_field": "sacrifice_cards",
+                "predicate": make_pred("battlefield", "controller", json!(["land"]), json!(["mountain"]), json!([]))
+            }]),
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let Some(AbilityKind::CastPermission {
+            permission:
+                CastPermission::AlternateCostWithObjectCost {
+                    mana,
+                    object_cost,
+                    condition,
+                },
+        }) = lower_cast_permission(&ctx, &ab).unwrap()
+        else {
+            panic!("expected AlternateCostWithObjectCost for sacrifice_one");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(condition, AlternativeCastCondition::YourTurn);
+        assert_eq!(object_cost.operation, SelectedOperation::Sacrifice);
+        assert_eq!(object_cost.access, PayerAccess::ControlledBattlefield);
+        assert_eq!(object_cost.source_relation, SourceRelation::Eligible);
+        assert_eq!(object_cost.count, 1);
+        let pred = object_cost.predicate.unwrap();
+        assert_eq!(pred.zones, vec![Zone::Battlefield]);
+        assert_eq!(pred.controller, ControllerRelation::Any);
+        assert_eq!(pred.types_all, vec![CardType::Land]);
+        assert_eq!(pred.subtypes_all, vec!["mountain"]);
+
+        // Tier A: discard_one (Abolish)
+        let (rec, prog, ab) = make_alt(
+            "You may discard a Plains card rather than pay this spell's mana cost.",
+            1,
+            "always",
+            Value::Null,
+            mana_json(0, 0, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "discard_one",
+                "count": 1,
+                "choice_field": "discard_cards",
+                "predicate": make_pred("hand", "owner", json!([]), json!(["plains"]), json!([]))
+            }]),
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let Some(AbilityKind::CastPermission {
+            permission:
+                CastPermission::AlternateCostWithObjectCost {
+                    mana,
+                    object_cost,
+                    condition,
+                },
+        }) = lower_cast_permission(&ctx, &ab).unwrap()
+        else {
+            panic!("expected AlternateCostWithObjectCost for discard_one");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(condition, AlternativeCastCondition::Always);
+        assert_eq!(object_cost.operation, SelectedOperation::Discard);
+        assert_eq!(object_cost.access, PayerAccess::OwnHand);
+        assert_eq!(object_cost.source_relation, SourceRelation::Another);
+        assert_eq!(object_cost.predicate.unwrap().subtypes_all, vec!["plains"]);
+
+        // Tier A: exile_one_from_graveyard with mana (Stalwart Valkyrie)
+        let (rec, prog, ab) = make_alt(
+            "You may pay {1}{W} and exile a creature card from your graveyard rather than pay this spell's mana cost.",
+            1,
+            "always",
+            json!("{1}{W}"),
+            mana_json(1, 1, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "exile_one_from_graveyard",
+                "count": 1,
+                "choice_field": "exile_cards",
+                "predicate": make_pred("graveyard", "owner", json!(["creature"]), json!([]), json!([]))
+            }]),
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let Some(AbilityKind::CastPermission {
+            permission:
+                CastPermission::AlternateCostWithObjectCost {
+                    mana,
+                    object_cost,
+                    condition,
+                },
+        }) = lower_cast_permission(&ctx, &ab).unwrap()
+        else {
+            panic!("expected AlternateCostWithObjectCost for exile_one_from_graveyard");
+        };
+        assert_eq!(
+            mana,
+            ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }
+        );
+        assert_eq!(condition, AlternativeCastCondition::Always);
+        assert_eq!(object_cost.operation, SelectedOperation::Exile);
+        assert_eq!(object_cost.access, PayerAccess::OwnGraveyard);
+        assert_eq!(object_cost.source_relation, SourceRelation::Another);
+        assert_eq!(
+            object_cost.predicate.unwrap().types_all,
+            vec![CardType::Creature]
+        );
+
+        // Tier B: exile_one_from_hand (Force of Rage)
+        let (rec, prog, ab) = make_alt(
+            "If it's not your turn, you may exile a red card from your hand rather than pay this spell's mana cost.",
+            1,
+            "not_your_turn",
+            Value::Null,
+            mana_json(0, 0, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "exile_one_from_hand",
+                "count": 1,
+                "choice_field": "exile_cards",
+                "predicate": make_pred("hand", "owner", json!([]), json!([]), json!(["R"]))
+            }]),
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let Some(AbilityKind::CastPermission {
+            permission:
+                CastPermission::AlternateCostWithObjectCost {
+                    mana,
+                    object_cost,
+                    condition,
+                },
+        }) = lower_cast_permission(&ctx, &ab).unwrap()
+        else {
+            panic!("expected AlternateCostWithObjectCost for exile_one_from_hand");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(condition, AlternativeCastCondition::NotYourTurn);
+        assert_eq!(object_cost.operation, SelectedOperation::Exile);
+        assert_eq!(object_cost.access, PayerAccess::OwnHand);
+        assert_eq!(object_cost.source_relation, SourceRelation::Another);
+        let pred = object_cost.predicate.unwrap();
+        assert_eq!(pred.zones, vec![Zone::Hand]);
+        assert_eq!(pred.colors_all, vec![ManaColor::Red]);
+
+        // Tier C fail-closed: return_one_to_owner_hand, Shoal (sv=2), FoW (sv=3/len=2), Sephara (sv=4), Foil (sv=11)
+        let (rec, prog, ab) = make_alt(
+            "You may return an Island you control to its owner's hand rather than pay this spell's mana cost.",
+            1,
+            "always",
+            Value::Null,
+            mana_json(0, 0, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "return_one_to_owner_hand",
+                "count": 1,
+                "choice_field": "return_cards",
+                "predicate": make_pred("battlefield", "controller", json!(["land"]), json!(["island"]), json!([]))
+            }]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        let (rec, prog, ab) = make_alt(
+            "You may exile a white card with mana value X from your hand rather than pay this spell's mana cost.",
+            2,
+            "always",
+            Value::Null,
+            mana_json(0, 0, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "exile_one_from_hand",
+                "count": 1,
+                "choice_field": "exile_cards",
+                "predicate": make_pred("hand", "owner", json!([]), json!([]), json!(["W"]))
+            }]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        let (rec, prog, ab) = make_alt(
+            "You may pay 1 life and exile a blue card from your hand rather than pay this spell's mana cost.",
+            3,
+            "always",
+            Value::Null,
+            mana_json(0, 0, 0, 0, 0, 0, 0),
+            json!([
+                { "schema_version": 1, "kind": "fixed_life_payment", "amount": 1 },
+                {
+                    "schema_version": 1,
+                    "kind": "zone_change",
+                    "operation": "exile_one_from_hand",
+                    "count": 1,
+                    "choice_field": "exile_cards",
+                    "predicate": make_pred("hand", "owner", json!([]), json!([]), json!(["U"]))
+                }
+            ]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        let (rec, prog, ab) = make_alt(
+            "You may pay {W} and tap four untapped creatures you control with flying rather than pay this spell's mana cost.",
+            4,
+            "always",
+            json!("{W}"),
+            mana_json(0, 1, 0, 0, 0, 0, 0),
+            json!([{ "schema_version": 1, "kind": "fixed_tap", "count": 4 }]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        let (rec, prog, ab) = make_alt(
+            "You may discard an Island card and another card rather than pay this spell's mana cost.",
+            1,
+            "always",
+            Value::Null,
+            mana_json(0, 0, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 11,
+                "kind": "zone_change",
+                "operation": "discard_one",
+                "count": 2,
+                "choice_field": "discard_cards",
+                "island_pair": true,
+                "predicate": make_pred("hand", "owner", json!([]), json!([]), json!([]))
+            }]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        // Non-zero mana with null cost_text and wrong payer/known_to_actor stay rejected
+        let (rec, prog, ab) = make_alt(
+            "You may sacrifice a Mountain rather than pay this spell's mana cost.",
+            1,
+            "always",
+            Value::Null,
+            mana_json(1, 0, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "sacrifice_one",
+                "count": 1,
+                "choice_field": "sacrifice_cards",
+                "predicate": make_pred("battlefield", "controller", json!(["land"]), json!(["mountain"]), json!([]))
+            }]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        let mut bad_pred = make_pred("battlefield", "controller", json!(["land"]), json!(["mountain"]), json!([]));
+        bad_pred["known_to_actor"] = json!(false);
+        let (rec, prog, ab) = make_alt(
+            "You may sacrifice a Mountain rather than pay this spell's mana cost.",
+            1,
+            "always",
+            Value::Null,
+            mana_json(0, 0, 0, 0, 0, 0, 0),
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "sacrifice_one",
+                "count": 1,
+                "choice_field": "sacrifice_cards",
+                "predicate": bad_pred
+            }]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
     }
 }

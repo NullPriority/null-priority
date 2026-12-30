@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::activation_requirements::ActivationRequirements;
 use super::cost::CostSpec;
 use super::quantity::QueryQuantity;
-use super::{ManaColor, ManaCost, ObjectPredicate};
+use super::{CardType, ManaColor, ManaCost, ObjectPredicate};
 use crate::game::state::Zone;
 
 pub type ManaBundle = [u32; 6];
@@ -92,10 +92,35 @@ impl ActivationAccess {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ManaSpendRestriction {
     CreatureSpellOnly,
+    NonartifactSpellProhibited,
+    SpellTypesAny(Vec<CardType>),
+}
+
+impl ManaSpendRestriction {
+    pub fn requires_v6(&self) -> bool {
+        matches!(self, Self::NonartifactSpellProhibited | Self::SpellTypesAny(_))
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::CreatureSpellOnly | Self::NonartifactSpellProhibited => Ok(()),
+            Self::SpellTypesAny(types) => {
+                if types.is_empty() {
+                    return Err("SpellTypesAny mana restriction requires at least one card type");
+                }
+                for (index, card_type) in types.iter().enumerate() {
+                    if types[..index].contains(card_type) {
+                        return Err("SpellTypesAny mana restriction contains duplicate card types");
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -111,6 +136,8 @@ pub struct ActivationCost {
     pub mana: ManaCost,
     pub tap_source: bool,
     pub sacrifice_source: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exile_source: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub life_payment: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -272,7 +299,7 @@ impl QuantityManaBinding {
 
 impl ActivationCost {
     pub fn reserves_source(self) -> bool {
-        self.tap_source || self.sacrifice_source
+        self.tap_source || self.sacrifice_source || self.exile_source
     }
 
     pub fn costs_mana(self) -> bool {
@@ -284,10 +311,13 @@ impl ActivationCost {
     }
 
     pub const fn requires_v6(self) -> bool {
-        self.has_non_mana_payment()
+        self.exile_source || self.has_non_mana_payment()
     }
 
     pub fn validate(self) -> Result<(), &'static str> {
+        if self.exile_source && self.sacrifice_source {
+            return Err("activation cost cannot both sacrifice and exile its source");
+        }
         if self.crew_power == Some(0) {
             return Err("crew power requirement must be positive");
         }
@@ -309,6 +339,10 @@ impl ActivationSpec {
         self.access.is_owner_zone_v6()
             || self.cost.requires_v6()
             || self.requirements.requires_v6()
+            || self
+                .spend_restriction
+                .as_ref()
+                .is_some_and(ManaSpendRestriction::requires_v6)
             || matches!(&self.result, ActivationResult::Mana(output) if output.requires_v6())
     }
 
@@ -325,6 +359,7 @@ impl ActivationSpec {
                 },
                 tap_source: true,
                 sacrifice_source: false,
+                exile_source: false,
                 life_payment: 0,
                 loyalty_delta: None,
                 crew_power: None,
@@ -403,6 +438,7 @@ impl ActivationSpec {
             && self.timing == ActivationTiming::Priority
             && self.cost.tap_source
             && !self.cost.sacrifice_source
+            && !self.cost.exile_source
             && !self.cost.costs_mana()
             && !self.cost.has_non_mana_payment()
             && self.spend_restriction.is_none()
@@ -450,18 +486,24 @@ impl ActivationSpec {
                 "Mana self-damage requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
             );
         }
-        if self.spend_restriction.is_some()
-            && (self.timing != ActivationTiming::Priority
-                || !self.cost.tap_source
-                || self.cost.sacrifice_source
-                || self.cost.costs_mana()
-                || !matches!(&self.result, ActivationResult::Mana(ManaOutput::OneFrom(
-                    ManaColorDomain::FixedColors(colors)
-                )) if colors.as_slice() == &ManaColor::ALL[..5]))
-        {
-            return Err(
-                "Restricted mana requires the exact unpriced five-color creature-only tap domain",
-            );
+        if let Some(restriction) = &self.spend_restriction {
+            restriction.validate()?;
+            if !matches!(&self.result, ActivationResult::Mana(_)) {
+                return Err("Mana spend restriction requires a mana activation result");
+            }
+            if matches!(restriction, ManaSpendRestriction::CreatureSpellOnly)
+                && (self.timing != ActivationTiming::Priority
+                    || !self.cost.tap_source
+                    || self.cost.sacrifice_source
+                    || self.cost.costs_mana()
+                    || !matches!(&self.result, ActivationResult::Mana(ManaOutput::OneFrom(
+                        ManaColorDomain::FixedColors(colors)
+                    )) if colors.as_slice() == &ManaColor::ALL[..5]))
+            {
+                return Err(
+                    "Restricted mana requires the exact unpriced five-color creature-only tap domain",
+                );
+            }
         }
         match &self.result {
             ActivationResult::Stack => self.validate_stack_result(supplemental),
@@ -473,11 +515,14 @@ impl ActivationSpec {
         self.access == ActivationAccess::BattlefieldController
             && self.timing == ActivationTiming::Priority
             && self.cost.sacrifice_source
-            && !self.cost.costs_mana()
             && self.spend_restriction.is_none()
-            && matches!(&self.result,
-                ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
-                if colors.as_slice() == &ManaColor::ALL[..5])
+            && match &self.result {
+                ActivationResult::Mana(ManaOutput::FixedBundle(_)) => true,
+                ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
+                    colors,
+                ))) => colors.as_slice() == &ManaColor::ALL[..5],
+                _ => false,
+            }
     }
 }
 
@@ -712,6 +757,7 @@ mod tests {
             mana: zero_mana(),
             tap_source: false,
             sacrifice_source: false,
+            exile_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -1091,5 +1137,111 @@ mod tests {
         );
         assert_eq!(attacked.per_unit(), Some(2));
         assert_eq!(attacked.evaluate_scaled_bundle(3), Ok(Some([0, 0, 0, 6, 0, 0])));
+    }
+
+    #[test]
+    fn exile_source_and_nonartifact_mana_restriction_validate() {
+        let exile_cost = ActivationCost {
+            exile_source: true,
+            ..base_cost()
+        };
+        assert!(exile_cost.reserves_source());
+        assert!(exile_cost.requires_v6());
+        assert!(exile_cost.validate().is_ok());
+
+        let both = ActivationCost {
+            sacrifice_source: true,
+            exile_source: true,
+            ..base_cost()
+        };
+        assert!(both.validate().is_err());
+
+        let default_json = serde_json::to_string(&base_cost()).expect("serialize base_cost");
+        assert!(!default_json.contains("exile_source"));
+        let decoded: ActivationCost =
+            serde_json::from_str(&default_json).expect("deserialize base_cost");
+        assert!(!decoded.exile_source);
+
+        assert!(!ManaSpendRestriction::CreatureSpellOnly.requires_v6());
+        assert!(ManaSpendRestriction::NonartifactSpellProhibited.requires_v6());
+        let encoded = serde_json::to_string(&ManaSpendRestriction::NonartifactSpellProhibited)
+            .expect("serialize NonartifactSpellProhibited");
+        assert_eq!(encoded, "\"nonartifact_spell_prohibited\"");
+        let decoded_restriction: ManaSpendRestriction =
+            serde_json::from_str(&encoded).expect("deserialize NonartifactSpellProhibited");
+        assert_eq!(
+            decoded_restriction,
+            ManaSpendRestriction::NonartifactSpellProhibited
+        );
+
+        let geosurge =
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact, CardType::Creature]);
+        assert!(geosurge.requires_v6());
+        let geosurge_json =
+            serde_json::to_string(&geosurge).expect("serialize SpellTypesAny geosurge");
+        assert_eq!(
+            serde_json::from_str::<ManaSpendRestriction>(&geosurge_json)
+                .expect("deserialize SpellTypesAny geosurge"),
+            geosurge
+        );
+
+        let paintmage =
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Instant, CardType::Sorcery]);
+        assert!(paintmage.requires_v6());
+        let paintmage_json =
+            serde_json::to_string(&paintmage).expect("serialize SpellTypesAny paintmage");
+        assert_eq!(
+            serde_json::from_str::<ManaSpendRestriction>(&paintmage_json)
+                .expect("deserialize SpellTypesAny paintmage"),
+            paintmage
+        );
+    }
+
+    #[test]
+    fn restricted_mana_allows_powerstone_and_spell_types_any_and_rejects_invalid() {
+        let tap_only = ActivationCost {
+            tap_source: true,
+            ..base_cost()
+        };
+        let powerstone = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: tap_only,
+            result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
+                vec![ManaColor::Colorless],
+            ))),
+            spend_restriction: Some(ManaSpendRestriction::NonartifactSpellProhibited),
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(powerstone.validate(None).is_ok());
+
+        let artifact_only = ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::SpellTypesAny(vec![
+                CardType::Artifact,
+            ])),
+            ..powerstone.clone()
+        };
+        assert!(artifact_only.validate(None).is_ok());
+
+        let empty_types = ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::SpellTypesAny(vec![])),
+            ..powerstone.clone()
+        };
+        assert!(empty_types.validate(None).is_err());
+
+        let duplicate_types = ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::SpellTypesAny(vec![
+                CardType::Artifact,
+                CardType::Artifact,
+            ])),
+            ..powerstone.clone()
+        };
+        assert!(duplicate_types.validate(None).is_err());
+
+        let non_mana_restricted = ActivationSpec {
+            result: ActivationResult::Stack,
+            ..powerstone
+        };
+        assert!(non_mana_restricted.validate(None).is_err());
     }
 }

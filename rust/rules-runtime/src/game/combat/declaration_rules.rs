@@ -41,12 +41,28 @@ pub fn blocker_count_satisfied(attacker: &CharacteristicFacts, blocker_count: us
             .is_none_or(|maximum| blocker_count <= usize::from(maximum))
 }
 
+/// Maximum number of attackers `blocker` may be declared blocking (`None` = unlimited).
+pub fn blocker_capacity(blocker: &CharacteristicFacts) -> Option<u16> {
+    let mut extra: u16 = 0;
+    for rule in &blocker.declaration_rules {
+        match rule {
+            DeclarationRestriction::UnlimitedBlockCapacity => return None,
+            DeclarationRestriction::AdditionalBlockCapacity { count } => {
+                extra = extra.saturating_add(*count);
+            }
+            _ => {}
+        }
+    }
+    Some(1u16.saturating_add(extra))
+}
+
 /// Specific reason a candidate blocker cannot legally block an attacker.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BlockRejection {
     CantBlock,
     BlockOnly,
     CantBeBlocked,
+    CantBeBlockedBy,
     CantBeBlockedExcept,
     CantBeBlockedByColor(ManaColor),
     CantBeBlockedExceptArtifactOrColor(ManaColor),
@@ -79,6 +95,9 @@ pub enum DeclarationRestriction {
         allow: ObjectPredicate,
     },
     CantBeBlocked,
+    CantBeBlockedBy {
+        predicate: ObjectPredicate,
+    },
     CantBeBlockedExcept {
         allow: ObjectPredicate,
     },
@@ -104,6 +123,11 @@ pub enum DeclarationRestriction {
     BlockCap {
         maximum: u16,
     },
+    AdditionalBlockCapacity {
+        count: u16,
+    },
+    UnlimitedBlockCapacity,
+    CanAttackWithDefender,
     RequiresAnotherAttacker,
     CantAttackOrBlockUnless {
         other_creatures: QueryQuantity,
@@ -112,6 +136,45 @@ pub enum DeclarationRestriction {
 }
 
 impl DeclarationRestriction {
+    pub fn requires_v6(&self) -> bool {
+        match self {
+            Self::CantBlock | Self::CantBeBlocked => false,
+            Self::CantBeBlockedExcept { allow } => {
+                let creature = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                };
+                !(allow.subtypes_any.len() == 1
+                    && *allow
+                        == (ObjectPredicate {
+                            subtypes_any: allow.subtypes_any.clone(),
+                            ..creature
+                        }))
+            }
+            Self::CantAttack
+            | Self::BlockOnly { .. }
+            | Self::CantBeBlockedBy { .. }
+            | Self::CantBeBlockedByColor { .. }
+            | Self::CantBeBlockedExceptArtifactOrColor { .. }
+            | Self::CantBeBlockedByPowerAtMost { .. }
+            | Self::CantBeBlockedByPowerGreater
+            | Self::Flying
+            | Self::Shadow
+            | Self::Horsemanship
+            | Self::Fear
+            | Self::Intimidate
+            | Self::Skulk
+            | Self::Landwalk { .. }
+            | Self::BlockCap { .. }
+            | Self::AdditionalBlockCapacity { .. }
+            | Self::UnlimitedBlockCapacity
+            | Self::CanAttackWithDefender
+            | Self::RequiresAnotherAttacker
+            | Self::CantAttackOrBlockUnless { .. } => true,
+        }
+    }
+
     pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
         if !matches!(schema_version, 5 | 6) {
             return Err(invalid_rule(
@@ -128,6 +191,8 @@ impl DeclarationRestriction {
             | Self::Fear
             | Self::Intimidate
             | Self::Skulk
+            | Self::UnlimitedBlockCapacity
+            | Self::CanAttackWithDefender
             | Self::RequiresAnotherAttacker => {
                 if schema_version < 6 {
                     return Err(invalid_rule(
@@ -177,6 +242,26 @@ impl DeclarationRestriction {
                 if schema_version < 6 || *maximum == 0 {
                     return Err(invalid_rule(
                         "Block cap requires schema version 6 and a positive limit",
+                    ));
+                }
+                Ok(())
+            }
+            Self::AdditionalBlockCapacity { count } => {
+                if schema_version < 6 || *count == 0 {
+                    return Err(invalid_rule(
+                        "Additional block capacity requires schema version 6 and a positive count",
+                    ));
+                }
+                Ok(())
+            }
+            Self::CantBeBlockedBy { predicate } => {
+                predicate.validate()?;
+                if schema_version < 6
+                    || predicate.zones != [Zone::Battlefield]
+                    || !predicate.types_all.contains(&CardType::Creature)
+                {
+                    return Err(invalid_rule(
+                        "Blocker filter evasion requires schema version 6 and a battlefield creature predicate",
                     ));
                 }
                 Ok(())
@@ -276,16 +361,23 @@ pub(super) fn allows_own_declaration(
     Ok(true)
 }
 
+fn attacker_self_blocked(creature: &CharacteristicFacts) -> bool {
+    let defender_blocks = creature.has_keyword(Keyword::Defender)
+        && !creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::CanAttackWithDefender);
+    defender_blocks
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::CantAttack)
+}
+
 /// Test whether a creature may be declared as an attacker under its own restrictions.
 pub(super) fn attacker_allows_own_declaration(
     read: &CharacteristicRead<'_>,
     creature: &CharacteristicFacts,
 ) -> Result<bool, Error> {
-    if creature.has_keyword(Keyword::Defender)
-        || creature
-            .declaration_rules
-            .contains(&DeclarationRestriction::CantAttack)
-    {
+    if attacker_self_blocked(creature) {
         return Ok(false);
     }
     allows_own_declaration(read, creature)
@@ -515,8 +607,23 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::Shadow
             | DeclarationRestriction::Horsemanship
             | DeclarationRestriction::BlockCap { .. }
+            | DeclarationRestriction::AdditionalBlockCapacity { .. }
+            | DeclarationRestriction::UnlimitedBlockCapacity
+            | DeclarationRestriction::CanAttackWithDefender
             | DeclarationRestriction::RequiresAnotherAttacker => {}
             DeclarationRestriction::CantBeBlocked => return Some(BlockRejection::CantBeBlocked),
+            DeclarationRestriction::CantBeBlockedBy { predicate } => {
+                if matches(
+                    blocker,
+                    predicate,
+                    MatchContext {
+                        controller: attacker.controller,
+                        source: Some(attacker.reference),
+                    },
+                ) {
+                    return Some(BlockRejection::CantBeBlockedBy);
+                }
+            }
             DeclarationRestriction::CantBeBlockedByColor { color } => {
                 if blocker.colors.contains(color) {
                     return Some(BlockRejection::CantBeBlockedByColor(*color));
@@ -676,6 +783,8 @@ mod tests {
             name: format!("Creature {id}"),
             types,
             subtypes: Vec::new(),
+            all_creature_types: false,
+            basic: false,
             legendary: false,
             snow: false,
             world: false,
@@ -1035,6 +1144,256 @@ mod tests {
         assert_eq!(flanking_trigger_count(&flanker, &flank_blocker), 0);
         assert_eq!(flanking_trigger_count(&double_flanker, &flank_blocker), 0);
         assert_eq!(block_evasion_rejection(&flanker, &ground, &no_lands), None);
+    }
+
+    #[test]
+    fn cant_be_blocked_by_validates_and_filters_blockers() {
+        let creature = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let artifact_filter = DeclarationRestriction::CantBeBlockedBy {
+            predicate: ObjectPredicate {
+                types_any: vec![CardType::Artifact],
+                ..creature.clone()
+            },
+        };
+        assert!(artifact_filter.requires_v6());
+        assert!(artifact_filter.validate(6).is_ok());
+        assert!(artifact_filter.validate(5).is_err());
+        assert!(
+            DeclarationRestriction::CantBeBlockedBy {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..creature.clone()
+                },
+            }
+            .validate(6)
+            .is_err()
+        );
+        assert!(
+            DeclarationRestriction::CantBeBlockedBy {
+                predicate: ObjectPredicate {
+                    types_all: vec![CardType::Artifact],
+                    ..creature.clone()
+                },
+            }
+            .validate(6)
+            .is_err()
+        );
+
+        let no_lands = BTreeSet::new();
+        let ground = test_creature(
+            1, 1, 2, vec![ManaColor::Green], vec![CardType::Creature], vec![], vec![],
+        );
+        let artifact = test_creature(
+            2, 1, 2, vec![], vec![CardType::Artifact, CardType::Creature], vec![], vec![],
+        );
+        let flyer = test_creature(
+            3, 1, 2, vec![ManaColor::Blue], vec![CardType::Creature], vec![Keyword::Flying], vec![],
+        );
+        let horse = test_creature(
+            4, 1, 2, vec![ManaColor::White], vec![CardType::Creature], vec![Keyword::Horsemanship], vec![],
+        );
+        let black = test_creature(
+            5, 1, 2, vec![ManaColor::Black], vec![CardType::Creature], vec![], vec![],
+        );
+        let red = test_creature(
+            6, 1, 2, vec![ManaColor::Red], vec![CardType::Creature], vec![], vec![],
+        );
+        let mut wall = test_creature(
+            7, 1, 0, vec![ManaColor::White], vec![CardType::Creature], vec![Keyword::Defender], vec![],
+        );
+        wall.subtypes = vec!["wall".into()];
+
+        let no_artifacts = test_creature(
+            10, 0, 2, vec![], vec![CardType::Creature], vec![], vec![artifact_filter],
+        );
+        assert_eq!(
+            block_evasion_rejection(&no_artifacts, &artifact, &no_lands),
+            Some(BlockRejection::CantBeBlockedBy)
+        );
+        assert_eq!(block_evasion_rejection(&no_artifacts, &ground, &no_lands), None);
+
+        let no_flyers = test_creature(
+            11,
+            0,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![DeclarationRestriction::CantBeBlockedBy {
+                predicate: ObjectPredicate {
+                    keywords_all: vec![Keyword::Flying],
+                    ..creature.clone()
+                },
+            }],
+        );
+        assert_eq!(
+            block_evasion_rejection(&no_flyers, &flyer, &no_lands),
+            Some(BlockRejection::CantBeBlockedBy)
+        );
+        assert_eq!(block_evasion_rejection(&no_flyers, &ground, &no_lands), None);
+
+        let no_horsemanship = test_creature(
+            12,
+            0,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![DeclarationRestriction::CantBeBlockedBy {
+                predicate: ObjectPredicate {
+                    keywords_all: vec![Keyword::Horsemanship],
+                    ..creature.clone()
+                },
+            }],
+        );
+        assert_eq!(
+            block_evasion_rejection(&no_horsemanship, &horse, &no_lands),
+            Some(BlockRejection::CantBeBlockedBy)
+        );
+        assert_eq!(block_evasion_rejection(&no_horsemanship, &ground, &no_lands), None);
+
+        let no_black_or_red = test_creature(
+            13,
+            0,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![DeclarationRestriction::CantBeBlockedBy {
+                predicate: ObjectPredicate {
+                    colors_any: vec![ManaColor::Black, ManaColor::Red],
+                    ..creature.clone()
+                },
+            }],
+        );
+        assert_eq!(
+            block_evasion_rejection(&no_black_or_red, &black, &no_lands),
+            Some(BlockRejection::CantBeBlockedBy)
+        );
+        assert_eq!(
+            block_evasion_rejection(&no_black_or_red, &red, &no_lands),
+            Some(BlockRejection::CantBeBlockedBy)
+        );
+        assert_eq!(block_evasion_rejection(&no_black_or_red, &ground, &no_lands), None);
+
+        let walls_only = test_creature(
+            14,
+            0,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![DeclarationRestriction::CantBeBlockedBy {
+                predicate: ObjectPredicate {
+                    subtypes_none: vec!["wall".into()],
+                    ..creature
+                },
+            }],
+        );
+        assert_eq!(
+            block_evasion_rejection(&walls_only, &ground, &no_lands),
+            Some(BlockRejection::CantBeBlockedBy)
+        );
+        assert_eq!(block_evasion_rejection(&walls_only, &wall, &no_lands), None);
+    }
+
+    #[test]
+    fn block_capacity_variants_validate_stack_and_ignore_evasion() {
+        let extra_one = DeclarationRestriction::AdditionalBlockCapacity { count: 1 };
+        let extra_zero = DeclarationRestriction::AdditionalBlockCapacity { count: 0 };
+        let unlimited = DeclarationRestriction::UnlimitedBlockCapacity;
+
+        assert!(extra_one.requires_v6());
+        assert!(unlimited.requires_v6());
+        assert!(extra_one.validate(6).is_ok());
+        assert!(extra_one.validate(5).is_err());
+        assert!(extra_zero.validate(6).is_err());
+        assert!(unlimited.validate(6).is_ok());
+        assert!(unlimited.validate(5).is_err());
+
+        let normal = test_creature(1, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        let dual = test_creature(2, 1, 2, vec![], vec![CardType::Creature], vec![], vec![extra_one.clone()]);
+        let stacked = test_creature(
+            3,
+            1,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![
+                extra_one.clone(),
+                DeclarationRestriction::AdditionalBlockCapacity { count: 2 },
+            ],
+        );
+        let spider = test_creature(
+            4,
+            1,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![DeclarationRestriction::AdditionalBlockCapacity { count: 7 }],
+        );
+        let guard = test_creature(
+            5,
+            1,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![extra_one, unlimited],
+        );
+
+        assert_eq!(blocker_capacity(&normal), Some(1));
+        assert_eq!(blocker_capacity(&dual), Some(2));
+        assert_eq!(blocker_capacity(&stacked), Some(4));
+        assert_eq!(blocker_capacity(&spider), Some(8));
+        assert_eq!(blocker_capacity(&guard), None);
+
+        let no_lands = BTreeSet::new();
+        assert_eq!(block_evasion_rejection(&dual, &normal, &no_lands), None);
+        assert_eq!(block_evasion_rejection(&guard, &normal, &no_lands), None);
+    }
+
+    #[test]
+    fn can_attack_with_defender_overrides_defender_but_not_cant_attack() {
+        let perm = DeclarationRestriction::CanAttackWithDefender;
+        assert!(perm.requires_v6());
+        assert!(perm.validate(6).is_ok());
+        assert!(perm.validate(5).is_err());
+
+        let wall = test_creature(1, 0, 2, vec![], vec![CardType::Creature], vec![Keyword::Defender], vec![]);
+        let freed_wall = test_creature(
+            2,
+            0,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![Keyword::Defender],
+            vec![perm.clone()],
+        );
+        let forbidden_wall = test_creature(
+            3,
+            0,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![Keyword::Defender],
+            vec![perm, DeclarationRestriction::CantAttack],
+        );
+        let normal = test_creature(4, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+
+        assert!(attacker_self_blocked(&wall));
+        assert!(!attacker_self_blocked(&freed_wall));
+        assert!(attacker_self_blocked(&forbidden_wall));
+        assert!(!attacker_self_blocked(&normal));
+
+        let no_lands = BTreeSet::new();
+        assert_eq!(block_evasion_rejection(&freed_wall, &normal, &no_lands), None);
     }
 }
 

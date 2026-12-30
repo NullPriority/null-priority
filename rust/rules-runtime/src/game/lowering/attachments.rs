@@ -9,16 +9,18 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
 use super::context::{
-    LoweringContext, LoweringError, LoweringResult, allow_keys, card_type_from_name, exact_str,
-    is_version_one, require_keys,
+    LoweringContext, LoweringError, LoweringResult, allow_keys, card_type_from_name, exact_bool,
+    exact_str, is_version_one, keyword_from_name, mana_color_from_symbol, require_keys,
 };
 use super::input::{AbilityIR, parse_type_line};
 use super::predicates::lower_object_predicate;
 use super::tokens::{lower_fixed_token, register_token};
 use crate::game::artifacts::attachment::{AuraEnchant, PlayerEnchant};
-use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use crate::game::artifacts::object_predicate::{
+    ControllerRelation, MAX_ANY_OF_BRANCHES, ObjectPredicate,
+};
 use crate::game::artifacts::{
-    AbilityKind, CardType, Keyword, Operation, TargetRequirement, TokenDefinition,
+    AbilityKind, CardType, Keyword, ManaColor, Operation, TargetRequirement, TokenDefinition,
 };
 use crate::game::layers::Modifier;
 use crate::game::state::Zone;
@@ -72,6 +74,18 @@ const ATTACH_AND_GRANT_EXTRA_CAPABILITIES: &[&str] = &[
     "resolution.effect_program.bound_references",
     "resolution.effect_program.closed_components",
 ];
+const ATTACH_AND_GRANT_BASE_COVERAGE: &[&str] = &[
+    "generated_oracle_ir",
+    "triggered_ability",
+    "current_ability_fragment_required",
+    "cr-603-handling-triggered-abilities",
+    "trigger-event-normalized-zone-change",
+    "closed-effect-program",
+    "bound-effect-program",
+    "cr-701-3-attach",
+    "cr-115-targets",
+];
+
 const ATTACH_AND_GRANT_COVERAGE: &[&str] = &[
     "generated_oracle_ir",
     "triggered_ability",
@@ -112,6 +126,26 @@ const TYPED_ENCHANT_SPEC_KEYS: &[&str] = &[
     "colors_none",
     "commander",
     "characteristic_forms_any",
+];
+
+const TYPED_ENCHANT_V3_SPEC_KEYS: &[&str] = &[
+    "schema_version",
+    "subject",
+    "controller_relation",
+    "player_relation",
+    "types_any",
+    "types_all",
+    "types_none",
+    "subtypes_any",
+    "subtypes_none",
+    "supertypes_any",
+    "colors_any",
+    "colors_none",
+    "commander",
+    "characteristic_forms_any",
+    "keywords_none",
+    "mana_value_max",
+    "numeric_characteristic",
 ];
 
 fn has_exact_set(actual: &[String], expected: &[&str]) -> bool {
@@ -171,8 +205,13 @@ fn is_aura_face(ctx: &LoweringContext<'_>) -> bool {
         return false;
     };
     let (_, types, subtypes) = parse_type_line(&face.type_line);
-    types.len() == 1
-        && types[0] == "enchantment"
+    let non_kindred_types: Vec<&str> = types
+        .iter()
+        .map(String::as_str)
+        .filter(|t| ctx.schema_version < 6 || *t != "kindred")
+        .collect();
+    non_kindred_types.len() == 1
+        && non_kindred_types[0] == "enchantment"
         && subtypes.iter().any(|s| s == "aura")
         && !subtypes
             .iter()
@@ -254,6 +293,283 @@ const EQUIP_TOKEN_TRIGGER_CAPABILITIES: &[&str] = &[
     "trigger.keyword.job_select",
 ];
 
+fn parse_enchant_types(value: &Value, label: &str) -> LoweringResult<(Vec<String>, Vec<CardType>)> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be an array")))?;
+    let mut names = Vec::with_capacity(items.len());
+    let mut types = Vec::with_capacity(items.len());
+    for item in items {
+        let raw = exact_str(item, label)?;
+        if raw.is_empty() || raw.trim() != raw || raw.to_ascii_lowercase() != raw {
+            return Err(LoweringError::native(format!(
+                "{label} entries must be canonical lowercase"
+            )));
+        }
+        let card_type = card_type_from_name(raw).ok_or_else(|| {
+            LoweringError::native(format!("unsupported typed Enchant card type {raw:?}"))
+        })?;
+        if !ADMITTED_PERMANENT_ENCHANT_TYPES.contains(&card_type) {
+            return Err(LoweringError::native(format!(
+                "typed Enchant card type {raw:?} is not an admitted permanent type"
+            )));
+        }
+        if types.contains(&card_type) {
+            return Err(LoweringError::native(format!(
+                "{label} contains duplicate card type {raw:?}"
+            )));
+        }
+        names.push(raw.to_string());
+        types.push(card_type);
+    }
+    Ok((names, types))
+}
+
+fn parse_enchant_subtypes(value: &Value, label: &str) -> LoweringResult<Vec<String>> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be an array")))?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let raw = exact_str(item, label)?;
+        let normalized = raw.trim().to_ascii_lowercase();
+        if normalized.is_empty() || normalized != raw {
+            return Err(LoweringError::native(format!(
+                "{label} entries must be canonical lowercase"
+            )));
+        }
+        if out.contains(&normalized) {
+            return Err(LoweringError::native(format!(
+                "{label} contains duplicate subtype {raw:?}"
+            )));
+        }
+        out.push(normalized);
+    }
+    Ok(out)
+}
+
+fn parse_enchant_supertypes(value: &Value, label: &str) -> LoweringResult<Vec<String>> {
+    let out = parse_enchant_subtypes(value, label)?;
+    if out.len() > 1 {
+        return Err(LoweringError::native(
+            "typed Enchant supports at most one supertype",
+        ));
+    }
+    Ok(out)
+}
+
+fn parse_enchant_colors(
+    value: &Value,
+    label: &str,
+) -> LoweringResult<(Vec<String>, Vec<ManaColor>)> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be an array")))?;
+    let mut codes = Vec::with_capacity(items.len());
+    let mut colors = Vec::with_capacity(items.len());
+    for item in items {
+        let raw = exact_str(item, label)?;
+        if !matches!(raw, "W" | "U" | "B" | "R" | "G") {
+            return Err(LoweringError::native(format!(
+                "{label} contains unsupported color code {raw:?}"
+            )));
+        }
+        let color = mana_color_from_symbol(raw).ok_or_else(|| {
+            LoweringError::native(format!("{label} contains unsupported color code {raw:?}"))
+        })?;
+        if colors.contains(&color) {
+            return Err(LoweringError::native(format!(
+                "{label} contains duplicate color code {raw:?}"
+            )));
+        }
+        codes.push(raw.to_string());
+        colors.push(color);
+    }
+    Ok((codes, colors))
+}
+
+fn parse_enchant_characteristic_forms(value: &Value) -> LoweringResult<Vec<ObjectPredicate>> {
+    let branches = value.as_array().ok_or_else(|| {
+        LoweringError::native("typed Enchant characteristic_forms_any must be an array")
+    })?;
+    if branches.is_empty() {
+        return Ok(Vec::new());
+    }
+    if branches.len() < 2 || branches.len() > MAX_ANY_OF_BRANCHES {
+        return Err(LoweringError::native(
+            "typed Enchant characteristic_forms_any requires 2..=8 branches",
+        ));
+    }
+    let mut out = Vec::with_capacity(branches.len());
+    for branch in branches {
+        require_keys(
+            branch,
+            &["types_all", "subtypes_any", "supertypes_any"],
+            "typed Enchant characteristic_forms_any branch",
+        )?;
+        let map = allow_keys(
+            branch,
+            &[
+                "types_all",
+                "subtypes_any",
+                "supertypes_any",
+                "subtypes_none",
+            ],
+            "typed Enchant characteristic_forms_any branch",
+        )?;
+        let (_, mut types_all) =
+            parse_enchant_types(&map["types_all"], "characteristic_forms_any.types_all")?;
+        let mut subtypes_any =
+            parse_enchant_subtypes(&map["subtypes_any"], "characteristic_forms_any.subtypes_any")?;
+        let supertypes_all = parse_enchant_supertypes(
+            &map["supertypes_any"],
+            "characteristic_forms_any.supertypes_any",
+        )?;
+        let mut subtypes_none = match map.get("subtypes_none") {
+            Some(v) => {
+                parse_enchant_subtypes(v, "characteristic_forms_any.subtypes_none")?
+            }
+            None => Vec::new(),
+        };
+        if types_all.is_empty()
+            && subtypes_any.is_empty()
+            && subtypes_none.is_empty()
+            && supertypes_all.is_empty()
+        {
+            return Err(LoweringError::native(
+                "typed Enchant characteristic_forms_any branch must constrain at least one characteristic",
+            ));
+        }
+        if subtypes_any
+            .iter()
+            .any(|st| BASIC_LAND_SUBTYPES.contains(&st.as_str()))
+            && !types_all.contains(&CardType::Land)
+        {
+            return Err(LoweringError::native(
+                "typed Enchant basic land subtype branch requires CardType::Land",
+            ));
+        }
+        types_all.sort();
+        subtypes_any.sort();
+        subtypes_none.sort();
+        out.push(ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::Any,
+            exclude_source: false,
+            types_all,
+            subtypes_any,
+            subtypes_none,
+            supertypes_all,
+            ..ObjectPredicate::default()
+        });
+    }
+    Ok(out)
+}
+
+fn parse_enchant_keywords(
+    value: &Value,
+    label: &str,
+) -> LoweringResult<(Vec<String>, Vec<Keyword>)> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be an array")))?;
+    let mut names = Vec::with_capacity(items.len());
+    let mut keywords = Vec::with_capacity(items.len());
+    for item in items {
+        let raw = exact_str(item, label)?;
+        if raw.is_empty() || raw.trim() != raw || raw.to_ascii_lowercase() != raw {
+            return Err(LoweringError::native(format!(
+                "{label} entries must be canonical lowercase"
+            )));
+        }
+        let kw = keyword_from_name(raw).ok_or_else(|| {
+            LoweringError::native(format!("unsupported typed Enchant keyword {raw:?}"))
+        })?;
+        if keywords.contains(&kw) {
+            return Err(LoweringError::native(format!(
+                "{label} contains duplicate keyword {raw:?}"
+            )));
+        }
+        names.push(raw.to_string());
+        keywords.push(kw);
+    }
+    Ok((names, keywords))
+}
+
+fn lower_simple_enchant_subject(
+    subject: &str,
+    relation: &str,
+    schema_version: u16,
+) -> LoweringResult<(ControllerRelation, Value, Value)> {
+    let v6_compound = match subject {
+        "permanent" if schema_version >= 6 => Some((false, json!({}), json!({ "permanent": true }))),
+        "nonland permanent" if schema_version >= 6 => Some((
+            false,
+            json!({ "excluded_types": ["land"] }),
+            json!({ "permanent": true, "land": false }),
+        )),
+        "artifact or creature" if schema_version >= 6 => Some((
+            false,
+            json!({ "types_any": ["artifact", "creature"] }),
+            json!({ "types_any": ["artifact", "creature"] }),
+        )),
+        "red or green creature" if schema_version >= 6 => Some((
+            true,
+            json!({ "types_all": ["creature"], "colors_any": ["R", "G"] }),
+            json!({ "types_all": ["creature"], "colors_any": ["R", "G"] }),
+        )),
+        "tapped creature" if schema_version >= 6 => Some((
+            true,
+            json!({ "types_all": ["creature"], "tapped": true }),
+            json!({ "types_all": ["creature"], "tapped": true }),
+        )),
+        _ => None,
+    };
+
+    let (allow_opponent, raw_pred, extra_target) = if let Some(entry) = v6_compound {
+        entry
+    } else {
+        let subject_type = card_type_from_name(subject).filter(|t| {
+            ADMITTED_PERMANENT_ENCHANT_TYPES.contains(t)
+                && (*t == CardType::Creature
+                    || (*t == CardType::Land && schema_version >= 4)
+                    || schema_version >= 6)
+        });
+        if subject_type.is_none() {
+            return Err(LoweringError::native(
+                "Enchant restriction is outside the admitted permanent domain",
+            ));
+        }
+        (
+            schema_version >= 6,
+            json!({ "types_all": [subject] }),
+            json!({ "types_all": [subject] }),
+        )
+    };
+
+    let controller = match relation {
+        "any" => ControllerRelation::Any,
+        "you" => ControllerRelation::ContextController,
+        "opponent" if allow_opponent => ControllerRelation::Opponent,
+        _ => {
+            return Err(LoweringError::native(
+                "Enchant restriction is outside the admitted controller domain",
+            ));
+        }
+    };
+
+    let mut expected = Map::new();
+    expected.insert("count".to_string(), json!(1));
+    expected.insert("source_exclusion".to_string(), json!(true));
+    expected.insert("controller".to_string(), json!(relation));
+    expected.insert("zones".to_string(), json!(["battlefield"]));
+    expected.insert("categories".to_string(), json!(["permanent"]));
+    if let Value::Object(extra) = extra_target {
+        expected.extend(extra);
+    }
+    Ok((controller, raw_pred, Value::Object(expected)))
+}
+
 fn lower_typed_enchant(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -306,28 +622,65 @@ fn lower_typed_enchant(
             "typed Enchant handler contains an unrepresented field",
         ));
     }
-    let spec = has_exact_keys(&fragment["value"], TYPED_ENCHANT_SPEC_KEYS, "typed Enchant spec")?;
-    if spec["schema_version"].as_u64() != Some(2) {
+    let spec_version = fragment["value"]
+        .get("schema_version")
+        .and_then(Value::as_u64);
+    let spec = match spec_version {
+        Some(2) => has_exact_keys(&fragment["value"], TYPED_ENCHANT_SPEC_KEYS, "typed Enchant spec")?,
+        Some(3) => {
+            require_keys(&fragment["value"], TYPED_ENCHANT_SPEC_KEYS, "typed Enchant spec")?;
+            allow_keys(&fragment["value"], TYPED_ENCHANT_V3_SPEC_KEYS, "typed Enchant spec")?
+        }
+        _ => {
+            return Err(LoweringError::native(
+                "typed Enchant descriptor requires schema_version 2 or 3",
+            ));
+        }
+    };
+
+    let (keywords_none_raw, mut keywords_none_parsed) = match spec.get("keywords_none") {
+        Some(v) => parse_enchant_keywords(v, "typed Enchant keywords_none")?,
+        None => (Vec::new(), Vec::new()),
+    };
+    if spec.get("mana_value_max").is_some_and(|v| !v.is_null()) {
         return Err(LoweringError::native(
-            "typed Enchant descriptor requires schema_version 2",
+            "typed Enchant mana_value_max requires AuraEnchant mana_value admission",
+        ));
+    }
+    if spec
+        .get("numeric_characteristic")
+        .is_some_and(|v| !v.is_null())
+    {
+        return Err(LoweringError::native(
+            "typed Enchant numeric_characteristic requires AuraEnchant power admission",
         ));
     }
 
-    // Enchant player.
+    // Enchant player / Enchant opponent.
     if spec["subject"].as_str() == Some("player") {
         if !face_source_node(ctx, ability, "static") {
             return Err(LoweringError::native(
                 "Enchant player requires a verified current typed Aura source",
             ));
         }
+        let player_relation_str =
+            exact_str(&spec["player_relation"], "typed Enchant player_relation")?;
+        let player_enchant = match player_relation_str {
+            "any" => PlayerEnchant::Any,
+            "opponent" => PlayerEnchant::Opponent,
+            _ => {
+                return Err(LoweringError::native(
+                    "Enchant player requires its exact printed restriction and target domain",
+                ));
+            }
+        };
         let expected_target = json!({
             "zones": ["player"],
             "categories": ["player"],
-            "player_relation": "any",
+            "player_relation": player_relation_str,
             "count": 1,
         });
         if spec["controller_relation"].as_str() != Some("any")
-            || spec["player_relation"].as_str() != Some("any")
             || !is_empty_array(&spec["types_any"])
             || !is_empty_array(&spec["types_all"])
             || !is_empty_array(&spec["types_none"])
@@ -336,6 +689,7 @@ fn lower_typed_enchant(
             || !is_empty_array(&spec["supertypes_any"])
             || !is_empty_array(&spec["colors_any"])
             || !is_empty_array(&spec["colors_none"])
+            || !keywords_none_raw.is_empty()
             || !spec["commander"].is_null()
             || !is_empty_array(&spec["characteristic_forms_any"])
             || ability.target_schema.as_ref() != Some(&expected_target)
@@ -347,29 +701,20 @@ fn lower_typed_enchant(
         let aura = AuraEnchant {
             ability: ability.key.clone(),
             predicate: None,
-            player: Some(PlayerEnchant::Any),
+            player: Some(player_enchant),
         };
         aura.validate_for_pack(&ctx.record.oracle_id, ctx.schema_version)
             .map_err(|err| LoweringError::native(err.to_string()))?;
         return Ok(aura);
     }
 
-    // Permanent typed Enchant covering all admitted permanent types, subtypes, and controllers.
+    // Permanent typed Enchant covering admitted permanent filters and v6 characteristic_forms_any.
     if spec["subject"].as_str() != Some("permanent") {
         return Err(LoweringError::native(
             "typed Enchant subject is outside permanent/player domain",
         ));
     }
-    if spec["player_relation"].as_str() != Some("any")
-        || !is_empty_array(&spec["types_any"])
-        || !is_empty_array(&spec["types_none"])
-        || !is_empty_array(&spec["subtypes_none"])
-        || !is_empty_array(&spec["supertypes_any"])
-        || !is_empty_array(&spec["colors_any"])
-        || !is_empty_array(&spec["colors_none"])
-        || !spec["commander"].is_null()
-        || !is_empty_array(&spec["characteristic_forms_any"])
-    {
+    if spec["player_relation"].as_str() != Some("any") {
         return Err(LoweringError::native(
             "typed Enchant descriptor is outside the closed AuraEnchant::validate domain",
         ));
@@ -388,72 +733,77 @@ fn lower_typed_enchant(
             )));
         }
     };
-    let types_all = spec["types_all"]
-        .as_array()
-        .ok_or_else(|| LoweringError::native("typed Enchant types_all must be an array"))?;
-    let subtypes_any = spec["subtypes_any"]
-        .as_array()
-        .ok_or_else(|| LoweringError::native("typed Enchant subtypes_any must be an array"))?;
+    let (types_all_raw, types_all_parsed) =
+        parse_enchant_types(&spec["types_all"], "typed Enchant types_all")?;
+    if types_all_raw.len() > 2 {
+        return Err(LoweringError::native(
+            "typed Enchant supports at most two required permanent card types",
+        ));
+    }
+    let (types_any_raw, mut types_any_parsed) =
+        parse_enchant_types(&spec["types_any"], "typed Enchant types_any")?;
+    let (types_none_raw, mut types_none_parsed) =
+        parse_enchant_types(&spec["types_none"], "typed Enchant types_none")?;
+    let subtypes_any_raw =
+        parse_enchant_subtypes(&spec["subtypes_any"], "typed Enchant subtypes_any")?;
+    if subtypes_any_raw.len() > 2 {
+        return Err(LoweringError::native(
+            "typed Enchant supports at most two subtypes",
+        ));
+    }
+    let mut subtypes_none_raw =
+        parse_enchant_subtypes(&spec["subtypes_none"], "typed Enchant subtypes_none")?;
+    let supertypes_any_raw =
+        parse_enchant_supertypes(&spec["supertypes_any"], "typed Enchant supertypes_any")?;
+    let (colors_any_raw, mut colors_any_parsed) =
+        parse_enchant_colors(&spec["colors_any"], "typed Enchant colors_any")?;
+    let (colors_none_raw, mut colors_none_parsed) =
+        parse_enchant_colors(&spec["colors_none"], "typed Enchant colors_none")?;
+    let commander = if spec["commander"].is_null() {
+        None
+    } else {
+        Some(exact_bool(&spec["commander"], "typed Enchant commander")?)
+    };
+    let any_of = parse_enchant_characteristic_forms(&spec["characteristic_forms_any"])?;
 
-    let base_type = match types_all.as_slice() {
-        [] => None,
-        [single] => {
-            let name = exact_str(single, "typed Enchant types_all[0]")?;
-            let card_type = card_type_from_name(name).ok_or_else(|| {
-                LoweringError::native(format!("unsupported typed Enchant card type {name:?}"))
-            })?;
-            if !ADMITTED_PERMANENT_ENCHANT_TYPES.contains(&card_type) {
-                return Err(LoweringError::native(format!(
-                    "typed Enchant card type {name:?} is not an admitted permanent type"
-                )));
-            }
-            Some((name.to_ascii_lowercase(), card_type))
-        }
-        _ => {
+    let mut predicate_types_all = types_all_parsed;
+    let has_basic_land_subtype = subtypes_any_raw
+        .iter()
+        .any(|st| BASIC_LAND_SUBTYPES.contains(&st.as_str()));
+    if has_basic_land_subtype && predicate_types_all.is_empty() {
+        if subtypes_any_raw
+            .iter()
+            .all(|st| BASIC_LAND_SUBTYPES.contains(&st.as_str()))
+        {
+            predicate_types_all.push(CardType::Land);
+        } else {
             return Err(LoweringError::native(
-                "typed Enchant supports at most one required permanent card type",
+                "typed Enchant mixing basic land subtypes with other subtypes requires explicit CardType::Land",
             ));
         }
-    };
+    }
 
-    let subtype = match subtypes_any.as_slice() {
-        [] => None,
-        [single] => {
-            let raw = exact_str(single, "typed Enchant subtypes_any[0]")?;
-            let normalized = raw.trim().to_ascii_lowercase();
-            if normalized.is_empty() || normalized != raw {
-                return Err(LoweringError::native(
-                    "typed Enchant subtype must be canonical lowercase",
-                ));
-            }
-            Some(normalized)
-        }
-        _ => {
-            return Err(LoweringError::native(
-                "typed Enchant supports at most one subtype",
-            ));
-        }
-    };
-
-    let effective_base_type = match (&base_type, &subtype) {
-        (Some((_, kind)), _) => Some(*kind),
-        (None, Some(st)) => {
-            if BASIC_LAND_SUBTYPES.contains(&st.as_str()) {
-                Some(CardType::Land)
-            } else {
-                None
-            }
-        }
-        (None, None) => {
-            return Err(LoweringError::native(
-                "typed Enchant permanent descriptor requires a card type or subtype",
-            ));
-        }
-    };
-    if controller == ControllerRelation::Opponent && effective_base_type != Some(CardType::Creature)
+    if predicate_types_all.is_empty()
+        && types_any_parsed.is_empty()
+        && types_none_parsed.is_empty()
+        && subtypes_any_raw.is_empty()
+        && subtypes_none_raw.is_empty()
+        && supertypes_any_raw.is_empty()
+        && colors_any_parsed.is_empty()
+        && colors_none_parsed.is_empty()
+        && keywords_none_parsed.is_empty()
+        && commander.is_none()
+        && any_of.is_empty()
     {
         return Err(LoweringError::native(
-            "typed Enchant opponent controller relation is only admitted for creatures",
+            "typed Enchant permanent descriptor requires a card type, subtype, or filter",
+        ));
+    }
+    if controller == ControllerRelation::Opponent
+        && (!types_any_parsed.is_empty() || !any_of.is_empty())
+    {
+        return Err(LoweringError::native(
+            "typed Enchant opponent controller relation is not admitted with types_any or any_of",
         ));
     }
 
@@ -463,11 +813,41 @@ fn lower_typed_enchant(
     expected_target.insert("controller".to_string(), json!(relation));
     expected_target.insert("count".to_string(), json!(1));
     expected_target.insert("source_exclusion".to_string(), json!(true));
-    if let Some((type_name, _)) = &base_type {
-        expected_target.insert("types_all".to_string(), json!([type_name]));
+    if !types_all_raw.is_empty() {
+        expected_target.insert("types_all".to_string(), json!(types_all_raw));
     }
-    if let Some(st) = &subtype {
-        expected_target.insert("subtypes_any".to_string(), json!([st]));
+    if !types_any_raw.is_empty() {
+        expected_target.insert("types_any".to_string(), json!(types_any_raw));
+    }
+    if !types_none_raw.is_empty() {
+        expected_target.insert("types_none".to_string(), json!(types_none_raw));
+    }
+    if !subtypes_any_raw.is_empty() {
+        expected_target.insert("subtypes_any".to_string(), json!(subtypes_any_raw));
+    }
+    if !subtypes_none_raw.is_empty() {
+        expected_target.insert("subtypes_none".to_string(), json!(subtypes_none_raw));
+    }
+    if !supertypes_any_raw.is_empty() {
+        expected_target.insert("supertypes_any".to_string(), json!(supertypes_any_raw));
+    }
+    if !colors_any_raw.is_empty() {
+        expected_target.insert("colors_any".to_string(), json!(colors_any_raw));
+    }
+    if !colors_none_raw.is_empty() {
+        expected_target.insert("colors_none".to_string(), json!(colors_none_raw));
+    }
+    if !keywords_none_raw.is_empty() {
+        expected_target.insert("keywords_none".to_string(), json!(keywords_none_raw));
+    }
+    if let Some(flag) = commander {
+        expected_target.insert("commander".to_string(), json!(flag));
+    }
+    if !any_of.is_empty() {
+        expected_target.insert(
+            "characteristic_forms_any".to_string(),
+            spec["characteristic_forms_any"].clone(),
+        );
     }
     if ability.target_schema.as_ref() != Some(&Value::Object(expected_target)) {
         return Err(LoweringError::native(
@@ -475,33 +855,33 @@ fn lower_typed_enchant(
         ));
     }
 
-    let mut raw_pred = Map::new();
-    match (&base_type, &subtype) {
-        (Some((type_name, _)), Some(st)) => {
-            raw_pred.insert("types_all".to_string(), json!([type_name]));
-            raw_pred.insert("subtypes_any".to_string(), json!([st]));
-        }
-        (Some((type_name, _)), None) => {
-            raw_pred.insert("types_all".to_string(), json!([type_name]));
-        }
-        (None, Some(st)) => {
-            if BASIC_LAND_SUBTYPES.contains(&st.as_str()) {
-                raw_pred.insert("types_all".to_string(), json!(["land"]));
-            }
-            raw_pred.insert("subtypes_any".to_string(), json!([st]));
-        }
-        (None, None) => unreachable!("checked above"),
-    }
+    types_any_parsed.sort();
+    types_none_parsed.sort();
+    subtypes_none_raw.sort();
+    colors_any_parsed.sort();
+    colors_none_parsed.sort();
+    keywords_none_parsed.sort();
 
-    let predicate = lower_object_predicate(
-        &Value::Object(raw_pred),
-        &[Zone::Battlefield],
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
         controller,
-        true,
-        ctx.schema_version,
-        false,
-        false,
-    )?;
+        types_all: predicate_types_all,
+        types_any: types_any_parsed,
+        types_none: types_none_parsed,
+        commander,
+        subtypes_any: subtypes_any_raw,
+        subtypes_none: subtypes_none_raw,
+        supertypes_all: supertypes_any_raw,
+        colors_any: colors_any_parsed,
+        colors_none: colors_none_parsed,
+        keywords_none: keywords_none_parsed,
+        any_of,
+        exclude_source: true,
+        ..ObjectPredicate::default()
+    };
+    predicate
+        .validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
     let aura = AuraEnchant {
         ability: ability.key.clone(),
         predicate: Some(predicate),
@@ -514,7 +894,7 @@ fn lower_typed_enchant(
 
 /// Lower the sole supported Aura `Enchant` restriction (creature, creature-you-control,
 /// land, land-you-control, Forest, or player), failing closed with domain-specific errors
-/// for artifact, planeswalker, battle, or non-Forest subtypes.
+/// for unsupported permanent domains or controllers.
 pub fn lower_enchant(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -531,7 +911,7 @@ pub fn lower_enchant(
         .handlers
         .iter()
         .any(|h| h.get("handler_id").and_then(Value::as_str) == Some(ENCHANT_HANDLER));
-    if !authored_enchant && !ability.has_capability(ENCHANT_CAPABILITY) {
+    if !authored_enchant {
         return Ok(None);
     }
 
@@ -587,39 +967,9 @@ pub fn lower_enchant(
         ));
     }
     let subject = exact_str(&value["object_kind"], "Enchant object_kind")?;
-    let subject_type = card_type_from_name(subject).filter(|t| {
-        ADMITTED_PERMANENT_ENCHANT_TYPES.contains(t)
-            && (*t == CardType::Creature
-                || (*t == CardType::Land && ctx.schema_version >= 4)
-                || ctx.schema_version >= 6)
-    });
-    if subject_type.is_none() {
-        return Err(LoweringError::native(
-            "Enchant restriction is outside the admitted permanent domain",
-        ));
-    }
     let relation = exact_str(&value["controller_relation"], "Enchant controller_relation")?;
-    let controller = match relation {
-        "any" => ControllerRelation::Any,
-        "you" => ControllerRelation::ContextController,
-        "opponent" if subject_type == Some(CardType::Creature) && ctx.schema_version >= 6 => {
-            ControllerRelation::Opponent
-        }
-        _ => {
-            return Err(LoweringError::native(
-                "Enchant restriction is outside the admitted controller domain",
-            ));
-        }
-    };
-
-    let expected_target = json!({
-        "count": 1,
-        "source_exclusion": true,
-        "controller": relation,
-        "zones": ["battlefield"],
-        "categories": ["permanent"],
-        "types_all": [subject],
-    });
+    let (controller, raw_pred, expected_target) =
+        lower_simple_enchant_subject(subject, relation, ctx.schema_version)?;
     if ability.target_schema.as_ref() != Some(&expected_target) {
         return Err(LoweringError::native(
             "The Aura target does not match its compiled Enchant restriction",
@@ -627,7 +977,7 @@ pub fn lower_enchant(
     }
 
     let predicate = lower_object_predicate(
-        &json!({ "types_all": [subject] }),
+        &raw_pred,
         &[Zone::Battlefield],
         controller,
         true,
@@ -719,13 +1069,18 @@ fn lower_living_weapon_trigger(
     let has_attach_keyword = EQUIP_TOKEN_TRIGGER_CAPABILITIES
         .iter()
         .any(|cap| ability.has_capability(cap));
+    let is_plain_equipment_etb_token = !has_attach_keyword
+        && ctx.schema_version >= 6
+        && is_attachable_equipment_face(ctx)
+        && ability.has_capability("trigger.event.normalized_zone_change")
+        && ability.has_capability("trigger.placement.apnap");
     if ability.event != "permanent.enter.self"
         || ability.active_zone != "battlefield"
         || ability.target_schema.is_some()
         || ability.effects.len() != 1
         || !ability.has_capability("attachment.action.fixed_source")
         || !ability.has_capability("token.creation.fixed_definition")
-        || !has_attach_keyword
+        || !(has_attach_keyword || is_plain_equipment_etb_token)
     {
         return Err(LoweringError::native(
             "Living Weapon / For Mirrodin! / Job Select needs its checked entry, fixed source and created recipient",
@@ -747,12 +1102,41 @@ fn lower_living_weapon_trigger(
         || !is_version_one(&map["schema_version"])
         || map["source"].as_str() != Some("$source.zone_object")
         || map["controller"].as_str() != Some("$controller")
-        || !is_single_str_array(&map["token_mechanics"], "cr-111-tokens")
     {
         return Err(LoweringError::native(
             "Living Weapon / For Mirrodin! / Job Select needs its checked entry, fixed source and created recipient",
         ));
     }
+    let extra_mechanics: Vec<&str> = if has_attach_keyword {
+        if !is_single_str_array(&map["token_mechanics"], "cr-111-tokens") {
+            return Err(LoweringError::native(
+                "Living Weapon / For Mirrodin! / Job Select needs its checked entry, fixed source and created recipient",
+            ));
+        }
+        Vec::new()
+    } else {
+        let mechanics = map["token_mechanics"].as_array().ok_or_else(|| {
+            LoweringError::native(
+                "Equipment token-entry trigger requires an array of token_mechanics",
+            )
+        })?;
+        let mut names = Vec::with_capacity(mechanics.len());
+        let mut has_cr_111 = false;
+        for entry in mechanics {
+            let name = exact_str(entry, "Equipment token_mechanics entry")?;
+            if name == "cr-111-tokens" {
+                has_cr_111 = true;
+            } else {
+                names.push(name);
+            }
+        }
+        if !has_cr_111 {
+            return Err(LoweringError::native(
+                "Equipment token-entry trigger requires cr-111-tokens in token_mechanics",
+            ));
+        }
+        names
+    };
     let token_val = &map["token"];
     let token_obj = token_val.as_object().ok_or_else(|| {
         LoweringError::native("Equipment token-entry trigger requires exactly its created token")
@@ -769,6 +1153,18 @@ fn lower_living_weapon_trigger(
         None => ctx.for_instruction(0),
     };
     let token = lower_fixed_token(&token_ctx, token_val)?;
+    for mechanic in extra_mechanics {
+        let covered = token.keywords.iter().any(|kw| {
+            let label = kw.label();
+            label.eq_ignore_ascii_case(mechanic)
+                || label.to_ascii_lowercase().replace(' ', "-") == mechanic
+        });
+        if !covered {
+            return Err(LoweringError::native(format!(
+                "Equipment token-entry trigger token_mechanics entry {mechanic:?} is not represented on the lowered token"
+            )));
+        }
+    }
     let token_id = register_token(derivatives, token);
     Ok((
         Vec::new(),
@@ -904,6 +1300,102 @@ pub fn lower_attachment_trigger_with_derivatives(
         "attachment_kind": attach_kind,
     });
 
+    let restricted_raw_predicate = if restricted {
+        let Some(target) = ability.target_schema.as_ref() else {
+            return Err(LoweringError::native(
+                "Equipment/Fortification entry attachment is outside the exact targeted self-entry profile",
+            ));
+        };
+        if target == &legendary_target {
+            Some(json!({
+                "zones": ["battlefield"],
+                "types_all": ["creature"],
+                "supertypes_all": ["legendary"],
+            }))
+        } else {
+            let map = require_keys(
+                target,
+                &["categories", "controller_relation", "count", "zones"],
+                "restricted Equipment entry target",
+            )?;
+            allow_keys(
+                target,
+                &[
+                    "categories",
+                    "controller_relation",
+                    "count",
+                    "zones",
+                    "types_all",
+                    "types_any",
+                    "subtypes_any",
+                    "subtypes_none",
+                ],
+                "restricted Equipment entry target",
+            )?;
+            if !is_single_str_array(&map["categories"], "permanent")
+                || map["controller_relation"].as_str() != Some("you")
+                || !is_version_one(&map["count"])
+                || !is_single_str_array(&map["zones"], "battlefield")
+            {
+                return Err(LoweringError::native(
+                    "Equipment/Fortification entry attachment is outside the exact targeted self-entry profile",
+                ));
+            }
+            let obj = target.as_object().expect("checked by require_keys");
+            let has_creature_all = obj
+                .get("types_all")
+                .is_some_and(|v| is_single_str_array(v, "creature"))
+                && !obj.contains_key("types_any");
+            let has_creature_any = obj
+                .get("types_any")
+                .is_some_and(|v| is_single_str_array(v, "creature"))
+                && !obj.contains_key("types_all");
+            if has_creature_all
+                && obj.contains_key("subtypes_any")
+                && !obj.contains_key("subtypes_none")
+            {
+                let subtypes = parse_enchant_subtypes(
+                    &obj["subtypes_any"],
+                    "restricted Equipment entry subtypes_any",
+                )?;
+                if subtypes.is_empty() {
+                    return Err(LoweringError::native(
+                        "Equipment/Fortification entry attachment is outside the exact targeted self-entry profile",
+                    ));
+                }
+                Some(json!({
+                    "zones": ["battlefield"],
+                    "types_all": ["creature"],
+                    "subtypes_any": subtypes,
+                }))
+            } else if has_creature_any
+                && obj.contains_key("subtypes_none")
+                && !obj.contains_key("subtypes_any")
+            {
+                let subtypes = parse_enchant_subtypes(
+                    &obj["subtypes_none"],
+                    "restricted Equipment entry subtypes_none",
+                )?;
+                if subtypes.is_empty() {
+                    return Err(LoweringError::native(
+                        "Equipment/Fortification entry attachment is outside the exact targeted self-entry profile",
+                    ));
+                }
+                Some(json!({
+                    "zones": ["battlefield"],
+                    "types_any": ["creature"],
+                    "excluded_subtypes": subtypes,
+                }))
+            } else {
+                return Err(LoweringError::native(
+                    "Equipment/Fortification entry attachment is outside the exact targeted self-entry profile",
+                ));
+            }
+        }
+    } else {
+        None
+    };
+
     if !face_source_node(ctx, ability, "trigger")
         || !(3..=6).contains(&ctx.schema_version)
         || !(is_attachable_equipment_face(ctx) || is_fortify)
@@ -917,14 +1409,14 @@ pub fn lower_attachment_trigger_with_derivatives(
         || ability.destination.is_some()
         || !ability.handlers.is_empty()
         || !ability.has_coverage("current_ability_fragment_required")
-        || ability.target_schema.as_ref() != Some(expected_target)
+        || (!restricted && ability.target_schema.as_ref() != Some(expected_target))
     {
         return Err(LoweringError::native(
             "Equipment/Fortification entry attachment is outside the exact targeted self-entry profile",
         ));
     }
 
-    if restricted {
+    if let Some(raw_predicate) = restricted_raw_predicate {
         if !has_exact_set_union(
             &ability.capability_dependencies,
             ATTACH_CAPABILITIES,
@@ -938,11 +1430,7 @@ pub fn lower_attachment_trigger_with_derivatives(
             ));
         }
         let predicate = lower_object_predicate(
-            &json!({
-                "zones": ["battlefield"],
-                "types_all": ["creature"],
-                "supertypes_all": ["legendary"],
-            }),
+            &raw_predicate,
             &[Zone::Battlefield],
             ControllerRelation::ContextController,
             false,
@@ -980,40 +1468,147 @@ pub fn lower_attachment_trigger_with_derivatives(
         return Ok(Some((targets, vec![Operation::AttachSource { target: 0 }])));
     }
 
+    if ability.effects.len() < 2 || ability.effects[0] != expected_attach_effect {
+        return Err(LoweringError::native(
+            "Equipment entry attachment must retain its complete ordered follow-up effects",
+        ));
+    }
+
     let expected_grant_effect = json!({
         "op": "grant_keyword_until_end_of_turn",
         "card": "$target.0",
         "keyword": "First Strike",
     });
-    if !has_exact_set_union(
-        &ability.capability_dependencies,
-        ATTACH_CAPABILITIES,
-        ATTACH_AND_GRANT_EXTRA_CAPABILITIES,
-    ) || !has_exact_set(&ability.coverage, ATTACH_AND_GRANT_COVERAGE)
-        || ability.effects.len() != 2
-        || ability.effects[0] != expected_attach_effect
-        || ability.effects[1] != expected_grant_effect
-    {
+    if ctx.schema_version == 5 {
+        if !has_exact_set_union(
+            &ability.capability_dependencies,
+            ATTACH_CAPABILITIES,
+            ATTACH_AND_GRANT_EXTRA_CAPABILITIES,
+        ) || !has_exact_set(&ability.coverage, ATTACH_AND_GRANT_COVERAGE)
+            || ability.effects.len() != 2
+            || ability.effects[1] != expected_grant_effect
+        {
+            return Err(LoweringError::native(
+                "Equipment entry attachment must retain its complete ordered first strike grant",
+            ));
+        }
+        return Ok(Some((
+            targets,
+            vec![
+                Operation::AttachSource { target: 0 },
+                Operation::ModifyTarget {
+                    target: 0,
+                    modifier: Modifier {
+                        power: 0,
+                        toughness: 0,
+                        keywords: vec![Keyword::FirstStrike],
+                    },
+                    condition: None,
+                },
+            ],
+        )));
+    }
+
+    let mut expected_caps: BTreeSet<&str> = ATTACH_CAPABILITIES.iter().copied().collect();
+    expected_caps.insert("resolution.effect_program.bound_references");
+    expected_caps.insert("resolution.effect_program.closed_components");
+    let mut expected_cov: BTreeSet<&str> =
+        ATTACH_AND_GRANT_BASE_COVERAGE.iter().copied().collect();
+    let mut ops = vec![Operation::AttachSource { target: 0 }];
+
+    for effect in &ability.effects[1..] {
+        match effect.get("op").and_then(Value::as_str) {
+            Some("untap") => {
+                let map = has_exact_keys(effect, &["op", "card"], "Equipment entry untap")?;
+                if map["card"].as_str() != Some("$target.0") {
+                    return Err(LoweringError::native(
+                        "Equipment entry untap must target $target.0",
+                    ));
+                }
+                expected_caps.insert("permanent.untap.effect");
+                expected_cov.insert("tap-and-untap");
+                ops.push(Operation::UntapTarget { target: 0 });
+            }
+            Some("grant_keyword_until_end_of_turn") => {
+                let map = has_exact_keys(
+                    effect,
+                    &["op", "card", "keyword"],
+                    "Equipment entry keyword grant",
+                )?;
+                if map["card"].as_str() != Some("$target.0") {
+                    return Err(LoweringError::native(
+                        "Equipment entry keyword grant must target $target.0",
+                    ));
+                }
+                let kw_raw = exact_str(&map["keyword"], "Equipment entry keyword grant")?;
+                let (kw, kw_cap, kw_cov) = match keyword_from_name(kw_raw) {
+                    Some(Keyword::FirstStrike) => (
+                        Keyword::FirstStrike,
+                        "combat.damage.participation.strike_steps",
+                        "first-strike",
+                    ),
+                    Some(Keyword::DoubleStrike) => (
+                        Keyword::DoubleStrike,
+                        "combat.damage.participation.strike_steps",
+                        "double-strike",
+                    ),
+                    Some(Keyword::Wither) => (Keyword::Wither, "damage.result.wither", "wither"),
+                    Some(Keyword::Indestructible) => (
+                        Keyword::Indestructible,
+                        "permanent.indestructible.ordinary",
+                        "indestructible",
+                    ),
+                    Some(Keyword::Hexproof) => (
+                        Keyword::Hexproof,
+                        "target.protection.hexproof_permanent",
+                        "hexproof",
+                    ),
+                    Some(Keyword::Shroud) => (
+                        Keyword::Shroud,
+                        "target.protection.shroud_permanent",
+                        "shroud",
+                    ),
+                    _ => {
+                        return Err(LoweringError::native(format!(
+                            "Equipment entry keyword grant {kw_raw:?} is outside the admitted domain"
+                        )));
+                    }
+                };
+                expected_caps.insert("continuous.resolution.fixed_characteristics_until_end_of_turn");
+                expected_caps.insert(kw_cap);
+                expected_cov.insert("cr-611-continuous-effects");
+                expected_cov.insert(kw_cov);
+                ops.push(Operation::ModifyTarget {
+                    target: 0,
+                    modifier: Modifier {
+                        power: 0,
+                        toughness: 0,
+                        keywords: vec![kw],
+                    },
+                    condition: None,
+                });
+            }
+            _ => {
+                return Err(LoweringError::native(
+                    "Equipment entry attachment must retain its complete ordered follow-up effects",
+                ));
+            }
+        }
+    }
+
+    let actual_caps: BTreeSet<&str> = ability
+        .capability_dependencies
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let actual_cov: BTreeSet<&str> = ability.coverage.iter().map(String::as_str).collect();
+    if actual_caps != expected_caps || actual_cov != expected_cov {
         return Err(LoweringError::native(
-            "Equipment entry attachment must retain its complete ordered first strike grant",
+            "Equipment entry attachment capabilities or coverage disagree with its ordered follow-up effects",
         ));
     }
 
-    Ok(Some((
-        targets,
-        vec![
-            Operation::AttachSource { target: 0 },
-            Operation::ModifyTarget {
-                target: 0,
-                modifier: Modifier {
-                    power: 0,
-                    toughness: 0,
-                    keywords: vec![Keyword::FirstStrike],
-                },
-                condition: None,
-            },
-        ],
-    )))
+    Ok(Some((targets, ops)))
 }
 
 /// Backwards-compatible wrapper that discards derived tokens.
@@ -1179,7 +1774,7 @@ mod tests {
             );
         }
 
-        // Opponent non-creature remains rejected.
+        // Opponent non-creature single type is admitted on v6 (Relic Bind shape).
         let opp_artifact = typed_enchant_ability(
             "permanent",
             "opponent",
@@ -1195,6 +1790,441 @@ mod tests {
             }),
         );
         let (record, program) = aura_record_program(opp_artifact);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert_eq!(pred.controller, ControllerRelation::Opponent);
+        assert_eq!(pred.types_all, vec![CardType::Artifact]);
+    }
+
+    fn simple_enchant_ability(
+        object_kind: &str,
+        controller_relation: &str,
+        target_schema: Value,
+    ) -> AbilityIR {
+        AbilityIR {
+            key: format!("{ORACLE_ID}:static:front:n1"),
+            ability_id: format!("{ORACLE_ID}:static:front:n1"),
+            face_id: Some("front".to_string()),
+            event: "continuous".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            target_schema: Some(target_schema),
+            handlers: vec![json!({
+                "handler_id": ENCHANT_HANDLER,
+                "schema_version": 1,
+                "event": "continuous",
+                "fragment": {
+                    "kind": "enchant",
+                    "value": {
+                        "schema_version": 1,
+                        "object_kind": object_kind,
+                        "controller_relation": controller_relation,
+                    }
+                }
+            })],
+            capability_dependencies: vec![ENCHANT_CAPABILITY.to_string()],
+            coverage: ENCHANT_COVERAGE.iter().map(|s| s.to_string()).collect(),
+            provenance: json!({
+                "face_id": "front",
+                "template_id": "printed-keyword-list-v1",
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn typed_enchant_ability_full(spec_overrides: Vec<(&str, Value)>, target_schema: Value) -> AbilityIR {
+        let mut spec = Map::new();
+        spec.insert("schema_version".into(), json!(2));
+        spec.insert("subject".into(), json!("permanent"));
+        spec.insert("controller_relation".into(), json!("any"));
+        spec.insert("player_relation".into(), json!("any"));
+        for k in [
+            "types_any",
+            "types_all",
+            "types_none",
+            "subtypes_any",
+            "subtypes_none",
+            "supertypes_any",
+            "colors_any",
+            "colors_none",
+            "characteristic_forms_any",
+        ] {
+            spec.insert(k.into(), json!([]));
+        }
+        spec.insert("commander".into(), Value::Null);
+        for (k, v) in spec_overrides {
+            spec.insert(k.into(), v);
+        }
+        AbilityIR {
+            key: format!("{ORACLE_ID}:static:front:n1"),
+            ability_id: format!("{ORACLE_ID}:static:front:n1"),
+            face_id: Some("front".to_string()),
+            event: "continuous".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            target_schema: Some(target_schema),
+            handlers: vec![json!({
+                "handler_id": TYPED_ENCHANT_HANDLER,
+                "schema_version": 1,
+                "event": "continuous",
+                "fragment": {
+                    "kind": "enchant_typed",
+                    "value": Value::Object(spec),
+                }
+            })],
+            capability_dependencies: vec![TYPED_ENCHANT_CAPABILITY.to_string()],
+            coverage: ENCHANT_COVERAGE.iter().map(|s| s.to_string()).collect(),
+            provenance: json!({
+                "face_id": "front",
+                "template_id": "printed-keyword-list-v1",
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn simple_enchant_v6_compound_subjects_and_rejections() {
+        let cases = [
+            (
+                "permanent",
+                "any",
+                json!({
+                    "zones": ["battlefield"], "categories": ["permanent"],
+                    "controller": "any", "count": 1, "source_exclusion": true,
+                    "permanent": true,
+                }),
+            ),
+            (
+                "nonland permanent",
+                "any",
+                json!({
+                    "zones": ["battlefield"], "categories": ["permanent"],
+                    "controller": "any", "count": 1, "source_exclusion": true,
+                    "permanent": true, "land": false,
+                }),
+            ),
+            (
+                "artifact or creature",
+                "any",
+                json!({
+                    "zones": ["battlefield"], "categories": ["permanent"],
+                    "controller": "any", "count": 1, "source_exclusion": true,
+                    "types_any": ["artifact", "creature"],
+                }),
+            ),
+            (
+                "artifact or creature",
+                "you",
+                json!({
+                    "zones": ["battlefield"], "categories": ["permanent"],
+                    "controller": "you", "count": 1, "source_exclusion": true,
+                    "types_any": ["artifact", "creature"],
+                }),
+            ),
+            (
+                "red or green creature",
+                "any",
+                json!({
+                    "zones": ["battlefield"], "categories": ["permanent"],
+                    "controller": "any", "count": 1, "source_exclusion": true,
+                    "types_all": ["creature"], "colors_any": ["R", "G"],
+                }),
+            ),
+            (
+                "tapped creature",
+                "any",
+                json!({
+                    "zones": ["battlefield"], "categories": ["permanent"],
+                    "controller": "any", "count": 1, "source_exclusion": true,
+                    "types_all": ["creature"], "tapped": true,
+                }),
+            ),
+        ];
+
+        for (kind, ctrl, target) in cases {
+            let ab = simple_enchant_ability(kind, ctrl, target.clone());
+            let (record, program) = aura_record_program(ab);
+
+            // Rejected on schema v5.
+            let base_v5 = LoweringContext::new(&record, &program, 5);
+            let ctx_v5 = base_v5.for_ability(&program.abilities[0]).unwrap();
+            assert!(lower_enchant(&ctx_v5, &program.abilities[0]).is_err());
+
+            // Accepted on schema v6.
+            let base = LoweringContext::new(&record, &program, 6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap();
+            let pred = lower_enchant(&ctx, &program.abilities[0])
+                .unwrap()
+                .unwrap()
+                .predicate
+                .unwrap();
+            assert_eq!(pred.zones, vec![Zone::Battlefield]);
+            assert!(pred.exclude_source);
+            match kind {
+                "permanent" => assert!(pred.types_all.is_empty() && pred.types_none.is_empty()),
+                "nonland permanent" => assert_eq!(pred.types_none, vec![CardType::Land]),
+                "artifact or creature" => {
+                    assert!(pred.types_any.contains(&CardType::Artifact));
+                    assert!(pred.types_any.contains(&CardType::Creature));
+                    assert_eq!(pred.types_any.len(), 2);
+                }
+                "red or green creature" => {
+                    assert_eq!(pred.types_all, vec![CardType::Creature]);
+                    assert!(pred.colors_any.contains(&ManaColor::Red));
+                    assert!(pred.colors_any.contains(&ManaColor::Green));
+                    assert_eq!(pred.colors_any.len(), 2);
+                }
+                "tapped creature" => {
+                    assert_eq!(pred.types_all, vec![CardType::Creature]);
+                    assert_eq!(pred.tapped, Some(true));
+                }
+                _ => unreachable!(),
+            }
+        }
+
+        // Rejected: opponent controller on non-creature, unknown object_kind.
+        let opp_perm = simple_enchant_ability(
+            "permanent",
+            "opponent",
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "opponent", "count": 1, "source_exclusion": true,
+                "permanent": true,
+            }),
+        );
+        let (record, program) = aura_record_program(opp_perm);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        let unknown = simple_enchant_ability(
+            "historic permanent",
+            "any",
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "permanent": true,
+            }),
+        );
+        let (record, program) = aura_record_program(unknown);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn non_enchant_ability_with_capability_is_ignored_and_kindred_aura_is_v6() {
+        // Non-Enchant ability carrying ENCHANT_CAPABILITY returns Ok(None).
+        let triggered = AbilityIR {
+            key: format!("{ORACLE_ID}:trigger:front:n1"),
+            ability_id: format!("{ORACLE_ID}:trigger:front:n1"),
+            face_id: Some("front".to_string()),
+            event: "permanent.enter.self".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![ENCHANT_CAPABILITY.to_string()],
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let (record, program) = aura_record_program(triggered);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).unwrap().is_none());
+
+        // Kindred Enchantment — Lhurgoyf Aura passes is_aura_face on v6 only.
+        let enchant_creature = simple_enchant_ability(
+            "creature",
+            "any",
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "types_all": ["creature"],
+            }),
+        );
+        let (mut record, mut program) = aura_record_program(enchant_creature);
+        let kindred_type_line = "Kindred Enchantment \u{2014} Lhurgoyf Aura".to_string();
+        record.type_line = kindred_type_line.clone();
+        program.faces[0].type_line = kindred_type_line;
+
+        let base_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v5 = base_v5.for_ability(&program.abilities[0]).unwrap();
+        assert!(!is_aura_face(&ctx_v5));
+        assert!(lower_enchant(&ctx_v5, &program.abilities[0]).is_err());
+
+        let base_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v6 = base_v6.for_ability(&program.abilities[0]).unwrap();
+        assert!(is_aura_face(&ctx_v6));
+        assert!(lower_enchant(&ctx_v6, &program.abilities[0]).unwrap().is_some());
+    }
+
+    #[test]
+    fn typed_enchant_v6_extended_filters_and_rejections() {
+        // types_any.
+        let ab = typed_enchant_ability_full(
+            vec![("types_any", json!(["creature", "land"]))],
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "types_any": ["creature", "land"],
+            }),
+        );
+        let (record, program) = aura_record_program(ab);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert!(pred.types_any.contains(&CardType::Creature));
+        assert!(pred.types_any.contains(&CardType::Land));
+
+        // supertypes_any ["legendary"] maps to supertypes_all with legendary: None.
+        let ab = typed_enchant_ability_full(
+            vec![
+                ("types_all", json!(["creature"])),
+                ("supertypes_any", json!(["legendary"])),
+            ],
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "types_all": ["creature"],
+                "supertypes_any": ["legendary"],
+            }),
+        );
+        let (record, program) = aura_record_program(ab);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert_eq!(pred.supertypes_all, vec!["legendary".to_string()]);
+        assert_eq!(pred.legendary, None);
+
+        // colors_none + subtypes_none + commander.
+        let ab = typed_enchant_ability_full(
+            vec![
+                ("types_all", json!(["creature"])),
+                ("colors_none", json!(["B"])),
+                ("subtypes_none", json!(["wall"])),
+                ("commander", json!(false)),
+            ],
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "types_all": ["creature"],
+                "colors_none": ["B"],
+                "subtypes_none": ["wall"],
+                "commander": false,
+            }),
+        );
+        let (record, program) = aura_record_program(ab);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert_eq!(pred.colors_none, vec![ManaColor::Black]);
+        assert_eq!(pred.subtypes_none, vec!["wall".to_string()]);
+        assert_eq!(pred.commander, Some(false));
+
+        // characteristic_forms_any with subtypes_none branch (Puppet Crafting).
+        let forms = json!([
+            { "types_all": ["artifact"], "subtypes_any": [], "supertypes_any": [] },
+            { "types_all": ["enchantment"], "subtypes_any": [], "subtypes_none": ["aura"], "supertypes_any": [] },
+        ]);
+        let ab = typed_enchant_ability_full(
+            vec![("characteristic_forms_any", forms.clone())],
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "characteristic_forms_any": forms,
+            }),
+        );
+        let (record, program) = aura_record_program(ab);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert_eq!(pred.any_of.len(), 2);
+        assert!(pred.any_of.iter().all(|b| !b.exclude_source && b.controller == ControllerRelation::Any));
+        assert_eq!(pred.any_of[1].subtypes_none, vec!["aura".to_string()]);
+
+        // Rejected: characteristic_forms_any len == 1, supertypes_any len == 2,
+        // opponent with types_any, and bare basic land subtype branch.
+        let one_form = json!([{ "types_all": ["creature"], "subtypes_any": [], "supertypes_any": [] }]);
+        let ab = typed_enchant_ability_full(
+            vec![("characteristic_forms_any", one_form.clone())],
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "characteristic_forms_any": one_form,
+            }),
+        );
+        let (record, program) = aura_record_program(ab);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        let ab = typed_enchant_ability_full(
+            vec![
+                ("types_all", json!(["land"])),
+                ("supertypes_any", json!(["basic", "snow"])),
+            ],
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "types_all": ["land"],
+                "supertypes_any": ["basic", "snow"],
+            }),
+        );
+        let (record, program) = aura_record_program(ab);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        let ab = typed_enchant_ability_full(
+            vec![
+                ("controller_relation", json!("opponent")),
+                ("types_any", json!(["creature", "planeswalker"])),
+            ],
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "opponent", "count": 1, "source_exclusion": true,
+                "types_any": ["creature", "planeswalker"],
+            }),
+        );
+        let (record, program) = aura_record_program(ab);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        let bad_forms = json!([
+            { "types_all": [], "subtypes_any": ["forest"], "supertypes_any": [] },
+            { "types_all": ["creature"], "subtypes_any": [], "supertypes_any": [] },
+        ]);
+        let ab = typed_enchant_ability_full(
+            vec![("characteristic_forms_any", bad_forms.clone())],
+            json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "controller": "any", "count": 1, "source_exclusion": true,
+                "characteristic_forms_any": bad_forms,
+            }),
+        );
+        let (record, program) = aura_record_program(ab);
         let base = LoweringContext::new(&record, &program, 6);
         let ctx = base.for_ability(&program.abilities[0]).unwrap();
         assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
@@ -1300,5 +2330,608 @@ mod tests {
                 [Operation::CreateTokenThenAttachSource { token }] if *token == derivatives[0].id
             ));
         }
+    }
+
+    fn equipment_record_program(ability: AbilityIR) -> (CardRecord, CardProgram) {
+        let record = CardRecord {
+            oracle_id: ORACLE_ID.to_string(),
+            name: "Test Equipment".to_string(),
+            layout: "normal".to_string(),
+            type_line: "Artifact \u{2014} Equipment".to_string(),
+            mana_cost: Some("{2}".to_string()),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: "Artifact \u{2014} Equipment".to_string(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    #[test]
+    fn non_keyword_equipment_etb_token_attach_and_mechanics_check() {
+        let make_ability = |mechanics: Value, keywords: Vec<&str>| AbilityIR {
+            key: format!("{ORACLE_ID}:trigger:front:n1"),
+            ability_id: format!("{ORACLE_ID}:trigger:front:n1"),
+            face_id: Some("front".to_string()),
+            event: "permanent.enter.self".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            effects: vec![json!({
+                "op": "create_token_then_attach_source",
+                "schema_version": 1,
+                "source": "$source.zone_object",
+                "controller": "$controller",
+                "token_mechanics": mechanics,
+                "token": {
+                    "op": "create_token",
+                    "controller": "$controller",
+                    "name": "Thopter Token",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Artifact Creature \u{2014} Thopter",
+                        "colors": [],
+                        "power": "1",
+                        "toughness": "1",
+                        "keywords": keywords,
+                        "literal_token_name_version": 1,
+                    }
+                }
+            })],
+            capability_dependencies: vec![
+                "attachment.action.fixed_source".to_string(),
+                "token.creation.fixed_definition".to_string(),
+                "trigger.event.normalized_zone_change".to_string(),
+                "trigger.placement.apnap".to_string(),
+            ],
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+
+        // Vanilla token (Foot Chopper shape).
+        let (record, program) =
+            equipment_record_program(make_ability(json!(["cr-111-tokens"]), vec![]));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let mut derivatives = Vec::new();
+        let lowered = lower_attachment_trigger_with_derivatives(
+            &ctx,
+            &program.abilities[0],
+            &mut derivatives,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(derivatives.len(), 1);
+        assert!(matches!(
+            lowered.1.as_slice(),
+            [Operation::CreateTokenThenAttachSource { token }] if *token == derivatives[0].id
+        ));
+
+        // Keyworded token (Barbed Spike shape).
+        let (record, program) = equipment_record_program(make_ability(
+            json!(["cr-111-tokens", "flying"]),
+            vec!["Flying"],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let mut derivatives = Vec::new();
+        let lowered = lower_attachment_trigger_with_derivatives(
+            &ctx,
+            &program.abilities[0],
+            &mut derivatives,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(derivatives[0].keywords, vec![Keyword::Flying]);
+        assert!(matches!(
+            lowered.1.as_slice(),
+            [Operation::CreateTokenThenAttachSource { token }] if *token == derivatives[0].id
+        ));
+
+        // Rejected: token_mechanics entry not present on lowered token.
+        let (record, program) = equipment_record_program(make_ability(
+            json!(["cr-111-tokens", "menace"]),
+            vec!["Flying"],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let mut derivatives = Vec::new();
+        assert!(
+            lower_attachment_trigger_with_derivatives(&ctx, &program.abilities[0], &mut derivatives)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn restricted_equipment_entry_attach_subtype_and_excluded_subtype() {
+        let caps: Vec<String> = ATTACH_CAPABILITIES
+            .iter()
+            .chain(LEGENDARY_ATTACH_EXTRA_CAPABILITIES.iter())
+            .map(|s| s.to_string())
+            .collect();
+        let cov: Vec<String> = LEGENDARY_ATTACH_COVERAGE
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let make_ability = |target_schema: Value| AbilityIR {
+            key: format!("{ORACLE_ID}:trigger:front:n1"),
+            ability_id: format!("{ORACLE_ID}:trigger:front:n1"),
+            face_id: Some("front".to_string()),
+            event: "permanent.enter.self".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            target_schema: Some(target_schema),
+            effects: vec![json!({
+                "op": "attach",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "attachment_kind": "equipment",
+            })],
+            capability_dependencies: caps.clone(),
+            coverage: cov.clone(),
+            provenance: json!({
+                "face_id": "front",
+                "template_id": LEGENDARY_ATTACH_TEMPLATE,
+            }),
+            ..Default::default()
+        };
+
+        // Shining Armor shape: Knight you control.
+        let (record, program) = equipment_record_program(make_ability(json!({
+            "categories": ["permanent"],
+            "controller_relation": "you",
+            "count": 1,
+            "subtypes_any": ["knight"],
+            "types_all": ["creature"],
+            "zones": ["battlefield"],
+        })));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let (targets, ops) = lower_attachment_trigger(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(ops, vec![Operation::AttachSource { target: 0 }]);
+        match &targets[0] {
+            TargetRequirement::Object { predicate } => {
+                assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                assert_eq!(predicate.types_all, vec![CardType::Creature]);
+                assert_eq!(predicate.subtypes_any, vec!["knight".to_string()]);
+            }
+            other => panic!("expected Object target, got {other:?}"),
+        }
+
+        // Rosethorn Halberd shape: non-Human creature you control.
+        let (record, program) = equipment_record_program(make_ability(json!({
+            "categories": ["permanent"],
+            "controller_relation": "you",
+            "count": 1,
+            "subtypes_none": ["human"],
+            "types_any": ["creature"],
+            "zones": ["battlefield"],
+        })));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let (targets, ops) = lower_attachment_trigger(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(ops, vec![Operation::AttachSource { target: 0 }]);
+        match &targets[0] {
+            TargetRequirement::Object { predicate } => {
+                assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                assert_eq!(predicate.types_any, vec![CardType::Creature]);
+                assert_eq!(predicate.subtypes_none, vec!["human".to_string()]);
+            }
+            other => panic!("expected Object target, got {other:?}"),
+        }
+
+        // Existing legendary creature shape remains accepted.
+        let (record, program) = equipment_record_program(make_ability(json!({
+            "categories": ["permanent"],
+            "controller_relation": "you",
+            "count": 1,
+            "supertypes_any": ["legendary"],
+            "types_any": ["creature"],
+            "zones": ["battlefield"],
+        })));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let (targets, ops) = lower_attachment_trigger(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(ops, vec![Operation::AttachSource { target: 0 }]);
+        match &targets[0] {
+            TargetRequirement::Object { predicate } => {
+                assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                assert_eq!(predicate.types_all, vec![CardType::Creature]);
+                assert_eq!(predicate.legendary, Some(true));
+                assert!(predicate.supertypes_all.is_empty());
+            }
+            other => panic!("expected Object target, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn player_opponent_two_type_two_subtype_keywords_none_and_relic_bind() {
+        // PlayerEnchant::Opponent (Overencumbered shape).
+        let opp_player = typed_enchant_ability_full(
+            vec![
+                ("subject", json!("player")),
+                ("player_relation", json!("opponent")),
+            ],
+            json!({
+                "zones": ["player"],
+                "categories": ["player"],
+                "player_relation": "opponent",
+                "count": 1,
+            }),
+        );
+        let (record, program) = aura_record_program(opp_player);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let aura = lower_enchant(&ctx, &program.abilities[0]).unwrap().unwrap();
+        assert_eq!(aura.player, Some(PlayerEnchant::Opponent));
+        assert!(aura.predicate.is_none());
+
+        // Simple enchant opponent artifact (Relic Bind shape).
+        let relic_bind = simple_enchant_ability(
+            "artifact",
+            "opponent",
+            json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller": "opponent",
+                "count": 1,
+                "source_exclusion": true,
+                "types_all": ["artifact"],
+            }),
+        );
+        let (record, program) = aura_record_program(relic_bind);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert_eq!(pred.controller, ControllerRelation::Opponent);
+        assert_eq!(pred.types_all, vec![CardType::Artifact]);
+
+        // Two types_all (Domineer shape).
+        let domineer = typed_enchant_ability_full(
+            vec![("types_all", json!(["artifact", "creature"]))],
+            json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller": "any",
+                "count": 1,
+                "source_exclusion": true,
+                "types_all": ["artifact", "creature"],
+            }),
+        );
+        let (record, program) = aura_record_program(domineer);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Artifact, CardType::Creature]);
+
+        // Two basic land subtypes without explicit types_all (Corrupted Roots shape).
+        let corrupted = typed_enchant_ability_full(
+            vec![("subtypes_any", json!(["forest", "plains"]))],
+            json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller": "any",
+                "count": 1,
+                "source_exclusion": true,
+                "subtypes_any": ["forest", "plains"],
+            }),
+        );
+        let (record, program) = aura_record_program(corrupted);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Land]);
+        assert_eq!(
+            pred.subtypes_any,
+            vec!["forest".to_string(), "plains".to_string()]
+        );
+
+        // schema_version 3 keywords_none (Roots / Trapped in the Tower shape).
+        let roots = typed_enchant_ability_full(
+            vec![
+                ("schema_version", json!(3)),
+                ("types_all", json!(["creature"])),
+                ("keywords_none", json!(["flying"])),
+                ("mana_value_max", Value::Null),
+                ("numeric_characteristic", Value::Null),
+            ],
+            json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller": "any",
+                "count": 1,
+                "source_exclusion": true,
+                "types_all": ["creature"],
+                "keywords_none": ["flying"],
+            }),
+        );
+        let (record, program) = aura_record_program(roots);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let pred = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap()
+            .predicate
+            .unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Creature]);
+        assert_eq!(pred.keywords_none, vec![Keyword::Flying]);
+
+        // Rejected: non-null mana_value_max and numeric_characteristic.
+        let threads = typed_enchant_ability_full(
+            vec![
+                ("schema_version", json!(3)),
+                ("types_all", json!(["creature"])),
+                ("keywords_none", json!([])),
+                ("mana_value_max", json!(2)),
+                ("numeric_characteristic", Value::Null),
+            ],
+            json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller": "any",
+                "count": 1,
+                "source_exclusion": true,
+                "types_all": ["creature"],
+                "mana_value_max": 2,
+            }),
+        );
+        let (record, program) = aura_record_program(threads);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        let runners = typed_enchant_ability_full(
+            vec![
+                ("schema_version", json!(3)),
+                ("types_all", json!(["creature"])),
+                ("keywords_none", json!([])),
+                ("mana_value_max", Value::Null),
+                (
+                    "numeric_characteristic",
+                    json!({ "characteristic": "power", "comparison": "at_most", "value": 3 }),
+                ),
+            ],
+            json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller": "any",
+                "count": 1,
+                "source_exclusion": true,
+                "types_all": ["creature"],
+                "numeric_characteristic": { "characteristic": "power", "comparison": "at_most", "value": 3 },
+            }),
+        );
+        let (record, program) = aura_record_program(runners);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        // Rejected: mixed basic + nonbasic land subtype without explicit CardType::Land.
+        let mixed = typed_enchant_ability_full(
+            vec![("subtypes_any", json!(["forest", "locus"]))],
+            json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller": "any",
+                "count": 1,
+                "source_exclusion": true,
+                "subtypes_any": ["forest", "locus"],
+            }),
+        );
+        let (record, program) = aura_record_program(mixed);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn equipment_entry_attach_followup_keywords_and_untap() {
+        let make = |effects: Vec<Value>, extra_caps: &[&str], extra_cov: &[&str]| {
+            let mut caps: Vec<String> = ATTACH_CAPABILITIES
+                .iter()
+                .chain(
+                    [
+                        "resolution.effect_program.bound_references",
+                        "resolution.effect_program.closed_components",
+                    ]
+                    .iter(),
+                )
+                .chain(extra_caps.iter())
+                .map(|s| s.to_string())
+                .collect();
+            caps.sort();
+            caps.dedup();
+            let mut cov: Vec<String> = ATTACH_AND_GRANT_BASE_COVERAGE
+                .iter()
+                .chain(extra_cov.iter())
+                .map(|s| s.to_string())
+                .collect();
+            cov.sort();
+            cov.dedup();
+            AbilityIR {
+                key: format!("{ORACLE_ID}:trigger:front:n2"),
+                ability_id: format!("{ORACLE_ID}:trigger:front:n2"),
+                face_id: Some("front".to_string()),
+                event: "permanent.enter.self".to_string(),
+                active_zone: "battlefield".to_string(),
+                trust_level: "trusted".to_string(),
+                target_schema: Some(json!({
+                    "categories": ["permanent"],
+                    "controller": "you",
+                    "count": 1,
+                    "creature": true,
+                    "zones": ["battlefield"],
+                })),
+                effects,
+                capability_dependencies: caps,
+                coverage: cov,
+                provenance: json!({
+                    "face_id": "front",
+                    "template_id": ATTACH_AND_GRANT_TEMPLATE,
+                }),
+                ..Default::default()
+            }
+        };
+
+        let attach = json!({
+            "op": "attach",
+            "source": "$source.zone_object",
+            "target": "$target.0",
+            "attachment_kind": "equipment",
+        });
+
+        // Super Suit / Galadhrim Bow: attach + untap.
+        let (record, program) = equipment_record_program(make(
+            vec![attach.clone(), json!({ "op": "untap", "card": "$target.0" })],
+            &["permanent.untap.effect"],
+            &["tap-and-untap"],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let (_, ops) = lower_attachment_trigger(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            ops,
+            vec![
+                Operation::AttachSource { target: 0 },
+                Operation::UntapTarget { target: 0 },
+            ]
+        );
+
+        // Barbed Bloodletter: attach + Wither.
+        let (record, program) = equipment_record_program(make(
+            vec![
+                attach.clone(),
+                json!({
+                    "op": "grant_keyword_until_end_of_turn",
+                    "card": "$target.0",
+                    "keyword": "Wither",
+                }),
+            ],
+            &[
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "damage.result.wither",
+            ],
+            &["cr-611-continuous-effects", "wither"],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let (_, ops) = lower_attachment_trigger(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(ops.len(), 2);
+        assert!(matches!(
+            &ops[1],
+            Operation::ModifyTarget { target: 0, modifier, condition: None }
+                if modifier.keywords == vec![Keyword::Wither]
+        ));
+
+        // Celestial Armor: attach + Hexproof + Indestructible.
+        let (record, program) = equipment_record_program(make(
+            vec![
+                attach.clone(),
+                json!({
+                    "op": "grant_keyword_until_end_of_turn",
+                    "card": "$target.0",
+                    "keyword": "Hexproof",
+                }),
+                json!({
+                    "op": "grant_keyword_until_end_of_turn",
+                    "card": "$target.0",
+                    "keyword": "Indestructible",
+                }),
+            ],
+            &[
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "target.protection.hexproof_permanent",
+                "permanent.indestructible.ordinary",
+            ],
+            &["cr-611-continuous-effects", "hexproof", "indestructible"],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let (_, ops) = lower_attachment_trigger(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(ops.len(), 3);
+        assert!(matches!(
+            &ops[1],
+            Operation::ModifyTarget { target: 0, modifier, condition: None }
+                if modifier.keywords == vec![Keyword::Hexproof]
+        ));
+        assert!(matches!(
+            &ops[2],
+            Operation::ModifyTarget { target: 0, modifier, condition: None }
+                if modifier.keywords == vec![Keyword::Indestructible]
+        ));
+
+        // Rejected: mismatched capability (missing damage.result.wither).
+        let (record, program) = equipment_record_program(make(
+            vec![
+                attach.clone(),
+                json!({
+                    "op": "grant_keyword_until_end_of_turn",
+                    "card": "$target.0",
+                    "keyword": "Wither",
+                }),
+            ],
+            &["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+            &["cr-611-continuous-effects", "wither"],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_attachment_trigger(&ctx, &program.abilities[0]).is_err());
+
+        // Rejected: Hidden Blade shape with target_condition.
+        let (record, program) = equipment_record_program(make(
+            vec![
+                attach,
+                json!({
+                    "op": "grant_keyword_until_end_of_turn",
+                    "card": "$target.0",
+                    "keyword": "Deathtouch",
+                    "target_condition": { "has_any_counter": false, "queries_any": [] },
+                }),
+            ],
+            &[
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "combat.damage.assignment.deathtouch",
+            ],
+            &["cr-611-continuous-effects", "deathtouch"],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_attachment_trigger(&ctx, &program.abilities[0]).is_err());
     }
 }

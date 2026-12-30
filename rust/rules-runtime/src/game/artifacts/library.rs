@@ -20,7 +20,19 @@ impl ImpulseDuration {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MillPlayer {
+    #[default]
+    Controller,
+    Target {
+        slot: u8,
+    },
+    AllActive,
+    Opponents,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LibraryInstruction {
     Scry {
@@ -49,9 +61,11 @@ pub enum LibraryInstruction {
     Surveil {
         count: u16,
     },
-    /// Put the top `count` cards of your library into your graveyard (CR 701.13).
+    /// Put the top `count` cards of the selected player's library into their graveyard (CR 701.13).
     Mill {
         count: u16,
+        #[serde(default)]
+        player: MillPlayer,
     },
     /// Reveal the top card of the exploring permanent's controller's library.
     /// Lands go to hand; otherwise put a +1/+1 counter on the permanent and
@@ -86,7 +100,7 @@ impl BasicLandDestination {
 impl LibraryInstruction {
     pub fn is_closed(self) -> bool {
         match self {
-            Self::Scry { count } | Self::Surveil { count } | Self::Mill { count } => count != 0,
+            Self::Scry { count } | Self::Surveil { count } | Self::Mill { count, .. } => count != 0,
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::RevealLandOrHand
@@ -125,7 +139,7 @@ impl LibraryInstruction {
                 validate_positive_u16(count, "surveil count must be positive")
                     .map_err(invalid_artifact)
             }
-            Self::Mill { count } => validate_positive_u16(count, "mill count must be positive")
+            Self::Mill { count, .. } => validate_positive_u16(count, "mill count must be positive")
                 .map_err(invalid_artifact),
             Self::ExileTopAndPermit { count, .. } => {
                 validate_positive_u16(count, "impulse exile count must be positive")
@@ -196,8 +210,8 @@ mod tests {
                 duration: ImpulseDuration::UntilEndOfNextTurn,
             }
         );
-        assert!(legacy.is_closed());
-        assert!(!legacy.requires_v6());
+        assert!(legacy.clone().is_closed());
+        assert!(!legacy.clone().requires_v6());
         assert!(legacy.validate().is_ok());
 
         let junk = LibraryInstruction::ExileTopAndPermit {
@@ -205,11 +219,11 @@ mod tests {
             graveyard_free: false,
             duration: ImpulseDuration::ThisTurn,
         };
-        assert!(!junk.is_closed());
-        assert!(junk.requires_v6());
-        assert!(junk.validate().is_ok());
+        assert!(!junk.clone().is_closed());
+        assert!(junk.clone().requires_v6());
+        assert!(junk.clone().validate().is_ok());
         assert_eq!(
-            serde_json::from_value::<LibraryInstruction>(serde_json::to_value(junk).unwrap())
+            serde_json::from_value::<LibraryInstruction>(serde_json::to_value(&junk).unwrap())
                 .unwrap(),
             junk
         );
@@ -223,7 +237,12 @@ mod tests {
         .is_err());
         assert!(LibraryInstruction::Scry { count: 0 }.validate().is_err());
         assert!(LibraryInstruction::Surveil { count: 0 }.validate().is_err());
-        assert!(LibraryInstruction::Mill { count: 0 }.validate().is_err());
+        assert!(LibraryInstruction::Mill {
+            count: 0,
+            player: MillPlayer::Controller,
+        }
+        .validate()
+        .is_err());
 
         // Non-closed ExileTopAndPermit counts also require schema-v6.
         let wide_impulse = LibraryInstruction::ExileTopAndPermit {
@@ -231,8 +250,8 @@ mod tests {
             graveyard_free: false,
             duration: ImpulseDuration::UntilEndOfNextTurn,
         };
-        assert!(!wide_impulse.is_closed());
-        assert!(wide_impulse.requires_v6());
+        assert!(!wide_impulse.clone().is_closed());
+        assert!(wide_impulse.clone().requires_v6());
         assert!(wide_impulse.validate().is_ok());
 
         // HandRevealed mapping helpers.
@@ -267,5 +286,35 @@ mod tests {
             "extra": true
         }))
         .is_err());
+    }
+
+    #[test]
+    fn mill_player_serde_default_and_roundtrip() {
+        let legacy: LibraryInstruction = serde_json::from_value(serde_json::json!({
+            "kind": "mill",
+            "count": 2
+        }))
+        .unwrap();
+        assert_eq!(
+            legacy,
+            LibraryInstruction::Mill {
+                count: 2,
+                player: MillPlayer::Controller,
+            }
+        );
+
+        for player in [
+            MillPlayer::Controller,
+            MillPlayer::Target { slot: 0 },
+            MillPlayer::AllActive,
+            MillPlayer::Opponents,
+        ] {
+            let instr = LibraryInstruction::Mill { count: 3, player };
+            let encoded = serde_json::to_value(&instr).unwrap();
+            assert_eq!(
+                serde_json::from_value::<LibraryInstruction>(encoded).unwrap(),
+                instr
+            );
+        }
     }
 }

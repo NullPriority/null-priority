@@ -26,6 +26,7 @@ pub enum PaidDepartureKind {
     Discard,
     Sacrifice,
     Exile,
+    ReturnToOwnerHand,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -374,6 +375,11 @@ impl DepartureReceipt {
                     Zone::Battlefield => self.before.controller == *payer,
                     _ => false,
                 },
+                PaidDepartureKind::ReturnToOwnerHand => {
+                    origin == Zone::Battlefield
+                        && self.destination == Zone::Hand
+                        && self.before.controller == *payer
+                }
             };
             if ability.is_empty() || !subject_matches {
                 return Err(EventError::Invalid(
@@ -1434,6 +1440,7 @@ mod tests {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         };
         let instant = CardDefinition {
             id: BOLT_ID.into(),

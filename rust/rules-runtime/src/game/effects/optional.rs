@@ -550,6 +550,8 @@ mod tests {
             triggered_target_groups: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),
                 kind: StackKind::TriggeredAbility,

@@ -8,9 +8,11 @@ pub mod attachment;
 pub mod cast_permissions;
 pub mod continuous;
 pub mod cost;
+pub mod damage_filter;
 pub mod damage_rules;
 mod derivative_address;
 pub(crate) mod effect_operands;
+pub mod emblem;
 pub mod entry;
 pub mod instruction;
 pub mod instruction_path;
@@ -20,14 +22,16 @@ pub mod mana_rider;
 pub mod object_predicate;
 pub(crate) mod private_selection;
 mod program;
+pub mod prevention_scope;
 pub mod protection;
 pub mod quantity;
 pub mod recipient;
 mod registration;
 pub mod selected_cost;
-mod source_slots;
+pub(crate) mod source_slots;
 pub mod token;
 pub mod trigger;
+pub mod untap_rule;
 pub(crate) mod validation;
 
 use super::wire::{Error, ErrorCode};
@@ -55,18 +59,25 @@ pub use continuous::{
     RecipientQuantityModifier,
 };
 pub use cost::{CostSpec, ModeId};
+pub use damage_filter::{
+    DamageDealtContext, DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
+};
 pub use damage_rules::{DamageRule, PreventionProhibition, PreventionProhibitionScope};
 pub use entry::{
     CounterReplacementCondition, EntryCounterEffectScope, EntryCounterRelation,
     EntryCounterTargetKind, EntryRule, LandCountMetric,
 };
-pub use instruction::{CounterKind, Operation, RecipientRef};
+pub use instruction::{CounterKind, ManaRetention, Operation, RecipientRef};
 pub use instruction_path::InstructionPath;
 pub use library::LibraryInstruction;
 pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{
-    ControllerRelation, KindredTypeFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate,
-    ObjectStatePredicate, PowerBound, SeatRelation,
+    CombatStateFilter, ControllerRelation, CounterMinimumFilter, KindredTypeFilter,
+    MAX_ANY_OF_BRANCHES, ObjectPredicate, ObjectStatePredicate, PowerBound, SeatRelation,
+};
+pub use prevention_scope::{
+    DamagePreventionScope, PreventionScopeContext, ResolvedScopeRefs, ScopeControllerRelation,
+    ScopeObjectRef, ScopeTargetKind,
 };
 pub use program::{AbilityDefinition, AbilityKind, ModeDefinition};
 pub use quantity::{
@@ -81,6 +92,10 @@ pub use token::TokenDefinition;
 mod token_modes;
 pub use token_modes::{TokenCopyMode, TokenNameMode, TokenRuleModes};
 pub use trigger::TriggerEvent;
+pub use untap_rule::{
+    UNTAP_STEP_RULE_SCHEMA_VERSION, UntapPublicCondition, UntapStepEffect, UntapStepRule,
+    UntapStepRuleKind, UntapSubject, UntapTurnRelation,
+};
 pub mod variant_setup;
 
 // Internal `token` specs (`PredefinedTokenKind`/`PredefinedTokenSpec`/`PREDEFINED_TOKENS`)
@@ -340,6 +355,8 @@ pub struct CardDefinition {
     pub mana_cost: Option<ManaCost>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aura_enchant: Option<AuraEnchant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saga_final_chapter: Option<u32>,
     pub abilities: Vec<AbilityDefinition>,
     pub source: CardProvenance,
 }
@@ -382,6 +399,15 @@ impl CardDefinition {
             .iter()
             .filter_map(|ability| match &ability.kind {
                 AbilityKind::DamageRule { rule } => Some(rule),
+                _ => None,
+            })
+    }
+
+    pub fn untap_rules(&self) -> impl Iterator<Item = &UntapStepRule> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::UntapStepRule { rule } => Some(rule),
                 _ => None,
             })
     }
@@ -847,6 +873,109 @@ fn fingerprint(value: &impl Serialize, omitted_field: &str) -> Result<String, Ar
     Ok(sha256_hex(&canonical))
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PackAssemblyReceipt {
+    pub fingerprint: String,
+    pub schema_version: u16,
+    pub profile: CapabilityProfile,
+    pub cards: usize,
+    pub token_definitions: usize,
+    pub decks: usize,
+}
+
+pub(crate) fn canonical_fingerprint(
+    value: &impl Serialize,
+    omitted_field: &str,
+) -> Result<String, ArtifactError> {
+    fingerprint(value, omitted_field)
+}
+
+/// Assemble a canonical `Pack`, stamp its derived digests, serialize it to JSON,
+/// and self-verify the emitted bytes through `Catalog::from_json_for`.
+pub(crate) fn assemble_verified_pack_json(
+    schema_version: u16,
+    profile: CapabilityProfile,
+    mut provenance: PackProvenance,
+    cards: Vec<CardDefinition>,
+    mut token_definitions: Vec<TokenDefinition>,
+    decks: Vec<DeckDefinition>,
+    source_slots: Option<source_slots::SourceSlotReceipt>,
+) -> Result<(Vec<u8>, PackAssemblyReceipt), ArtifactError> {
+    if !(2..=PACK_SCHEMA_VERSION).contains(&schema_version) {
+        return Err(ArtifactError::new(format!(
+            "Unsupported native card pack schema {schema_version}; expected 2..={PACK_SCHEMA_VERSION}"
+        )));
+    }
+    if cards.is_empty() {
+        return Err(ArtifactError::new(
+            "Native card pack has no card definitions",
+        ));
+    }
+    if cards.windows(2).any(|pair| pair[0].id >= pair[1].id) {
+        return Err(ArtifactError::new(
+            "Native card pack cards must be strictly sorted by id",
+        ));
+    }
+    stamp_token_digests(&mut token_definitions)?;
+    if !decks.is_empty() && profile != CapabilityProfile::CommanderReview {
+        return Err(ArtifactError::new(format!(
+            "Decks are only admitted for profile {} (got {})",
+            CapabilityProfile::CommanderReview.name(),
+            profile.name()
+        )));
+    }
+    if schema_version >= 3 {
+        provenance.profile_receipt = Some(ProfileReceipt {
+            profile,
+            card_programs_sha256: validation::profile_program_fingerprint(&cards, profile)?,
+        });
+    } else if provenance.profile_receipt.is_some() {
+        return Err(ArtifactError::new(
+            "Profile receipt requires pack schema version 3 or newer",
+        ));
+    }
+    if schema_version >= 4 && source_slots.is_none() {
+        return Err(ArtifactError::new(
+            "Source-slot receipt is required for pack schema version 4 or newer",
+        ));
+    }
+    if schema_version < 4 && source_slots.is_some() {
+        return Err(ArtifactError::new(
+            "Source-slot receipt requires pack schema version 4 or newer",
+        ));
+    }
+    let card_count = cards.len();
+    let token_count = token_definitions.len();
+    let deck_count = decks.len();
+    let mut pack = Pack {
+        schema_version,
+        fingerprint: String::new(),
+        provenance,
+        cards,
+        decks,
+        token_definitions,
+        source_slots,
+        registered_decks: Vec::new(),
+    };
+    pack.fingerprint = fingerprint(&pack, "fingerprint")?;
+    let mut bytes = serde_json::to_vec_pretty(&pack).map_err(|error| {
+        ArtifactError::new(format!("Cannot serialize native card pack: {error}"))
+    })?;
+    bytes.push(b'\n');
+    let verified = Catalog::from_json_for(&bytes, profile)?;
+    Ok((
+        bytes,
+        PackAssemblyReceipt {
+            fingerprint: verified.fingerprint().to_owned(),
+            schema_version,
+            profile,
+            cards: card_count,
+            token_definitions: token_count,
+            decks: deck_count,
+        },
+    ))
+}
+
 fn verify_fingerprint(value: &impl Serialize, expected: &str) -> Result<(), ArtifactError> {
     if fingerprint(value, "fingerprint")? != expected {
         return Err(ArtifactError::new("Native card pack fingerprint mismatch"));
@@ -1082,4 +1211,248 @@ fn sha256_hex(bytes: &[u8]) -> String {
         write!(hex, "{byte:02x}").expect("writing to a String succeeds");
     }
     hex
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_instant_card(id: &str, name: &str, ability_id: &str, token_id: &str) -> CardDefinition {
+        CardDefinition {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                ability_id,
+                AbilityKind::Spell,
+                Vec::new(),
+                vec![Operation::CreateToken {
+                    token: token_id.to_owned(),
+                    count: 1,
+                    recipient: None,
+                    tapped: false,
+                    attacking: false,
+                    cleanup: None,
+                }],
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        }
+    }
+
+    fn test_source_slot_receipt(card: &CardDefinition) -> source_slots::SourceSlotReceipt {
+        let ability = &card.abilities[0];
+        let ability_wire = serde_json::to_value(ability).expect("serialize ability");
+        let wire_sha256 = canonical_fingerprint(&ability_wire, "").expect("ability wire hash");
+        let mut receipt = serde_json::json!({
+            "schema_version": 1,
+            "stock_preflight_schema_version": 3,
+            "profile": "commander_review",
+            "cards": [{
+                "oracle_id": card.id,
+                "card_program_fingerprint": card.source.card_program_fingerprint,
+                "stock_preflight_program_fingerprint": card.source.card_program_fingerprint,
+                "implicit_permanent_spell": false,
+                "slots": [{
+                    "key": ability.id,
+                    "face_id": "front",
+                    "source_line": 1,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": false,
+                        "cycling": false,
+                        "wire_sha256": wire_sha256
+                    }
+                }]
+            }],
+            "receipt_sha256": ""
+        });
+        let receipt_sha256 =
+            canonical_fingerprint(&receipt, "receipt_sha256").expect("receipt hash");
+        receipt["receipt_sha256"] = serde_json::Value::String(receipt_sha256);
+        serde_json::from_value(receipt).expect("deserialize source slot receipt")
+    }
+
+    #[test]
+    fn assemble_verified_pack_json_round_trips_v6_with_source_slots_and_token() {
+        let card_id = "00000000-0000-0000-0000-000000000001";
+        let ability_id = "00000000-0000-0000-0000-000000000001:spell:0";
+        let token_id = "token:00000000-0000-0000-0000-000000000001:spell:0:0";
+        let card = test_instant_card(card_id, "Test Token Maker", ability_id, token_id);
+        let token = TokenDefinition {
+            id: token_id.to_owned(),
+            parent_card: card_id.to_owned(),
+            parent_ability: ability_id.to_owned(),
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Soldier".to_owned(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["Soldier".to_owned()],
+            colors: vec![ManaColor::White],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            abilities: Vec::new(),
+            legendary: false,
+        };
+        let source_slots = test_source_slot_receipt(&card);
+        let provenance = synthetic_provenance(
+            &[],
+            CapabilityProfile::CommanderReview,
+            "oracle-ir-v1301",
+        )
+        .expect("synthetic provenance");
+
+        let (bytes, receipt) = assemble_verified_pack_json(
+            PACK_SCHEMA_VERSION,
+            CapabilityProfile::CommanderReview,
+            provenance,
+            vec![card],
+            vec![token],
+            Vec::new(),
+            Some(source_slots),
+        )
+        .expect("pack assembly should succeed");
+
+        assert_eq!(receipt.schema_version, PACK_SCHEMA_VERSION);
+        assert_eq!(receipt.profile, CapabilityProfile::CommanderReview);
+        assert_eq!(receipt.cards, 1);
+        assert_eq!(receipt.token_definitions, 1);
+        assert_eq!(receipt.decks, 0);
+        assert_eq!(receipt.fingerprint.len(), 64);
+
+        let catalog = Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview)
+            .expect("reloading emitted pack should succeed");
+        assert_eq!(catalog.fingerprint(), receipt.fingerprint);
+        assert!(catalog.card(card_id).is_some());
+        assert!(catalog.token(token_id).is_some());
+    }
+
+    #[test]
+    fn assemble_verified_pack_json_rejects_decks_on_non_review_profile() {
+        let card_id = "00000000-0000-0000-0000-000000000001";
+        let ability_id = "00000000-0000-0000-0000-000000000001:spell:0";
+        let card = test_instant_card(
+            card_id,
+            "Test Instant",
+            ability_id,
+            "token:00000000-0000-0000-0000-000000000001:spell:0:0",
+        );
+        let provenance = synthetic_provenance(
+            &[],
+            CapabilityProfile::CommanderDuel,
+            "oracle-ir-v1301",
+        )
+        .expect("synthetic provenance");
+        let deck = DeckDefinition {
+            name: "Duel Deck".to_owned(),
+            commander: card_id.to_owned(),
+            main: Vec::new(),
+        };
+
+        let error = assemble_verified_pack_json(
+            PACK_SCHEMA_VERSION,
+            CapabilityProfile::CommanderDuel,
+            provenance,
+            vec![card],
+            Vec::new(),
+            vec![deck],
+            None,
+        )
+        .expect_err("decks must be rejected on non-review profile");
+        assert!(error.to_string().contains("commander_review"));
+    }
+
+    #[test]
+    fn assemble_verified_pack_json_rejects_unsorted_or_empty_cards() {
+        let provenance = synthetic_provenance(
+            &[],
+            CapabilityProfile::CommanderReview,
+            "oracle-ir-v1301",
+        )
+        .expect("synthetic provenance");
+        let empty_err = assemble_verified_pack_json(
+            PACK_SCHEMA_VERSION,
+            CapabilityProfile::CommanderReview,
+            provenance.clone(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            None,
+        )
+        .expect_err("empty cards must be rejected");
+        assert!(empty_err.to_string().contains("no card definitions"));
+
+        let first = test_instant_card(
+            "00000000-0000-0000-0000-000000000002",
+            "Second",
+            "00000000-0000-0000-0000-000000000002:spell:0",
+            "token:00000000-0000-0000-0000-000000000002:spell:0:0",
+        );
+        let second = test_instant_card(
+            "00000000-0000-0000-0000-000000000001",
+            "First",
+            "00000000-0000-0000-0000-000000000001:spell:0",
+            "token:00000000-0000-0000-0000-000000000001:spell:0:0",
+        );
+        let unsorted_err = assemble_verified_pack_json(
+            PACK_SCHEMA_VERSION,
+            CapabilityProfile::CommanderReview,
+            provenance,
+            vec![first, second],
+            Vec::new(),
+            Vec::new(),
+            None,
+        )
+        .expect_err("unsorted cards must be rejected");
+        assert!(unsorted_err.to_string().contains("sorted by id"));
+    }
+
+    #[test]
+    fn assemble_verified_pack_json_rejects_missing_source_slots_for_v4_plus() {
+        let card_id = "00000000-0000-0000-0000-000000000001";
+        let ability_id = "00000000-0000-0000-0000-000000000001:spell:0";
+        let card = test_instant_card(
+            card_id,
+            "Test Instant",
+            ability_id,
+            "token:00000000-0000-0000-0000-000000000001:spell:0:0",
+        );
+        let provenance = synthetic_provenance(
+            &[],
+            CapabilityProfile::CommanderReview,
+            "oracle-ir-v1301",
+        )
+        .expect("synthetic provenance");
+
+        let error = assemble_verified_pack_json(
+            4,
+            CapabilityProfile::CommanderReview,
+            provenance,
+            vec![card],
+            Vec::new(),
+            Vec::new(),
+            None,
+        )
+        .expect_err("v4+ packs must require source_slots");
+        assert!(error.to_string().contains("Source-slot receipt is required"));
+    }
 }

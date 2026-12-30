@@ -12,6 +12,7 @@ pub enum SelectedOperation {
     Discard,
     Tap,
     Exile,
+    ReturnToOwnerHand,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -225,10 +226,17 @@ impl SelectedCost {
         let legal = matches!(
             (self.operation, self.access),
             (
-                SelectedOperation::Sacrifice | SelectedOperation::Tap,
+                SelectedOperation::Sacrifice
+                    | SelectedOperation::Tap
+                    | SelectedOperation::ReturnToOwnerHand,
                 PayerAccess::ControlledBattlefield
             ) | (SelectedOperation::Discard, PayerAccess::OwnHand)
-                | (SelectedOperation::Exile, PayerAccess::OwnGraveyard)
+                | (
+                    SelectedOperation::Exile,
+                    PayerAccess::ControlledBattlefield
+                        | PayerAccess::OwnGraveyard
+                        | PayerAccess::OwnHand
+                )
         );
         if !legal || self.count == 0 {
             return Err(Error::new(
@@ -342,5 +350,47 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn exile_from_hand_and_return_to_owner_hand_validate() {
+        let exile_hand = SelectedCost {
+            operation: SelectedOperation::Exile,
+            access: PayerAccess::OwnHand,
+            source_relation: SourceRelation::Eligible,
+            count: 1,
+            predicate: None,
+        };
+        assert!(exile_hand.validate().is_ok());
+        assert!(!exile_hand.is_exile_from_graveyard());
+        assert!(!exile_hand.is_escape_graveyard_exile());
+        assert!(exile_hand.is_zone_departure());
+
+        let exile_bf = SelectedCost {
+            access: PayerAccess::ControlledBattlefield,
+            ..exile_hand.clone()
+        };
+        assert!(exile_bf.validate().is_ok());
+        assert!(exile_bf.requires_v6());
+        assert!(exile_bf.is_zone_departure());
+        assert_eq!(exile_bf.expected_zone(), Zone::Battlefield);
+
+        let return_land = SelectedCost {
+            operation: SelectedOperation::ReturnToOwnerHand,
+            access: PayerAccess::ControlledBattlefield,
+            source_relation: SourceRelation::Eligible,
+            count: 1,
+            predicate: None,
+        };
+        assert!(return_land.validate().is_ok());
+        assert!(!return_land.requires_tap());
+        assert!(return_land.is_zone_departure());
+        assert_eq!(return_land.expected_zone(), Zone::Battlefield);
+
+        let return_hand = SelectedCost {
+            access: PayerAccess::OwnHand,
+            ..return_land
+        };
+        assert!(return_hand.validate().is_err());
     }
 }

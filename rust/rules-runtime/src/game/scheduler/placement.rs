@@ -623,6 +623,8 @@ fn insert_stack(
         note: None,
         previous_effect_result: None,
         triggered_modes: Vec::new(),
+        counter_target_snapshot: None,
+        ward_payment: None,
         triggered_target_groups: Vec::new(),
         trigger_declaration: None,
     });
@@ -1141,10 +1143,103 @@ pub(crate) fn pending_stack_placement_hooks(
     }
 }
 
+/// Outcome of executing one Cascade trigger (CR 702.85a).
+#[allow(dead_code)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CascadeResolution {
+    /// Exiled cards that were not cast and were placed on the bottom of the
+    /// controller's library in a random order.
+    pub bottomed: Vec<crate::game::state::ObjectRef>,
+    /// First exiled nonland card with mana value strictly less than the
+    /// trigger's ceiling, if any. It remains in `Zone::Exile` so the caller can
+    /// offer a free cast without paying its mana cost.
+    pub hit: Option<crate::game::state::ObjectRef>,
+}
+
+/// CR 702.85a: Exile cards from the top of `controller`'s library one at a time
+/// until a nonland card with mana value strictly less than `max_exclusive_mv`
+/// is exiled (or the library is empty). All other exiled cards are placed on
+/// the bottom of `controller`'s library in a deterministic random order via
+/// `state.random_below`.
+///
+/// The hit card (if any) stays in `Zone::Exile` for the caller's free-cast
+/// offer. If the controller declines or cannot legally cast it, pass it to
+/// [`bottom_cascade_exiled_cards`].
+#[allow(dead_code)]
+pub(crate) fn execute_cascade_exile(
+    catalog: &Catalog,
+    state: &mut State,
+    controller: SeatId,
+    max_exclusive_mv: u32,
+) -> Result<CascadeResolution, Error> {
+    let mut missed = Vec::new();
+    let mut hit = None;
+    let library = state.library_objects(controller)?;
+    for top in library {
+        let Some(card_def) = state
+            .object(top)
+            .ok()
+            .and_then(|card| catalog.card(&card.definition))
+        else {
+            break;
+        };
+        let eligible = cascade_card_is_eligible(card_def, max_exclusive_mv);
+        let arrival = events::move_zone(
+            state,
+            catalog,
+            events::ZoneProposal::for_object(state, top, Zone::Exile, None)?,
+        )?;
+        if eligible {
+            hit = Some(arrival.object);
+            break;
+        }
+        missed.push(arrival.object);
+    }
+    let bottomed = bottom_cascade_exiled_cards(catalog, state, controller, &missed)?;
+    Ok(CascadeResolution { bottomed, hit })
+}
+
+/// CR 702.85a: Return exiled Cascade cards to the bottom of `owner`'s library
+/// in a deterministic random order using `state.random_below`.
+#[allow(dead_code)]
+pub(crate) fn bottom_cascade_exiled_cards(
+    catalog: &Catalog,
+    state: &mut State,
+    owner: SeatId,
+    exiled: &[crate::game::state::ObjectRef],
+) -> Result<Vec<crate::game::state::ObjectRef>, Error> {
+    if exiled.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut moved = Vec::with_capacity(exiled.len());
+    for &obj in exiled {
+        let arrival = events::move_zone(
+            state,
+            catalog,
+            events::ZoneProposal::for_object(state, obj, Zone::Library, Some(owner))?,
+        )?;
+        moved.push(arrival.object);
+    }
+    // `move_zone` pushes each card onto the top of the library, so the
+    // resulting top-first window is `moved` reversed.
+    let mut original_top = moved.clone();
+    original_top.reverse();
+    let mut bottom_order = moved;
+    for index in (1..bottom_order.len()).rev() {
+        let swap = state.random_below(Some("cascade-bottom"), (index + 1) as u64)? as usize;
+        bottom_order.swap(index, swap);
+    }
+    state.finish_scry(owner, original_top.len(), &original_top, &[], &bottom_order)?;
+    Ok(bottom_order)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::artifacts::{CardProvenance, ManaColor};
+    use crate::game::artifacts::{
+        ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
+        ActivationTiming, CardProvenance, ManaColor, ManaOutput, fixture_ability,
+    };
 
     fn test_card(
         id: &str,
@@ -1153,6 +1248,50 @@ mod tests {
         keywords: Vec<Keyword>,
     ) -> CardDefinition {
         let pin = "1".repeat(64);
+        let is_land = card_types.contains(&CardType::Land);
+        let (colors, abilities) = if is_land {
+            (
+                vec![],
+                vec![fixture_ability(
+                    format!("{id}:mana"),
+                    AbilityKind::Activated {
+                        activation: ActivationSpec {
+                            access: ActivationAccess::BattlefieldController,
+                            timing: ActivationTiming::Priority,
+                            cost: ActivationCost {
+                                mana: ManaCost {
+                                    generic: 0,
+                                    colored: [0; 6],
+                                },
+                                tap_source: true,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                            },
+                            result: ActivationResult::Mana(ManaOutput::FixedBundle([
+                                0, 0, 0, 1, 0, 0,
+                            ])),
+                            spend_restriction: None,
+                            requirements: ActivationRequirements::default(),
+                        },
+                    },
+                    vec![],
+                    vec![],
+                )],
+            )
+        } else {
+            (
+                vec![ManaColor::Red],
+                vec![fixture_ability(
+                    format!("{id}:spell"),
+                    AbilityKind::Spell,
+                    vec![],
+                    vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+                )],
+            )
+        };
         CardDefinition {
             snow: false,
             world: false,
@@ -1166,17 +1305,18 @@ mod tests {
             power: None,
             toughness: None,
             keywords,
-            colors: vec![ManaColor::Red],
+            colors,
             color_identity: vec![ManaColor::Red],
             mana_cost,
             aura_enchant: None,
-            abilities: vec![],
+            abilities,
             source: CardProvenance {
                 oracle_source_hash: pin.clone(),
                 rulings_source_hash: pin.clone(),
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -1214,5 +1354,107 @@ mod tests {
             ),
             4
         );
+    }
+
+    #[test]
+    fn execute_cascade_exile_hits_first_eligible_and_bottoms_misses() {
+        use crate::game::artifacts::fixture_catalog_with_tokens;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let keeper_id = "20000000-0000-0000-0000-000000000010";
+        let cheap_id = "20000000-0000-0000-0000-000000000011";
+        let land_id = "20000000-0000-0000-0000-000000000012";
+        let equal_id = "20000000-0000-0000-0000-000000000013";
+        let catalog = fixture_catalog_with_tokens(
+            vec![
+                test_card(
+                    keeper_id,
+                    vec![CardType::Instant],
+                    Some(ManaCost {
+                        generic: 1,
+                        colored: [0, 0, 0, 1, 0, 0],
+                    }),
+                    vec![],
+                ),
+                test_card(
+                    cheap_id,
+                    vec![CardType::Instant],
+                    Some(ManaCost {
+                        generic: 1,
+                        colored: [0, 0, 0, 1, 0, 0],
+                    }),
+                    vec![],
+                ),
+                test_card(land_id, vec![CardType::Land], None, vec![]),
+                test_card(
+                    equal_id,
+                    vec![CardType::Sorcery],
+                    Some(ManaCost {
+                        generic: 2,
+                        colored: [0, 0, 0, 1, 0, 0],
+                    }),
+                    vec![],
+                ),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let lib_card = |id: &str| FixtureCard {
+            definition: id.into(),
+            owner: a,
+            controller: a,
+            zone: Zone::Library,
+            tapped: false,
+            commander: false,
+        };
+        // Bottom -> top: keeper, cheap (MV 2), land, equal (MV 3).
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "cascade-exile".into(),
+                seed: 7,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    lib_card(keeper_id),
+                    lib_card(cheap_id),
+                    lib_card(land_id),
+                    lib_card(equal_id),
+                ],
+            },
+        )
+        .unwrap();
+        let _ = b;
+
+        let outcome = execute_cascade_exile(&catalog, &mut state, a, 3).unwrap();
+        let hit = outcome.hit.expect("expected eligible card");
+        assert_eq!(state.object(hit).unwrap().zone, Zone::Exile);
+        assert_eq!(state.object(hit).unwrap().definition.as_str(), cheap_id);
+        assert_eq!(outcome.bottomed.len(), 2);
+
+        let library_after = state.library_objects(a).unwrap();
+        assert_eq!(library_after.len(), 3);
+        assert_eq!(
+            state.object(library_after[0]).unwrap().definition.as_str(),
+            keeper_id
+        );
+        let mut bottom_defs = vec![
+            state.object(library_after[1]).unwrap().definition.as_str(),
+            state.object(library_after[2]).unwrap().definition.as_str(),
+        ];
+        bottom_defs.sort();
+        assert_eq!(bottom_defs, vec![land_id, equal_id]);
     }
 }

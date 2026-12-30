@@ -2,11 +2,11 @@
 
 use super::{bindings, cause, effect_error, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
-use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction};
+use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction, MillPlayer};
 use crate::game::artifacts::private_selection::{
     LandPlacement, LandSearch, LandSelector, LibrarySelection,
 };
-use crate::game::artifacts::{CardType, Catalog, CounterKind, Operation};
+use crate::game::artifacts::{CardType, Catalog, CounterKind, Operation, RecipientRef};
 use crate::game::events::{
     self, CommittedLibraryAction, CounterDirection, EntryRequirement, LibraryActionKind,
     ResolvedCounterLeg, ZoneProgress, ZoneProposal,
@@ -46,7 +46,7 @@ pub(crate) struct LibraryRequest {
     subject: Option<ObjectRef>,
 }
 
-fn is_hand_revealed_search(instruction: LibraryInstruction) -> bool {
+fn is_hand_revealed_search(instruction: &LibraryInstruction) -> bool {
     matches!(
         instruction,
         LibraryInstruction::Selection {
@@ -66,8 +66,8 @@ fn current_instruction(
     path: &InstructionPath,
     expected: LibraryInstruction,
 ) -> Result<(), Error> {
-    let executable =
-        expected.is_closed() || (is_hand_revealed_search(expected) && expected.validate().is_ok());
+    let executable = expected.clone().is_closed()
+        || (is_hand_revealed_search(&expected) && expected.clone().validate().is_ok());
     if !entry.targets_checked || !executable {
         return Err(invalid_state(
             "library instruction has not reached its authenticated resolution stage",
@@ -183,6 +183,40 @@ fn move_library_cards_with_cause(
     Ok(())
 }
 
+fn resolve_mill_owners(
+    state: &State,
+    entry: &StackEntry,
+    player: MillPlayer,
+) -> Result<Vec<SeatId>, Error> {
+    let recipient = match player {
+        MillPlayer::Controller => RecipientRef::Controller,
+        MillPlayer::Target { slot } => RecipientRef::AnnouncedTarget { slot },
+        MillPlayer::AllActive => RecipientRef::AllPlayers,
+        MillPlayer::Opponents => RecipientRef::Opponents,
+    };
+    bindings::bound_player_set(state, entry, &recipient)
+}
+
+fn mill_players(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    owners: &[SeatId],
+    count: usize,
+) -> Result<(), Error> {
+    if count == 0 || owners.is_empty() {
+        return Ok(());
+    }
+    let mut cards = Vec::new();
+    for &owner in owners {
+        let top = state
+            .scry_candidates(owner, count)
+            .map_err(|error| effect_error(entry, error))?;
+        cards.extend(top);
+    }
+    move_library_cards(state, catalog, entry, &cards, Zone::Graveyard)
+}
+
 /// Put the top `count` cards of `owner`'s library into their graveyard (CR 701.13).
 pub(super) fn mill(
     state: &mut State,
@@ -191,13 +225,7 @@ pub(super) fn mill(
     owner: SeatId,
     count: usize,
 ) -> Result<(), Error> {
-    if count == 0 {
-        return Ok(());
-    }
-    let cards = state
-        .scry_candidates(owner, count)
-        .map_err(|error| effect_error(entry, error))?;
-    move_library_cards(state, catalog, entry, &cards, Zone::Graveyard)
+    mill_players(state, catalog, entry, &[owner], count)
 }
 
 fn explore_subject(
@@ -425,28 +453,26 @@ pub(super) fn begin(
     path: InstructionPath,
     instruction: LibraryInstruction,
 ) -> Result<LibraryProgress, Error> {
-    current_instruction(catalog, entry, &path, instruction)?;
-    match instruction {
-        LibraryInstruction::Mill { count } => {
-            mill(
-                state,
-                catalog,
-                entry,
-                entry.object.controller,
-                usize::from(count),
-            )?;
+    current_instruction(catalog, entry, &path, instruction.clone())?;
+    match &instruction {
+        // Note: `LibraryInstruction::RevealUntil` is not yet defined in
+        // `crate::game::artifacts::library::LibraryInstruction`; once added,
+        // dispatch it here without altering existing Mill/Explore arms.
+        LibraryInstruction::Mill { count, player } => {
+            let owners = resolve_mill_owners(state, entry, *player)?;
+            mill_players(state, catalog, entry, &owners, usize::from(*count))?;
             return Ok(LibraryProgress::Complete);
         }
         LibraryInstruction::Explore { target } => {
-            return begin_explore(state, catalog, entry, path, instruction, target);
+            return begin_explore(state, catalog, entry, path, instruction.clone(), *target);
         }
         _ => {}
     }
-    let inspected = inspect(state, entry, instruction)?;
-    match instruction {
+    let inspected = inspect(state, entry, instruction.clone())?;
+    match &instruction {
         LibraryInstruction::Scry { count } => {
             state
-                .begin_scry_knowledge(entry.object.controller, usize::from(count), &inspected)
+                .begin_scry_knowledge(entry.object.controller, usize::from(*count), &inspected)
                 .map_err(|error| effect_error(entry, error))?;
             if inspected.is_empty() {
                 publish(
@@ -456,7 +482,7 @@ pub(super) fn begin(
                     entry.object.controller,
                     entry.object.controller,
                     LibraryActionKind::Scry {
-                        requested: u32::from(count),
+                        requested: u32::from(*count),
                         looked: 0,
                         bottom: 0,
                     },
@@ -466,7 +492,7 @@ pub(super) fn begin(
         }
         LibraryInstruction::Surveil { count } => {
             state
-                .begin_scry_knowledge(entry.object.controller, usize::from(count), &inspected)
+                .begin_scry_knowledge(entry.object.controller, usize::from(*count), &inspected)
                 .map_err(|error| effect_error(entry, error))?;
             if inspected.is_empty() {
                 return Ok(LibraryProgress::Complete);
@@ -501,7 +527,7 @@ impl LibraryRequest {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<(), Error> {
-        current_instruction(catalog, entry, &self.path, self.instruction)?;
+        current_instruction(catalog, entry, &self.path, self.instruction.clone())?;
         if entry.id != self.stack {
             return Err(invalid_state(
                 "library request no longer matches its stack entry",
@@ -528,7 +554,7 @@ impl LibraryRequest {
             return Ok(());
         }
         if entry.object.controller != self.actor
-            || inspect(state, entry, self.instruction)? != self.inspected
+            || inspect(state, entry, self.instruction.clone())? != self.inspected
         {
             return Err(invalid_state(
                 "library request no longer matches its actor, path, or inspected scope",
@@ -567,7 +593,7 @@ impl LibraryRequest {
         }
         self.validate(state, catalog, entry)?;
         Ok(AuthorizedLibraryPrompt {
-            instruction: self.instruction,
+            instruction: self.instruction.clone(),
             owner: self.actor,
             observed: &self.inspected,
         })
@@ -909,5 +935,237 @@ impl LibraryRequest {
                 "current library instruction has no legacy reply",
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, ManaColor, ManaCost,
+        TargetRequirement, fixture_catalog_v6_with_tokens,
+    };
+    use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    const MILL_SPELL: &str = "20000000-0000-0000-0000-000000000001";
+    const MILL_CARD: &str = "20000000-0000-0000-0000-000000000002";
+
+    fn card_def(
+        id: &str,
+        card_type: CardType,
+        targets: Vec<TargetRequirement>,
+        instructions: Vec<Operation>,
+    ) -> CardDefinition {
+        let pin = "1".repeat(64);
+        let abilities = vec![AbilityDefinition {
+            id: format!("{id}:spell"),
+            kind: AbilityKind::Spell,
+            targets,
+            instructions,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }];
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: id.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities,
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        }
+    }
+
+    fn mill_fixture(
+        player_count: u16,
+        instruction: LibraryInstruction,
+        targets: Vec<Target>,
+    ) -> (Catalog, State, StackEntry) {
+        let reqs = if matches!(instruction, LibraryInstruction::Mill { player: MillPlayer::Target { .. }, .. }) {
+            vec![TargetRequirement::Player]
+        } else {
+            Vec::new()
+        };
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                card_def(
+                    MILL_SPELL,
+                    CardType::Sorcery,
+                    reqs,
+                    vec![Operation::Library { instruction }],
+                ),
+                card_def(MILL_CARD, CardType::Artifact, vec![], vec![]),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let mut cards = vec![FixtureCard {
+            definition: MILL_SPELL.into(),
+            owner: SeatId(0),
+            controller: SeatId(0),
+            zone: Zone::Hand,
+            tapped: false,
+            commander: false,
+        }];
+        for seat in 0..player_count {
+            for _ in 0..3 {
+                cards.push(FixtureCard {
+                    definition: MILL_CARD.into(),
+                    owner: SeatId(seat),
+                    controller: SeatId(seat),
+                    zone: Zone::Library,
+                    tapped: false,
+                    commander: false,
+                });
+            }
+        }
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-mill-players".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: (0..player_count)
+                    .map(|seat| FixturePlayer {
+                        label: format!("P{seat}"),
+                        life: 40,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap();
+        let spell_id = state.objects_in(SeatId(0), Zone::Hand)[0];
+        let spell_ref = state.card(spell_id).unwrap().reference();
+        let stack_source = state
+            .move_object(spell_ref, Zone::Stack, Some(SeatId(0)))
+            .unwrap();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
+            object: StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: Some(stack_source),
+                program: ProgramRef {
+                    card: MILL_SPELL.into(),
+                    ability: Some(format!("{MILL_SPELL}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+        (catalog, state, entry)
+    }
+
+    #[test]
+    fn mill_player_variants_route_to_matching_graveyards() {
+        let cases = [
+            (
+                MillPlayer::Controller,
+                vec![],
+                [2, 0, 0],
+            ),
+            (
+                MillPlayer::Target { slot: 0 },
+                vec![Target::Player { seat: SeatId(2) }],
+                [0, 0, 2],
+            ),
+            (
+                MillPlayer::Opponents,
+                vec![],
+                [0, 2, 2],
+            ),
+            (
+                MillPlayer::AllActive,
+                vec![],
+                [2, 2, 2],
+            ),
+        ];
+        for (player, targets, expected_gy) in cases {
+            let instruction = LibraryInstruction::Mill { count: 2, player };
+            let (catalog, mut state, entry) = mill_fixture(3, instruction.clone(), targets);
+            let progress = begin(
+                &mut state,
+                &catalog,
+                &entry,
+                InstructionPath::flat(0).unwrap(),
+                instruction,
+            )
+            .unwrap();
+            assert!(matches!(progress, LibraryProgress::Complete));
+            for (seat, expected) in expected_gy.into_iter().enumerate() {
+                let seat_id = SeatId(seat as u16);
+                assert_eq!(
+                    state.objects_in(seat_id, Zone::Graveyard).len(),
+                    expected,
+                    "player {player:?} seat {seat} graveyard"
+                );
+                assert_eq!(
+                    state.objects_in(seat_id, Zone::Library).len(),
+                    3 - expected,
+                    "player {player:?} seat {seat} library"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mill_target_rejects_non_player_target() {
+        let instruction = LibraryInstruction::Mill {
+            count: 1,
+            player: MillPlayer::Target { slot: 0 },
+        };
+        let (catalog, mut state, mut entry) = mill_fixture(2, instruction.clone(), vec![]);
+        let card_id = state.objects_in(SeatId(1), Zone::Library)[0];
+        let obj = state.card(card_id).unwrap().reference();
+        entry.object.targets = vec![Target::Object { object: obj }];
+        assert!(
+            begin(
+                &mut state,
+                &catalog,
+                &entry,
+                InstructionPath::flat(0).unwrap(),
+                instruction,
+            )
+            .is_err()
+        );
     }
 }

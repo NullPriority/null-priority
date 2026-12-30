@@ -168,6 +168,8 @@ impl LegacyStackRegion {
                 instruction: 0,
                 targets_checked: false,
                 trigger_context: TriggerContext::None,
+                counter_target_snapshot: None,
+                ward_payment: None,
                 trigger_source_damage: None,
                 trigger_occurrence: None,
                 public_announcement: None,

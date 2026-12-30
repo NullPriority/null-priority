@@ -24,12 +24,202 @@ pub fn actual_color_count(colors: &[ManaColor]) -> usize {
         .count()
 }
 
+/// Source supertypes evaluated by `ProtectionPredicate`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtectionSupertype {
+    Basic,
+    Legendary,
+    Ongoing,
+    Snow,
+    World,
+}
+
+/// Source color-count constraint evaluated by `ProtectionPredicate`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtectionColorCount {
+    Colorless,
+    Colored,
+    Monocolored,
+    Multicolored,
+}
+
+impl ProtectionColorCount {
+    pub const fn matches_count(self, count: usize) -> bool {
+        match self {
+            Self::Colorless => count == 0,
+            Self::Colored => count >= 1,
+            Self::Monocolored => count == 1,
+            Self::Multicolored => count >= 2,
+        }
+    }
+}
+
+/// Conjunction predicate for `ProtectionQuality::Predicate`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProtectionPredicate {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types_all: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtypes_all: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_subtypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supertypes_all: Vec<ProtectionSupertype>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_count: Option<ProtectionColorCount>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_mana_value: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_mana_value: Option<u32>,
+}
+
+fn validate_strictly_sorted<T: Ord>(items: &[T], label: &str) -> Result<(), Error> {
+    if items.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            format!("ProtectionPredicate {label} must be strictly sorted and deduplicated"),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_subtype_list(subtypes: &[String], label: &str) -> Result<(), Error> {
+    for subtype in subtypes {
+        if subtype.is_empty()
+            || subtype != subtype.trim()
+            || !subtype.is_ascii()
+            || subtype.bytes().any(|b| b.is_ascii_uppercase())
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                format!("ProtectionPredicate {label} must contain canonical lowercase ASCII subtypes"),
+            ));
+        }
+    }
+    validate_strictly_sorted(subtypes, label)
+}
+
+impl ProtectionPredicate {
+    pub fn is_empty(&self) -> bool {
+        self.types_all.is_empty()
+            && self.subtypes_all.is_empty()
+            && self.excluded_subtypes.is_empty()
+            && self.supertypes_all.is_empty()
+            && self.color_count.is_none()
+            && self.minimum_mana_value.is_none()
+            && self.maximum_mana_value.is_none()
+    }
+
+    pub const fn requires_mana_value(&self) -> bool {
+        self.minimum_mana_value.is_some() || self.maximum_mana_value.is_some()
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ProtectionPredicate must specify at least one constraint",
+            ));
+        }
+        if self.minimum_mana_value.is_some() && self.maximum_mana_value.is_some() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ProtectionPredicate cannot set both minimum_mana_value and maximum_mana_value",
+            ));
+        }
+        validate_strictly_sorted(&self.types_all, "types_all")?;
+        validate_strictly_sorted(&self.supertypes_all, "supertypes_all")?;
+        validate_subtype_list(&self.subtypes_all, "subtypes_all")?;
+        validate_subtype_list(&self.excluded_subtypes, "excluded_subtypes")?;
+        if self
+            .subtypes_all
+            .iter()
+            .any(|subtype| self.excluded_subtypes.contains(subtype))
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ProtectionPredicate subtypes_all and excluded_subtypes must be disjoint",
+            ));
+        }
+        Ok(())
+    }
+
+    fn matches_non_mana_value(&self, subject: ProtectionSubject<'_>) -> bool {
+        if subject.is_player {
+            return false;
+        }
+        if !self.types_all.iter().all(|&t| subject.has_type(t)) {
+            return false;
+        }
+        if !self.subtypes_all.iter().all(|s| subject.has_subtype(s)) {
+            return false;
+        }
+        if self.excluded_subtypes.iter().any(|s| subject.has_subtype(s)) {
+            return false;
+        }
+        if !self
+            .supertypes_all
+            .iter()
+            .all(|&st| subject.has_supertype(st))
+        {
+            return false;
+        }
+        if let Some(color_count) = self.color_count
+            && !color_count.matches_count(subject.color_count())
+        {
+            return false;
+        }
+        true
+    }
+
+    pub fn matches_subject(&self, subject: ProtectionSubject<'_>) -> bool {
+        if !self.matches_non_mana_value(subject) {
+            return false;
+        }
+        if let Some(min) = self.minimum_mana_value
+            && !subject.mana_value.is_some_and(|value| value >= min)
+        {
+            return false;
+        }
+        if let Some(max) = self.maximum_mana_value
+            && !subject.mana_value.is_some_and(|value| value <= max)
+        {
+            return false;
+        }
+        true
+    }
+
+    /// Evaluate against `subject`, failing closed with `UnsupportedCapability`
+    /// only when all non-mana-value checks pass and a required mana value is missing.
+    pub fn eval_subject(&self, subject: ProtectionSubject<'_>) -> Result<bool, Error> {
+        if !self.matches_non_mana_value(subject) {
+            return Ok(false);
+        }
+        if self.requires_mana_value() && subject.mana_value.is_none() {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "Protection predicate with mana value bound requires exact source mana value",
+            ));
+        }
+        Ok(self.matches_subject(subject))
+    }
+}
+
 /// Source facts evaluated against `ProtectionQuality` and `HexproofQuality`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProtectionSubject<'a> {
     pub card_types: &'a [CardType],
+    pub subtypes: &'a [String],
     pub colors: &'a [ManaColor],
     pub mana_value: Option<u32>,
+    pub basic: bool,
+    pub legendary: bool,
+    pub ongoing: bool,
+    pub snow: bool,
+    pub world: bool,
     pub is_player: bool,
 }
 
@@ -41,8 +231,40 @@ impl<'a> ProtectionSubject<'a> {
     ) -> Self {
         Self {
             card_types,
+            subtypes: &[],
             colors,
             mana_value,
+            basic: false,
+            legendary: false,
+            ongoing: false,
+            snow: false,
+            world: false,
+            is_player: false,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub const fn for_object_full(
+        card_types: &'a [CardType],
+        subtypes: &'a [String],
+        colors: &'a [ManaColor],
+        mana_value: Option<u32>,
+        basic: bool,
+        legendary: bool,
+        ongoing: bool,
+        snow: bool,
+        world: bool,
+    ) -> Self {
+        Self {
+            card_types,
+            subtypes,
+            colors,
+            mana_value,
+            basic,
+            legendary,
+            ongoing,
+            snow,
+            world,
             is_player: false,
         }
     }
@@ -50,14 +272,41 @@ impl<'a> ProtectionSubject<'a> {
     pub const fn for_player() -> Self {
         Self {
             card_types: &[],
+            subtypes: &[],
             colors: &[],
             mana_value: None,
+            basic: false,
+            legendary: false,
+            ongoing: false,
+            snow: false,
+            world: false,
             is_player: true,
         }
     }
 
     pub fn has_type(self, card_type: CardType) -> bool {
         !self.is_player && self.card_types.contains(&card_type)
+    }
+
+    pub fn has_subtype(self, subtype: &str) -> bool {
+        !self.is_player
+            && self
+                .subtypes
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(subtype))
+    }
+
+    pub fn has_supertype(self, supertype: ProtectionSupertype) -> bool {
+        if self.is_player {
+            return false;
+        }
+        match supertype {
+            ProtectionSupertype::Basic => self.basic,
+            ProtectionSupertype::Legendary => self.legendary,
+            ProtectionSupertype::Ongoing => self.ongoing,
+            ProtectionSupertype::Snow => self.snow,
+            ProtectionSupertype::World => self.world,
+        }
     }
 
     pub fn has_color(self, color: ManaColor) -> bool {
@@ -73,7 +322,7 @@ impl<'a> ProtectionSubject<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProtectionQuality {
     Creature,
     Multicolored,
@@ -82,10 +331,14 @@ pub enum ProtectionQuality {
     Artifact,
     Instant,
     Sorcery,
+    Enchantment,
+    Land,
     Planeswalker,
     Player,
+    Everything,
     Color(ManaColor),
     ManaValue(ManaValueFilter),
+    Predicate(Box<ProtectionPredicate>),
 }
 
 #[derive(Deserialize)]
@@ -96,12 +349,14 @@ struct RawProtectionQuality {
     color: Option<ManaColor>,
     #[serde(default)]
     filter: Option<ManaValueFilter>,
+    #[serde(default)]
+    predicate: Option<ProtectionPredicate>,
 }
 
 impl Serialize for ProtectionQuality {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let len = match self {
-            Self::Color(_) | Self::ManaValue(_) => 2,
+            Self::Color(_) | Self::ManaValue(_) | Self::Predicate(_) => 2,
             _ => 1,
         };
         let mut map = serializer.serialize_map(Some(len))?;
@@ -113,15 +368,20 @@ impl Serialize for ProtectionQuality {
             Self::Artifact => "artifact",
             Self::Instant => "instant",
             Self::Sorcery => "sorcery",
+            Self::Enchantment => "enchantment",
+            Self::Land => "land",
             Self::Planeswalker => "planeswalker",
             Self::Player => "player",
+            Self::Everything => "everything",
             Self::Color(_) => "color",
             Self::ManaValue(_) => "mana_value",
+            Self::Predicate(_) => "predicate",
         };
         map.serialize_entry("kind", kind)?;
         match self {
             Self::Color(color) => map.serialize_entry("color", color)?,
             Self::ManaValue(filter) => map.serialize_entry("filter", filter)?,
+            Self::Predicate(predicate) => map.serialize_entry("predicate", predicate)?,
             _ => {}
         }
         map.end()
@@ -132,9 +392,9 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = RawProtectionQuality::deserialize(deserializer)?;
         let unit = |quality: Self| -> Result<Self, D::Error> {
-            if raw.color.is_some() || raw.filter.is_some() {
+            if raw.color.is_some() || raw.filter.is_some() || raw.predicate.is_some() {
                 return Err(serde::de::Error::custom(
-                    "unit protection quality cannot carry color or filter",
+                    "unit protection quality cannot carry color, filter, or predicate",
                 ));
             }
             Ok(quality)
@@ -147,12 +407,15 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
             "artifact" => unit(Self::Artifact),
             "instant" => unit(Self::Instant),
             "sorcery" => unit(Self::Sorcery),
+            "enchantment" => unit(Self::Enchantment),
+            "land" => unit(Self::Land),
             "planeswalker" => unit(Self::Planeswalker),
             "player" => unit(Self::Player),
+            "everything" => unit(Self::Everything),
             "color" => {
-                if raw.filter.is_some() {
+                if raw.filter.is_some() || raw.predicate.is_some() {
                     return Err(serde::de::Error::custom(
-                        "color protection quality cannot carry filter",
+                        "color protection quality cannot carry filter or predicate",
                     ));
                 }
                 let color = raw
@@ -161,15 +424,27 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
                 Ok(Self::Color(color))
             }
             "mana_value" => {
-                if raw.color.is_some() {
+                if raw.color.is_some() || raw.predicate.is_some() {
                     return Err(serde::de::Error::custom(
-                        "mana_value protection quality cannot carry color",
+                        "mana_value protection quality cannot carry color or predicate",
                     ));
                 }
                 let filter = raw
                     .filter
                     .ok_or_else(|| serde::de::Error::missing_field("filter"))?;
                 Ok(Self::ManaValue(filter))
+            }
+            "predicate" => {
+                if raw.color.is_some() || raw.filter.is_some() {
+                    return Err(serde::de::Error::custom(
+                        "predicate protection quality cannot carry color or filter",
+                    ));
+                }
+                let predicate = raw
+                    .predicate
+                    .ok_or_else(|| serde::de::Error::missing_field("predicate"))?;
+                predicate.validate().map_err(serde::de::Error::custom)?;
+                Ok(Self::Predicate(Box::new(predicate)))
             }
             other => Err(serde::de::Error::unknown_variant(
                 other,
@@ -181,10 +456,14 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
                     "artifact",
                     "instant",
                     "sorcery",
+                    "enchantment",
+                    "land",
                     "planeswalker",
                     "player",
+                    "everything",
                     "color",
                     "mana_value",
+                    "predicate",
                 ],
             )),
         }
@@ -192,46 +471,51 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
 }
 
 impl ProtectionQuality {
-    pub fn validate(self) -> Result<(), Error> {
-        if self == Self::Color(ManaColor::Colorless) {
-            return Err(Error::new(
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::Color(ManaColor::Colorless) => Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "Colorless is not an actual color for this Protection quality",
-            ));
+            )),
+            Self::Predicate(predicate) => predicate.validate(),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
-    pub const fn requires_v6(self) -> bool {
+    pub const fn requires_v6(&self) -> bool {
         !matches!(self, Self::Creature | Self::Multicolored | Self::Color(_))
     }
 
-    pub fn matches_subject(self, subject: ProtectionSubject<'_>) -> bool {
+    pub fn matches_subject(&self, subject: ProtectionSubject<'_>) -> bool {
         match self {
             Self::Creature => subject.has_type(CardType::Creature),
             Self::Artifact => subject.has_type(CardType::Artifact),
             Self::Instant => subject.has_type(CardType::Instant),
             Self::Sorcery => subject.has_type(CardType::Sorcery),
+            Self::Enchantment => subject.has_type(CardType::Enchantment),
+            Self::Land => subject.has_type(CardType::Land),
             Self::Planeswalker => subject.has_type(CardType::Planeswalker),
             Self::Multicolored => subject.color_count() >= 2,
             Self::Monocolored => subject.color_count() == 1,
             Self::AllColors => subject.color_count() >= 1,
-            Self::Color(color) => subject.has_color(color),
+            Self::Color(color) => subject.has_color(*color),
             Self::Player => subject.is_player,
+            Self::Everything => true,
             Self::ManaValue(filter) => {
                 !subject.is_player
                     && subject
                         .mana_value
                         .is_some_and(|value| filter.matches(value))
             }
+            Self::Predicate(predicate) => predicate.matches_subject(subject),
         }
     }
 
-    pub fn matches(self, subject: ProtectionSubject<'_>) -> bool {
+    pub fn matches(&self, subject: ProtectionSubject<'_>) -> bool {
         self.matches_subject(subject)
     }
 
-    pub fn applies_to(self, subject: ProtectionSubject<'_>) -> bool {
+    pub fn applies_to(&self, subject: ProtectionSubject<'_>) -> bool {
         self.matches_subject(subject)
     }
 }
@@ -244,25 +528,30 @@ pub fn protected_from_subject(
 ) -> bool {
     qualities
         .iter()
-        .copied()
-        .filter(|&quality| quality != ProtectionQuality::Color(ManaColor::Colorless))
+        .filter(|quality| **quality != ProtectionQuality::Color(ManaColor::Colorless))
         .any(|quality| quality.matches_subject(subject))
 }
 
 /// Fail-closed protection check matching `combat::protection::protected_from`:
 /// returns `UnsupportedCapability` when a relevant quality is present and the
-/// caller lacks exact source facts.
+/// caller lacks exact source facts. `ProtectionQuality::Everything` matches
+/// immediately even when `subject` is `None` (CR 702.16j).
 pub fn eval_protection(
     qualities: &[ProtectionQuality],
     subject: Option<ProtectionSubject<'_>>,
 ) -> Result<bool, Error> {
-    let relevant: Vec<ProtectionQuality> = qualities
+    let relevant: Vec<&ProtectionQuality> = qualities
         .iter()
-        .copied()
-        .filter(|&quality| quality != ProtectionQuality::Color(ManaColor::Colorless))
+        .filter(|quality| **quality != ProtectionQuality::Color(ManaColor::Colorless))
         .collect();
     if relevant.is_empty() {
         return Ok(false);
+    }
+    if relevant
+        .iter()
+        .any(|quality| matches!(quality, ProtectionQuality::Everything))
+    {
+        return Ok(true);
     }
     let Some(subject) = subject else {
         return Err(Error::new(
@@ -270,9 +559,16 @@ pub fn eval_protection(
             "Protection requires exact current or retained source facts",
         ));
     };
-    Ok(relevant
-        .into_iter()
-        .any(|quality| quality.matches_subject(subject)))
+    for quality in relevant {
+        let matched = match quality {
+            ProtectionQuality::Predicate(predicate) => predicate.eval_subject(subject)?,
+            _ => quality.matches_subject(subject),
+        };
+        if matched {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Match one `HexproofQuality` (CR 702.11d) against a spell or ability source.
@@ -461,18 +757,264 @@ mod tests {
         ] {
             assert!(!q.requires_v6());
         }
+        let pred = ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+            subtypes_all: vec!["dragon".to_owned()],
+            ..Default::default()
+        }));
         for q in [
             ProtectionQuality::Monocolored,
             ProtectionQuality::AllColors,
             ProtectionQuality::Artifact,
             ProtectionQuality::Instant,
             ProtectionQuality::Sorcery,
+            ProtectionQuality::Enchantment,
+            ProtectionQuality::Land,
             ProtectionQuality::Planeswalker,
             ProtectionQuality::Player,
+            ProtectionQuality::Everything,
             ProtectionQuality::ManaValue(ManaValueFilter::AtMost(3)),
+            pred,
         ] {
             assert!(q.requires_v6());
         }
+    }
+
+    #[test]
+    fn new_variants_serde_roundtrip_and_validation() {
+        assert_eq!(
+            serde_json::to_string(&ProtectionQuality::Enchantment).unwrap(),
+            r#"{"kind":"enchantment"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ProtectionQuality::Land).unwrap(),
+            r#"{"kind":"land"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ProtectionQuality::Everything).unwrap(),
+            r#"{"kind":"everything"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<ProtectionQuality>(r#"{"kind":"everything"}"#).unwrap(),
+            ProtectionQuality::Everything
+        );
+
+        let pred = ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+            types_all: vec![CardType::Creature],
+            subtypes_all: vec!["angel".to_owned(), "demon".to_owned()],
+            excluded_subtypes: vec!["spirit".to_owned()],
+            supertypes_all: vec![ProtectionSupertype::Legendary, ProtectionSupertype::Snow],
+            color_count: Some(ProtectionColorCount::Colored),
+            maximum_mana_value: Some(3),
+            ..Default::default()
+        }));
+        let json = serde_json::to_string(&pred).unwrap();
+        assert_eq!(serde_json::from_str::<ProtectionQuality>(&json).unwrap(), pred);
+
+        // Key-order independent deserialization.
+        let reordered: ProtectionQuality = serde_json::from_str(
+            r#"{"predicate":{"subtypes_all":["dragon"],"types_all":["creature"]},"kind":"predicate"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            reordered,
+            ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+                types_all: vec![CardType::Creature],
+                subtypes_all: vec!["dragon".to_owned()],
+                ..Default::default()
+            }))
+        );
+
+        // Rejected adjacent shapes.
+        assert!(serde_json::from_str::<ProtectionQuality>(r#"{"kind":"predicate"}"#).is_err());
+        assert!(serde_json::from_str::<ProtectionQuality>(r#"{"kind":"predicate","predicate":{}}"#).is_err());
+        assert!(serde_json::from_str::<ProtectionQuality>(r#"{"kind":"predicate","predicate":{"unknown":1}}"#).is_err());
+        assert!(serde_json::from_str::<ProtectionQuality>(r#"{"kind":"everything","color":"red"}"#).is_err());
+        assert!(serde_json::from_str::<ProtectionQuality>(r#"{"kind":"color","color":"red","predicate":{"subtypes_all":["dragon"]}}"#).is_err());
+
+        // Validation rejections.
+        assert!(ProtectionPredicate::default().validate().is_err());
+        assert!(ProtectionPredicate {
+            subtypes_all: vec!["spirit".to_owned()],
+            excluded_subtypes: vec!["spirit".to_owned()],
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(ProtectionPredicate {
+            minimum_mana_value: Some(1),
+            maximum_mana_value: Some(3),
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(ProtectionPredicate {
+            subtypes_all: vec!["Dragon".to_owned()],
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(ProtectionPredicate {
+            subtypes_all: vec!["".to_owned()],
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(ProtectionPredicate {
+            subtypes_all: vec!["goblin".to_owned(), "demon".to_owned()],
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn everything_and_predicate_matching_and_fail_closed_eval() {
+        let elf_subtypes = vec!["elf".to_owned()];
+        let spirit_subtypes = vec!["spirit".to_owned()];
+        let arcane_subtypes = vec!["arcane".to_owned()];
+        let dragon_upper = vec!["Dragon".to_owned()];
+
+        let snow_land = ProtectionSubject::for_object_full(
+            &[CardType::Land],
+            &[],
+            &[],
+            Some(0),
+            true,
+            false,
+            false,
+            true,
+            false,
+        );
+        let legend_creature = ProtectionSubject::for_object_full(
+            &[CardType::Creature],
+            &elf_subtypes,
+            &[ManaColor::Green],
+            Some(3),
+            false,
+            true,
+            false,
+            false,
+            false,
+        );
+        let spirit_creature = ProtectionSubject::for_object_full(
+            &[CardType::Creature],
+            &spirit_subtypes,
+            &[ManaColor::White],
+            Some(2),
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        let arcane_instant = ProtectionSubject::for_object_full(
+            &[CardType::Instant],
+            &arcane_subtypes,
+            &[ManaColor::Red],
+            Some(1),
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        let dragon_no_mv = ProtectionSubject::for_object_full(
+            &[CardType::Creature],
+            &dragon_upper,
+            &[ManaColor::Red],
+            None,
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        let enchantment = ProtectionSubject::for_object(&[CardType::Enchantment], &[], Some(2));
+        let player = ProtectionSubject::for_player();
+
+        // Unit variants.
+        assert!(ProtectionQuality::Enchantment.matches_subject(enchantment));
+        assert!(!ProtectionQuality::Enchantment.matches_subject(snow_land));
+        assert!(ProtectionQuality::Land.matches_subject(snow_land));
+        assert!(!ProtectionQuality::Land.matches_subject(enchantment));
+        assert!(ProtectionQuality::Everything.matches_subject(snow_land));
+        assert!(ProtectionQuality::Everything.matches_subject(enchantment));
+        assert!(ProtectionQuality::Everything.matches_subject(player));
+        assert!(ProtectionQuality::Everything.matches_subject(dragon_no_mv));
+
+        // Everything matches immediately even with None subject (CR 702.16j).
+        assert_eq!(eval_protection(&[ProtectionQuality::Everything], None).unwrap(), true);
+
+        // Conjunction predicates.
+        let non_spirit_creature = ProtectionPredicate {
+            types_all: vec![CardType::Creature],
+            excluded_subtypes: vec!["spirit".to_owned()],
+            ..Default::default()
+        };
+        assert!(non_spirit_creature.matches_subject(legend_creature));
+        assert!(!non_spirit_creature.matches_subject(spirit_creature));
+        assert!(!non_spirit_creature.matches_subject(arcane_instant));
+
+        let snow_pred = ProtectionPredicate {
+            supertypes_all: vec![ProtectionSupertype::Snow],
+            ..Default::default()
+        };
+        assert!(snow_pred.matches_subject(snow_land));
+        assert!(!snow_pred.matches_subject(legend_creature));
+
+        let legend_creature_pred = ProtectionPredicate {
+            types_all: vec![CardType::Creature],
+            supertypes_all: vec![ProtectionSupertype::Legendary],
+            ..Default::default()
+        };
+        assert!(legend_creature_pred.matches_subject(legend_creature));
+        assert!(!legend_creature_pred.matches_subject(spirit_creature));
+
+        let arcane_pred = ProtectionPredicate {
+            subtypes_all: vec!["arcane".to_owned()],
+            ..Default::default()
+        };
+        assert!(arcane_pred.matches_subject(arcane_instant));
+        assert!(!arcane_pred.matches_subject(legend_creature));
+
+        let dragon_pred = ProtectionPredicate {
+            subtypes_all: vec!["dragon".to_owned()],
+            ..Default::default()
+        };
+        assert!(dragon_pred.matches_subject(dragon_no_mv));
+        assert!(!dragon_pred.matches_subject(legend_creature));
+
+        let colorless_pred = ProtectionPredicate {
+            color_count: Some(ProtectionColorCount::Colorless),
+            ..Default::default()
+        };
+        assert!(colorless_pred.matches_subject(snow_land));
+        assert!(!colorless_pred.matches_subject(legend_creature));
+
+        let max_mv_3 = ProtectionPredicate {
+            maximum_mana_value: Some(3),
+            ..Default::default()
+        };
+        assert!(max_mv_3.matches_subject(snow_land));
+        assert!(max_mv_3.matches_subject(legend_creature));
+        assert!(!max_mv_3.matches_subject(dragon_no_mv));
+
+        // Fail-closed MV evaluation vs short-circuit mismatch.
+        let max_mv_quality = [ProtectionQuality::Predicate(Box::new(max_mv_3))];
+        assert!(eval_protection(&max_mv_quality, Some(dragon_no_mv)).is_err());
+
+        let dragon_max_mv_3 = [ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+            subtypes_all: vec!["dragon".to_owned()],
+            maximum_mana_value: Some(3),
+            ..Default::default()
+        }))];
+        // Known subtype mismatch short-circuits to Ok(false) even when mana_value is None.
+        assert_eq!(eval_protection(&dragon_max_mv_3, Some(ProtectionSubject::for_object(
+            &[CardType::Creature],
+            &[ManaColor::Red],
+            None,
+        ))).unwrap(), false);
+        assert!(eval_protection(&dragon_max_mv_3, Some(dragon_no_mv)).is_err());
     }
 
     #[test]

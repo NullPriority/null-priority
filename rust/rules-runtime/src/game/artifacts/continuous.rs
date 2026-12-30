@@ -232,6 +232,11 @@ pub enum GrantedAbility {
     WardSacrificePermanent,
     ActivatedManaTap { colors: Vec<ManaColor> },
     TapActivated { label: String },
+    Triggered {
+        ability_id: AbilityId,
+        event: String,
+        label: String,
+    },
 }
 
 impl GrantedAbility {
@@ -257,6 +262,28 @@ impl GrantedAbility {
             Self::TapActivated { label } => {
                 if label.trim().is_empty() || label != label.trim() {
                     return Err(invalid("granted tap ability requires a canonical label"));
+                }
+                Ok(())
+            }
+            Self::Triggered {
+                ability_id,
+                event,
+                label,
+            } => {
+                if ability_id.trim().is_empty() || ability_id != ability_id.trim() {
+                    return Err(invalid(
+                        "granted triggered ability requires a canonical ability_id",
+                    ));
+                }
+                if event.trim().is_empty() || event != event.trim() {
+                    return Err(invalid(
+                        "granted triggered ability requires a canonical event",
+                    ));
+                }
+                if label.trim().is_empty() || label != label.trim() {
+                    return Err(invalid(
+                        "granted triggered ability requires a canonical label",
+                    ));
                 }
                 Ok(())
             }
@@ -749,7 +776,6 @@ impl QualifiedContinuousModifier {
             || self
                 .protection
                 .iter()
-                .copied()
                 .any(ProtectionQuality::requires_v6)
             || self.form.is_some()
             || !self.form_changes.is_empty()
@@ -875,11 +901,18 @@ impl QualifiedContinuousModifier {
             "duplicate hexproof qualification",
             |quality| quality.validate(),
         )?;
-        validate_unique_valid(
-            &self.granted_abilities,
-            "duplicate granted ability",
-            GrantedAbility::validate,
-        )?;
+        for (index, item) in self.granted_abilities.iter().enumerate() {
+            item.validate()?;
+            if !matches!(
+                item,
+                GrantedAbility::WardGeneric { .. }
+                    | GrantedAbility::WardLife { .. }
+                    | GrantedAbility::WardSacrificePermanent
+            ) && self.granted_abilities[..index].contains(item)
+            {
+                return Err(invalid("duplicate granted ability"));
+            }
+        }
         if let Some(condition) = &self.condition {
             condition.validate()?;
         }
@@ -1167,5 +1200,51 @@ mod tests {
             toughness_per: 2,
         };
         assert_eq!(rqm.eval(5).unwrap(), (3, 6));
+    }
+
+    #[test]
+    fn granted_triggered_validates_and_round_trips_serde() {
+        let valid = GrantedAbility::Triggered {
+            ability_id: "trigger:front:n2:granted".into(),
+            event: "damage.dealt.self".into(),
+            label: "Whenever this creature deals combat damage to a player, draw a card.".into(),
+        };
+        assert!(valid.requires_v6());
+        assert!(valid.validate().is_ok());
+
+        let json = serde_json::to_string(&valid).expect("serialize granted triggered ability");
+        let back: GrantedAbility =
+            serde_json::from_str(&json).expect("deserialize granted triggered ability");
+        assert_eq!(back, valid);
+
+        for invalid_case in [
+            GrantedAbility::Triggered {
+                ability_id: " ".into(),
+                event: "damage.dealt.self".into(),
+                label: "Draw a card.".into(),
+            },
+            GrantedAbility::Triggered {
+                ability_id: " trigger:front:n2:granted".into(),
+                event: "damage.dealt.self".into(),
+                label: "Draw a card.".into(),
+            },
+            GrantedAbility::Triggered {
+                ability_id: "trigger:front:n2:granted".into(),
+                event: "".into(),
+                label: "Draw a card.".into(),
+            },
+            GrantedAbility::Triggered {
+                ability_id: "trigger:front:n2:granted".into(),
+                event: "damage.dealt.self ".into(),
+                label: "Draw a card.".into(),
+            },
+            GrantedAbility::Triggered {
+                ability_id: "trigger:front:n2:granted".into(),
+                event: "damage.dealt.self".into(),
+                label: "  Draw a card.".into(),
+            },
+        ] {
+            assert!(invalid_case.validate().is_err());
+        }
     }
 }

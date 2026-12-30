@@ -108,7 +108,10 @@ pub fn read_quantity_wide(
     stage: ReadStage,
 ) -> Result<Option<i64>, Error> {
     let zone_ok = match quantity.domain {
-        QueryDomain::ControllerHandCount | QueryDomain::TurnHistory(_) => true,
+        QueryDomain::ControllerHandCount
+        | QueryDomain::TurnHistory(_)
+        | QueryDomain::SourceCounter { .. }
+        | QueryDomain::ControllerExperienceCounters => true,
         domain => domain
             .expected_zone()
             .is_some_and(|expected| quantity.predicate.zones.as_slice() == [expected]),
@@ -281,6 +284,36 @@ pub fn read_quantity_wide(
             i64::try_from(state.objects_in(controller, Zone::Hand).len())
                 .map(Some)
                 .map_err(|_| invalid_state("hand count exceeds the supported integer range"))
+        }
+        QueryDomain::SourceCounter { counter } => {
+            quantity.validate()?;
+            let Some(source) = context.source else {
+                return Ok(None);
+            };
+            let Some(card) = battlefield_object(state, source)? else {
+                return Ok(None);
+            };
+            let count = card
+                .counters
+                .get(counter_name(counter))
+                .copied()
+                .unwrap_or(0);
+            Ok(Some(i64::from(count)))
+        }
+        QueryDomain::ControllerExperienceCounters => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "experience counter count requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let count = state.player_experience(controller).map_err(|_| {
+                invalid_state("experience counter count requires a known controller")
+            })?;
+            Ok(Some(i64::from(count)))
         }
         QueryDomain::Battlefield => reduce_extended(
             &frame,
@@ -726,7 +759,9 @@ pub fn public_condition_holds(
                 | QueryDomain::Library { .. }
                 | QueryDomain::Hand { .. }
                 | QueryDomain::BasicLandTypes { .. }
-                | QueryDomain::TurnHistory(_) => context.source,
+                | QueryDomain::TurnHistory(_)
+                | QueryDomain::SourceCounter { .. }
+                | QueryDomain::ControllerExperienceCounters => context.source,
                 QueryDomain::AttachedToSource => Some(
                     subject_ref(*subject)
                         .ok_or_else(|| invalid_state("attached condition has no bound receiver"))?,
@@ -756,6 +791,76 @@ pub fn public_condition_holds(
                 && card.commander.is_some()
                 && !card.phased_out
         })),
+        PublicCondition::All { conditions } => {
+            for child in conditions {
+                if !public_condition_holds(state, catalog, child, context, recipient)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        PublicCondition::Any { conditions } => {
+            for child in conditions {
+                if public_condition_holds(state, catalog, child, context, recipient)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        PublicCondition::QuantityAtMost { quantity, maximum } => Ok(
+            read_quantity(state, catalog, quantity, context, ReadStage::StablePublic)?
+                .is_some_and(|value| value <= *maximum),
+        ),
+        PublicCondition::ControllerTurn => Ok(state.active_player() == context.controller),
+        PublicCondition::OtherTurn => Ok(state.active_player() != context.controller),
+        PublicCondition::OpponentPoisonAtLeast { minimum } => Ok(state
+            .players()
+            .iter()
+            .any(|player| {
+                player.in_game && player.id != context.controller && player.poison >= *minimum
+            })),
+        PublicCondition::ControllerHasCitysBlessing => Err(unsupported(
+            "city's blessing designation is not yet tracked on state",
+        )),
+        PublicCondition::SourceEnteredThisTurn => {
+            let source = context.source.ok_or_else(|| {
+                invalid_state("entered-this-turn condition requires its exact source")
+            })?;
+            let turn = state.turn_sequence();
+            Ok(battlefield_object(state, source)?
+                .is_some_and(|card| turn > 0 && card.entered_on == turn))
+        }
+        PublicCondition::ControllerIsMonarch => Ok(state.monarch() == Some(context.controller)),
+        PublicCondition::ControllerLifeAtLeast { minimum } => {
+            let player = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("life condition requires a known seat"))?;
+            Ok(player.in_game && player.life >= *minimum)
+        }
+        PublicCondition::ControllerLifeAtMost { maximum } => {
+            let player = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("life condition requires a known seat"))?;
+            Ok(player.in_game && player.life <= *maximum)
+        }
+        PublicCondition::OpponentLifeAtMost { maximum } => Ok(state
+            .players()
+            .iter()
+            .any(|player| {
+                player.in_game && player.id != context.controller && player.life <= *maximum
+            })),
+        PublicCondition::SourceTotalCountersAtLeast { minimum } => {
+            let source = context
+                .source
+                .ok_or_else(|| invalid_state("counter condition requires its exact source"))?;
+            Ok(battlefield_object(state, source)?.is_some_and(|card| {
+                card.counters
+                    .values()
+                    .copied()
+                    .fold(0u32, u32::saturating_add)
+                    >= *minimum
+            }))
+        }
     }
 }
 
@@ -790,11 +895,14 @@ pub(super) fn base_values(
         .ok_or_else(|| {
             invalid_state("characteristic definition requires available public facts")
         })?;
+        let value = quantity
+            .checked_add(definition.offset)
+            .ok_or_else(|| invalid_state("stat definition offset overflow"))?;
         let slot = match definition.characteristic {
             EffectiveStat::Power => &mut values.power,
             EffectiveStat::Toughness => &mut values.toughness,
         };
-        if slot.replace(quantity).is_some() {
+        if slot.replace(value).is_some() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "base stat defined more than once",
@@ -1039,6 +1147,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -1599,6 +1708,151 @@ mod tests {
                 &completed_attached_qty,
                 ctx,
                 Some(land_ref),
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
+    }
+
+    #[test]
+    fn extended_public_conditions_evaluate_live_state_and_fail_closed_for_blessing() {
+        let catalog = fixture_catalog(vec![def(
+            SMALL_CREATURE,
+            "Grizzly",
+            vec![CardType::Creature],
+            vec!["bear"],
+            vec![ManaColor::Green],
+            Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            Some((2, 2)),
+            AbilityKind::Spell,
+        )])
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "public-cond-test".into(),
+                seed: 7,
+                first_player: A,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 25,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 10,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: SMALL_CREATURE.into(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let source_ref = state.battlefield().next().unwrap().reference();
+        state.scheduler.turn.number = 3;
+        state.scheduler.turn.active = A;
+        state.object_mut(source_ref).unwrap().entered_on = 3;
+        {
+            let card = state.object_mut(source_ref).unwrap();
+            card.counters.insert("+1/+1".into(), 2);
+            card.counters.insert("page".into(), 1);
+        }
+        state.player_mut(B).unwrap().poison = 3;
+        state
+            .designations
+            .apply(crate::game::effects::designations::DesignationChange::new(
+                None,
+                Some(A),
+            ))
+            .unwrap();
+
+        let ctx = MatchContext {
+            controller: A,
+            source: Some(source_ref),
+        };
+        let holds = |cond: &PublicCondition| {
+            public_condition_holds(&state, &catalog, cond, ctx, None).unwrap()
+        };
+
+        assert!(holds(&PublicCondition::ControllerTurn));
+        assert!(!holds(&PublicCondition::OtherTurn));
+        assert!(holds(&PublicCondition::OpponentPoisonAtLeast { minimum: 3 }));
+        assert!(!holds(&PublicCondition::OpponentPoisonAtLeast { minimum: 4 }));
+        assert!(holds(&PublicCondition::SourceEnteredThisTurn));
+        assert!(holds(&PublicCondition::ControllerIsMonarch));
+        assert!(holds(&PublicCondition::ControllerLifeAtLeast { minimum: 25 }));
+        assert!(!holds(&PublicCondition::ControllerLifeAtLeast { minimum: 26 }));
+        assert!(holds(&PublicCondition::ControllerLifeAtMost { maximum: 25 }));
+        assert!(!holds(&PublicCondition::ControllerLifeAtMost { maximum: 24 }));
+        assert!(holds(&PublicCondition::OpponentLifeAtMost { maximum: 10 }));
+        assert!(!holds(&PublicCondition::OpponentLifeAtMost { maximum: 9 }));
+        assert!(holds(&PublicCondition::SourceTotalCountersAtLeast {
+            minimum: 3
+        }));
+        assert!(!holds(&PublicCondition::SourceTotalCountersAtLeast {
+            minimum: 4
+        }));
+
+        let hand_qty = QueryQuantity {
+            domain: QueryDomain::ControllerHandCount,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+        assert!(holds(&PublicCondition::QuantityAtMost {
+            quantity: hand_qty.clone(),
+            maximum: 0,
+        }));
+        assert!(!holds(&PublicCondition::QuantityAtMost {
+            quantity: hand_qty,
+            maximum: -1,
+        }));
+
+        assert!(holds(&PublicCondition::All {
+            conditions: vec![
+                PublicCondition::ControllerTurn,
+                PublicCondition::ControllerIsMonarch,
+            ],
+        }));
+        assert!(!holds(&PublicCondition::All {
+            conditions: vec![
+                PublicCondition::ControllerTurn,
+                PublicCondition::OtherTurn,
+            ],
+        }));
+        assert!(holds(&PublicCondition::Any {
+            conditions: vec![
+                PublicCondition::OtherTurn,
+                PublicCondition::SourceEnteredThisTurn,
+            ],
+        }));
+        assert!(!holds(&PublicCondition::Any {
+            conditions: vec![
+                PublicCondition::OtherTurn,
+                PublicCondition::OpponentPoisonAtLeast { minimum: 10 },
+            ],
+        }));
+
+        assert_eq!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerHasCitysBlessing,
+                ctx,
+                None,
             )
             .unwrap_err()
             .code,

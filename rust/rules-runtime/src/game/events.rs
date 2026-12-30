@@ -10,7 +10,7 @@ mod combat_observers;
 mod counters;
 pub(crate) use combat_observers::publish_damage as publish_combat_damage_observers;
 mod damage;
-mod departures;
+pub(crate) mod departures;
 mod destruction_regeneration;
 mod draw_progress;
 mod entry;
@@ -25,10 +25,10 @@ mod library_results;
 mod life;
 mod mana_production;
 mod modifiers;
-mod occurrences;
+pub(crate) mod occurrences;
 mod owner;
 mod replacement_order;
-mod subscriptions;
+pub(crate) mod subscriptions;
 mod tap;
 mod triggers;
 mod turn_occurrences;
@@ -41,7 +41,7 @@ pub use counters::{
 };
 pub use damage::{
     CombatDamageSourceFacts, DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
-    DamageOutcome, DamageProgress, DamageProposal, DamageScope, DamageSource, DamageTarget, ModifierId,
+    DamageOutcome, DamageProgress, DamageProposal, DamageScope, DamageSource, DamageTarget, DynamicShieldFilter, ModifierId,
     NewDamageModifier, PreventionAftermath, PreventionAmount, ReplacementChoice, ReplacementOption,
     ReplacementSelection, SourceColors, commit_combat_damage, commit_damage_with_catalog,
     commit_damage_with_catalog_cause, damage_outcome, expire_damage_modifiers, prepare_damage_with_catalog,
@@ -92,7 +92,8 @@ pub use replacement_order::{
 pub(crate) use life::pay_activation_life;
 pub(crate) use mana_production::mana_modes;
 pub(crate) use mana_production::{
-    produce_effect_mana, publish_resolution_mana_paid, publish_resolution_mana_paid_with_catalog,
+    produce_chosen_effect_mana, produce_effect_mana, produce_fixed_effect_mana,
+    publish_resolution_mana_paid, publish_resolution_mana_paid_with_catalog,
 };
 pub use mana_production::{
     ManaLotSpec, ManaProductionProposal, ManaProductionReceipt, PreparedManaProduction,
@@ -126,10 +127,13 @@ pub use triggers::{
     schedule_registered_trigger, validate_trigger_order, DelayRepetition, DelayedRegistration,
     DelayedTriggerRef,
 };
+pub(crate) use triggers::waiting_triggers_for_source;
 pub use turn_occurrences::controller_created_token_this_turn;
+pub(crate) use turn_occurrences::opponent_dealt_damage_this_turn;
 
 pub use zone::{
-    ConditionalEntryCounter, MadnessRedirect, ZoneArrival, ZoneChoice, ZoneChoiceKind,
+    ConditionalEntryCounter, LibraryPlacement, MadnessRedirect, ZoneArrival, ZoneChoice,
+    ZoneChoiceKind,
     ZoneContinuation, ZoneDeparture, ZoneDraft, ZoneOptions, ZoneProgress, ZoneProposal,
     ZoneSelection, commit_zone_change, commit_zone_change_attached,
     commit_zone_change_with_demands, madness_discard_redirect, move_stack_spell_zone, move_zone,

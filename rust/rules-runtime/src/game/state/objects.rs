@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
+
 use super::super::artifacts::{
     AbilityId, AbilityKind, CardDefinition, CommanderPairingKind, CommanderPermission,
 };
@@ -8,13 +10,53 @@ use super::{
     ObjectKind, ObjectRef, PhysicalCardId, SeatId, State, StateError, Zone,
 };
 
+/// Relative insertion position when moving a card into a library.
+/// Library vectors are ordered bottom = index `0`, top = index `len`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryPosition {
+    #[default]
+    Top,
+    Bottom,
+    /// 1-based ordinal from the top; values `>= 2` map to `len.saturating_sub(n - 1)`.
+    FromTop(usize),
+}
+
+impl LibraryPosition {
+    pub fn validate(self) -> Result<(), &'static str> {
+        match self {
+            Self::Top | Self::Bottom => Ok(()),
+            Self::FromTop(n) if n >= 2 => Ok(()),
+            Self::FromTop(_) => Err("library ordinal position must be >= 2"),
+        }
+    }
+
+    /// Exact parity with Python `ZoneTransitionModel.library_index`.
+    pub fn insertion_index(self, library_len: usize) -> usize {
+        match self {
+            Self::Top => library_len,
+            Self::Bottom => 0,
+            Self::FromTop(n) => library_len.saturating_sub(n.saturating_sub(1)),
+        }
+    }
+}
+
 // Backwards-compatible packed `(turn, count)` encoding inside `Card.activation_uses: BTreeMap<AbilityId, u64>`.
 // Single-use entries (`count == 1`) store bare `turn` (byte-for-byte identical to legacy snapshots).
 // Multi-use entries (`count >= 2`) set bit 63, store `count` in bits 48..62, and `turn` in bits 0..47.
+// Exhaust-once entries (CR 702.177) use `Card::PACKED_EXHAUST_USED` (`u64::MAX`, reserved sentinel).
 const PACKED_ACTIVATION_USE_TAG: u64 = 1u64 << 63;
 const PACKED_ACTIVATION_COUNT_SHIFT: u32 = 48;
 const PACKED_ACTIVATION_COUNT_MASK: u64 = 0x7FFF;
 const PACKED_ACTIVATION_TURN_MASK: u64 = (1u64 << 48) - 1;
+
+impl Card {
+    /// Sentinel value stored in `Card.activation_uses` for an `ExhaustOnce` ability
+    /// that has been activated on this permanent incarnation (CR 702.177).
+    /// Uses `u64::MAX` so it is strictly distinct from `PACKED_ACTIVATION_USE_TAG`
+    /// multi-use entries (guarded in both `encode_activation_use` and `decode_activation_use`).
+    pub const PACKED_EXHAUST_USED: u64 = u64::MAX;
+}
 
 fn encode_activation_use(turn: u64, count: u32) -> Result<u64, StateError> {
     if turn == 0 || turn > PACKED_ACTIVATION_TURN_MASK || count == 0 {
@@ -26,10 +68,18 @@ fn encode_activation_use(turn: u64, count: u32) -> Result<u64, StateError> {
     if u64::from(count) > PACKED_ACTIVATION_COUNT_MASK {
         return Err(StateError::Limit("activation use count"));
     }
-    Ok(PACKED_ACTIVATION_USE_TAG | (u64::from(count) << PACKED_ACTIVATION_COUNT_SHIFT) | turn)
+    let encoded =
+        PACKED_ACTIVATION_USE_TAG | (u64::from(count) << PACKED_ACTIVATION_COUNT_SHIFT) | turn;
+    if encoded == Card::PACKED_EXHAUST_USED {
+        return Err(StateError::Limit("activation use count"));
+    }
+    Ok(encoded)
 }
 
 fn decode_activation_use(encoded: u64) -> Option<(u64, u32)> {
+    if encoded == Card::PACKED_EXHAUST_USED {
+        return None;
+    }
     if encoded & PACKED_ACTIVATION_USE_TAG == 0 {
         (encoded > 0 && encoded <= PACKED_ACTIVATION_TURN_MASK).then_some((encoded, 1))
     } else {
@@ -194,6 +244,7 @@ struct ZoneArrival {
     origin: Zone,
     source_seat: SeatId,
     destination: Zone,
+    library_position: LibraryPosition,
     play_permission: Option<super::ConsumedPlayPermission>,
 }
 
@@ -377,6 +428,7 @@ impl State {
             control_timestamp,
             entered_on: self.turn_sequence(),
             tapped: input.tapped,
+            next_untap_skip_steps: 0,
             marked_damage: 0,
             deathtouch_damage: false,
             counters: Default::default(),
@@ -592,13 +644,43 @@ impl State {
         destination: Zone,
         controller: Option<SeatId>,
     ) -> Result<ObjectRef, StateError> {
-        let Some(plan) = self.plan_zone_move(reference, destination, controller, false, None)?
+        self.move_object_with_library_position(
+            reference,
+            destination,
+            controller,
+            LibraryPosition::Top,
+        )
+    }
+
+    pub(crate) fn move_object_with_library_position(
+        &mut self,
+        reference: ObjectRef,
+        destination: Zone,
+        controller: Option<SeatId>,
+        library_position: LibraryPosition,
+    ) -> Result<ObjectRef, StateError> {
+        if destination == Zone::Library {
+            library_position
+                .validate()
+                .map_err(StateError::InvalidMutation)?;
+        }
+        let Some(plan) = self.plan_zone_move(
+            reference,
+            destination,
+            controller,
+            false,
+            None,
+            library_position,
+        )?
         else {
             return Ok(reference);
         };
         let owner = plan.owner;
-        let obscures_top =
-            destination == Zone::Library && self.library_top_disclosures.contains_key(&owner);
+        let obscures_top = destination == Zone::Library
+            && self.library_top_disclosures.contains_key(&owner)
+            && library_position
+                .insertion_index(self.objects_in(owner, Zone::Library).len())
+                == self.objects_in(owner, Zone::Library).len();
         if obscures_top {
             self.preflight_library_disclosure_retirement(owner)?;
         }
@@ -634,6 +716,7 @@ impl State {
                     movement.controller(),
                     true,
                     movement.play_permission(),
+                    movement.library_position(),
                 )?,
             ));
         }
@@ -647,6 +730,7 @@ impl State {
         controller: Option<SeatId>,
         commander_replacement_resolved: bool,
         play_permission: Option<&super::ConsumedPlayPermission>,
+        library_position: LibraryPosition,
     ) -> Result<Option<ZoneArrival>, StateError> {
         let card = self.object(reference)?;
         let origin = card.zone;
@@ -730,6 +814,7 @@ impl State {
             origin,
             source_seat,
             destination,
+            library_position,
             play_permission: play_permission.cloned(),
         }))
     }
@@ -757,6 +842,10 @@ impl State {
         if !below_current_library_top && !self.library_top_disclosures.is_empty() {
             for plan in plans.iter().filter_map(|(_, plan)| plan.as_ref()) {
                 if plan.destination != Zone::Library {
+                    continue;
+                }
+                let library_len = self.objects_in(plan.owner, Zone::Library).len();
+                if plan.library_position.insertion_index(library_len) != library_len {
                     continue;
                 }
                 if let Some(reveal) = self.library_top_disclosures.get(&plan.owner)
@@ -795,6 +884,7 @@ impl State {
             origin,
             source_seat,
             destination,
+            library_position,
             play_permission,
         } = plan;
         let entered_on = self.turn_sequence();
@@ -833,6 +923,7 @@ impl State {
         card.timestamp = timestamp;
         card.public_ref = alias;
         card.tapped = false;
+        card.next_untap_skip_steps = 0;
         card.marked_damage = 0;
         card.deathtouch_damage = false;
         card.counters.clear();
@@ -884,11 +975,16 @@ impl State {
         }
         let result = card.reference();
         if destination.is_indexed() {
-            self.players[usize::from(card.index_seat().0)]
+            let zone = self.players[usize::from(card.index_seat().0)]
                 .zones
                 .entry(destination)
-                .or_default()
-                .push(card.id);
+                .or_default();
+            if destination == Zone::Library {
+                let index = library_position.insertion_index(zone.len());
+                zone.insert(index, card.id);
+            } else {
+                zone.push(card.id);
+            }
         }
         result
     }
@@ -912,6 +1008,34 @@ impl State {
         ability: &AbilityId,
     ) -> bool {
         self.activation_uses_this_turn(reference, ability) > 0
+    }
+
+    pub fn activation_exhausted(&self, object: ObjectRef, ability: &AbilityId) -> bool {
+        self.object(object).ok().is_some_and(|card| {
+            card.activation_uses
+                .get(ability)
+                .copied()
+                .is_some_and(|encoded| encoded == Card::PACKED_EXHAUST_USED)
+        })
+    }
+
+    pub(crate) fn record_exhaust_activation(
+        &mut self,
+        reference: ObjectRef,
+        ability: &AbilityId,
+    ) -> Result<(), StateError> {
+        let card = self.object(reference)?;
+        if card.zone != Zone::Battlefield
+            || ability.is_empty()
+            || self.activation_exhausted(reference, ability)
+        {
+            return Err(StateError::InvalidMutation(
+                "exhaust activation has no current unused permanent occurrence",
+            ));
+        }
+        let uses = &mut self.object_mut(reference)?.activation_uses;
+        uses.insert(ability.clone(), Card::PACKED_EXHAUST_USED);
+        Ok(())
     }
 
     pub(crate) fn record_activation_use_with_limit(
@@ -938,7 +1062,10 @@ impl State {
             .ok_or(StateError::Limit("activation use count"))?;
         let encoded = encode_activation_use(turn, next_uses)?;
         let uses = &mut self.object_mut(reference)?.activation_uses;
-        uses.retain(|_, recorded| decode_activation_use(*recorded).is_some_and(|(t, _)| t == turn));
+        uses.retain(|_, recorded| {
+            *recorded == Card::PACKED_EXHAUST_USED
+                || decode_activation_use(*recorded).is_some_and(|(t, _)| t == turn)
+        });
         uses.insert(ability.clone(), encoded);
         Ok(next_uses)
     }
@@ -963,6 +1090,11 @@ impl State {
         let card = self.require_battlefield_object(reference)?;
         let previous = card.controller;
         if previous != controller {
+            super::super::combat::validate_removal_from_combat(self, reference).map_err(|_| {
+                StateError::InvalidMutation(
+                    "cannot remove a participant from a held damage assignment",
+                )
+            })?;
             let sequence = self.turn_sequence();
             let mut clock = self.timestamp;
             let control_timestamp = if self.records_acquisition_timestamps() {
@@ -978,6 +1110,7 @@ impl State {
                 super::super::layers::SourceTransition::ControlChanged,
                 &mut clock,
             )?;
+            let _ = super::super::combat::remove_from_combat(self, reference);
             self.timestamp = clock;
             self.forget_soulbond_member(reference);
             self.index_remove(previous, Zone::Battlefield, reference.id);
@@ -1042,6 +1175,41 @@ impl State {
         card.tapped = tapped;
         card.source_continuity = continuity;
         Ok(())
+    }
+
+    pub(crate) fn prohibit_next_untap(
+        &mut self,
+        reference: ObjectRef,
+        steps: u8,
+    ) -> Result<(), StateError> {
+        if !matches!(steps, 1 | 2) {
+            return Err(StateError::InvalidMutation(
+                "next-untap prohibition step count must be 1 or 2",
+            ));
+        }
+        self.require_present_permanent(
+            reference,
+            "next-untap prohibition requires a phased-in battlefield permanent",
+        )?;
+        let card = self.object_mut(reference).expect("checked permanent");
+        card.next_untap_skip_steps = card.next_untap_skip_steps.max(steps);
+        Ok(())
+    }
+
+    pub(crate) fn consume_next_untap_skip(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<bool, StateError> {
+        let card = self.require_present_permanent(
+            reference,
+            "next-untap consumption requires a phased-in battlefield permanent",
+        )?;
+        if card.next_untap_skip_steps == 0 {
+            return Ok(false);
+        }
+        let card = self.object_mut(reference).expect("checked permanent");
+        card.next_untap_skip_steps -= 1;
+        Ok(true)
     }
 
     pub(crate) fn mark_damage(
@@ -1182,7 +1350,7 @@ impl State {
             let reference = card.reference();
             plans.push((
                 reference,
-                self.plan_zone_move(reference, Zone::Hand, None, false, None)?,
+                self.plan_zone_move(reference, Zone::Hand, None, false, None, LibraryPosition::Top)?,
             ));
         }
         let cards = self.commit_zone_plans(plans, false)?;
@@ -1250,7 +1418,14 @@ impl State {
                         "a hand return requires cards in the acting hand",
                     ));
                 }
-                let plan = self.plan_zone_move(reference, Zone::Library, None, false, None)?;
+                let plan = self.plan_zone_move(
+                    reference,
+                    Zone::Library,
+                    None,
+                    false,
+                    None,
+                    LibraryPosition::Top,
+                )?;
                 Ok((reference, plan))
             })
             .collect()
@@ -1343,6 +1518,8 @@ impl State {
             .map_err(|_| StateError::InvalidSnapshot("invalid event state"))?;
         super::super::layers::validate_journal(self, catalog)
             .map_err(|_| StateError::InvalidSnapshot("invalid continuous journal"))?;
+        super::super::effects::validate_control_journal(self, catalog, &self.control_effects)
+            .map_err(|_| StateError::InvalidSnapshot("invalid control journal"))?;
         self.validate_retained_soulbond(catalog)?;
         let mut labels = BTreeSet::new();
         let mut indexed = BTreeSet::new();
@@ -1595,12 +1772,11 @@ impl State {
                 && (catalog.schema_version() < 6
                     || card.zone != Zone::Battlefield
                     || card.activation_uses.iter().any(|(ability, &encoded)| {
-                        decode_activation_use(encoded).is_none_or(|(turn, count)| {
-                            turn == 0
-                                || turn > self.turn_sequence()
-                                || count == 0
-                                || catalog.ability(ability).is_none()
-                        })
+                        catalog.ability(ability).is_none()
+                            || (encoded != Card::PACKED_EXHAUST_USED
+                                && decode_activation_use(encoded).is_none_or(|(turn, count)| {
+                                    turn == 0 || turn > self.turn_sequence() || count == 0
+                                }))
                     }))
             {
                 return Err(StateError::InvalidSnapshot(
@@ -1609,6 +1785,7 @@ impl State {
             }
             if card.zone != Zone::Battlefield
                 && (card.tapped
+                    || card.next_untap_skip_steps != 0
                     || card.marked_damage != 0
                     || card.deathtouch_damage
                     || !card.counters.is_empty())
@@ -1675,5 +1852,53 @@ impl State {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_position_insertion_index_and_validation() {
+        assert_eq!(LibraryPosition::Top.validate(), Ok(()));
+        assert_eq!(LibraryPosition::Bottom.validate(), Ok(()));
+        assert_eq!(LibraryPosition::FromTop(2).validate(), Ok(()));
+        assert_eq!(LibraryPosition::FromTop(4).validate(), Ok(()));
+        assert!(LibraryPosition::FromTop(0).validate().is_err());
+        assert!(LibraryPosition::FromTop(1).validate().is_err());
+
+        // Matches Python ZoneTransitionModel.library_index (bottom=0, top=len).
+        assert_eq!(LibraryPosition::Top.insertion_index(3), 3);
+        assert_eq!(LibraryPosition::FromTop(2).insertion_index(3), 2);
+        assert_eq!(LibraryPosition::FromTop(3).insertion_index(3), 1);
+        assert_eq!(LibraryPosition::FromTop(4).insertion_index(3), 0);
+        assert_eq!(LibraryPosition::Bottom.insertion_index(3), 0);
+
+        assert_eq!(LibraryPosition::FromTop(2).insertion_index(1), 0);
+        assert_eq!(LibraryPosition::FromTop(4).insertion_index(1), 0);
+
+        assert_eq!(LibraryPosition::Top.insertion_index(0), 0);
+        assert_eq!(LibraryPosition::Bottom.insertion_index(0), 0);
+        assert_eq!(LibraryPosition::FromTop(2).insertion_index(0), 0);
+    }
+
+    #[test]
+    fn packed_exhaust_used_is_distinct_from_turn_uses() {
+        assert_eq!(Card::PACKED_EXHAUST_USED, u64::MAX);
+        assert_ne!(Card::PACKED_EXHAUST_USED, PACKED_ACTIVATION_USE_TAG);
+        assert_eq!(decode_activation_use(Card::PACKED_EXHAUST_USED), None);
+        assert!(encode_activation_use(
+            PACKED_ACTIVATION_TURN_MASK,
+            PACKED_ACTIVATION_COUNT_MASK as u32,
+        )
+        .is_err());
+
+        let single = encode_activation_use(5, 1).expect("single use");
+        let multi = encode_activation_use(5, 2).expect("multi use");
+        assert_ne!(single, Card::PACKED_EXHAUST_USED);
+        assert_ne!(multi, Card::PACKED_EXHAUST_USED);
+        assert_eq!(decode_activation_use(single), Some((5, 1)));
+        assert_eq!(decode_activation_use(multi), Some((5, 2)));
     }
 }

@@ -14,7 +14,7 @@ use crate::game::artifacts::entry::{
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef, ObjectRead};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityId, AbilityKind, CardDefinition, CardType, Catalog, CounterKind,
-    ManaColor,
+    Keyword, ManaColor,
 };
 use crate::game::layers::{
     CharacteristicFacts, MatchContext, ReadStage, current_characteristics, read_quantity_wide,
@@ -64,6 +64,45 @@ struct RevealHandOption {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct OptionalCountersOption {
+    ability: AbilityId,
+    counter: CounterKind,
+    amount: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct RiotOption {
+    ability: AbilityId,
+    amount: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct TributeOption {
+    ability: AbilityId,
+    amount: u32,
+    link_id: String,
+    candidates: Vec<SeatId>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(dead_code)]
+enum TributeActorStep {
+    /// 3P+ step 1: controller chooses which live opponent answers tribute.
+    ChooseOpponent {
+        actor: SeatId,
+        candidates: Vec<SeatId>,
+    },
+    /// Sole opponent (auto-bound) or chosen opponent (step 2) answers tribute.
+    ChooseTribute { actor: SeatId },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct EntryPlan {
     pub subject: ObjectRef,
     pub controller: SeatId,
@@ -71,6 +110,12 @@ pub(super) struct EntryPlan {
     counters: Option<EntryCounters>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     keyword_counter: Option<EntryCounters>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    optional_counters: Option<OptionalCountersOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    riot: Option<RiotOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tribute: Option<TributeOption>,
     life: Option<LifeOption>,
     color: Option<AbilityId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -107,6 +152,7 @@ pub(super) struct EntryResult {
     pub opponent: Option<SeatId>,
     pub siege_mode: Option<SiegeMode>,
     pub revealed_card: Option<ObjectRef>,
+    pub granted_keyword: Option<Keyword>,
     pub life_paid: u32,
 }
 
@@ -273,6 +319,9 @@ pub(super) fn prepare_entry_plan(
         tapped: false,
         counters: None,
         keyword_counter: None,
+        optional_counters: None,
+        riot: None,
+        tribute: None,
         life: None,
         color: None,
         creature_type: None,
@@ -304,10 +353,7 @@ pub(super) fn prepare_entry_plan(
         }
         if matches!(
             rule,
-            EntryRule::PlusOneCounters { .. }
-                | EntryRule::Counters { .. }
-                | EntryRule::DynamicCounters { .. }
-                | EntryRule::IfKickedCounters { .. }
+            EntryRule::DynamicCounters { .. } | EntryRule::IfKickedCounters { .. }
         ) {
             if has_counter_rule {
                 return Err(EventError::Unsupported(
@@ -410,6 +456,97 @@ pub(super) fn prepare_entry_plan(
                         )?;
                     }
                 }
+            }
+            EntryRule::Bloodthirst { amount } => {
+                plan.extended = true;
+                if super::turn_occurrences::opponent_dealt_damage_this_turn(state, controller)? {
+                    push_planned_counter(
+                        &mut plan,
+                        EntryCounters {
+                            kind: CounterKind::PlusOnePlusOne,
+                            amount: *amount,
+                        },
+                    )?;
+                }
+            }
+            EntryRule::Sunburst { counter } => {
+                plan.extended = true;
+                let amount = resolve_sunburst_entry_counters(state, definition, proposal, before)?;
+                if amount > 0 {
+                    push_planned_counter(
+                        &mut plan,
+                        EntryCounters {
+                            kind: *counter,
+                            amount,
+                        },
+                    )?;
+                }
+            }
+            EntryRule::IfMultikickedCounters { counter } => {
+                plan.extended = true;
+                let amount =
+                    resolve_multikicked_entry_counters(state, definition, proposal, before)?;
+                if amount > 0 {
+                    push_planned_counter(
+                        &mut plan,
+                        EntryCounters {
+                            kind: *counter,
+                            amount,
+                        },
+                    )?;
+                }
+            }
+            EntryRule::OptionalCounters { counter, amount } => {
+                if plan.optional_counters.is_some() {
+                    return Err(EventError::Unsupported(
+                        "competing optional entry counter choices",
+                    ));
+                }
+                plan.extended = true;
+                plan.optional_counters = Some(OptionalCountersOption {
+                    ability: ability.id.clone(),
+                    counter: *counter,
+                    amount: *amount,
+                });
+            }
+            EntryRule::Riot { amount } => {
+                if plan.riot.is_some() {
+                    return Err(EventError::Unsupported("competing riot entry choices"));
+                }
+                plan.extended = true;
+                plan.riot = Some(RiotOption {
+                    ability: ability.id.clone(),
+                    amount: *amount,
+                });
+            }
+            EntryRule::Tribute { amount, link_id } => {
+                if plan.tribute.is_some() {
+                    return Err(EventError::Unsupported("competing tribute entry choices"));
+                }
+                let live_opponents: Vec<SeatId> = state
+                    .players()
+                    .iter()
+                    .filter(|player| player.in_game && player.id != controller)
+                    .map(|player| player.id)
+                    .collect();
+                if live_opponents.is_empty() {
+                    return Err(EventError::Invalid(
+                        "no live opponent available for tribute entry choice",
+                    ));
+                }
+                plan.extended = true;
+                if plan.opponent.is_none() {
+                    plan.opponent = Some(SeatOption {
+                        ability: ability.id.clone(),
+                        candidates: live_opponents.clone(),
+                    });
+                }
+                plan.tribute = Some(TributeOption {
+                    ability: ability.id.clone(),
+                    amount: *amount,
+                    link_id: link_id.clone(),
+                    candidates: live_opponents,
+                });
             }
             EntryRule::OpponentDiscardToBattlefield { entry_counters } => {
                 plan.extended = true;
@@ -772,11 +909,13 @@ fn verified_stack_spell_receipt<'a>(
             ability,
             spent,
             kicker_paid,
+            addons,
             ..
         }) if *seat == paid.payer
             && *source == before.object
             && ability == &paid.ability
-            && *spent == paid.mana_spent =>
+            && *spent == paid.mana_spent
+            && addons == &paid.declaration.addons =>
         {
             *kicker_paid
         }
@@ -787,6 +926,49 @@ fn verified_stack_spell_receipt<'a>(
         }
     };
     Ok(Some((paid, spell_ability, kicker_event)))
+}
+
+fn resolve_sunburst_entry_counters(
+    state: &State,
+    definition: &CardDefinition,
+    proposal: &ZoneProposal,
+    before: &ZoneDeparture,
+) -> Result<u32, EventError> {
+    let Some((paid, _, _)) = verified_stack_spell_receipt(state, definition, proposal, before)?
+    else {
+        return Ok(0);
+    };
+    u32::try_from(paid.mana_colors_spent().count())
+        .map_err(|_| EventError::Invalid("sunburst color count overflow"))
+}
+
+fn resolve_multikicked_entry_counters(
+    state: &State,
+    definition: &CardDefinition,
+    proposal: &ZoneProposal,
+    before: &ZoneDeparture,
+) -> Result<u32, EventError> {
+    let Some((paid, spell_ability, _)) =
+        verified_stack_spell_receipt(state, definition, proposal, before)?
+    else {
+        return Ok(0);
+    };
+    let Some(cost) = spell_ability.costs.as_ref() else {
+        return Err(EventError::Invalid(
+            "multikicker entry counter requires an authored repeatable addon cost",
+        ));
+    };
+    match cost.addons.as_slice() {
+        [] => Err(EventError::Invalid(
+            "multikicker entry counter requires an authored repeatable addon cost",
+        )),
+        [addon] => paid
+            .checked_addon_count(Some(cost), addon.slot)
+            .map_err(EventError::Dependency),
+        _ => Err(EventError::Unsupported(
+            "multikicker entry counter supports only one repeatable addon slot",
+        )),
+    }
 }
 
 fn resolve_kicked_entry_counters(
@@ -1335,6 +1517,43 @@ impl EntryPlan {
         self.keyword_counter
     }
 
+    #[allow(dead_code)]
+    fn tribute_actor_step(
+        &self,
+        chosen_opponent: Option<SeatId>,
+    ) -> Result<Option<TributeActorStep>, EventError> {
+        let Some(tribute) = &self.tribute else {
+            return Ok(None);
+        };
+        if tribute.candidates.is_empty() {
+            return Err(EventError::Invalid(
+                "no live opponent available for tribute entry choice",
+            ));
+        }
+        if let [sole] = tribute.candidates.as_slice() {
+            if let Some(chosen) = chosen_opponent
+                && chosen != *sole
+            {
+                return Err(EventError::Invalid(
+                    "tribute opponent choice does not match the sole live opponent",
+                ));
+            }
+            return Ok(Some(TributeActorStep::ChooseTribute { actor: *sole }));
+        }
+        match chosen_opponent {
+            None => Ok(Some(TributeActorStep::ChooseOpponent {
+                actor: self.controller,
+                candidates: tribute.candidates.clone(),
+            })),
+            Some(chosen) if tribute.candidates.contains(&chosen) => {
+                Ok(Some(TributeActorStep::ChooseTribute { actor: chosen }))
+            }
+            Some(_) => Err(EventError::Invalid(
+                "tribute opponent is outside the live choice domain",
+            )),
+        }
+    }
+
     pub(super) fn choices(
         &self,
         paid_this_batch: u32,
@@ -1397,18 +1616,51 @@ impl EntryPlan {
                 },
             )
         });
+        let optional_counters = self.optional_counters.iter().map(|option| {
+            (
+                &option.ability,
+                ZoneChoiceKind::EntryOptionalCounters {
+                    counter: option.counter,
+                    amount: option.amount,
+                },
+            )
+        });
+        let riot = self.riot.iter().map(|option| {
+            (
+                &option.ability,
+                ZoneChoiceKind::EntryRiot {
+                    amount: option.amount,
+                },
+            )
+        });
+        let tribute = self.tribute.iter().map(|option| {
+            (
+                &option.ability,
+                ZoneChoiceKind::EntryTribute {
+                    amount: option.amount,
+                },
+            )
+        });
         life.chain(color)
             .chain(creature_type)
             .chain(player)
             .chain(opponent)
             .chain(siege_mode)
             .chain(reveal_hand)
+            .chain(optional_counters)
+            .chain(riot)
+            .chain(tribute)
     }
 
     pub(super) fn result(
         &self,
         selections: impl IntoIterator<Item = ZoneSelection>,
     ) -> Result<EntryResult, EventError> {
+        #[derive(Clone, Copy, Eq, PartialEq)]
+        enum RiotChoice {
+            Counters,
+            Haste,
+        }
         let mut life = None;
         let mut color = None;
         let mut creature_type = None;
@@ -1417,6 +1669,9 @@ impl EntryPlan {
         let mut siege_mode = None;
         let mut revealed_card = None;
         let mut reveal_answered = false;
+        let mut optional_counters = None;
+        let mut riot = None;
+        let mut tribute = None;
         for selection in selections {
             match selection {
                 ZoneSelection::PayLife if self.life.is_some() && life.is_none() => {
@@ -1501,6 +1756,35 @@ impl EntryPlan {
                     revealed_card = object;
                     reveal_answered = true;
                 }
+                ZoneSelection::EnterWithCounters => {
+                    if self.optional_counters.is_some() && optional_counters.is_none() {
+                        optional_counters = Some(true);
+                    } else if self.riot.is_some() && riot.is_none() {
+                        riot = Some(RiotChoice::Counters);
+                    } else if self.tribute.is_some() && tribute.is_none() {
+                        tribute = Some(true);
+                    } else {
+                        return Err(EventError::Invalid(
+                            "entry answer does not match an authored rule",
+                        ));
+                    }
+                }
+                ZoneSelection::DeclineEntryCounters => {
+                    if self.optional_counters.is_some() && optional_counters.is_none() {
+                        optional_counters = Some(false);
+                    } else if self.tribute.is_some() && tribute.is_none() {
+                        tribute = Some(false);
+                    } else {
+                        return Err(EventError::Invalid(
+                            "entry answer does not match an authored rule",
+                        ));
+                    }
+                }
+                ZoneSelection::EnterWithKeyword { keyword }
+                    if self.riot.is_some() && riot.is_none() && keyword == Keyword::Haste =>
+                {
+                    riot = Some(RiotChoice::Haste);
+                }
                 _ => {
                     return Err(EventError::Invalid(
                         "entry answer does not match an authored rule",
@@ -1526,6 +1810,72 @@ impl EntryPlan {
         if self.reveal_hand.is_some() && !reveal_answered {
             return Err(EventError::Invalid("entry hand reveal choice is missing"));
         }
+        if self.optional_counters.is_some() && optional_counters.is_none() {
+            return Err(EventError::Invalid(
+                "optional entry counter choice is missing",
+            ));
+        }
+        if self.riot.is_some() && riot.is_none() {
+            return Err(EventError::Invalid("riot entry choice is missing"));
+        }
+        if self.tribute.is_some() && tribute.is_none() {
+            return Err(EventError::Invalid("tribute entry choice is missing"));
+        }
+        let mut counters = self.counters;
+        if optional_counters == Some(true)
+            && let Some(option) = &self.optional_counters
+            && !merge_counter_slot(
+                &mut counters,
+                EntryCounters {
+                    kind: option.counter,
+                    amount: option.amount,
+                },
+                "entry counter total overflow",
+            )?
+        {
+            return Err(EventError::Unsupported(
+                "optional entry counter conflicts with a different planned counter kind",
+            ));
+        }
+        let mut granted_keyword = None;
+        if let Some(choice) = riot
+            && let Some(option) = &self.riot
+        {
+            match choice {
+                RiotChoice::Counters => {
+                    if !merge_counter_slot(
+                        &mut counters,
+                        EntryCounters {
+                            kind: CounterKind::PlusOnePlusOne,
+                            amount: option.amount,
+                        },
+                        "entry counter total overflow",
+                    )? {
+                        return Err(EventError::Unsupported(
+                            "riot +1/+1 counter conflicts with a different planned counter kind",
+                        ));
+                    }
+                }
+                RiotChoice::Haste => {
+                    granted_keyword = Some(Keyword::Haste);
+                }
+            }
+        }
+        if tribute == Some(true)
+            && let Some(option) = &self.tribute
+            && !merge_counter_slot(
+                &mut counters,
+                EntryCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    amount: option.amount,
+                },
+                "entry counter total overflow",
+            )?
+        {
+            return Err(EventError::Unsupported(
+                "tribute +1/+1 counter conflicts with a different planned counter kind",
+            ));
+        }
         let life_paid = self
             .life
             .as_ref()
@@ -1535,7 +1885,7 @@ impl EntryPlan {
             tapped: self.tapped
                 || (self.life.is_some() && life_paid == 0)
                 || (self.reveal_hand.is_some() && revealed_card.is_none()),
-            counters: self.counters,
+            counters,
             keyword_counter: self.keyword_counter,
             color,
             creature_type,
@@ -1543,6 +1893,7 @@ impl EntryPlan {
             opponent,
             siege_mode,
             revealed_card,
+            granted_keyword,
             life_paid,
         })
     }
@@ -1602,6 +1953,9 @@ mod tests {
             tapped: false,
             counters: None,
             keyword_counter: None,
+            optional_counters: None,
+            riot: None,
+            tribute: None,
             life: None,
             color: None,
             creature_type: None,
@@ -1769,5 +2123,546 @@ mod tests {
         assert_eq!(modify_entry_counter_amount(1, 1, -1, false).unwrap(), 0);
         assert!(modify_entry_counter_amount(u32::MAX, 2, 0, false).is_err());
         assert!(modify_entry_counter_amount(2, 2, 0, true).is_err());
+    }
+
+    fn creature_def(id: &str, abilities: Vec<AbilityDefinition>) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: "Wave3 Creature".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities,
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        }
+    }
+
+    fn test_state_players(catalog: &Catalog, count: usize) -> State {
+        let players = (0..count)
+            .map(|idx| crate::game::state::FixturePlayer {
+                label: format!("P{idx}"),
+                life: 40,
+            })
+            .collect();
+        State::from_fixture(
+            catalog,
+            crate::game::state::Fixture {
+                game_id: "entry-wave3-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: crate::game::state::GameConfig::default(),
+                players,
+                cards: Vec::new(),
+            },
+        )
+        .unwrap()
+    }
+
+    fn emit_spell_stack(
+        state: &mut State,
+        controller: SeatId,
+        card_id: &str,
+        ability_id: &str,
+        obj: ObjectRef,
+        mana_spent: [u32; 6],
+        paid_addons: Vec<crate::game::artifacts::cost::DeclaredAddon>,
+        event_addons: Vec<crate::game::artifacts::cost::DeclaredAddon>,
+    ) {
+        let announced = ObjectRef {
+            id: obj.id,
+            incarnation: obj.incarnation - 1,
+        };
+        let cast_event = super::super::emit(
+            state,
+            EventKind::SpellCast {
+                seat: controller,
+                source: obj,
+                origin: Zone::Hand,
+                ability: ability_id.into(),
+                targets: Vec::new(),
+                spent: mana_spent,
+                spent_sources: Vec::new(),
+                kicker_paid: false,
+                announced_x: None,
+                addons: event_addons,
+                default_destination: None,
+                facts: None,
+            },
+        )
+        .unwrap();
+        let paid = PaidCostReceipt {
+            payer: controller,
+            announced_source: announced,
+            ability: ability_id.into(),
+            declaration: crate::game::artifacts::cost::CostDeclaration {
+                addons: paid_addons,
+                ..Default::default()
+            },
+            mana_spent,
+            spent_sources: Vec::new(),
+            default_destination: None,
+            intrinsic_counter_prohibition: false,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        };
+        state.scheduler.stack.push(crate::game::scheduler::StackEntry {
+            id: crate::game::state::StackId(1),
+            trigger_context: super::super::TriggerContext::None,
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: Some(paid),
+            action_announcement: Some(cast_event),
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            ward_payment: None,
+            counter_target_snapshot: None,
+            object: crate::game::scheduler::StackObject {
+                controller,
+                kind: StackKind::Spell,
+                source: Some(obj),
+                program: crate::game::scheduler::ProgramRef {
+                    card: card_id.into(),
+                    ability: Some(ability_id.into()),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+        });
+    }
+
+    #[test]
+    fn bloodthirst_reads_turn_damage_and_fails_closed_without_event_time() {
+        let card_id = "00000000-0000-0000-0000-000000000001";
+        let def = creature_def(
+            card_id,
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{card_id}:entry"),
+                AbilityKind::Entry {
+                    rule: EntryRule::Bloodthirst { amount: 2 },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def]).unwrap();
+        let mut state = test_state_players(&catalog, 2);
+        let prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+        let mut dep = sample_departure(SeatId(0), Zone::Stack, None);
+        dep.definition = card_id.into();
+
+        assert!(matches!(
+            prepare_entry_plan(&state, &catalog, &prop, &dep),
+            Err(EventError::Unsupported(_))
+        ));
+
+        super::super::enable_event_time(&mut state).unwrap();
+        let no_damage = prepare_entry_plan(&state, &catalog, &prop, &dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(no_damage.counters, None);
+
+        super::super::emit(
+            &mut state,
+            EventKind::Damage {
+                source: super::super::DamageSource {
+                    object: None,
+                    controller: SeatId(0),
+                    keywords: Default::default(),
+                    colors: Default::default(),
+                    protection_creature: None,
+                },
+                target: super::super::DamageTarget::Player(SeatId(1)),
+                attempted: 1,
+                dealt: 1,
+                combat: false,
+                assigned_target: None,
+                combat_source: None,
+                affected: None,
+                equipment: Vec::new(),
+            },
+        )
+        .unwrap();
+        let damaged = prepare_entry_plan(&state, &catalog, &prop, &dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            damaged.counters,
+            Some(EntryCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                amount: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn sunburst_counts_distinct_colored_mana_and_non_stack_yields_zero() {
+        let card_id = "00000000-0000-0000-0000-000000000002";
+        let spell_id = format!("{card_id}:spell");
+        let def = creature_def(
+            card_id,
+            vec![
+                crate::game::artifacts::fixture_ability(
+                    spell_id.clone(),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    format!("{card_id}:entry"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::Sunburst {
+                            counter: CounterKind::Charge,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+        );
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def]).unwrap();
+        let mut state = test_state_players(&catalog, 2);
+
+        let hand_prop = sample_proposal(SeatId(0), Zone::Hand, Zone::Battlefield, None);
+        let mut hand_dep = sample_departure(SeatId(0), Zone::Hand, None);
+        hand_dep.definition = card_id.into();
+        let non_stack = prepare_entry_plan(&state, &catalog, &hand_prop, &hand_dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(non_stack.counters, None);
+
+        let stack_prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+        let mut stack_dep = sample_departure(SeatId(0), Zone::Stack, None);
+        stack_dep.definition = card_id.into();
+        // Two white, one red, one colorless -> 2 distinct WUBRG colors.
+        emit_spell_stack(
+            &mut state,
+            SeatId(0),
+            card_id,
+            &spell_id,
+            stack_prop.object,
+            [2, 0, 0, 1, 0, 1],
+            Vec::new(),
+            Vec::new(),
+        );
+        let plan = prepare_entry_plan(&state, &catalog, &stack_prop, &stack_dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            plan.counters,
+            Some(EntryCounters {
+                kind: CounterKind::Charge,
+                amount: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn multikicker_uses_verified_addon_repetitions_and_rejects_mismatch() {
+        let card_id = "00000000-0000-0000-0000-000000000003";
+        let spell_id = format!("{card_id}:spell");
+        let slot = crate::game::artifacts::cost::CostSlotId(0);
+        let mut spell = crate::game::artifacts::fixture_ability(
+            spell_id.clone(),
+            AbilityKind::Spell,
+            Vec::new(),
+            Vec::new(),
+        );
+        spell.costs = Some(crate::game::artifacts::cost::CostSpec {
+            objects: Vec::new(),
+            x_units: 0,
+            kicker: None,
+            addons: vec![crate::game::artifacts::cost::RepeatableAddon {
+                slot,
+                mana: crate::game::artifacts::ManaCost {
+                    generic: 1,
+                    colored: [0, 0, 0, 0, 1, 0],
+                },
+            }],
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        });
+        let def = creature_def(
+            card_id,
+            vec![
+                spell,
+                crate::game::artifacts::fixture_ability(
+                    format!("{card_id}:entry"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::IfMultikickedCounters {
+                            counter: CounterKind::PlusOnePlusOne,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+        );
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def]).unwrap();
+        let mut state = test_state_players(&catalog, 2);
+
+        let hand_prop = sample_proposal(SeatId(0), Zone::Hand, Zone::Battlefield, None);
+        let mut hand_dep = sample_departure(SeatId(0), Zone::Hand, None);
+        hand_dep.definition = card_id.into();
+        let non_stack = prepare_entry_plan(&state, &catalog, &hand_prop, &hand_dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(non_stack.counters, None);
+
+        let stack_prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+        let mut stack_dep = sample_departure(SeatId(0), Zone::Stack, None);
+        stack_dep.definition = card_id.into();
+        let declared = vec![crate::game::artifacts::cost::DeclaredAddon {
+            slot,
+            repetitions: 3,
+        }];
+        emit_spell_stack(
+            &mut state,
+            SeatId(0),
+            card_id,
+            &spell_id,
+            stack_prop.object,
+            [0, 0, 0, 0, 3, 3],
+            declared.clone(),
+            declared,
+        );
+        let plan = prepare_entry_plan(&state, &catalog, &stack_prop, &stack_dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            plan.counters,
+            Some(EntryCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                amount: 3,
+            })
+        );
+
+        state.scheduler.stack.clear();
+        emit_spell_stack(
+            &mut state,
+            SeatId(0),
+            card_id,
+            &spell_id,
+            stack_prop.object,
+            [0, 0, 0, 0, 3, 3],
+            vec![crate::game::artifacts::cost::DeclaredAddon {
+                slot,
+                repetitions: 3,
+            }],
+            vec![crate::game::artifacts::cost::DeclaredAddon {
+                slot,
+                repetitions: 1,
+            }],
+        );
+        assert!(matches!(
+            prepare_entry_plan(&state, &catalog, &stack_prop, &stack_dep),
+            Err(EventError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn wave3_choice_rules_fail_closed_and_tribute_routing_is_snapshot_compat() {
+        let riot_id = "00000000-0000-0000-0000-000000000004";
+        let opt_id = "00000000-0000-0000-0000-000000000005";
+        let trib_id = "00000000-0000-0000-0000-000000000006";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            creature_def(
+                riot_id,
+                vec![crate::game::artifacts::fixture_ability(
+                    format!("{riot_id}:entry"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::Riot { amount: 1 },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            ),
+            creature_def(
+                opt_id,
+                vec![crate::game::artifacts::fixture_ability(
+                    format!("{opt_id}:entry"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::OptionalCounters {
+                            counter: CounterKind::PlusOnePlusOne,
+                            amount: 2,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            ),
+            creature_def(
+                trib_id,
+                vec![crate::game::artifacts::fixture_ability(
+                    format!("{trib_id}:entry"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::Tribute {
+                            amount: 3,
+                            link_id: "trib_1".into(),
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            ),
+        ])
+        .unwrap();
+        let state = test_state_players(&catalog, 2);
+        let prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+
+        let mut riot_dep = sample_departure(SeatId(0), Zone::Stack, None);
+        riot_dep.definition = riot_id.into();
+        let riot_plan = prepare_entry_plan(&state, &catalog, &prop, &riot_dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(riot_plan.choices(0).count(), 1);
+        assert!(riot_plan.result([]).is_err());
+        assert!(
+            riot_plan
+                .result([ZoneSelection::EnterWithKeyword {
+                    keyword: Keyword::Flying,
+                }])
+                .is_err()
+        );
+        let riot_counter = riot_plan
+            .result([ZoneSelection::EnterWithCounters])
+            .unwrap();
+        assert_eq!(
+            riot_counter.counters,
+            Some(EntryCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                amount: 1,
+            })
+        );
+        assert_eq!(riot_counter.granted_keyword, None);
+        let riot_haste = riot_plan
+            .result([ZoneSelection::EnterWithKeyword {
+                keyword: Keyword::Haste,
+            }])
+            .unwrap();
+        assert_eq!(riot_haste.counters, None);
+        assert_eq!(riot_haste.granted_keyword, Some(Keyword::Haste));
+
+        let mut opt_dep = sample_departure(SeatId(0), Zone::Stack, None);
+        opt_dep.definition = opt_id.into();
+        let opt_plan = prepare_entry_plan(&state, &catalog, &prop, &opt_dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(opt_plan.choices(0).count(), 1);
+        assert!(opt_plan.result([]).is_err());
+        assert_eq!(
+            opt_plan
+                .result([ZoneSelection::EnterWithCounters])
+                .unwrap()
+                .counters,
+            Some(EntryCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                amount: 2,
+            })
+        );
+        assert_eq!(
+            opt_plan
+                .result([ZoneSelection::DeclineEntryCounters])
+                .unwrap()
+                .counters,
+            None
+        );
+
+        let mut trib_dep = sample_departure(SeatId(0), Zone::Stack, None);
+        trib_dep.definition = trib_id.into();
+        let trib_plan = prepare_entry_plan(&state, &catalog, &prop, &trib_dep)
+            .unwrap()
+            .unwrap();
+        assert_eq!(trib_plan.choices(0).count(), 2);
+        assert!(trib_plan.result([ZoneSelection::EnterWithCounters]).is_err());
+        let paid_tribute = trib_plan
+            .result([
+                ZoneSelection::ChooseOpponent { seat: SeatId(1) },
+                ZoneSelection::EnterWithCounters,
+            ])
+            .unwrap();
+        assert_eq!(paid_tribute.opponent, Some(SeatId(1)));
+        assert_eq!(
+            paid_tribute.counters,
+            Some(EntryCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                amount: 3,
+            })
+        );
+        let declined_tribute = trib_plan
+            .result([
+                ZoneSelection::ChooseOpponent { seat: SeatId(1) },
+                ZoneSelection::DeclineEntryCounters,
+            ])
+            .unwrap();
+        assert_eq!(declined_tribute.opponent, Some(SeatId(1)));
+        assert_eq!(declined_tribute.counters, None);
+
+        // Snapshot compatibility: optional fields omitted when None.
+        let legacy_plan = sample_plan(SeatId(0));
+        let json = serde_json::to_value(&legacy_plan).unwrap();
+        assert!(json.get("optional_counters").is_none());
+        assert!(json.get("riot").is_none());
+        assert!(json.get("tribute").is_none());
+        let decoded: EntryPlan = serde_json::from_value(json).unwrap();
+        assert_eq!(decoded, legacy_plan);
+
+        // Two-step tribute actor routing: sole opponent auto-binds.
+        let mut two_player = sample_plan(SeatId(0));
+        two_player.tribute = Some(TributeOption {
+            ability: "trib".into(),
+            amount: 3,
+            link_id: "trib_1".into(),
+            candidates: vec![SeatId(1)],
+        });
+        assert_eq!(
+            two_player.tribute_actor_step(None).unwrap(),
+            Some(TributeActorStep::ChooseTribute { actor: SeatId(1) })
+        );
+        assert!(two_player.tribute_actor_step(Some(SeatId(2))).is_err());
+
+        // 3P+: controller chooses opponent, then chosen opponent answers tribute.
+        let mut three_player = sample_plan(SeatId(0));
+        three_player.tribute = Some(TributeOption {
+            ability: "trib".into(),
+            amount: 3,
+            link_id: "trib_1".into(),
+            candidates: vec![SeatId(1), SeatId(2)],
+        });
+        assert_eq!(
+            three_player.tribute_actor_step(None).unwrap(),
+            Some(TributeActorStep::ChooseOpponent {
+                actor: SeatId(0),
+                candidates: vec![SeatId(1), SeatId(2)],
+            })
+        );
+        assert_eq!(
+            three_player.tribute_actor_step(Some(SeatId(2))).unwrap(),
+            Some(TributeActorStep::ChooseTribute { actor: SeatId(2) })
+        );
+        assert!(three_player.tribute_actor_step(Some(SeatId(0))).is_err());
     }
 }

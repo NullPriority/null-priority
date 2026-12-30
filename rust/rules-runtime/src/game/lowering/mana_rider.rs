@@ -1,15 +1,20 @@
 //! Lower canonical immediate mana-trigger descriptors into `artifacts::ImmediateManaRider`.
 //!
-//! Covers both `ImmediateManaRider::AttachedLand { fixed_bundle, snow_amount, subject, basic_only }`
+//! Covers `ImmediateManaRider::AttachedLand { fixed_bundle, snow_amount, subject, basic_only }`
 //! (schema-v4+ for plain `land` non-snow bundles; schema-v6+ for snow `"S"` mana, `basic_only`,
-//! and all seven `ManaRiderSubject` values) and
+//! and all seven `ManaRiderSubject` values),
 //! `ImmediateManaRider::AttachedChosenColor { subject, amount, include_colorless, snow_amount, basic_only }`
-//! (schema-v6+, e.g. `Utopia Sprawl trigger:n3`), without card-name dispatch.
+//! (schema-v6+, e.g. `Utopia Sprawl trigger:n3`), and
+//! `ImmediateManaRider::TriggeredManaChoice { scope, output, subtypes_any, basic_only, requires_monarch }`
+//! (`fixed_triggered_mana` `schema_version: 2`, e.g. `Fertile Ground`, `Dawn's Reflection`,
+//! `Dictate of Karametra`, `Mirari's Wake`, `Lavaleaper`, `Keeper of Progenitus`), without
+//! card-name dispatch.
 //!
-//! Unsupported riders (generic `permanent`/`creature`/`nonland` subjects, non-`attached` scopes,
-//! `produced_color` filters, `TriggeredManaChoice` v2/v4 descriptors, any-color non-chosen output,
-//! dynamic amounts, `fixed_alternative`, or spending restrictions) fail closed with explicit
-//! diagnostics matching `artifacts::mana_rider::ImmediateManaRider`.
+//! Unsupported riders (generic `permanent`/`creature`/`nonland` subjects, non-`attached` scopes
+//! on v1/v3 riders, `produced_color` filters, `schema_version: 4` descriptors,
+//! `requires_monarch: true` riders such as `Regal Behemoth`, non-basic `subtypes_any`, any-color
+//! non-chosen output on v3, dynamic amounts, `fixed_alternative`, or spending restrictions) fail
+//! closed with explicit diagnostics matching `artifacts::mana_rider::ImmediateManaRider`.
 
 use serde_json::{Map, Value};
 
@@ -18,7 +23,9 @@ use super::context::{
     is_version_one,
 };
 use super::input::AbilityIR;
-use crate::game::artifacts::mana_rider::{ImmediateManaRider, ManaRiderSubject};
+use crate::game::artifacts::mana_rider::{
+    ImmediateManaRider, ManaRiderScope, ManaRiderSubject, TriggeredManaOutput,
+};
 use crate::game::artifacts::{AbilityKind, ManaBundle, ManaColor};
 
 const COLOR_SYMBOLS: [(&str, ManaColor); 6] = [
@@ -58,6 +65,20 @@ const CHOSEN_OUTPUT_KEYS: &[&str] = &[
 ];
 
 const CHOSEN_OUTPUT_OPTIONAL_KEYS: &[&str] = &["include_colorless", "snow_amount"];
+
+const TRIGGERED_KEYS: &[&str] = &[
+    "output",
+    "produced_color",
+    "schema_version",
+    "scope",
+    "subject",
+];
+
+const TRIGGERED_OPTIONAL_KEYS: &[&str] = &["basic_only", "requires_monarch", "subtypes_any"];
+
+const TRIGGERED_OUTPUT_KEYS: &[&str] = &["amount", "kind"];
+
+const BASIC_LAND_SUBTYPES: &[&str] = &["plains", "island", "swamp", "mountain", "forest"];
 
 const MAX_I32_EXCLUSIVE: u32 = 1u32 << 31;
 
@@ -141,12 +162,16 @@ fn lower_fixed_bundle_rider(
             "fixed attached-land mana rider requires schema_version 1",
         ));
     }
-    let scope = exact_str(&binding["scope"], "mana_rider.scope")?;
-    if scope != "attached" {
-        return Err(LoweringError::native(format!(
-            "immediate mana rider scope {scope:?} is unsupported (expected \"attached\")"
-        )));
-    }
+    let scope = match exact_str(&binding["scope"], "mana_rider.scope")? {
+        "attached" => ManaRiderScope::Attached,
+        "controller" => ManaRiderScope::Controller,
+        "any" => ManaRiderScope::Any,
+        other => {
+            return Err(LoweringError::native(format!(
+                "immediate mana rider scope {other:?} is unsupported (expected \"attached\", \"controller\", or \"any\")"
+            )));
+        }
+    };
     let subject_name = exact_str(&binding["subject"], "mana_rider.subject")?;
     let subject = parse_rider_subject(subject_name, schema_version)?;
     let basic_only = match binding.get("basic_only") {
@@ -203,12 +228,44 @@ fn lower_fixed_bundle_rider(
         let amount = positive_i32_bound(raw_amount, "immediate mana rider amount")?;
         bundle[index] = amount;
     }
-    Ok(ImmediateManaRider::AttachedLand {
-        fixed_bundle: bundle,
-        snow_amount,
-        subject,
-        basic_only,
-    })
+    if scope == ManaRiderScope::Attached {
+        Ok(ImmediateManaRider::AttachedLand {
+            fixed_bundle: bundle,
+            snow_amount,
+            subject,
+            basic_only,
+        })
+    } else {
+        if schema_version < 6 {
+            return Err(LoweringError::native(
+                "non-attached fixed-bundle mana rider requires schema-v6",
+            ));
+        }
+        if snow_amount > 0 {
+            return Err(LoweringError::native(
+                "snow mana in non-attached fixed-bundle mana rider is unsupported \
+                 (TriggeredManaOutput::FixedBundle has no snow_amount field)",
+            ));
+        }
+        let subtypes_any = match subject {
+            ManaRiderSubject::Land => Vec::new(),
+            s => match s.basic_land_subtype() {
+                Some(sub) => vec![sub.to_string()],
+                None => {
+                    return Err(LoweringError::native(format!(
+                        "non-attached fixed-bundle mana rider subject {subject_name:?} is unsupported \
+                         (expected \"land\" or a basic land subtype)"
+                    )));
+                }
+            },
+        };
+        Ok(ImmediateManaRider::TriggeredManaChoice {
+            scope,
+            output: TriggeredManaOutput::FixedBundle { bundle },
+            subtypes_any,
+            basic_only,
+        })
+    }
 }
 
 fn lower_chosen_color_rider(
@@ -300,6 +357,116 @@ fn lower_chosen_color_rider(
     })
 }
 
+fn lower_triggered_choice_rider(binding: &Map<String, Value>) -> LoweringResult<ImmediateManaRider> {
+    if !has_keys_with_optional(binding, TRIGGERED_KEYS, TRIGGERED_OPTIONAL_KEYS) {
+        return Err(LoweringError::native(
+            "fixed_triggered_mana schema_version 2 has unexpected or missing keys",
+        ));
+    }
+    if exact_u32(&binding["schema_version"], "mana_rider.schema_version")? != 2 {
+        return Err(LoweringError::native(
+            "triggered-choice mana rider requires schema_version 2",
+        ));
+    }
+    let scope = match exact_str(&binding["scope"], "mana_rider.scope")? {
+        "attached" => ManaRiderScope::Attached,
+        "controller" => ManaRiderScope::Controller,
+        "any" => ManaRiderScope::Any,
+        other => {
+            return Err(LoweringError::native(format!(
+                "fixed_triggered_mana schema_version 2 scope {other:?} is unsupported \
+                 (expected \"attached\", \"controller\", or \"any\")"
+            )));
+        }
+    };
+    let subject = exact_str(&binding["subject"], "mana_rider.subject")?;
+    if subject != "land" {
+        return Err(LoweringError::native(format!(
+            "fixed_triggered_mana schema_version 2 subject {subject:?} is unsupported \
+             (expected \"land\")"
+        )));
+    }
+    if !binding["produced_color"].is_null() {
+        return Err(LoweringError::native(
+            "fixed_triggered_mana schema_version 2 does not support a produced_color filter",
+        ));
+    }
+    let basic_only = match binding.get("basic_only") {
+        None => false,
+        Some(value) => exact_bool(value, "mana_rider.basic_only")?,
+    };
+    let requires_monarch = match binding.get("requires_monarch") {
+        None => false,
+        Some(value) => exact_bool(value, "mana_rider.requires_monarch")?,
+    };
+    if requires_monarch {
+        return Err(LoweringError::native(
+            "fixed_triggered_mana schema_version 2 requires_monarch: true is unsupported \
+             (monarch state is not yet wired)",
+        ));
+    }
+    let subtypes_any = match binding.get("subtypes_any") {
+        None => Vec::new(),
+        Some(value) => {
+            let raw_list = value.as_array().ok_or_else(|| {
+                LoweringError::native(
+                    "fixed_triggered_mana schema_version 2 subtypes_any must be an array",
+                )
+            })?;
+            let mut subtypes = Vec::with_capacity(raw_list.len());
+            for (idx, item) in raw_list.iter().enumerate() {
+                let subtype = exact_str(item, &format!("mana_rider.subtypes_any[{idx}]"))?;
+                if !BASIC_LAND_SUBTYPES.contains(&subtype) {
+                    return Err(LoweringError::native(format!(
+                        "fixed_triggered_mana schema_version 2 subtype {subtype:?} is unsupported \
+                         (only basic land subtypes are admitted)"
+                    )));
+                }
+                if subtypes.iter().any(|existing: &String| existing == subtype) {
+                    return Err(LoweringError::native(format!(
+                        "fixed_triggered_mana schema_version 2 subtypes_any contains duplicate {subtype:?}"
+                    )));
+                }
+                subtypes.push(subtype.to_string());
+            }
+            subtypes
+        }
+    };
+    let output_map = binding["output"].as_object().ok_or_else(|| {
+        LoweringError::native("fixed_triggered_mana schema_version 2 output must be a JSON object")
+    })?;
+    if !has_exact_keys(output_map, TRIGGERED_OUTPUT_KEYS) {
+        return Err(LoweringError::native(
+            "fixed_triggered_mana schema_version 2 output has unexpected or missing keys",
+        ));
+    }
+    let raw_amount = &output_map["amount"];
+    let amount = if raw_amount.is_object() {
+        return Err(LoweringError::native(
+            "dynamic amount in fixed_triggered_mana schema_version 2 is unsupported \
+             (artifacts::TriggeredManaOutput requires a fixed u32 amount)",
+        ));
+    } else {
+        positive_i32_bound(raw_amount, "mana_rider.output.amount")?
+    };
+    let output = match exact_str(&output_map["kind"], "mana_rider.output.kind")? {
+        "any_color" => TriggeredManaOutput::AnyColor { amount },
+        "produced_type" => TriggeredManaOutput::ProducedType { amount },
+        other => {
+            return Err(LoweringError::native(format!(
+                "fixed_triggered_mana schema_version 2 output kind {other:?} is unsupported \
+                 (expected \"any_color\" or \"produced_type\")"
+            )));
+        }
+    };
+    Ok(ImmediateManaRider::TriggeredManaChoice {
+        scope,
+        output,
+        subtypes_any,
+        basic_only,
+    })
+}
+
 /// Lower an immediate mana rider ability when it matches the closed V4/V6 shape.
 ///
 /// Returns `Ok(None)` when the ability is outside the immediate mana-rider envelope so
@@ -347,11 +514,13 @@ pub fn lower_mana_rider(
             == Some("source_chosen_color_mana");
     let rider = if is_chosen_shape {
         lower_chosen_color_rider(binding, ctx.schema_version)?
-    } else if let Some(ver @ (2 | 4)) = version {
-        return Err(LoweringError::native(format!(
-            "fixed_triggered_mana schema_version {ver} is unsupported \
-             (artifacts::ImmediateManaRider lacks TriggeredManaChoice/nonland/requires_monarch variants)"
-        )));
+    } else if version == Some(2) {
+        lower_triggered_choice_rider(binding)?
+    } else if version == Some(4) {
+        return Err(LoweringError::native(
+            "fixed_triggered_mana schema_version 4 is unsupported \
+             (artifacts::ImmediateManaRider lacks nonland/v4 variants)",
+        ));
     } else {
         lower_fixed_bundle_rider(binding, ctx.schema_version)?
     };
@@ -591,10 +760,10 @@ mod tests {
                 .contains("any_color_mana")
         );
 
-        let v2_choice = make_rider_ability(json!({
-            "schema_version": 2,
+        let v4_choice = make_rider_ability(json!({
+            "schema_version": 4,
             "scope": "controller",
-            "subject": "land",
+            "subject": "nonland",
             "produced_color": null,
             "basic_only": false,
             "subtypes_any": [],
@@ -602,10 +771,318 @@ mod tests {
             "output": { "kind": "any_color", "amount": 1 }
         }));
         assert!(
-            run_lower(6, &v2_choice)
+            run_lower(6, &v4_choice)
                 .unwrap_err()
                 .message
-                .contains("schema_version 2")
+                .contains("schema_version 4")
+        );
+    }
+
+    #[test]
+    fn lowers_triggered_mana_choice_v2_shapes_and_fails_closed_on_monarch() {
+        let cases = [
+            // Fertile Ground / Verdant Haven
+            (
+                json!({
+                    "schema_version": 2,
+                    "scope": "attached",
+                    "subject": "land",
+                    "produced_color": null,
+                    "basic_only": false,
+                    "subtypes_any": [],
+                    "requires_monarch": false,
+                    "output": { "kind": "any_color", "amount": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Attached,
+                    output: TriggeredManaOutput::AnyColor { amount: 1 },
+                    subtypes_any: vec![],
+                    basic_only: false,
+                },
+            ),
+            // Dawn's Reflection / Market Festival
+            (
+                json!({
+                    "schema_version": 2,
+                    "scope": "attached",
+                    "subject": "land",
+                    "produced_color": null,
+                    "basic_only": false,
+                    "subtypes_any": [],
+                    "requires_monarch": false,
+                    "output": { "kind": "any_color", "amount": 2 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Attached,
+                    output: TriggeredManaOutput::AnyColor { amount: 2 },
+                    subtypes_any: vec![],
+                    basic_only: false,
+                },
+            ),
+            // Dictate of Karametra / Mana Flare
+            (
+                json!({
+                    "schema_version": 2,
+                    "scope": "any",
+                    "subject": "land",
+                    "produced_color": null,
+                    "basic_only": false,
+                    "subtypes_any": [],
+                    "requires_monarch": false,
+                    "output": { "kind": "produced_type", "amount": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Any,
+                    output: TriggeredManaOutput::ProducedType { amount: 1 },
+                    subtypes_any: vec![],
+                    basic_only: false,
+                },
+            ),
+            // Mirari's Wake / Heartbeat of Spring
+            (
+                json!({
+                    "schema_version": 2,
+                    "scope": "controller",
+                    "subject": "land",
+                    "produced_color": null,
+                    "basic_only": false,
+                    "subtypes_any": [],
+                    "requires_monarch": false,
+                    "output": { "kind": "produced_type", "amount": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Controller,
+                    output: TriggeredManaOutput::ProducedType { amount: 1 },
+                    subtypes_any: vec![],
+                    basic_only: false,
+                },
+            ),
+            // Lavaleaper
+            (
+                json!({
+                    "schema_version": 2,
+                    "scope": "any",
+                    "subject": "land",
+                    "produced_color": null,
+                    "basic_only": true,
+                    "subtypes_any": [],
+                    "requires_monarch": false,
+                    "output": { "kind": "produced_type", "amount": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Any,
+                    output: TriggeredManaOutput::ProducedType { amount: 1 },
+                    subtypes_any: vec![],
+                    basic_only: true,
+                },
+            ),
+            // Keeper of Progenitus
+            (
+                json!({
+                    "schema_version": 2,
+                    "scope": "any",
+                    "subject": "land",
+                    "produced_color": null,
+                    "basic_only": false,
+                    "subtypes_any": ["forest", "mountain", "plains"],
+                    "requires_monarch": false,
+                    "output": { "kind": "produced_type", "amount": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Any,
+                    output: TriggeredManaOutput::ProducedType { amount: 1 },
+                    subtypes_any: vec![
+                        "forest".to_string(),
+                        "mountain".to_string(),
+                        "plains".to_string(),
+                    ],
+                    basic_only: false,
+                },
+            ),
+        ];
+
+        for (binding, expected) in cases {
+            let ability = make_rider_ability(binding);
+            assert_eq!(
+                run_lower(6, &ability).unwrap(),
+                Some(AbilityKind::ImmediateManaRider { rider: expected })
+            );
+        }
+
+        // Regal Behemoth (requires_monarch: true) stays fail-closed.
+        let monarch = make_rider_ability(json!({
+            "schema_version": 2,
+            "scope": "controller",
+            "subject": "land",
+            "produced_color": null,
+            "basic_only": false,
+            "subtypes_any": [],
+            "requires_monarch": true,
+            "output": { "kind": "any_color", "amount": 1 }
+        }));
+        assert!(
+            run_lower(6, &monarch)
+                .unwrap_err()
+                .message
+                .contains("requires_monarch")
+        );
+
+        // Non-basic subtype stays fail-closed.
+        let non_basic_subtype = make_rider_ability(json!({
+            "schema_version": 2,
+            "scope": "any",
+            "subject": "land",
+            "produced_color": null,
+            "basic_only": false,
+            "subtypes_any": ["desert"],
+            "requires_monarch": false,
+            "output": { "kind": "produced_type", "amount": 1 }
+        }));
+        assert!(
+            run_lower(6, &non_basic_subtype)
+                .unwrap_err()
+                .message
+                .contains("desert")
+        );
+    }
+
+    #[test]
+    fn lowers_scoped_fixed_bundle_riders_into_triggered_mana_choice() {
+        let cases = [
+            // Crypt Ghast / Nirkana Revenant
+            (
+                json!({
+                    "schema_version": 1,
+                    "scope": "controller",
+                    "subject": "swamp",
+                    "produced_color": null,
+                    "output": { "B": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Controller,
+                    output: TriggeredManaOutput::FixedBundle {
+                        bundle: [0, 0, 1, 0, 0, 0],
+                    },
+                    subtypes_any: vec!["swamp".to_string()],
+                    basic_only: false,
+                },
+            ),
+            // Nissa, Who Shakes the World
+            (
+                json!({
+                    "schema_version": 1,
+                    "scope": "controller",
+                    "subject": "forest",
+                    "produced_color": null,
+                    "output": { "G": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Controller,
+                    output: TriggeredManaOutput::FixedBundle {
+                        bundle: [0, 0, 0, 0, 1, 0],
+                    },
+                    subtypes_any: vec!["forest".to_string()],
+                    basic_only: false,
+                },
+            ),
+            // Groundchuck & Dirtbag
+            (
+                json!({
+                    "schema_version": 1,
+                    "scope": "controller",
+                    "subject": "land",
+                    "produced_color": null,
+                    "output": { "G": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Controller,
+                    output: TriggeredManaOutput::FixedBundle {
+                        bundle: [0, 0, 0, 0, 1, 0],
+                    },
+                    subtypes_any: vec![],
+                    basic_only: false,
+                },
+            ),
+            // Vernal Bloom
+            (
+                json!({
+                    "schema_version": 1,
+                    "scope": "any",
+                    "subject": "forest",
+                    "produced_color": null,
+                    "output": { "G": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Any,
+                    output: TriggeredManaOutput::FixedBundle {
+                        bundle: [0, 0, 0, 0, 1, 0],
+                    },
+                    subtypes_any: vec!["forest".to_string()],
+                    basic_only: false,
+                },
+            ),
+            // Gauntlet of Might
+            (
+                json!({
+                    "schema_version": 1,
+                    "scope": "any",
+                    "subject": "mountain",
+                    "produced_color": null,
+                    "output": { "R": 1 }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Any,
+                    output: TriggeredManaOutput::FixedBundle {
+                        bundle: [0, 0, 0, 1, 0, 0],
+                    },
+                    subtypes_any: vec!["mountain".to_string()],
+                    basic_only: false,
+                },
+            ),
+        ];
+
+        for (binding, expected) in cases {
+            let ability = make_rider_ability(binding);
+            assert_eq!(
+                run_lower(6, &ability).unwrap(),
+                Some(AbilityKind::ImmediateManaRider { rider: expected })
+            );
+            assert!(
+                run_lower(5, &ability)
+                    .unwrap_err()
+                    .message
+                    .contains("schema-v6")
+            );
+        }
+
+        // Snow mana in non-attached fixed bundle stays fail-closed.
+        let snow_scoped = make_rider_ability(json!({
+            "schema_version": 1,
+            "scope": "controller",
+            "subject": "land",
+            "produced_color": null,
+            "output": { "S": 1 }
+        }));
+        assert!(
+            run_lower(6, &snow_scoped)
+                .unwrap_err()
+                .message
+                .contains("snow")
+        );
+
+        // snow_land subject in non-attached fixed bundle stays fail-closed.
+        let snow_land_scoped = make_rider_ability(json!({
+            "schema_version": 1,
+            "scope": "controller",
+            "subject": "snow_land",
+            "produced_color": null,
+            "output": { "G": 1 }
+        }));
+        assert!(
+            run_lower(6, &snow_land_scoped)
+                .unwrap_err()
+                .message
+                .contains("snow_land")
         );
     }
 

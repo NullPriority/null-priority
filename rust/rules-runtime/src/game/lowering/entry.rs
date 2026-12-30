@@ -5,6 +5,7 @@
 
 use serde_json::{Map, Value};
 
+use super::cast_permissions::is_valid_instance_id;
 use super::context::{
     LoweringContext, LoweringError, LoweringResult, allow_keys, exact_bool, exact_i32, exact_str,
     exact_u32, is_version_one, require_keys,
@@ -59,12 +60,36 @@ const KICKED_ENTRY_COVERAGE: &[&str] = &[
 const SELF_ENTRY_COUNTER_HANDLER_ID: &str = "replacement.zone.self-entry-counter.v1";
 const MODULAR_COVERAGE: &[&str] = &["replacement_aware_self_entry_counter", "modular"];
 const VANISHING_COVERAGE: &[&str] = &["fixed_keyword_self_entry_counter", "vanishing"];
+const FADING_COVERAGE: &[&str] = &["fixed_keyword_self_entry_counter", "fading"];
 const GRAFT_COVERAGE: &[&str] = &["fixed_keyword_self_entry_counter", "graft"];
+const UNLEASH_COVERAGE: &[&str] = &["optional_entry_counter", "unleash"];
 const COUNTER_PRODUCER_MODULAR_CAPABILITY: &str = "counter.producer.modular";
 const COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY: &str =
     "counter.producer.fixed_keyword_entry";
+const COUNTER_PRODUCER_OPTIONAL_SELF_ENTRY_CAPABILITY: &str =
+    "counter.producer.optional_self_entry";
+const BLOODTHIRST_HANDLER_ID: &str = "replacement.zone.conditional-self-entry-counter.v1";
+const BLOODTHIRST_CAPABILITY_ID: &str = "counter.producer.bloodthirst";
+const BLOODTHIRST_COVERAGE: &[&str] = &["conditional_self_entry_counter", "bloodthirst"];
+const BLOODTHIRST_CONDITION: &str = "opponent_was_dealt_damage_this_turn";
+const SUNBURST_HANDLER_ID: &str = "replacement.zone.sunburst.v1";
+const SUNBURST_CAPABILITY_ID: &str = "counter.producer.sunburst";
+const SUNBURST_COVERAGE: &[&str] = &["cast_mana_color_entry_counter", "sunburst"];
+const MODULAR_SUNBURST_COVERAGE: &[&str] = &["replacement_aware_self_entry_counter", "modular"];
+const MODULAR_SUNBURST_CAPABILITY_ID: &str = "counter.producer.modular_sunburst";
+const MULTIKICKER_ENTRY_HANDLER_ID: &str = "replacement.zone.multikicker-counters.v1";
+const MULTIKICKER_ENTRY_CAPABILITY_ID: &str = "replacement.multikicker.named_entry_counters";
+const MULTIKICKER_ENTRY_COVERAGE: &[&str] = &["multikicker_linked_count"];
+const RIOT_ENTRY_HANDLER_ID: &str = "replacement.zone.riot-entry-choice.v1";
+const RIOT_CAPABILITY_ID: &str = "counter.producer.riot";
+const RIOT_COVERAGE: &[&str] = &["linked_entry_counter_or_haste", "riot"];
+const TRIBUTE_HANDLER_ID: &str = "replacement.zone.tribute-entry.v1";
+const TRIBUTE_CAPABILITY_ID: &str = "counter.producer.tribute_entry";
+const TRIBUTE_COVERAGE: &[&str] = &["tribute"];
 const DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID: &str = "replacement.zone.dynamic-self-entry-counter.v1";
 const DYNAMIC_SELF_ENTRY_CAPABILITY_ID: &str = "counter.producer.dynamic_self_entry";
+const RAVENOUS_COVERAGE: &[&str] = &["ravenous"];
+const RAVENOUS_CAPABILITY_ID: &str = "keyword.ravenous.entry_x_and_draw";
 const OPPONENT_DISCARD_ENTRY_HANDLER: &str = "replacement.zone.opponent-discard-entry.v1";
 const OPPONENT_DISCARD_ENTRY_CAPABILITY: &str = "zone.change.opponent_discard_to_battlefield";
 const OPPONENT_DISCARD_ENTRY_COUNTER_CAPABILITY: &str = "counter.producer.opponent_discard_entry";
@@ -132,6 +157,29 @@ const ENVELOPE_ONLY_KEYS: &[&str] = &["handler_id", "schema_version", "event"];
 const ENTRY_COPY_KEYS: &[&str] = &["handler_id", "schema_version", "event", "copy"];
 const KICKED_ENTRY_KEYS: &[&str] = &["handler_id", "schema_version", "event", "entry"];
 const KICKED_ENTRY_SPEC_KEYS: &[&str] = &["schema_version", "counter_amount", "keyword"];
+const BLOODTHIRST_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "condition",
+    "counter_name",
+    "amount",
+    "rule_id",
+];
+const SUNBURST_KEYS: &[&str] = &["handler_id", "schema_version", "event", "counter_name", "rule_id"];
+const MULTIKICKER_ENTRY_KEYS: &[&str] = &["handler_id", "schema_version", "event", "entry"];
+const MULTIKICKER_ENTRY_SPEC_KEYS: &[&str] = &["schema_version", "cost", "counter_name"];
+const MULTIKICKER_COST_KEYS: &[&str] = &["schema_version", "instance_id", "requirements"];
+const RIOT_ENTRY_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "counter_name",
+    "amount",
+    "alternative_keyword",
+    "rule_id",
+];
+const TRIBUTE_ENTRY_KEYS: &[&str] = &["handler_id", "schema_version", "event", "amount", "link_id"];
 const DYNAMIC_COUNTER_KEYS: &[&str] = &[
     "handler_id",
     "schema_version",
@@ -636,12 +684,12 @@ fn lower_keyword_self_entry_counter(
     let Ok(map) = has_exact_keys(handler, SELF_ENTRY_COUNTER_KEYS, "self-entry counter") else {
         return Ok(None);
     };
-    if !is_version_one(&map["schema_version"])
-        || map["event"].as_str() != Some("zone.change")
-        || map["optional"].as_bool() != Some(false)
-    {
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
         return Ok(None);
     }
+    let Ok(optional) = exact_bool(&map["optional"], "self-entry counter optional") else {
+        return Ok(None);
+    };
     let Ok(amount) = exact_u32(&map["amount"], "self-entry counter amount") else {
         return Ok(None);
     };
@@ -654,8 +702,8 @@ fn lower_keyword_self_entry_counter(
     ) else {
         return Ok(None);
     };
-    match (rule_id, counter_name) {
-        ("702.43a", "+1/+1")
+    match (rule_id, counter_name, optional) {
+        ("702.43a", "+1/+1", false)
             if has_all_coverage(ability, MODULAR_COVERAGE)
                 && has_all_capabilities(
                     ability,
@@ -667,7 +715,7 @@ fn lower_keyword_self_entry_counter(
         {
             Ok(Some(EntryRule::PlusOneCounters { amount }))
         }
-        ("702.63a", "time")
+        ("702.63a", "time", false)
             if has_all_coverage(ability, VANISHING_COVERAGE)
                 && has_all_capabilities(
                     ability,
@@ -680,7 +728,20 @@ fn lower_keyword_self_entry_counter(
             let counter = lower_entry_counter_kind("time", schema_version)?;
             Ok(Some(EntryRule::Counters { counter, amount }))
         }
-        ("702.58a", "+1/+1")
+        ("702.32a", "fade", false)
+            if has_all_coverage(ability, FADING_COVERAGE)
+                && has_all_capabilities(
+                    ability,
+                    &[
+                        COUNTER_QUANTITY_CAPABILITY,
+                        COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
+                    ],
+                ) =>
+        {
+            let counter = lower_entry_counter_kind("fade", schema_version)?;
+            Ok(Some(EntryRule::Counters { counter, amount }))
+        }
+        ("702.58a", "+1/+1", false)
             if has_all_coverage(ability, GRAFT_COVERAGE)
                 && has_all_capabilities(
                     ability,
@@ -691,6 +752,22 @@ fn lower_keyword_self_entry_counter(
                 ) =>
         {
             Ok(Some(EntryRule::PlusOneCounters { amount }))
+        }
+        ("702.98a", "+1/+1", true)
+            if amount == 1
+                && has_all_coverage(ability, UNLEASH_COVERAGE)
+                && has_all_capabilities(
+                    ability,
+                    &[
+                        COUNTER_QUANTITY_CAPABILITY,
+                        COUNTER_PRODUCER_OPTIONAL_SELF_ENTRY_CAPABILITY,
+                    ],
+                ) =>
+        {
+            Ok(Some(validate_entry_rule(EntryRule::OptionalCounters {
+                counter: CounterKind::PlusOnePlusOne,
+                amount,
+            })?))
         }
         _ => Ok(None),
     }
@@ -867,7 +944,7 @@ fn lower_entry_copy(
         None,
         None,
         ctx.schema_version,
-        false,
+        ctx.schema_version >= 6,
         false,
         false,
     )?;
@@ -979,6 +1056,185 @@ fn lower_kicked_entry(ability: &AbilityIR, handler: &Value) -> LoweringResult<En
     Ok(EntryRule::IfKickedCounters { spec })
 }
 
+fn parse_plus_one_or_charge(counter_name: &str, label: &str) -> LoweringResult<CounterKind> {
+    match counter_name {
+        "+1/+1" => Ok(CounterKind::PlusOnePlusOne),
+        "charge" => Ok(CounterKind::Charge),
+        other => Err(LoweringError::native(format!(
+            "unsupported {label} counter kind {other:?}"
+        ))),
+    }
+}
+
+fn lower_bloodthirst(ability: &AbilityIR, handler: &Value) -> LoweringResult<EntryRule> {
+    require_capabilities(
+        ability,
+        &[BLOODTHIRST_CAPABILITY_ID],
+        "bloodthirst entry replacement",
+    )?;
+    let map = has_exact_keys(handler, BLOODTHIRST_KEYS, "bloodthirst handler")?;
+    if !is_version_one(&map["schema_version"])
+        || map["event"].as_str() != Some("zone.change")
+        || map["condition"].as_str() != Some(BLOODTHIRST_CONDITION)
+        || map["counter_name"].as_str() != Some("+1/+1")
+        || map["rule_id"].as_str() != Some("702.54a")
+    {
+        return Err(LoweringError::native(
+            "invalid bloodthirst entry replacement descriptor",
+        ));
+    }
+    let amount = exact_u32(&map["amount"], "bloodthirst amount")?;
+    validate_entry_rule(EntryRule::Bloodthirst { amount })
+}
+
+fn lower_sunburst(ability: &AbilityIR, handler: &Value) -> LoweringResult<EntryRule> {
+    require_capabilities(
+        ability,
+        &[SUNBURST_CAPABILITY_ID],
+        "sunburst entry replacement",
+    )?;
+    let map = has_exact_keys(handler, SUNBURST_KEYS, "sunburst handler")?;
+    if !is_version_one(&map["schema_version"])
+        || map["event"].as_str() != Some("zone.change")
+        || map["rule_id"].as_str() != Some("702.44a")
+    {
+        return Err(LoweringError::native(
+            "invalid sunburst entry replacement descriptor",
+        ));
+    }
+    let counter_name = exact_str(&map["counter_name"], "sunburst counter_name")?;
+    let counter = parse_plus_one_or_charge(counter_name, "sunburst")?;
+    validate_entry_rule(EntryRule::Sunburst { counter })
+}
+
+fn lower_modular_sunburst(
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<Option<EntryRule>> {
+    if !has_all_capabilities(
+        ability,
+        &[
+            COUNTER_QUANTITY_CAPABILITY,
+            COUNTER_PRODUCER_MODULAR_CAPABILITY,
+            SUNBURST_CAPABILITY_ID,
+            MODULAR_SUNBURST_CAPABILITY_ID,
+        ],
+    ) {
+        return Ok(None);
+    }
+    let map = has_exact_keys(handler, SUNBURST_KEYS, "modular sunburst handler")?;
+    if !is_version_one(&map["schema_version"])
+        || map["event"].as_str() != Some("zone.change")
+        || map["rule_id"].as_str() != Some("702.44c")
+    {
+        return Ok(None);
+    }
+    let counter_name = exact_str(&map["counter_name"], "modular sunburst counter_name")?;
+    if counter_name != "+1/+1" {
+        return Err(LoweringError::native(format!(
+            "modular sunburst requires counter kind \"+1/+1\", got {counter_name:?}"
+        )));
+    }
+    Ok(Some(validate_entry_rule(EntryRule::Sunburst {
+        counter: CounterKind::PlusOnePlusOne,
+    })?))
+}
+
+fn lower_multikicker_entry(ability: &AbilityIR, handler: &Value) -> LoweringResult<EntryRule> {
+    require_capabilities(
+        ability,
+        &[MULTIKICKER_ENTRY_CAPABILITY_ID],
+        "multikicker entry replacement",
+    )?;
+    let map = has_exact_keys(handler, MULTIKICKER_ENTRY_KEYS, "multikicker-entry handler")?;
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
+        return Err(LoweringError::native(
+            "invalid multikicker-entry handler version or event",
+        ));
+    }
+    let entry_map = has_exact_keys(
+        &map["entry"],
+        MULTIKICKER_ENTRY_SPEC_KEYS,
+        "multikicker-entry spec",
+    )?;
+    if !is_version_one(&entry_map["schema_version"]) {
+        return Err(LoweringError::native(
+            "unsupported multikicker-entry spec schema_version",
+        ));
+    }
+    let cost_map = has_exact_keys(
+        &entry_map["cost"],
+        MULTIKICKER_COST_KEYS,
+        "multikicker-entry cost",
+    )?;
+    if !is_version_one(&cost_map["schema_version"]) {
+        return Err(LoweringError::native(
+            "unsupported multikicker-entry cost schema_version",
+        ));
+    }
+    let instance_id = exact_str(&cost_map["instance_id"], "multikicker cost instance_id")?;
+    if !is_valid_instance_id(instance_id) {
+        return Err(LoweringError::native(
+            "invalid multikicker-entry cost instance_id",
+        ));
+    }
+    let _ = checked_mana_vector(
+        &cost_map["requirements"],
+        false,
+        "multikicker cost requirements",
+    )?;
+    let counter_name = exact_str(&entry_map["counter_name"], "multikicker counter_name")?;
+    let counter = parse_plus_one_or_charge(counter_name, "multikicker")?;
+    validate_entry_rule(EntryRule::IfMultikickedCounters { counter })
+}
+
+fn lower_riot_entry(ability: &AbilityIR, handler: &Value) -> LoweringResult<EntryRule> {
+    require_capabilities(ability, &[RIOT_CAPABILITY_ID], "riot entry choice")?;
+    let map = has_exact_keys(handler, RIOT_ENTRY_KEYS, "riot entry handler")?;
+    if !is_version_one(&map["schema_version"])
+        || map["event"].as_str() != Some("zone.change")
+        || map["rule_id"].as_str() != Some("702.136a")
+    {
+        return Err(LoweringError::native(
+            "invalid riot entry choice descriptor",
+        ));
+    }
+    let counter_name = exact_str(&map["counter_name"], "riot counter_name")?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let alt_keyword = exact_str(&map["alternative_keyword"], "riot alternative_keyword")?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    if counter_name != "+1/+1" || alt_keyword != "haste" {
+        return Err(LoweringError::native(
+            "invalid riot entry choice counter or alternative keyword",
+        ));
+    }
+    let amount = exact_u32(&map["amount"], "riot amount")?;
+    validate_entry_rule(EntryRule::Riot { amount })
+}
+
+fn lower_tribute_entry(ability: &AbilityIR, handler: &Value) -> LoweringResult<EntryRule> {
+    require_capabilities(
+        ability,
+        &[TRIBUTE_CAPABILITY_ID],
+        "tribute entry replacement",
+    )?;
+    let map = has_exact_keys(handler, TRIBUTE_ENTRY_KEYS, "tribute entry handler")?;
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
+        return Err(LoweringError::native(
+            "invalid tribute entry handler version or event",
+        ));
+    }
+    let amount = exact_u32(&map["amount"], "tribute amount")?;
+    let link_id = exact_str(&map["link_id"], "tribute link_id")?.to_string();
+    validate_entry_rule(EntryRule::Tribute { amount, link_id })
+}
+
 fn lower_dynamic_self_entry_counter(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1060,6 +1316,22 @@ fn lower_dynamic_self_entry_counter(
     }
 
     let value_source = exact_str(&spec_obj["value_source"], "dynamic counter value_source")?;
+    if value_source == "mana_colors_spent" {
+        if !spec_obj["quantity"].is_null() {
+            return Err(LoweringError::native(
+                "mana_colors_spent dynamic entry counter cannot carry a quantity",
+            ));
+        }
+        if coefficient != 1
+            || offset != 0
+            || !matches!(counter, CounterKind::PlusOnePlusOne | CounterKind::Charge)
+        {
+            return Err(LoweringError::native(format!(
+                "unsupported dynamic self-entry counter source {value_source:?}"
+            )));
+        }
+        return validate_entry_rule(EntryRule::Sunburst { counter });
+    }
     let amount = match value_source {
         "cast_x" => {
             if !spec_obj["quantity"].is_null() {
@@ -1199,7 +1471,7 @@ fn lower_madness_discard(
             "only ordinary fixed-mana Madness is representable natively",
         ));
     }
-    let mana = checked_mana_vector(mana_val, false, "madness mana_cost")?;
+    let mana = checked_mana_vector(mana_val, true, "madness mana_cost")?;
     Ok(EntryRule::MadnessDiscard { mana })
 }
 
@@ -1505,6 +1777,43 @@ pub fn lower_entry(
             }
             SELF_ENTRY_COUNTER_HANDLER_ID => {
                 lower_keyword_self_entry_counter(ability, handler, ctx.schema_version)?
+            }
+            BLOODTHIRST_HANDLER_ID if has_all_coverage(ability, BLOODTHIRST_COVERAGE) => {
+                Some(lower_bloodthirst(ability, handler)?)
+            }
+            SUNBURST_HANDLER_ID if has_all_coverage(ability, SUNBURST_COVERAGE) => {
+                Some(lower_sunburst(ability, handler)?)
+            }
+            SUNBURST_HANDLER_ID if has_all_coverage(ability, MODULAR_SUNBURST_COVERAGE) => {
+                lower_modular_sunburst(ability, handler)?
+            }
+            MULTIKICKER_ENTRY_HANDLER_ID
+                if has_all_coverage(ability, MULTIKICKER_ENTRY_COVERAGE) =>
+            {
+                Some(lower_multikicker_entry(ability, handler)?)
+            }
+            RIOT_ENTRY_HANDLER_ID if has_all_coverage(ability, RIOT_COVERAGE) => {
+                Some(lower_riot_entry(ability, handler)?)
+            }
+            TRIBUTE_HANDLER_ID if has_all_coverage(ability, TRIBUTE_COVERAGE) => {
+                Some(lower_tribute_entry(ability, handler)?)
+            }
+            DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID
+                if has_all_coverage(ability, RAVENOUS_COVERAGE)
+                    && has_all_capabilities(
+                        ability,
+                        &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID, RAVENOUS_CAPABILITY_ID],
+                    ) =>
+            {
+                match lower_dynamic_self_entry_counter(ctx, ability, handler)? {
+                    rule @ EntryRule::DynamicCounters {
+                        counter: CounterKind::PlusOnePlusOne,
+                        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                        coefficient: 1,
+                        offset: 0,
+                    } => Some(rule),
+                    _ => None,
+                }
             }
             _ => None,
         };
@@ -2236,13 +2545,40 @@ mod tests {
                 "amount": 1,
                 "optional": true
             }),
-            &["optional_entry_counter", "unleash"],
+            UNLEASH_COVERAGE,
             &[
                 COUNTER_QUANTITY_CAPABILITY,
-                "counter.producer.optional_self_entry",
+                COUNTER_PRODUCER_OPTIONAL_SELF_ENTRY_CAPABILITY,
             ],
         );
-        assert_eq!(lower_entry(&ctx, &unleash).unwrap(), None);
+        assert_eq!(
+            lower_entry(&ctx, &unleash).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::OptionalCounters {
+                    counter: CounterKind::PlusOnePlusOne,
+                    amount: 1,
+                }
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &unleash).unwrap(), None);
+
+        let unleash_non_optional = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.98a",
+                "counter_name": "+1/+1",
+                "amount": 1,
+                "optional": false
+            }),
+            UNLEASH_COVERAGE,
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_OPTIONAL_SELF_ENTRY_CAPABILITY,
+            ],
+        );
+        assert_eq!(lower_entry(&ctx, &unleash_non_optional).unwrap(), None);
 
         let fading = keyword_zone_ability(
             json!({
@@ -2254,13 +2590,40 @@ mod tests {
                 "amount": 5,
                 "optional": false
             }),
-            &["fixed_keyword_self_entry_counter", "fading"],
+            FADING_COVERAGE,
             &[
                 COUNTER_QUANTITY_CAPABILITY,
                 COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
             ],
         );
-        assert_eq!(lower_entry(&ctx, &fading).unwrap(), None);
+        assert_eq!(
+            lower_entry(&ctx, &fading).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Counters {
+                    counter: CounterKind::Fade,
+                    amount: 5,
+                }
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &fading).unwrap(), None);
+
+        let fading_optional = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.32a",
+                "counter_name": "fade",
+                "amount": 5,
+                "optional": true
+            }),
+            FADING_COVERAGE,
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
+            ],
+        );
+        assert_eq!(lower_entry(&ctx, &fading_optional).unwrap(), None);
 
         let mismatched_rule = keyword_zone_ability(
             json!({
@@ -2297,5 +2660,416 @@ mod tests {
         let mut with_effects = modular.clone();
         with_effects.effects.push(json!({"op": "noop"}));
         assert_eq!(lower_entry(&ctx, &with_effects).unwrap(), None);
+    }
+
+    #[test]
+    fn lowers_zero_mana_madness_and_v6_token_entry_copy() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        let zero_madness = zone_ability(
+            json!({
+                "handler_id": MADNESS_REPLACEMENT_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "requires_complete_card_program": true,
+                "madness": {
+                    "kind": "madness",
+                    "mana_cost": {"GENERIC": 0, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0},
+                    "additional_costs": []
+                }
+            }),
+            &[
+                MADNESS_CAPABILITY_ID,
+                MADNESS_DISCARD_CAPABILITY_ID,
+                DESTINATION_REPLACEMENT_CAPABILITY,
+            ],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &zero_madness).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::MadnessDiscard {
+                    mana: crate::game::artifacts::ManaCost {
+                        generic: 0,
+                        colored: [0; 6],
+                    }
+                }
+            })
+        );
+
+        let token_copy = zone_ability(
+            json!({
+                "handler_id": "replacement.zone.entry-copy.v1",
+                "schema_version": 1,
+                "event": "zone.change",
+                "copy": {
+                    "schema_version": 1,
+                    "selection": {
+                        "zones": ["battlefield"],
+                        "types_all": ["creature"],
+                        "token": true
+                    }
+                }
+            }),
+            &[ENTRY_COPY_CAPABILITY],
+        );
+        assert!(matches!(
+            lower_entry(&ctx, &token_copy).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::EntersAsCopy { .. }
+            })
+        ));
+    }
+
+    #[test]
+    fn lowers_wave4_entry_rules_and_rejects_invalid_variants() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let bloodthirst = keyword_zone_ability(
+            json!({
+                "handler_id": BLOODTHIRST_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "condition": BLOODTHIRST_CONDITION,
+                "counter_name": "+1/+1",
+                "amount": 2,
+                "rule_id": "702.54a"
+            }),
+            BLOODTHIRST_COVERAGE,
+            &[BLOODTHIRST_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &bloodthirst).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Bloodthirst { amount: 2 }
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &bloodthirst).unwrap(), None);
+
+        let bloodthirst_x = keyword_zone_ability(
+            json!({
+                "handler_id": "replacement.zone.bloodthirst-x.v1",
+                "schema_version": 1,
+                "event": "zone.change",
+                "condition": BLOODTHIRST_CONDITION,
+                "counter_name": "+1/+1",
+                "amount": "X",
+                "rule_id": "702.54b"
+            }),
+            BLOODTHIRST_COVERAGE,
+            &[BLOODTHIRST_CAPABILITY_ID, "counter.producer.bloodthirst_x"],
+        );
+        assert_eq!(lower_entry(&ctx, &bloodthirst_x).unwrap(), None);
+
+        let sunburst_charge = keyword_zone_ability(
+            json!({
+                "handler_id": SUNBURST_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "counter_name": "charge",
+                "rule_id": "702.44a"
+            }),
+            SUNBURST_COVERAGE,
+            &[SUNBURST_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &sunburst_charge).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Sunburst {
+                    counter: CounterKind::Charge,
+                }
+            })
+        );
+        let modular_sunburst_missing_caps = keyword_zone_ability(
+            json!({
+                "handler_id": SUNBURST_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "counter_name": "+1/+1",
+                "rule_id": "702.44c"
+            }),
+            MODULAR_SUNBURST_COVERAGE,
+            &[SUNBURST_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &modular_sunburst_missing_caps).unwrap(),
+            None
+        );
+
+        let modular_sunburst = keyword_zone_ability(
+            json!({
+                "handler_id": SUNBURST_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "counter_name": "+1/+1",
+                "rule_id": "702.44c"
+            }),
+            MODULAR_SUNBURST_COVERAGE,
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_MODULAR_CAPABILITY,
+                SUNBURST_CAPABILITY_ID,
+                MODULAR_SUNBURST_CAPABILITY_ID,
+            ],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &modular_sunburst).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Sunburst {
+                    counter: CounterKind::PlusOnePlusOne,
+                }
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &modular_sunburst).unwrap(), None);
+
+        let modular_sunburst_charge = keyword_zone_ability(
+            json!({
+                "handler_id": SUNBURST_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "counter_name": "charge",
+                "rule_id": "702.44c"
+            }),
+            MODULAR_SUNBURST_COVERAGE,
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_MODULAR_CAPABILITY,
+                SUNBURST_CAPABILITY_ID,
+                MODULAR_SUNBURST_CAPABILITY_ID,
+            ],
+        );
+        assert!(lower_entry(&ctx, &modular_sunburst_charge).is_err());
+
+        let multikicker = keyword_zone_ability(
+            json!({
+                "handler_id": MULTIKICKER_ENTRY_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "entry": {
+                    "schema_version": 1,
+                    "cost": {
+                        "schema_version": 1,
+                        "instance_id": "front:multikicker:line:1",
+                        "requirements": {"GENERIC": 1, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0}
+                    },
+                    "counter_name": "+1/+1"
+                }
+            }),
+            MULTIKICKER_ENTRY_COVERAGE,
+            &[MULTIKICKER_ENTRY_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &multikicker).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::IfMultikickedCounters {
+                    counter: CounterKind::PlusOnePlusOne,
+                }
+            })
+        );
+
+        let riot = keyword_zone_ability(
+            json!({
+                "handler_id": RIOT_ENTRY_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "counter_name": "+1/+1",
+                "amount": 1,
+                "alternative_keyword": "haste",
+                "rule_id": "702.136a"
+            }),
+            RIOT_COVERAGE,
+            &[RIOT_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &riot).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Riot { amount: 1 }
+            })
+        );
+
+        let tribute = keyword_zone_ability(
+            json!({
+                "handler_id": TRIBUTE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "amount": 3,
+                "link_id": "tribute"
+            }),
+            TRIBUTE_COVERAGE,
+            &[TRIBUTE_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &tribute).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Tribute {
+                    amount: 3,
+                    link_id: "tribute".into(),
+                }
+            })
+        );
+
+        let bad_tribute = keyword_zone_ability(
+            json!({
+                "handler_id": TRIBUTE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "amount": 3,
+                "link_id": " tribute "
+            }),
+            TRIBUTE_COVERAGE,
+            &[TRIBUTE_CAPABILITY_ID],
+        );
+        assert!(lower_entry(&ctx, &bad_tribute).is_err());
+
+        let missing_cap = keyword_zone_ability(
+            json!({
+                "handler_id": RIOT_ENTRY_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "counter_name": "+1/+1",
+                "amount": 1,
+                "alternative_keyword": "haste",
+                "rule_id": "702.136a"
+            }),
+            RIOT_COVERAGE,
+            &[],
+        );
+        assert!(lower_entry(&ctx, &missing_cap).is_err());
+    }
+
+    #[test]
+    fn lowers_ravenous_x_entry_without_fragment_coverage_and_rejects_variants() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let ravenous_handler = |coeff: u32, offset: u32, counter_name: &str, value_source: &str| {
+            json!({
+                "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": counter_name,
+                "amount_spec": {
+                    "value_source": value_source,
+                    "calculation": "multiply",
+                    "coefficient": coeff,
+                    "offset": offset,
+                    "minimum": null,
+                    "quantity": null
+                }
+            })
+        };
+
+        let ravenous = keyword_zone_ability(
+            ravenous_handler(1, 0, "+1/+1", "cast_x"),
+            RAVENOUS_COVERAGE,
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID, RAVENOUS_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &ravenous).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DynamicCounters {
+                    counter: CounterKind::PlusOnePlusOne,
+                    amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                    coefficient: 1,
+                    offset: 0,
+                }
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &ravenous).unwrap(), None);
+
+        let missing_rav_cap = keyword_zone_ability(
+            ravenous_handler(1, 0, "+1/+1", "cast_x"),
+            RAVENOUS_COVERAGE,
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+        );
+        assert_eq!(lower_entry(&ctx, &missing_rav_cap).unwrap(), None);
+
+        let wrong_coeff = keyword_zone_ability(
+            ravenous_handler(2, 0, "+1/+1", "cast_x"),
+            RAVENOUS_COVERAGE,
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID, RAVENOUS_CAPABILITY_ID],
+        );
+        assert_eq!(lower_entry(&ctx, &wrong_coeff).unwrap(), None);
+
+        let wrong_offset = keyword_zone_ability(
+            ravenous_handler(1, 1, "+1/+1", "cast_x"),
+            RAVENOUS_COVERAGE,
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID, RAVENOUS_CAPABILITY_ID],
+        );
+        assert_eq!(lower_entry(&ctx, &wrong_offset).unwrap(), None);
+
+        let wrong_counter = keyword_zone_ability(
+            ravenous_handler(1, 0, "charge", "cast_x"),
+            RAVENOUS_COVERAGE,
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID, RAVENOUS_CAPABILITY_ID],
+        );
+        assert_eq!(lower_entry(&ctx, &wrong_counter).unwrap(), None);
+    }
+
+    #[test]
+    fn lowers_converge_mana_colors_spent_to_sunburst_and_rejects_scaled_variants() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        let converge_ability = |coeff: u32, offset: u32, counter_name: &str, quantity: Value| {
+            zone_ability(
+                json!({
+                    "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "zone.change",
+                    "rule_id": "614.1c",
+                    "counter_name": counter_name,
+                    "amount_spec": {
+                        "value_source": "mana_colors_spent",
+                        "calculation": "multiply",
+                        "coefficient": coeff,
+                        "offset": offset,
+                        "minimum": null,
+                        "quantity": quantity
+                    }
+                }),
+                &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+            )
+        };
+
+        let plus_one = converge_ability(1, 0, "+1/+1", Value::Null);
+        assert_eq!(
+            lower_entry(&ctx, &plus_one).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Sunburst {
+                    counter: CounterKind::PlusOnePlusOne,
+                }
+            })
+        );
+
+        let charge = converge_ability(1, 0, "charge", Value::Null);
+        assert_eq!(
+            lower_entry(&ctx, &charge).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Sunburst {
+                    counter: CounterKind::Charge,
+                }
+            })
+        );
+
+        let scaled = converge_ability(2, 0, "+1/+1", Value::Null);
+        assert!(lower_entry(&ctx, &scaled).is_err());
+
+        let offset = converge_ability(1, 1, "+1/+1", Value::Null);
+        assert!(lower_entry(&ctx, &offset).is_err());
+
+        let wrong_counter = converge_ability(1, 0, "time", Value::Null);
+        assert!(lower_entry(&ctx, &wrong_counter).is_err());
+
+        let with_quantity = converge_ability(1, 0, "+1/+1", json!({"schema_version": 1}));
+        assert!(lower_entry(&ctx, &with_quantity).is_err());
     }
 }

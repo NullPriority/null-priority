@@ -84,6 +84,9 @@ pub enum AbilityKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         enchantment_count: bool,
     },
+    UntapStepRule {
+        rule: super::UntapStepRule,
+    },
 }
 
 impl AbilityKind {
@@ -111,6 +114,7 @@ impl AbilityKind {
             Self::ImmediateManaRider { .. } => "immediate_mana_rider",
             Self::BlockerRestriction { .. } => "blocker_restriction",
             Self::AttackTax { .. } => "attack_tax",
+            Self::UntapStepRule { .. } => "untap_step_rule",
         }
     }
 
@@ -124,6 +128,7 @@ impl AbilityKind {
                 | Self::BandsWithOther { .. }
                 | Self::UmbraArmor
                 | Self::AttackTax { .. }
+                | Self::UntapStepRule { .. }
         )
     }
 

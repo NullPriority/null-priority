@@ -4,14 +4,15 @@ use super::cast_paths::{AdditionalCastDiscount, CastPath, offered_cast_route, so
 use super::payment::Price;
 use super::resources::{SpendContext, SpendScope};
 use super::{PriorityContext, definition};
+use crate::game::artifacts::action_targets::AffectedSpellController;
 use crate::game::artifacts::cost::CostPaymentModifier;
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, CastCostModifier,
-    CastPermission, ManaCost, ObjectPredicate,
+    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog,
+    CastCostModifier, CastPermission, ManaCost, ObjectPredicate,
 };
 use crate::game::layers::{
     CastingSubject, CharacteristicRead, MatchContext, ReadStage, casting_characteristics, matches,
-    read_quantity_wide,
+    public_condition_holds, read_quantity_wide,
 };
 use crate::game::scheduler::{StackEntry, StackKind};
 use std::collections::BTreeSet;
@@ -52,7 +53,7 @@ pub(super) fn cast_quotes<'a>(
     let normal = printed
         .spell_ability()
         .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell program"))?;
-    let (reduction, spend_scope, default_destination) =
+    let (increase, reduction, spend_scope, default_destination) =
         generic_reduction(state, catalog, card, player)?;
     paths
         .into_iter()
@@ -85,7 +86,7 @@ pub(super) fn cast_quotes<'a>(
                     })?,
             };
             let before_reduction = Price::new(&path.base, prior);
-            let price = ordered_total_mana_price(&path.base, prior, 0, reduction, None);
+            let price = ordered_total_mana_price(&path.base, prior, increase, reduction, None);
             Ok(CastQuote {
                 ability,
                 price,
@@ -187,12 +188,12 @@ pub(super) fn ordered_total_mana_price(
     )
 }
 
-fn evaluate_modifier_reduction(
+fn evaluate_modifier_delta(
     state: &State,
     catalog: &Catalog,
     modifier: &CastCostModifier,
     context: MatchContext,
-) -> Result<i64, Error> {
+) -> Result<(i64, i64), Error> {
     let units = match &modifier.quantity {
         Some(quantity) => {
             let stage = if quantity.needs_completed_stats() {
@@ -210,8 +211,24 @@ fn evaluate_modifier_reduction(
         None => 1,
     };
     // No generic price represented by Price can exceed i64::MAX.
-    // Capping a larger discount preserves the same final floor.
-    Ok(i64::from(modifier.generic_reduction).saturating_mul(units.max(0)))
+    // Capping a larger adjustment preserves the same final floor.
+    let count = units.max(0);
+    Ok((
+        i64::from(modifier.generic_increase).saturating_mul(count),
+        i64::from(modifier.generic_reduction).saturating_mul(count),
+    ))
+}
+
+fn modifier_applies_to_caster(
+    affected_controller: AffectedSpellController,
+    source_controller: SeatId,
+    caster: SeatId,
+) -> bool {
+    match affected_controller {
+        AffectedSpellController::SourceController => source_controller == caster,
+        AffectedSpellController::Opponents => source_controller != caster,
+        AffectedSpellController::AllPlayers => true,
+    }
 }
 
 fn generic_reduction(
@@ -219,7 +236,7 @@ fn generic_reduction(
     catalog: &Catalog,
     card: &Card,
     player: &Player,
-) -> Result<(i64, SpendScope, Zone), Error> {
+) -> Result<(i64, i64, SpendScope, Zone), Error> {
     let casting = || {
         casting_characteristics(
             state,
@@ -248,15 +265,33 @@ fn generic_reduction(
         )),
         None => SpendScope::Other,
     };
-    let mut total = 0i64;
+    let mut total_increase = 0i64;
+    let mut total_reduction = 0i64;
     let ambient = state
         .battlefield()
-        .filter(|source| source.controller == player.id && !source.phased_out && !source.face_down)
+        .filter(|source| !source.phased_out && !source.face_down)
         .map(|source| (source, false));
     for (source, own_spell) in std::iter::once((card, true)).chain(ambient) {
         for modifier in definition(catalog, source)?.cast_cost_modifiers() {
             if modifier.applies_to_self != own_spell {
                 continue;
+            }
+            if !modifier_applies_to_caster(modifier.affected_controller, source.controller, player.id)
+            {
+                continue;
+            }
+            if let Some(condition) = &modifier.condition {
+                let condition_context = MatchContext {
+                    controller: if own_spell {
+                        player.id
+                    } else {
+                        source.controller
+                    },
+                    source: Some(source.reference()),
+                };
+                if !public_condition_holds(state, catalog, condition, condition_context, None)? {
+                    continue;
+                }
             }
             if subject.is_none() {
                 subject = Some(casting()?);
@@ -269,8 +304,10 @@ fn generic_reduction(
                 source: Some(source.reference()),
             };
             if matches(facts, &modifier.predicate, context) {
-                let reduction = evaluate_modifier_reduction(state, catalog, modifier, context)?;
-                total = total.saturating_add(reduction);
+                let (increase, reduction) =
+                    evaluate_modifier_delta(state, catalog, modifier, context)?;
+                total_increase = total_increase.saturating_add(increase);
+                total_reduction = total_reduction.saturating_add(reduction);
             }
         }
     }
@@ -307,10 +344,10 @@ fn generic_reduction(
                 card.reference(),
                 predicate,
             )?;
-            total = total.saturating_add(discount.generic_reduction);
+            total_reduction = total_reduction.saturating_add(discount.generic_reduction);
         }
     }
-    Ok((total, spend_scope, default_destination))
+    Ok((total_increase, total_reduction, spend_scope, default_destination))
 }
 
 fn controls_legendary_spell_enabler(
@@ -516,5 +553,47 @@ mod tests {
         // Negative floor is clamped to 0.
         let neg_floor = ordered_total_mana_price(&base, 0, 0, 100, Some(-4));
         assert_eq!(neg_floor.advice(), ([0, 2, 0, 0, 0, 0], 0));
+    }
+
+    #[test]
+    fn affected_spell_controller_filters_and_applies_increase_before_reduction() {
+        assert!(modifier_applies_to_caster(
+            AffectedSpellController::SourceController,
+            SeatId(0),
+            SeatId(0),
+        ));
+        assert!(!modifier_applies_to_caster(
+            AffectedSpellController::SourceController,
+            SeatId(0),
+            SeatId(1),
+        ));
+        assert!(!modifier_applies_to_caster(
+            AffectedSpellController::Opponents,
+            SeatId(0),
+            SeatId(0),
+        ));
+        assert!(modifier_applies_to_caster(
+            AffectedSpellController::Opponents,
+            SeatId(0),
+            SeatId(1),
+        ));
+        assert!(modifier_applies_to_caster(
+            AffectedSpellController::AllPlayers,
+            SeatId(0),
+            SeatId(0),
+        ));
+        assert!(modifier_applies_to_caster(
+            AffectedSpellController::AllPlayers,
+            SeatId(0),
+            SeatId(1),
+        ));
+
+        let base = ManaCost {
+            generic: 0,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        // Increase {+1} before reduction {-1} yields {U} (not {0} generic ignored then +1).
+        let taxed_and_reduced = ordered_total_mana_price(&base, 0, 1, 1, None);
+        assert_eq!(taxed_and_reduced.advice(), ([0, 1, 0, 0, 0, 0], 0));
     }
 }

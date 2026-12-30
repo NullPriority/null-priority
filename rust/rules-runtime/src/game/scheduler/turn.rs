@@ -826,6 +826,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 

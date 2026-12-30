@@ -25,13 +25,17 @@ use super::{
     stack, turn,
 };
 use crate::game::actions;
-use crate::game::artifacts::{Catalog, CounterKind};
+use crate::game::artifacts::{
+    Catalog, CounterKind, UntapPublicCondition, UntapStepRule, UntapStepRuleKind, UntapSubject,
+};
 use crate::game::combat::{self, CombatPrompt};
 use crate::game::effects::{self, EffectProgress, InstructionOutcome};
 use crate::game::events::{self, DamageProgress, Trigger, ZoneArrival, ZoneProgress, ZoneProposal};
 use crate::game::layers;
 use crate::game::sba;
-use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::state::{
+    AttachmentTarget, ManaClearBoundary, ObjectRef, SeatId, StackId, State, Zone,
+};
 use crate::game::wire::{Action, Error, ErrorCode, Offer, Selection};
 use crate::priority::{RoundAdvance, announce_priority_pass, plan_consecutive_pass};
 
@@ -550,7 +554,12 @@ fn advance_step(state: &mut State) -> Result<Work, Error> {
             }
         },
     };
-    clear_all_mana(state)?;
+    let mana_boundary = if step == Step::EndCombat {
+        ManaClearBoundary::EndOfCombat
+    } else {
+        ManaClearBoundary::StepEnd
+    };
+    state.clear_mana_at_boundary(mana_boundary)?;
     Ok(Work::Enter(next))
 }
 
@@ -646,8 +655,62 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
             drain_due_end_cleanups(catalog, state, step, number, step_event)?;
             Ok(check_priority(active))
         }
-        Step::Upkeep | Step::PrecombatMain | Step::PostcombatMain => Ok(check_priority(active)),
+        Step::PrecombatMain => {
+            if catalog.schema_version() >= 6 && live(state, active) {
+                advance_active_player_sagas(catalog, state, active, step_event)?;
+            }
+            Ok(check_priority(active))
+        }
+        Step::Upkeep | Step::PostcombatMain => Ok(check_priority(active)),
     }
+}
+
+/// CR 714.3b: as the active player's precombat main phase begins, put one
+/// lore counter simultaneously on each face-up, phased-in Saga they control
+/// before any resulting chapter abilities trigger.
+fn advance_active_player_sagas(
+    catalog: &Catalog,
+    state: &mut State,
+    active: SeatId,
+    step_event: events::EventId,
+) -> Result<(), Error> {
+    let mut battlefield = zone_refs(state, active, Zone::Battlefield)?;
+    battlefield.sort();
+    let characteristics = layers::CharacteristicRead::new(state, catalog);
+    let mut legs = Vec::new();
+    for object in battlefield {
+        let card = state.object(object)?;
+        if card.zone != Zone::Battlefield
+            || card.controller != active
+            || card.phased_out
+            || card.face_down
+        {
+            continue;
+        }
+        let Some(facts) = characteristics.current(object)? else {
+            continue;
+        };
+        if !facts
+            .subtypes
+            .iter()
+            .any(|subtype| subtype.eq_ignore_ascii_case("saga"))
+        {
+            continue;
+        }
+        legs.push(events::ResolvedCounterLeg {
+            object,
+            counter: CounterKind::Lore,
+            direction: events::CounterDirection::Place,
+            amount: 1,
+            cause: Some(step_event),
+        });
+    }
+    if legs.is_empty() {
+        return Ok(());
+    }
+    let prepared = events::prepare_resolved_counters(state, legs)?;
+    events::commit_counters_with_catalog(state, catalog, prepared)?;
+    Ok(())
 }
 
 fn drain_due_end_cleanups(
@@ -874,6 +937,7 @@ fn live_active_own_turn(state: &State) -> Result<Option<(SeatId, u64)>, Error> {
     Ok(Some((active, state.player(active)?.turns_begun)))
 }
 
+#[allow(dead_code)]
 fn clear_all_mana(state: &mut State) -> Result<(), Error> {
     for seat in apnap_order(state) {
         state.clear_mana(seat)?;
@@ -902,9 +966,221 @@ fn partition_untap_targets(
     Ok((untapping, stun_removals))
 }
 
+fn untap_subject_refs(
+    state: &State,
+    catalog: &Catalog,
+    characteristics: &layers::CharacteristicRead<'_>,
+    source: ObjectRef,
+    context: layers::predicates::MatchContext,
+    subject: &UntapSubject,
+) -> Result<Vec<ObjectRef>, Error> {
+    match subject {
+        UntapSubject::Source => Ok(vec![source]),
+        UntapSubject::AttachedObject { filter } => {
+            let Some(AttachmentTarget::Object(target)) = state.object(source)?.attached_to else {
+                return Ok(Vec::new());
+            };
+            let matches_filter = match filter {
+                None => true,
+                Some(predicate) => characteristics
+                    .current(target)?
+                    .is_some_and(|facts| layers::predicates::matches(&facts, predicate, context)),
+            };
+            Ok(if matches_filter {
+                vec![target]
+            } else {
+                Vec::new()
+            })
+        }
+        UntapSubject::Query { predicate } => {
+            layers::predicates::select_battlefield(state, catalog, predicate, context)
+        }
+    }
+}
+
+fn untap_condition_holds(
+    state: &State,
+    catalog: &Catalog,
+    characteristics: &layers::CharacteristicRead<'_>,
+    source: ObjectRef,
+    context: layers::predicates::MatchContext,
+    condition: &UntapPublicCondition,
+) -> Result<bool, Error> {
+    match condition {
+        UntapPublicCondition::MatchingObjectCountAtLeast {
+            predicate,
+            min_count,
+            exclude_self,
+        } => {
+            let count = layers::predicates::select_battlefield(state, catalog, predicate, context)?
+                .into_iter()
+                .filter(|object| !*exclude_self || *object != source)
+                .count();
+            Ok(count >= *min_count as usize)
+        }
+        UntapPublicCondition::MatchingObjectCountAtMost {
+            predicate,
+            max_count,
+            exclude_self,
+        } => {
+            let count = layers::predicates::select_battlefield(state, catalog, predicate, context)?
+                .into_iter()
+                .filter(|object| !*exclude_self || *object != source)
+                .count();
+            Ok(count <= *max_count as usize)
+        }
+        UntapPublicCondition::SourceMatches { predicate } => Ok(characteristics
+            .current(source)?
+            .is_some_and(|facts| layers::predicates::matches(&facts, predicate, context))),
+    }
+}
+
+fn apply_untap_step_rules(
+    catalog: &Catalog,
+    state: &State,
+    active: SeatId,
+    eligible: &mut Vec<ObjectRef>,
+) -> Result<(), Error> {
+    let mut rules: Vec<(ObjectRef, SeatId, bool, &UntapStepRule)> = Vec::new();
+    for card in state.battlefield() {
+        // Phased-out permanents don't exist (CR 702.26b); face-down permanents
+        // have no printed static untap-step rules (CR 708.2a).
+        if card.phased_out || card.face_down {
+            continue;
+        }
+        let Some(definition) = catalog.card(&card.definition) else {
+            continue;
+        };
+        let source = card.reference();
+        for rule in definition.untap_rules() {
+            rules.push((source, card.controller, card.tapped, rule));
+        }
+    }
+    if rules.is_empty() {
+        return Ok(());
+    }
+
+    let mut prohibited = std::collections::BTreeSet::new();
+    let mut additional = std::collections::BTreeSet::new();
+    let characteristics = layers::CharacteristicRead::new(state, catalog);
+    for (source, controller, tapped, descriptor) in rules {
+        if descriptor.source_must_be_untapped() && tapped {
+            continue;
+        }
+        let context = layers::predicates::MatchContext {
+            controller,
+            source: Some(source),
+        };
+        match &descriptor.rule {
+            UntapStepRuleKind::ProhibitSource { .. } => {
+                prohibited.insert(source);
+            }
+            UntapStepRuleKind::ProhibitAttached { filter, .. } => {
+                let subject = UntapSubject::AttachedObject {
+                    filter: filter.clone(),
+                };
+                for target in untap_subject_refs(
+                    state,
+                    catalog,
+                    &characteristics,
+                    source,
+                    context,
+                    &subject,
+                )? {
+                    prohibited.insert(target);
+                }
+            }
+            UntapStepRuleKind::ProhibitQuery { predicate, .. } => {
+                for target in
+                    layers::predicates::select_battlefield(state, catalog, predicate, context)?
+                {
+                    prohibited.insert(target);
+                }
+            }
+            UntapStepRuleKind::Conditional {
+                subject, condition, ..
+            } => {
+                if untap_condition_holds(
+                    state,
+                    catalog,
+                    &characteristics,
+                    source,
+                    context,
+                    condition,
+                )? {
+                    for target in untap_subject_refs(
+                        state,
+                        catalog,
+                        &characteristics,
+                        source,
+                        context,
+                        subject,
+                    )? {
+                        prohibited.insert(target);
+                    }
+                }
+            }
+            UntapStepRuleKind::AdditionalOtherPlayer { subject, .. } => {
+                if controller == active || !live(state, controller) {
+                    continue;
+                }
+                for target in untap_subject_refs(
+                    state,
+                    catalog,
+                    &characteristics,
+                    source,
+                    context,
+                    subject,
+                )? {
+                    let Ok(card) = state.object(target) else {
+                        continue;
+                    };
+                    if card.zone == Zone::Battlefield
+                        && !card.phased_out
+                        && card.controller != active
+                        && live(state, card.controller)
+                    {
+                        additional.insert(target);
+                    }
+                }
+            }
+            // Interactive untap-step choices require PendingKind variants not yet wired.
+            UntapStepRuleKind::OptionalSource { .. }
+            | UntapStepRuleKind::FixedSelectionLimit { .. }
+            | UntapStepRuleKind::ChooseType { .. } => {}
+        }
+    }
+
+    if !prohibited.is_empty() {
+        eligible.retain(|object| !prohibited.contains(object));
+    }
+    for object in additional {
+        if !eligible.contains(&object) {
+            eligible.push(object);
+        }
+    }
+    Ok(())
+}
+
 fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Result<(), Error> {
     let battlefield = zone_refs(state, active, Zone::Battlefield)?;
-    let (untapping, stun_removals) = partition_untap_targets(state, battlefield)?;
+    let mut eligible = Vec::with_capacity(battlefield.len());
+    for object in battlefield {
+        if state.object(object)?.phased_out {
+            continue;
+        }
+        // CR 701.19 / 611.2a: consume a pending "doesn't untap during its
+        // controller's next untap step" skip before stun-counter replacement
+        // (CR 122.1d), even if the permanent is already untapped.
+        if state.consume_next_untap_skip(object)? {
+            continue;
+        }
+        eligible.push(object);
+    }
+    if catalog.schema_version() >= 6 {
+        apply_untap_step_rules(catalog, state, active, &mut eligible)?;
+    }
+    let (untapping, stun_removals) = partition_untap_targets(state, eligible)?;
     let stun_legs = stun_removals
         .into_iter()
         .map(|object| events::ResolvedCounterLeg {
@@ -938,13 +1214,20 @@ fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Re
 fn finish_cleanup(state: &mut State) -> Result<Work, Error> {
     state.clear_damage();
     layers::expire_end_of_turn(state);
+    // CR 514.2: expire UntilEndOfTurn Layer 2 control effects and revert affected permanents.
+    if !state.control_effects.is_empty() {
+        let mut journal = std::mem::take(&mut state.control_effects);
+        let result = effects::expire_end_of_turn_control(state, &mut journal);
+        state.control_effects = journal;
+        result?;
+    }
     if let Some((active, own_turn)) = live_active_own_turn(state)? {
         state.expire_play_permissions_at_cleanup(active, own_turn);
     }
     let number = turn(state).number;
     events::expire_damage_modifiers(state, number);
     events::expire_regeneration_shields(state);
-    clear_all_mana(state)?;
+    state.clear_mana_at_boundary(ManaClearBoundary::Cleanup)?;
     Ok(Work::Check(AfterChecks::Cleanup {
         force_priority: false,
     }))
@@ -971,6 +1254,47 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
         .cloned()
         .ok_or_else(|| invalid_state("Nothing remains to resolve"))?;
     if !entry.targets_checked {
+        if entry.object.kind == StackKind::TriggeredAbility
+            && let Some(cost) = entry.ward_payment
+        {
+            let [crate::game::wire::Target::Stack {
+                stack: target_spell,
+            }] = entry.object.targets.as_slice()
+            else {
+                return Err(invalid_state(
+                    "Ward trigger must target exactly one stack item",
+                ));
+            };
+            let ward_source = entry
+                .object
+                .source
+                .ok_or_else(|| invalid_state("Ward trigger has no source permanent"))?;
+            let Some(target_entry) = stack(state)
+                .iter()
+                .take(stack(state).len().saturating_sub(1))
+                .find(|item| item.id == *target_spell)
+            else {
+                return finish_resolution(catalog, state, &entry, false);
+            };
+            let payer = target_entry.object.controller;
+            let request = actions::WardPaymentRequest {
+                resolving: entry.id,
+                target_spell: *target_spell,
+                payer,
+                ward_source,
+                cost,
+            };
+            state
+                .scheduler
+                .stack
+                .last_mut()
+                .ok_or_else(|| invalid_state("Resolving item disappeared"))?
+                .targets_checked = true;
+            return Ok(Work::Issue(
+                payer,
+                PendingKind::WardPayment(Box::new(request)),
+            ));
+        }
         if entry.object.kind == StackKind::TriggeredAbility
             && !events::intervening_condition_holds(state, catalog, &entry)?
         {
@@ -1336,22 +1660,27 @@ pub(crate) fn counter_stack(
     else {
         return Ok(false);
     };
-    if countered.object.kind != StackKind::Spell {
-        return Err(Error::new(
-            ErrorCode::IllegalAction,
-            "Counter target is not a spell",
-        ));
-    }
-    if actions::sealed_counter_prohibition(&countered) {
-        return Ok(false);
-    }
-    let arrival = move_spell_card(catalog, state, &countered, Zone::Graveyard, None)?;
+    let arrival = match countered.object.kind {
+        StackKind::Spell => {
+            if actions::sealed_counter_prohibition(&countered) {
+                return Ok(false);
+            }
+            Some(move_spell_card(
+                catalog,
+                state,
+                &countered,
+                Zone::Graveyard,
+                None,
+            )?)
+        }
+        StackKind::ActivatedAbility | StackKind::TriggeredAbility => None,
+    };
     state.scheduler.stack.remove(index);
     record_stack_terminal(
         catalog,
         state,
         &countered,
-        Some(&arrival),
+        arrival.as_ref(),
         SchedulerEvent::StackCountered {
             stack: target,
             by: resolving.id,
@@ -1478,6 +1807,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -1528,5 +1858,354 @@ mod tests {
         assert_eq!(untapping, vec![tapped_plain]);
         assert_eq!(stun_removals, vec![tapped_stun]);
         assert!(zone_refs(&state, b, Zone::Battlefield).unwrap().is_empty());
+    }
+
+    fn stack_entry(
+        id: StackId,
+        controller: SeatId,
+        kind: StackKind,
+        source: Option<ObjectRef>,
+        card_id: &str,
+        ability: Option<&str>,
+        targets: Vec<crate::game::wire::Target>,
+        ward_payment: Option<actions::WardPaymentCost>,
+    ) -> StackEntry {
+        StackEntry {
+            id,
+            trigger_context: events::TriggerContext::None,
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: None,
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            ward_payment,
+            counter_target_snapshot: None,
+            object: super::super::types::StackObject {
+                controller,
+                kind,
+                source,
+                program: super::super::types::ProgramRef {
+                    card: card_id.into(),
+                    ability: ability.map(Into::into),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: false,
+        }
+    }
+
+    #[test]
+    fn ward_resolve_one_issues_payment_and_fizzles_when_target_gone() {
+        let id = "20000000-0000-0000-0000-000000000002";
+        let catalog = fixture_catalog_with_tokens(vec![creature_def(id)], vec![]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "ward-resolve-test".into(),
+                seed: 2,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: id.into(),
+                    owner: a,
+                    controller: a,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let ward_source = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let cost = actions::WardPaymentCost::PayLife { amount: 2 };
+
+        // Live target on stack -> issues PendingKind::WardPayment to target's controller.
+        let target_entry = stack_entry(
+            StackId(1),
+            b,
+            StackKind::ActivatedAbility,
+            Some(ward_source),
+            id,
+            Some(&format!("{id}:spell")),
+            Vec::new(),
+            None,
+        );
+        let ward_entry = stack_entry(
+            StackId(2),
+            a,
+            StackKind::TriggeredAbility,
+            Some(ward_source),
+            id,
+            Some(&format!("{id}:ward")),
+            vec![crate::game::wire::Target::Stack { stack: StackId(1) }],
+            Some(cost),
+        );
+        state.scheduler.stack = vec![target_entry, ward_entry.clone()];
+        match resolve_one(&catalog, &mut state).unwrap() {
+            Work::Issue(payer, PendingKind::WardPayment(request)) => {
+                assert_eq!(payer, b);
+                assert_eq!(request.payer, b);
+                assert_eq!(request.resolving, StackId(2));
+                assert_eq!(request.target_spell, StackId(1));
+                assert_eq!(request.ward_source, ward_source);
+                assert_eq!(request.cost, cost);
+            }
+            _ => panic!("expected PendingKind::WardPayment"),
+        }
+        assert!(state.scheduler.stack.last().unwrap().targets_checked);
+
+        // Missing target (already countered/resolved) -> fizzles cleanly without prompting.
+        state.scheduler.stack = vec![ward_entry];
+        let before = events::tail(&state);
+        match resolve_one(&catalog, &mut state).unwrap() {
+            Work::Check(_) => {}
+            _ => panic!("expected fizzle check when ward target left stack"),
+        }
+        assert!(state.scheduler.stack.is_empty());
+        assert!(events::events_after(&state, before).iter().any(|event| {
+            matches!(
+                event.kind,
+                events::EventKind::Scheduler(SchedulerEvent::StackFizzled { stack })
+                    if stack == StackId(2)
+            )
+        }));
+    }
+
+    #[test]
+    fn counter_stack_counters_non_spell_ability_without_zone_move() {
+        let id = "20000000-0000-0000-0000-000000000003";
+        let catalog = fixture_catalog_with_tokens(vec![creature_def(id)], vec![]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "counter-ability-test".into(),
+                seed: 3,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: id.into(),
+                    owner: a,
+                    controller: a,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let source = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let ability = stack_entry(
+            StackId(1),
+            b,
+            StackKind::ActivatedAbility,
+            Some(source),
+            id,
+            Some(&format!("{id}:spell")),
+            Vec::new(),
+            None,
+        );
+        let mut ward = stack_entry(
+            StackId(2),
+            a,
+            StackKind::TriggeredAbility,
+            Some(source),
+            id,
+            Some(&format!("{id}:ward")),
+            vec![crate::game::wire::Target::Stack { stack: StackId(1) }],
+            Some(actions::WardPaymentCost::PayLife { amount: 2 }),
+        );
+        ward.targets_checked = true;
+        state.scheduler.stack = vec![ability, ward.clone()];
+        let before = events::tail(&state);
+        assert!(counter_stack(&catalog, &mut state, &ward, StackId(1)).unwrap());
+        assert_eq!(state.scheduler.stack.len(), 1);
+        assert_eq!(state.scheduler.stack[0].id, StackId(2));
+        let emitted = events::events_after(&state, before);
+        assert!(emitted.iter().any(|event| {
+            matches!(
+                event.kind,
+                events::EventKind::Scheduler(SchedulerEvent::StackCountered { stack, by })
+                    if stack == StackId(1) && by == StackId(2)
+            )
+        }));
+        assert!(
+            !emitted
+                .iter()
+                .any(|event| matches!(event.kind, events::EventKind::ZoneChanged { .. }))
+        );
+    }
+
+    #[test]
+    fn finish_cleanup_expires_end_of_turn_control_effect() {
+        let id = "20000000-0000-0000-0000-000000000004";
+        let catalog = fixture_catalog_with_tokens(vec![creature_def(id)], vec![]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "cleanup-control-expire".into(),
+                seed: 4,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: id.into(),
+                    owner: a,
+                    controller: b,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let target = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        state.control_effects = vec![
+            effects::ControlEffect {
+                target,
+                controller: a,
+                timestamp: 0,
+                applied_turn: 1,
+                duration: layers::Duration::ZoneObject,
+                duration_source: None,
+                duration_controller: None,
+                duration_snapshot: None,
+            },
+            effects::ControlEffect {
+                target,
+                controller: b,
+                timestamp: 1,
+                applied_turn: 1,
+                duration: layers::Duration::UntilEndOfTurn,
+                duration_source: None,
+                duration_controller: None,
+                duration_snapshot: None,
+            },
+        ];
+        finish_cleanup(&mut state).unwrap();
+        assert_eq!(state.object(target).unwrap().controller, a);
+        assert!(state.control_effects.is_empty());
+    }
+
+    #[test]
+    fn untap_step_rules_prohibit_source_and_allow_other_player_additional() {
+        let locked_id = "20000000-0000-0000-0000-000000000005";
+        let muse_id = "20000000-0000-0000-0000-000000000006";
+        let mut locked = creature_def(locked_id);
+        locked.abilities.push(fixture_ability(
+            format!("{locked_id}:untap"),
+            AbilityKind::UntapStepRule {
+                rule: UntapStepRule::new(UntapStepRuleKind::ProhibitSource {
+                    source_must_be_untapped: false,
+                }),
+            },
+            vec![],
+            vec![],
+        ));
+        let mut muse = creature_def(muse_id);
+        muse.abilities.push(fixture_ability(
+            format!("{muse_id}:untap"),
+            AbilityKind::UntapStepRule {
+                rule: UntapStepRule::new(UntapStepRuleKind::AdditionalOtherPlayer {
+                    subject: UntapSubject::Query {
+                        predicate: crate::game::artifacts::ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: crate::game::artifacts::ControllerRelation::ContextController,
+                            ..crate::game::artifacts::ObjectPredicate::default()
+                        },
+                    },
+                    source_must_be_untapped: false,
+                }),
+            },
+            vec![],
+            vec![],
+        ));
+        let catalog =
+            crate::game::artifacts::fixture_catalog_v6(vec![locked, muse]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "untap-rules-test".into(),
+                seed: 5,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: locked_id.into(),
+                        owner: a,
+                        controller: a,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: muse_id.into(),
+                        owner: b,
+                        controller: b,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let locked_ref = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let muse_ref = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        untap_battlefield(&catalog, &mut state, a).unwrap();
+        assert!(state.object(locked_ref).unwrap().tapped);
+        assert!(!state.object(muse_ref).unwrap().tapped);
     }
 }

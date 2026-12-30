@@ -30,9 +30,10 @@ pub enum InstructionBranch {
     Optional,
     Then,
     Else,
+    OptionBranch { index: u16 },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectCondition {
     PaidKicker,
@@ -45,14 +46,18 @@ pub enum EffectCondition {
         slot: u8,
         origin: Zone,
     },
+    PublicCondition(crate::game::artifacts::quantity::PublicCondition),
 }
 
 impl EffectCondition {
-    pub(crate) fn requires_v6(self) -> bool {
-        matches!(self, Self::PriorZonePermanentCard { .. })
+    pub(crate) fn requires_v6(&self) -> bool {
+        matches!(
+            self,
+            Self::PriorZonePermanentCard { .. } | Self::PublicCondition(_)
+        )
     }
 
-    pub fn validate(self) -> Result<(), Error> {
+    pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::PaidKicker => Ok(()),
             Self::PriorZoneCardType { origin, .. } | Self::PriorZonePermanentCard { origin, .. } => {
@@ -67,6 +72,7 @@ impl EffectCondition {
                     ))
                 }
             }
+            Self::PublicCondition(condition) => condition.validate(),
         }
     }
 }
@@ -114,12 +120,17 @@ impl InstructionBranch {
             (Self::Sequence, Operation::Sequence { body }) => Some(body),
             (Self::Optional, Operation::OptionalControlled { optional }) => Some(&optional.body),
             (Self::Then, Operation::Conditional { then_body, .. })
-            | (Self::Then, Operation::OfferOptionalManaPayment { then_body, .. }) => {
+            | (Self::Then, Operation::OfferOptionalManaPayment { then_body, .. })
+            | (Self::Then, Operation::OfferOptionalPayment { then_body, .. }) => {
                 Some(then_body)
             }
             (Self::Else, Operation::Conditional { else_body, .. })
-            | (Self::Else, Operation::OfferOptionalManaPayment { else_body, .. }) => {
+            | (Self::Else, Operation::OfferOptionalManaPayment { else_body, .. })
+            | (Self::Else, Operation::OfferOptionalPayment { else_body, .. }) => {
                 Some(else_body)
+            }
+            (Self::OptionBranch { index }, Operation::ChooseOption { options, .. }) => {
+                options.get(index as usize).map(Vec::as_slice)
             }
             _ => None,
         }
@@ -155,6 +166,20 @@ fn visit_instruction<'a>(
             }
         }
     }
+    if let Operation::ChooseOption { options, .. } = operation {
+        for (index, body) in options.iter().enumerate() {
+            let branch = InstructionBranch::OptionBranch {
+                index: u16::try_from(index)
+                    .map_err(|_| "instruction option branch exceeds the authored bound")?,
+            };
+            for (slot, child) in body.iter().enumerate() {
+                let child_path = path
+                    .child(branch, slot)
+                    .ok_or("instruction child exceeds the authored bound")?;
+                visit_instruction(&child_path, child, visit)?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -173,7 +198,8 @@ mod tests {
         assert!(cond.requires_v6());
         assert!(cond.validate().is_ok());
         assert_eq!(
-            serde_json::from_value::<EffectCondition>(serde_json::to_value(cond).unwrap()).unwrap(),
+            serde_json::from_value::<EffectCondition>(serde_json::to_value(&cond).unwrap())
+                .unwrap(),
             cond
         );
         assert!(EffectCondition::PriorZonePermanentCard {
@@ -218,6 +244,81 @@ mod tests {
                 branch: InstructionBranch::Else,
                 slot: 0
             }]
+        );
+    }
+
+    #[test]
+    fn visit_instruction_paths_walks_optional_payment_branches() {
+        use crate::game::artifacts::instruction::OptionalPaymentCost;
+
+        let ops = [Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::PayLife { amount: 2 },
+            then_body: vec![Operation::Draw { amount: 1 }],
+            else_body: vec![Operation::GainLife { amount: 2 }],
+        }];
+        assert_eq!(
+            InstructionBranch::Then.body(&ops[0]),
+            Some([Operation::Draw { amount: 1 }].as_slice())
+        );
+        assert_eq!(
+            InstructionBranch::Else.body(&ops[0]),
+            Some([Operation::GainLife { amount: 2 }].as_slice())
+        );
+        assert_eq!(InstructionBranch::Sequence.body(&ops[0]), None);
+        assert_eq!(InstructionBranch::Optional.body(&ops[0]), None);
+
+        let mut visited = Vec::new();
+        visit_instruction_paths(&ops, |path, _| visited.push(path.children().to_vec())).unwrap();
+        assert_eq!(visited.len(), 3);
+        assert_eq!(visited[0], vec![]);
+        assert_eq!(
+            visited[1],
+            vec![InstructionChild {
+                branch: InstructionBranch::Then,
+                slot: 0
+            }]
+        );
+        assert_eq!(
+            visited[2],
+            vec![InstructionChild {
+                branch: InstructionBranch::Else,
+                slot: 0
+            }]
+        );
+    }
+
+    #[test]
+    fn public_condition_round_trip_and_validation() {
+        use crate::game::artifacts::instruction::CounterKind;
+        use crate::game::artifacts::quantity::PublicCondition;
+
+        let cond = EffectCondition::PublicCondition(PublicCondition::SourceCounterAtLeast {
+            counter: CounterKind::PlusOnePlusOne,
+            minimum: 1,
+        });
+        assert!(cond.requires_v6());
+        assert!(cond.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<EffectCondition>(serde_json::to_value(&cond).unwrap())
+                .unwrap(),
+            cond
+        );
+
+        let invalid = EffectCondition::PublicCondition(PublicCondition::SourceCounterAtLeast {
+            counter: CounterKind::PlusOnePlusOne,
+            minimum: 0,
+        });
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn option_branch_round_trip() {
+        let branch = InstructionBranch::OptionBranch { index: 2 };
+        assert_eq!(
+            serde_json::from_value::<InstructionBranch>(serde_json::to_value(branch).unwrap())
+                .unwrap(),
+            branch
         );
     }
 }

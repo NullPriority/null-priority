@@ -637,8 +637,8 @@ pub(super) fn destruction_proposals(
             );
         }
     }
-    // No native card-program carrier installs regeneration in this profile.
-    // Retain the authored prohibition in DestructionBatch for a future owner.
+    // DestructionBatch::regeneration is forwarded by destruction_event_proposals
+    // into events::DestructionProposal for regeneration-shield handling.
     Ok(moves)
 }
 
@@ -686,22 +686,39 @@ pub(super) fn life_loss_batch(
         .map_err(|error| effect_error(entry, error))
 }
 
+pub(super) fn token_controllers(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    recipient: Option<&RecipientRef>,
+) -> Result<Vec<SeatId>, Error> {
+    let recipient = recipient.unwrap_or(&RecipientRef::Controller);
+    if !matches!(
+        recipient,
+        RecipientRef::Controller
+            | RecipientRef::TargetController { .. }
+            | RecipientRef::AllPlayers
+            | RecipientRef::Opponents
+    ) {
+        return Err(invalid_state(
+            "token creation lacks a supported controller binding",
+        ));
+    }
+    Binding::new(state, catalog, entry)
+        .bind_players(recipient, "token creation requires a player recipient")
+}
+
 pub(super) fn token_controller(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
     recipient: Option<&RecipientRef>,
 ) -> Result<Option<SeatId>, Error> {
-    let recipient = recipient.unwrap_or(&RecipientRef::Controller);
-    if !matches!(
-        recipient,
-        RecipientRef::Controller | RecipientRef::TargetController { .. }
-    ) {
-        return Err(invalid_state(
-            "token creation lacks a supported controller binding",
-        ));
+    match token_controllers(state, catalog, entry, recipient)?.as_slice() {
+        [] => Ok(None),
+        [seat] => Ok(Some(*seat)),
+        _ => Err(invalid_state("instruction requires one player recipient")),
     }
-    Binding::new(state, catalog, entry).controller(recipient)
 }
 
 pub(super) fn bound_player(

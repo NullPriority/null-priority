@@ -137,6 +137,7 @@ fn base_card(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition 
         aura_enchant: None,
         abilities: Vec::new(),
         source: source_pin(),
+        saga_final_chapter: None,
     }
 }
 

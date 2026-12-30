@@ -1,5 +1,6 @@
 //! Closed attachment operands normalized from trusted CardProgram V2.
 
+use super::object_predicate::MAX_ANY_OF_BRANCHES;
 use super::registration::is_trimmed_no_control;
 use super::{AbilityId, CardType, ControllerRelation, ObjectPredicate, TargetRequirement};
 use crate::game::state::Zone;
@@ -22,6 +23,7 @@ const BASIC_LAND_SUBTYPES: [&str; 5] = ["plains", "island", "swamp", "mountain",
 #[serde(rename_all = "snake_case")]
 pub enum PlayerEnchant {
     Any,
+    Opponent,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -49,7 +51,7 @@ impl AuraEnchant {
                 predicate.validate()?;
                 is_canonical_object_enchant(predicate)
             }
-            (None, Some(PlayerEnchant::Any)) => true,
+            (None, Some(PlayerEnchant::Any | PlayerEnchant::Opponent)) => true,
             _ => false,
         };
         if !source_node || !canonical {
@@ -93,10 +95,10 @@ impl AuraEnchant {
     }
 }
 
-fn is_admitted_controller(controller: ControllerRelation, base_type: Option<CardType>) -> bool {
-    match controller {
+fn is_admitted_controller(predicate: &ObjectPredicate) -> bool {
+    match predicate.controller {
         ControllerRelation::Any | ControllerRelation::ContextController => true,
-        ControllerRelation::Opponent => base_type == Some(CardType::Creature),
+        ControllerRelation::Opponent => predicate.types_any.is_empty() && predicate.any_of.is_empty(),
     }
 }
 
@@ -104,35 +106,120 @@ fn is_normalized_subtype(subtype: &str) -> bool {
     is_trimmed_no_control(subtype) && subtype.to_lowercase() == subtype
 }
 
-fn is_canonical_object_enchant(predicate: &ObjectPredicate) -> bool {
-    let base_type = match predicate.types_all.as_slice() {
-        [] => None,
-        [kind] if ADMITTED_PERMANENT_TYPES.contains(kind) => Some(*kind),
-        _ => return false,
-    };
-    if !is_admitted_controller(predicate.controller, base_type) {
+fn has_only_aura_enchant_fields(predicate: &ObjectPredicate) -> bool {
+    predicate.owner.is_none()
+        && predicate.excluded_controllers.is_empty()
+        && predicate.known_to_actor.is_none()
+        && !predicate.include_phased_out
+        && !predicate.controlled_by_nonowner
+        && predicate.token.is_none()
+        && predicate.power.is_none()
+        && predicate.mana_value.is_none()
+        && predicate.counter_absence.is_none()
+        && predicate.state_predicate.is_none()
+        && predicate.keywords_all.is_empty()
+        && predicate.legendary.is_none()
+        && predicate.kindred.is_empty()
+        && predicate.subtypes_all.is_empty()
+        && predicate.supertypes_none.is_empty()
+        && predicate.colors_all.is_empty()
+        && predicate.colorless.is_none()
+        && predicate.minimum_color_count.is_none()
+}
+
+fn all_admitted_types(types: &[CardType]) -> bool {
+    types.iter().all(|kind| ADMITTED_PERMANENT_TYPES.contains(kind))
+}
+
+fn has_valid_subtypes_and_supertypes(predicate: &ObjectPredicate) -> bool {
+    if !predicate.subtypes_any.iter().all(|s| is_normalized_subtype(s))
+        || !predicate.subtypes_none.iter().all(|s| is_normalized_subtype(s))
+        || !predicate.supertypes_all.iter().all(|s| is_normalized_subtype(s))
+    {
         return false;
     }
-    match predicate.subtypes_any.as_slice() {
-        [] => base_type
-            .is_some_and(|kind| *predicate == enchant_predicate(kind, predicate.controller, true)),
-        [subtype] => {
-            if !is_normalized_subtype(subtype) {
-                return false;
-            }
-            if BASIC_LAND_SUBTYPES.contains(&subtype.as_str())
-                && base_type != Some(CardType::Land)
-            {
-                return false;
-            }
-            *predicate == enchant_subtype_predicate(base_type, subtype, predicate.controller, true)
-        }
-        _ => false,
+    if predicate.subtypes_any.iter().any(|s| BASIC_LAND_SUBTYPES.contains(&s.as_str()))
+        && predicate.types_all.as_slice() != [CardType::Land]
+    {
+        return false;
     }
+    true
+}
+
+fn is_canonical_any_of_branch(branch: &ObjectPredicate) -> bool {
+    branch.zones.as_slice() == [Zone::Battlefield]
+        && branch.controller == ControllerRelation::Any
+        && !branch.exclude_source
+        && has_only_aura_enchant_fields(branch)
+        && branch.types_any.is_empty()
+        && branch.types_none.is_empty()
+        && branch.colors_any.is_empty()
+        && branch.colors_none.is_empty()
+        && branch.tapped.is_none()
+        && branch.commander.is_none()
+        && branch.any_of.is_empty()
+        && all_admitted_types(&branch.types_all)
+        && branch.subtypes_any.len() <= 1
+        && has_valid_subtypes_and_supertypes(branch)
+        && (!branch.types_all.is_empty()
+            || !branch.subtypes_any.is_empty()
+            || !branch.subtypes_none.is_empty()
+            || !branch.supertypes_all.is_empty())
+}
+
+fn is_canonical_object_enchant(predicate: &ObjectPredicate) -> bool {
+    if predicate.zones.as_slice() != [Zone::Battlefield]
+        || !predicate.exclude_source
+        || !has_only_aura_enchant_fields(predicate)
+        || !is_admitted_controller(predicate)
+        || !all_admitted_types(&predicate.types_all)
+        || !all_admitted_types(&predicate.types_any)
+        || !all_admitted_types(&predicate.types_none)
+        || !has_valid_subtypes_and_supertypes(predicate)
+    {
+        return false;
+    }
+    if predicate.types_all.len() > 2 || predicate.subtypes_any.len() > 2 {
+        return false;
+    }
+    if !predicate.types_none.is_empty()
+        && (!predicate.types_all.is_empty()
+            || !predicate.types_any.is_empty()
+            || !predicate.subtypes_any.is_empty())
+    {
+        return false;
+    }
+    if !predicate.any_of.is_empty() {
+        return (2..=MAX_ANY_OF_BRANCHES).contains(&predicate.any_of.len())
+            && predicate.types_all.is_empty()
+            && predicate.types_any.is_empty()
+            && predicate.types_none.is_empty()
+            && predicate.subtypes_any.is_empty()
+            && predicate.subtypes_none.is_empty()
+            && predicate.supertypes_all.is_empty()
+            && predicate.colors_any.is_empty()
+            && predicate.colors_none.is_empty()
+            && predicate.tapped.is_none()
+            && predicate.commander.is_none()
+            && predicate.any_of.iter().all(is_canonical_any_of_branch);
+    }
+    true
 }
 
 fn requires_v6_enchant(predicate: &ObjectPredicate) -> bool {
-    if predicate.controller == ControllerRelation::Opponent || predicate.types_all.is_empty() {
+    if predicate.controller == ControllerRelation::Opponent
+        || predicate.types_all.len() != 1
+        || !predicate.types_any.is_empty()
+        || !predicate.types_none.is_empty()
+        || !predicate.subtypes_none.is_empty()
+        || !predicate.supertypes_all.is_empty()
+        || !predicate.colors_any.is_empty()
+        || !predicate.colors_none.is_empty()
+        || !predicate.keywords_none.is_empty()
+        || predicate.tapped.is_some()
+        || predicate.commander.is_some()
+        || !predicate.any_of.is_empty()
+    {
         return true;
     }
     if predicate
@@ -229,9 +316,20 @@ mod tests {
         );
         assert!(wrong_type.validate(CARD_ID).is_err());
 
+        let two_subtypes = aura(
+            Some(ObjectPredicate {
+                subtypes_any: vec!["forest".into(), "plains".into()],
+                ..enchant_predicate(CardType::Land, ControllerRelation::Any, true)
+            }),
+            None,
+        );
+        assert!(two_subtypes.validate(CARD_ID).is_ok());
+        assert!(two_subtypes.validate_for_pack(CARD_ID, 5).is_err());
+        assert!(two_subtypes.validate_for_pack(CARD_ID, 6).is_ok());
+
         let extra_subtype = aura(
             Some(ObjectPredicate {
-                subtypes_any: vec!["forest".into(), "island".into()],
+                subtypes_any: vec!["forest".into(), "island".into(), "plains".into()],
                 ..enchant_predicate(CardType::Land, ControllerRelation::Any, true)
             }),
             None,
@@ -305,7 +403,7 @@ mod tests {
         assert!(opp_creature.validate_for_pack(CARD_ID, 5).is_err());
         assert!(opp_creature.validate_for_pack(CARD_ID, 6).is_ok());
 
-        // Opponent non-creature remains rejected.
+        // Opponent non-creature requires v6 (Relic Bind, Seatower Imprisonment).
         let opp_artifact = aura(
             Some(enchant_predicate(
                 CardType::Artifact,
@@ -314,7 +412,9 @@ mod tests {
             )),
             None,
         );
-        assert!(opp_artifact.validate(CARD_ID).is_err());
+        assert!(opp_artifact.validate(CARD_ID).is_ok());
+        assert!(opp_artifact.validate_for_pack(CARD_ID, 5).is_err());
+        assert!(opp_artifact.validate_for_pack(CARD_ID, 6).is_ok());
 
         // Non-permanent spell types remain rejected.
         assert!(
@@ -381,13 +481,152 @@ mod tests {
 
     #[test]
     fn player_enchant_keeps_target_and_serde_roundtrip() {
-        let player = aura(None, Some(PlayerEnchant::Any));
-        assert_eq!(player.target_requirement(), TargetRequirement::Player);
-        assert!(player.validate_for_pack(CARD_ID, 5).is_err());
-        assert!(player.validate_for_pack(CARD_ID, 6).is_ok());
+        for variant in [PlayerEnchant::Any, PlayerEnchant::Opponent] {
+            let player = aura(None, Some(variant));
+            assert_eq!(player.target_requirement(), TargetRequirement::Player);
+            assert!(player.validate_for_pack(CARD_ID, 5).is_err());
+            assert!(player.validate_for_pack(CARD_ID, 6).is_ok());
 
-        let json = serde_json::to_string(&player).unwrap();
-        let back: AuraEnchant = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, player);
+            let json = serde_json::to_string(&player).unwrap();
+            let back: AuraEnchant = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, player);
+        }
+    }
+
+    #[test]
+    fn cluster_1_and_5_v6_predicates_gate_strictly_on_v6() {
+        use crate::game::artifacts::ManaColor;
+
+        let base = || ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            exclude_source: true,
+            ..ObjectPredicate::default()
+        };
+
+        let admitted = [
+            base(), // permanent
+            ObjectPredicate { types_none: vec![CardType::Land], ..base() }, // nonland permanent
+            ObjectPredicate { types_any: vec![CardType::Artifact, CardType::Creature], ..base() },
+            ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                colors_any: vec![ManaColor::Red, ManaColor::Green],
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                tapped: Some(true),
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                colors_none: vec![ManaColor::Black],
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Land],
+                supertypes_all: vec!["basic".into()],
+                controller: ControllerRelation::ContextController,
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                subtypes_none: vec!["wall".into()],
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                commander: Some(false),
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Artifact, CardType::Creature],
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                keywords_none: vec![crate::game::artifacts::Keyword::Flying],
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Creature, CardType::Land],
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Land],
+                subtypes_any: vec!["forest".into(), "plains".into()],
+                ..base()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Artifact],
+                controller: ControllerRelation::Opponent,
+                ..base()
+            },
+            ObjectPredicate {
+                any_of: vec![
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    },
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        subtypes_any: vec!["vehicle".into()],
+                        ..ObjectPredicate::default()
+                    },
+                ],
+                ..base()
+            },
+        ];
+
+        for predicate in admitted {
+            let spec = aura(Some(predicate), None);
+            assert!(spec.validate(CARD_ID).is_ok());
+            assert!(spec.validate_for_pack(CARD_ID, 5).is_err());
+            assert!(spec.validate_for_pack(CARD_ID, 6).is_ok());
+        }
+
+        // Single-branch any_of and Opponent on non-creature/types_any remain rejected.
+        let one_branch = aura(
+            Some(ObjectPredicate {
+                any_of: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                }],
+                ..base()
+            }),
+            None,
+        );
+        assert!(one_branch.validate(CARD_ID).is_err());
+
+        let opp_types_any = aura(
+            Some(ObjectPredicate {
+                types_any: vec![CardType::Creature, CardType::Planeswalker],
+                controller: ControllerRelation::Opponent,
+                ..base()
+            }),
+            None,
+        );
+        assert!(opp_types_any.validate(CARD_ID).is_err());
+
+        let bad_any_of_type = aura(
+            Some(ObjectPredicate {
+                any_of: vec![
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    },
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Instant],
+                        ..ObjectPredicate::default()
+                    },
+                ],
+                ..base()
+            }),
+            None,
+        );
+        assert!(bad_any_of_type.validate(CARD_ID).is_err());
     }
 }

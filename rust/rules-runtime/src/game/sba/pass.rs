@@ -4,7 +4,7 @@ use super::{
     invalid_state, unsupported,
 };
 use crate::game::artifacts::recipient::RegenerationPolicy;
-use crate::game::artifacts::{CardType, Catalog, Keyword};
+use crate::game::artifacts::{AbilityKind, CardType, Catalog, Keyword, TriggerEvent};
 use crate::game::attachments::ongoing_attachment_is_legal_in;
 use crate::game::combat::rule_modes::CommanderDamageIdentity;
 use crate::game::events::{
@@ -73,6 +73,44 @@ fn has_pending_trigger_from(state: &State, object: ObjectRef) -> bool {
         entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility
             && entry.object.source == Some(object)
     }) || events::has_waiting_trigger_from(state, object)
+}
+
+fn is_saga_chapter_ability(catalog: &Catalog, card_id: &str, ability_id: &str) -> bool {
+    catalog
+        .card(card_id)
+        .and_then(|card| card.abilities.iter().find(|ability| ability.id == ability_id))
+        .is_some_and(|ability| {
+            matches!(
+                &ability.kind,
+                AbilityKind::Triggered {
+                    event: TriggerEvent::SagaChapter { .. }
+                }
+            )
+        })
+}
+
+fn has_pending_chapter_trigger_from(
+    catalog: &Catalog,
+    state: &State,
+    object: ObjectRef,
+) -> bool {
+    let on_stack = state.scheduler.stack.iter().any(|entry| {
+        entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility
+            && entry.object.source == Some(object)
+            && entry
+                .object
+                .program
+                .ability
+                .as_deref()
+                .is_some_and(|ability_id| {
+                    is_saga_chapter_ability(catalog, &entry.object.program.card, ability_id)
+                })
+    });
+    // NOTE: `events::waiting_triggers_for_source` is defined as `pub(crate)` in
+    // `game/events/triggers.rs` (private module) and is not yet re-exported by
+    // `game/events.rs`, so waiting triggers cannot yet be filtered to chapter
+    // abilities from `game/sba/pass.rs` alone.
+    on_stack || events::has_waiting_trigger_from(state, object)
 }
 
 fn has_subtype(facts: &CharacteristicFacts, name: &str) -> bool {
@@ -189,7 +227,7 @@ pub(super) fn capture(
         // its owner's graveyard).
         if has_subtype(&facts, "saga")
             && state.saga_is_at_final_chapter(object)
-            && !has_pending_trigger_from(state, object)
+            && !has_pending_chapter_trigger_from(catalog, state, object)
         {
             basis.graveyard.insert(object);
         }
@@ -783,6 +821,7 @@ mod tests {
             aura_enchant: None,
             abilities: vec![spell_ability(&format!("{id}:spell"))],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -972,6 +1011,8 @@ mod tests {
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
             trigger_declaration: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),
                 kind: StackKind::TriggeredAbility,
@@ -1049,6 +1090,109 @@ mod tests {
         state.scheduler.stack.clear();
         let basis = capture(&catalog, &state, &apnap).unwrap();
         assert!(basis.graveyard.contains(&battle_ref));
+    }
+
+    #[test]
+    fn saga_final_chapter_ignores_non_chapter_trigger_on_stack() {
+        use crate::game::artifacts::Operation;
+
+        let mut saga = card_def(
+            "60000000-0000-4000-8000-000000000010",
+            "Test Saga",
+            vec![CardType::Enchantment],
+        );
+        saga.subtypes = vec!["Saga".into()];
+        let chapter_ability_id = format!("{}:chapter:3", saga.id);
+        let non_chapter_ability_id = format!("{}:non_chapter", saga.id);
+        saga.abilities.push(AbilityDefinition {
+            id: chapter_ability_id.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::SagaChapter { chapter: 3 },
+            },
+            targets: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+            instructions: vec![Operation::GainLife { amount: 1 }],
+        });
+        saga.abilities.push(AbilityDefinition {
+            id: non_chapter_ability_id.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Constellation,
+            },
+            targets: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+            instructions: vec![Operation::GainLife { amount: 1 }],
+        });
+
+        let catalog = fixture_catalog_v6(vec![saga.clone()]).unwrap();
+        let mut state = make_state(
+            &catalog,
+            2,
+            vec![FixtureCard {
+                definition: saga.id.clone(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            }],
+        );
+        let saga_ref = state.battlefield().next().unwrap().reference();
+        state.set_saga_final_chapter(&catalog, saga_ref, 3).unwrap();
+        state.add_counters(saga_ref, "lore", 3).unwrap();
+        let apnap = apnap_order(&state);
+
+        let push_trigger = |state: &mut State, stack_id: u64, ability_id: &str| {
+            state.scheduler.stack.push(StackEntry {
+                id: StackId(stack_id),
+                trigger_context: events::TriggerContext::None,
+                trigger_source_damage: None,
+                trigger_occurrence: None,
+                public_announcement: None,
+                paid_cost: None,
+                action_announcement: None,
+                note: None,
+                previous_effect_result: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                trigger_declaration: None,
+                counter_target_snapshot: None,
+                ward_payment: None,
+                object: StackObject {
+                    controller: SeatId(0),
+                    kind: StackKind::TriggeredAbility,
+                    source: Some(saga_ref),
+                    program: ProgramRef {
+                        card: saga.id.clone(),
+                        ability: Some(ability_id.into()),
+                    },
+                    targets: Vec::new(),
+                },
+                instruction: 0,
+                targets_checked: false,
+            });
+        };
+
+        // Pending chapter trigger keeps the Saga on the battlefield (CR 704.5s).
+        push_trigger(&mut state, 1, &chapter_ability_id);
+        let basis = capture(&catalog, &state, &apnap).unwrap();
+        assert!(!basis.graveyard.contains(&saga_ref));
+
+        // Non-chapter triggered ability from the same Saga does NOT delay sacrifice.
+        state.scheduler.stack.clear();
+        push_trigger(&mut state, 2, &non_chapter_ability_id);
+        let basis = capture(&catalog, &state, &apnap).unwrap();
+        assert!(basis.graveyard.contains(&saga_ref));
+
+        // With no pending triggers, the Saga at final chapter is sacrificed.
+        state.scheduler.stack.clear();
+        let basis = capture(&catalog, &state, &apnap).unwrap();
+        assert!(basis.graveyard.contains(&saga_ref));
     }
 
     #[test]

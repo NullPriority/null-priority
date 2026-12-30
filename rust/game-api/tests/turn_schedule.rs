@@ -680,6 +680,7 @@ mod native_turn_schedule_tests {
             aura_enchant: None,
             abilities: vec![spell_ability(id, Vec::new(), Vec::new())],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -733,6 +734,7 @@ mod native_turn_schedule_tests {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -765,6 +767,7 @@ mod native_turn_schedule_tests {
                 }],
             )],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 

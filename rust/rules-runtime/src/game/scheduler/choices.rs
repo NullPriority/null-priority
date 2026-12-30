@@ -983,6 +983,7 @@ mod tests {
                     card_program_fingerprint: pin.clone(),
                     commander_legal: true,
                 },
+                    saga_final_chapter: None,
             }
         };
         let split_card = make_card(
@@ -1020,6 +1021,7 @@ mod tests {
                                 },
                                 tap_source: true,
                                 sacrifice_source: false,
+                                exile_source: false,
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
@@ -1051,6 +1053,7 @@ mod tests {
                                 },
                                 tap_source: true,
                                 sacrifice_source: false,
+                                exile_source: false,
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
@@ -1105,6 +1108,8 @@ mod tests {
             triggered_modes: vec![],
             triggered_target_groups: vec![],
             trigger_declaration: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),
                 kind: super::super::StackKind::Spell,

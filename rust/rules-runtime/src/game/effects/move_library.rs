@@ -1,0 +1,627 @@
+//! Move targeted objects or an ability's source permanent to their owner's
+//! library (at an exact `LibraryPosition`) or owner's zone through the ordinary
+//! replacement-aware zone-change pipeline (CR 400.7).
+
+use super::{
+    EffectProgress, PendingInstruction, bindings, cause, completed, effect_error, invalid_state,
+    pending_effect, zone_results,
+};
+use crate::game::artifacts::instruction_path::InstructionPath;
+use crate::game::artifacts::Catalog;
+use crate::game::events::{self, LibraryPlacement, ZoneOptions, ZoneProgress, ZoneProposal};
+use crate::game::scheduler::StackEntry;
+use crate::game::state::{LibraryPosition, ObjectRef, State, Zone};
+use crate::game::wire::{Error, Target};
+
+fn zone_options_for_move(
+    catalog: &Catalog,
+    entry: &StackEntry,
+    object: ObjectRef,
+    destination: Zone,
+    position: Option<LibraryPosition>,
+) -> ZoneOptions {
+    let library_positions = match (destination, position) {
+        (Zone::Library, Some(position)) => vec![LibraryPlacement { object, position }],
+        _ => Vec::new(),
+    };
+    ZoneOptions {
+        library_positions,
+        cause: if catalog.schema_version() >= 5 {
+            cause(entry)
+        } else {
+            None
+        },
+        ..ZoneOptions::default()
+    }
+}
+
+fn prepare_and_commit_owner_move(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    object: ObjectRef,
+    destination: Zone,
+    position: Option<LibraryPosition>,
+    path: Option<&InstructionPath>,
+) -> Result<EffectProgress, Error> {
+    let proposal = ZoneProposal::for_object(state, object, destination, None)
+        .map_err(|error| effect_error(entry, error))?;
+    let options = zone_options_for_move(catalog, entry, object, destination, position);
+    let progress = events::prepare_zone_with_options(state, catalog, vec![proposal], options)
+        .map_err(|error| effect_error(entry, error))?;
+    match progress {
+        ZoneProgress::Complete(draft) => {
+            let demands = zone_results::departure_demands(catalog, entry, path)?;
+            let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+                .map_err(|error| effect_error(entry, error))?;
+            Ok(completed(!arrivals.is_empty()))
+        }
+        ZoneProgress::Awaiting(continuation) => Ok(pending_effect(
+            entry,
+            PendingInstruction::Zone { continuation },
+        )),
+    }
+}
+
+/// Execute `Operation::MoveToOwnerLibrary { target, position }`.
+///
+/// If the bound target is missing or its CR 400.7 incarnation is no longer
+/// live, returns `InstructionOutcome::Skipped` without mutating state.
+pub(super) fn execute_move_to_owner_library(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target: u8,
+    position: LibraryPosition,
+    path: Option<&InstructionPath>,
+) -> Result<EffectProgress, Error> {
+    position.validate().map_err(invalid_state)?;
+    let Some(bound) = bindings::current_bound_target(state, entry, usize::from(target))? else {
+        return Ok(completed(false));
+    };
+    let Target::Object { object } = bound else {
+        return Err(invalid_state(
+            "move to owner library requires an object target",
+        ));
+    };
+    if state.object(object).is_err() {
+        return Ok(completed(false));
+    }
+    prepare_and_commit_owner_move(
+        state,
+        catalog,
+        entry,
+        object,
+        Zone::Library,
+        Some(position),
+        path,
+    )
+}
+
+/// Execute `Operation::MoveSourceToOwnerZone { destination, position }`.
+///
+/// Supports owner `Hand`, `Exile`, `Graveyard` (`position == None`), and
+/// `Library` (`position == Some(pos)`). If the source permanent is absent,
+/// phased out, has left the battlefield, or changed CR 400.7 incarnation,
+/// returns `InstructionOutcome::Skipped`.
+pub(super) fn execute_move_source_to_owner_zone(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    destination: Zone,
+    position: Option<LibraryPosition>,
+    path: Option<&InstructionPath>,
+) -> Result<EffectProgress, Error> {
+    match (destination, position) {
+        (Zone::Hand | Zone::Exile | Zone::Graveyard, None) => {}
+        (Zone::Library, Some(pos)) => {
+            pos.validate().map_err(invalid_state)?;
+        }
+        _ => {
+            return Err(invalid_state(
+                "source owner-zone move requires hand/exile/graveyard without position or library with position",
+            ));
+        }
+    }
+    let Some(source) = bindings::live_battlefield_source(state, entry) else {
+        return Ok(completed(false));
+    };
+    prepare_and_commit_owner_move(
+        state,
+        catalog,
+        entry,
+        source,
+        destination,
+        position,
+        path,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
+        ManaCost, Operation, TargetRequirement, fixture_catalog_with_tokens,
+    };
+    use crate::game::effects::InstructionOutcome;
+    use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+    use crate::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, StackId,
+    };
+
+    const OWNER: SeatId = SeatId(0);
+    const CONTROLLER: SeatId = SeatId(1);
+    const SPELL: &str = "30000000-0000-0000-0000-000000000001";
+    const CREATURE_A: &str = "30000000-0000-0000-0000-000000000002";
+    const CREATURE_B: &str = "30000000-0000-0000-0000-000000000003";
+    const CREATURE_C: &str = "30000000-0000-0000-0000-000000000004";
+
+    fn card_def(id: &str, name: &str, card_type: CardType, ops: Vec<Operation>) -> CardDefinition {
+        let is_creature = card_type == CardType::Creature;
+        let pin = "1".repeat(64);
+        let targets = if is_creature {
+            Vec::new()
+        } else {
+            vec![TargetRequirement::Creature]
+        };
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: is_creature.then_some(2),
+            toughness: is_creature.then_some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets,
+                instructions: if is_creature { Vec::new() } else { ops },
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        }
+    }
+
+    fn fixture_card(definition: &str, owner: SeatId, controller: SeatId, zone: Zone) -> FixtureCard {
+        FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller,
+            zone,
+            tapped: false,
+            commander: false,
+        }
+    }
+
+    fn build_catalog(spell_ops: Vec<Operation>) -> Catalog {
+        fixture_catalog_with_tokens(
+            vec![
+                card_def(SPELL, "Test Move", CardType::Instant, spell_ops),
+                card_def(CREATURE_A, "Creature A", CardType::Creature, vec![]),
+                card_def(CREATURE_B, "Creature B", CardType::Creature, vec![]),
+                card_def(CREATURE_C, "Creature C", CardType::Creature, vec![]),
+            ],
+            vec![],
+        )
+        .unwrap()
+    }
+
+    fn build_state(catalog: &Catalog, cards: Vec<FixtureCard>) -> State {
+        State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: "move-library-tests".into(),
+                seed: 11,
+                first_player: OWNER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Owner".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "Controller".into(),
+                        life: 40,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap()
+    }
+
+    fn make_entry(controller: SeatId, source: Option<ObjectRef>, targets: Vec<Target>) -> StackEntry {
+        StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller,
+                kind: StackKind::Spell,
+                source,
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+        }
+    }
+
+    #[test]
+    fn move_to_owner_library_top_bottom_and_from_top_placement() {
+        let catalog = build_catalog(vec![Operation::MoveToOwnerLibrary {
+            target: 0,
+            position: LibraryPosition::Top,
+        }]);
+
+        // Top placement: lands at back of owner's library vector.
+        {
+            let mut state = build_state(
+                &catalog,
+                vec![
+                    fixture_card(CREATURE_A, OWNER, OWNER, Zone::Library),
+                    fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
+                    fixture_card(CREATURE_C, OWNER, OWNER, Zone::Battlefield),
+                ],
+            );
+            let existing = state.objects_in(OWNER, Zone::Library).to_vec();
+            let target_id = state.objects_in(OWNER, Zone::Battlefield)[0];
+            let target_ref = state.card(target_id).unwrap().reference();
+            let entry = make_entry(OWNER, None, vec![Target::Object { object: target_ref }]);
+
+            let progress = execute_move_to_owner_library(
+                &mut state,
+                &catalog,
+                &entry,
+                0,
+                LibraryPosition::Top,
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                progress,
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+            let lib = state.objects_in(OWNER, Zone::Library);
+            assert_eq!(lib.len(), 3);
+            assert_eq!(&lib[..2], existing.as_slice());
+            assert_eq!(lib[2], target_id);
+        }
+
+        // Bottom placement: lands at index 0 of owner's library vector.
+        {
+            let mut state = build_state(
+                &catalog,
+                vec![
+                    fixture_card(CREATURE_A, OWNER, OWNER, Zone::Library),
+                    fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
+                    fixture_card(CREATURE_C, OWNER, OWNER, Zone::Battlefield),
+                ],
+            );
+            let existing = state.objects_in(OWNER, Zone::Library).to_vec();
+            let target_id = state.objects_in(OWNER, Zone::Battlefield)[0];
+            let target_ref = state.card(target_id).unwrap().reference();
+            let entry = make_entry(OWNER, None, vec![Target::Object { object: target_ref }]);
+
+            let progress = execute_move_to_owner_library(
+                &mut state,
+                &catalog,
+                &entry,
+                0,
+                LibraryPosition::Bottom,
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                progress,
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+            let lib = state.objects_in(OWNER, Zone::Library);
+            assert_eq!(lib.len(), 3);
+            assert_eq!(lib[0], target_id);
+            assert_eq!(&lib[1..], existing.as_slice());
+        }
+
+        // FromTop(2): lands one below the top card (index len - 1).
+        {
+            let mut state = build_state(
+                &catalog,
+                vec![
+                    fixture_card(CREATURE_A, OWNER, OWNER, Zone::Library),
+                    fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
+                    fixture_card(CREATURE_C, OWNER, OWNER, Zone::Battlefield),
+                ],
+            );
+            let existing = state.objects_in(OWNER, Zone::Library).to_vec();
+            let target_id = state.objects_in(OWNER, Zone::Battlefield)[0];
+            let target_ref = state.card(target_id).unwrap().reference();
+            let entry = make_entry(OWNER, None, vec![Target::Object { object: target_ref }]);
+
+            let progress = execute_move_to_owner_library(
+                &mut state,
+                &catalog,
+                &entry,
+                0,
+                LibraryPosition::FromTop(2),
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                progress,
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+            let lib = state.objects_in(OWNER, Zone::Library);
+            assert_eq!(lib, &[existing[0], target_id, existing[1]]);
+        }
+    }
+
+    #[test]
+    fn move_to_owner_library_routes_to_owner_not_controller_and_bumps_incarnation() {
+        let catalog = build_catalog(vec![Operation::MoveToOwnerLibrary {
+            target: 0,
+            position: LibraryPosition::Top,
+        }]);
+        let mut state = build_state(
+            &catalog,
+            vec![FixtureCard {
+                definition: CREATURE_A.into(),
+                owner: OWNER,
+                controller: CONTROLLER,
+                zone: Zone::Battlefield,
+                tapped: true,
+                commander: false,
+            }],
+        );
+        let target_id = state.objects_in(CONTROLLER, Zone::Battlefield)[0];
+        let before_ref = state.card(target_id).unwrap().reference();
+        let entry = make_entry(
+            CONTROLLER,
+            None,
+            vec![Target::Object { object: before_ref }],
+        );
+
+        let progress = execute_move_to_owner_library(
+            &mut state,
+            &catalog,
+            &entry,
+            0,
+            LibraryPosition::Top,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.objects_in(OWNER, Zone::Library), &[target_id]);
+        assert!(state.objects_in(CONTROLLER, Zone::Library).is_empty());
+
+        let moved = state.card(target_id).unwrap();
+        assert_eq!(moved.zone, Zone::Library);
+        assert_eq!(moved.owner, OWNER);
+        assert!(!moved.tapped);
+        assert_eq!(moved.reference().incarnation, before_ref.incarnation + 1);
+        assert!(state.object(before_ref).is_err());
+    }
+
+    #[test]
+    fn move_to_owner_library_stale_incarnation_is_noop() {
+        let catalog = build_catalog(vec![Operation::MoveToOwnerLibrary {
+            target: 0,
+            position: LibraryPosition::Top,
+        }]);
+        let mut state = build_state(
+            &catalog,
+            vec![fixture_card(CREATURE_A, OWNER, OWNER, Zone::Battlefield)],
+        );
+        let target_id = state.objects_in(OWNER, Zone::Battlefield)[0];
+        let stale_ref = state.card(target_id).unwrap().reference();
+        // Move the object so its incarnation increments; old reference is now stale (CR 400.7).
+        state
+            .move_object(stale_ref, Zone::Graveyard, Some(OWNER))
+            .unwrap();
+        let entry = make_entry(OWNER, None, vec![Target::Object { object: stale_ref }]);
+
+        let progress = execute_move_to_owner_library(
+            &mut state,
+            &catalog,
+            &entry,
+            0,
+            LibraryPosition::Top,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert!(state.objects_in(OWNER, Zone::Library).is_empty());
+        assert_eq!(state.objects_in(OWNER, Zone::Graveyard), &[target_id]);
+    }
+
+    #[test]
+    fn move_source_to_owner_zone_routes_to_owner_hand_and_library() {
+        let catalog = build_catalog(vec![Operation::MoveToOwnerLibrary {
+            target: 0,
+            position: LibraryPosition::Top,
+        }]);
+
+        // Hand
+        {
+            let mut state = build_state(
+                &catalog,
+                vec![fixture_card(CREATURE_A, OWNER, CONTROLLER, Zone::Battlefield)],
+            );
+            let source_id = state.objects_in(CONTROLLER, Zone::Battlefield)[0];
+            let source_ref = state.card(source_id).unwrap().reference();
+            let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
+
+            let progress = execute_move_source_to_owner_zone(
+                &mut state,
+                &catalog,
+                &entry,
+                Zone::Hand,
+                None,
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                progress,
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+            assert_eq!(state.objects_in(OWNER, Zone::Hand), &[source_id]);
+            assert!(state.objects_in(CONTROLLER, Zone::Hand).is_empty());
+            assert_eq!(
+                state.card(source_id).unwrap().reference().incarnation,
+                source_ref.incarnation + 1
+            );
+        }
+
+        // Library bottom
+        {
+            let mut state = build_state(
+                &catalog,
+                vec![
+                    fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
+                    fixture_card(CREATURE_A, OWNER, CONTROLLER, Zone::Battlefield),
+                ],
+            );
+            let existing = state.objects_in(OWNER, Zone::Library).to_vec();
+            let source_id = state.objects_in(CONTROLLER, Zone::Battlefield)[0];
+            let source_ref = state.card(source_id).unwrap().reference();
+            let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
+
+            let progress = execute_move_source_to_owner_zone(
+                &mut state,
+                &catalog,
+                &entry,
+                Zone::Library,
+                Some(LibraryPosition::Bottom),
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                progress,
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+            let lib = state.objects_in(OWNER, Zone::Library);
+            assert_eq!(lib, &[source_id, existing[0]]);
+            assert!(state.objects_in(CONTROLLER, Zone::Library).is_empty());
+        }
+
+        // Exile
+        {
+            let mut state = build_state(
+                &catalog,
+                vec![fixture_card(CREATURE_A, OWNER, CONTROLLER, Zone::Battlefield)],
+            );
+            let source_id = state.objects_in(CONTROLLER, Zone::Battlefield)[0];
+            let source_ref = state.card(source_id).unwrap().reference();
+            let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
+
+            let progress = execute_move_source_to_owner_zone(
+                &mut state,
+                &catalog,
+                &entry,
+                Zone::Exile,
+                None,
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                progress,
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+            assert_eq!(state.objects_in(OWNER, Zone::Exile), &[source_id]);
+            assert!(state.objects_in(CONTROLLER, Zone::Exile).is_empty());
+        }
+    }
+
+    #[test]
+    fn move_source_to_owner_zone_missing_or_moved_source_is_noop() {
+        let catalog = build_catalog(vec![Operation::MoveToOwnerLibrary {
+            target: 0,
+            position: LibraryPosition::Top,
+        }]);
+        let mut state = build_state(
+            &catalog,
+            vec![fixture_card(CREATURE_A, OWNER, OWNER, Zone::Battlefield)],
+        );
+
+        // Missing source
+        let missing_entry = make_entry(OWNER, None, vec![]);
+        let progress = execute_move_source_to_owner_zone(
+            &mut state,
+            &catalog,
+            &missing_entry,
+            Zone::Hand,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+
+        // Moved source (CR 400.7 incarnation changed)
+        let source_id = state.objects_in(OWNER, Zone::Battlefield)[0];
+        let stale_source = state.card(source_id).unwrap().reference();
+        state
+            .move_object(stale_source, Zone::Graveyard, Some(OWNER))
+            .unwrap();
+        let moved_entry = make_entry(OWNER, Some(stale_source), vec![]);
+        let progress = execute_move_source_to_owner_zone(
+            &mut state,
+            &catalog,
+            &moved_entry,
+            Zone::Hand,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert!(state.objects_in(OWNER, Zone::Hand).is_empty());
+        assert_eq!(state.objects_in(OWNER, Zone::Graveyard), &[source_id]);
+    }
+}

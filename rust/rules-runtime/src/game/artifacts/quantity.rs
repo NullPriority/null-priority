@@ -11,11 +11,34 @@ use crate::game::wire::{Error, ErrorCode};
 /// Maximum nesting depth allowed for `AmountExpr::Adjusted`.
 pub const MAX_AMOUNT_EXPR_DEPTH: usize = 4;
 
+/// Maximum nesting depth allowed for compound `PublicCondition::All` / `Any`.
+pub const MAX_PUBLIC_CONDITION_DEPTH: usize = 4;
+
+/// Maximum number of child conditions allowed in `PublicCondition::All` / `Any`.
+pub const MAX_PUBLIC_CONDITION_CHILDREN: usize = 8;
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectiveStat {
     Power,
     Toughness,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaidObjectCharacteristic {
+    Power,
+    Toughness,
+    ManaValue,
+}
+
+impl From<EffectiveStat> for PaidObjectCharacteristic {
+    fn from(stat: EffectiveStat) -> Self {
+        match stat {
+            EffectiveStat::Power => Self::Power,
+            EffectiveStat::Toughness => Self::Toughness,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -117,6 +140,9 @@ impl ColorSet {
 pub enum TurnMetric {
     OpponentsAttacked,
     SpellsCast { scope: ZoneScope },
+    NoncreatureSpellsCast { scope: ZoneScope },
+    InstantOrSorcerySpellsCast { scope: ZoneScope },
+    CardsDrawn { scope: ZoneScope },
     LifeGained { scope: ZoneScope },
     LifeLost { scope: ZoneScope },
 }
@@ -135,6 +161,8 @@ pub enum QueryDomain {
     Hand { scope: ZoneScope },
     BasicLandTypes { scope: ZoneScope },
     TurnHistory(TurnMetric),
+    SourceCounter { counter: CounterKind },
+    ControllerExperienceCounters,
 }
 
 impl QueryDomain {
@@ -149,7 +177,9 @@ impl QueryDomain {
             Self::Graveyard { .. } => Some(Zone::Graveyard),
             Self::Exile { .. } => Some(Zone::Exile),
             Self::Library { .. } => Some(Zone::Library),
-            Self::TurnHistory(_) => None,
+            Self::TurnHistory(_)
+            | Self::SourceCounter { .. }
+            | Self::ControllerExperienceCounters => None,
         }
     }
 
@@ -243,6 +273,20 @@ impl QueryQuantity {
             } else {
                 Err(unsupported(
                     "turn-history metric requires a plain count and empty predicate",
+                ))
+            };
+        }
+        if matches!(
+            self.domain,
+            QueryDomain::SourceCounter { .. } | QueryDomain::ControllerExperienceCounters
+        ) {
+            return if self.reduction == QueryReduction::Count
+                && self.predicate == ObjectPredicate::default()
+            {
+                Ok(())
+            } else {
+                Err(unsupported(
+                    "counter quantity domain requires a plain count and empty predicate",
                 ))
             };
         }
@@ -359,7 +403,9 @@ impl QueryQuantity {
                 }
                 Ok(())
             }
-            QueryDomain::TurnHistory(_) => unreachable!("handled above"),
+            QueryDomain::TurnHistory(_)
+            | QueryDomain::SourceCounter { .. }
+            | QueryDomain::ControllerExperienceCounters => unreachable!("handled above"),
         }
     }
 
@@ -418,7 +464,7 @@ impl QueryQuantity {
 pub enum BoundAmountRef {
     PaidObject {
         slot: CostSlotId,
-        characteristic: EffectiveStat,
+        characteristic: PaidObjectCharacteristic,
     },
     PriorZoneTargetStat {
         slot: u8,
@@ -600,7 +646,14 @@ impl AmountExpr {
 
     pub fn requires_v6(&self) -> bool {
         match self {
-            Self::Captured(BoundAmountRef::PaidAddonCount { .. }) | Self::Adjusted { .. } => true,
+            Self::Captured(
+                BoundAmountRef::PaidAddonCount { .. }
+                | BoundAmountRef::PaidObject {
+                    characteristic: PaidObjectCharacteristic::ManaValue,
+                    ..
+                },
+            )
+            | Self::Adjusted { .. } => true,
             Self::PublicQuery { quantity, .. } => quantity.requires_v6(),
             Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => false,
         }
@@ -681,11 +734,41 @@ pub enum PublicCondition {
         quantity: QueryQuantity,
         minimum: i32,
     },
+    QuantityAtMost {
+        quantity: QueryQuantity,
+        maximum: i32,
+    },
     SourceCounterAtLeast {
         counter: CounterKind,
         minimum: u32,
     },
+    SourceTotalCountersAtLeast {
+        minimum: u32,
+    },
     ControllerControlsOwnCommander,
+    ControllerTurn,
+    OtherTurn,
+    OpponentPoisonAtLeast {
+        minimum: u32,
+    },
+    ControllerHasCitysBlessing,
+    SourceEnteredThisTurn,
+    ControllerIsMonarch,
+    ControllerLifeAtLeast {
+        minimum: i32,
+    },
+    ControllerLifeAtMost {
+        maximum: i32,
+    },
+    OpponentLifeAtMost {
+        maximum: i32,
+    },
+    All {
+        conditions: Vec<PublicCondition>,
+    },
+    Any {
+        conditions: Vec<PublicCondition>,
+    },
 }
 
 impl PublicCondition {
@@ -695,29 +778,77 @@ impl PublicCondition {
             Self::SourceCounterAtLeast { counter, .. } => counter_requires_v6(*counter),
             Self::ObjectMatches { predicate, .. } => predicate.requires_v6(),
             Self::ControllerControlsOwnCommander | Self::ControllerCreatedTokenThisTurn => false,
+            Self::All { .. }
+            | Self::Any { .. }
+            | Self::QuantityAtMost { .. }
+            | Self::ControllerTurn
+            | Self::OtherTurn
+            | Self::OpponentPoisonAtLeast { .. }
+            | Self::ControllerHasCitysBlessing
+            | Self::SourceEnteredThisTurn
+            | Self::ControllerIsMonarch
+            | Self::ControllerLifeAtLeast { .. }
+            | Self::ControllerLifeAtMost { .. }
+            | Self::OpponentLifeAtMost { .. }
+            | Self::SourceTotalCountersAtLeast { .. } => true,
         }
     }
 
     pub fn requires_v4(&self) -> bool {
         match self {
             Self::SourceCounterAtLeast { .. } | Self::ControllerControlsOwnCommander => true,
-            Self::QuantityAtLeast { quantity, .. } => quantity.requires_v4(),
+            Self::QuantityAtLeast { quantity, .. } | Self::QuantityAtMost { quantity, .. } => {
+                quantity.requires_v4()
+            }
             Self::ObjectMatches { predicate, .. } => predicate.requires_v4(),
-            Self::ControllerCreatedTokenThisTurn => false,
+            Self::All { conditions } | Self::Any { conditions } => {
+                conditions.iter().any(Self::requires_v4)
+            }
+            Self::ControllerCreatedTokenThisTurn
+            | Self::ControllerTurn
+            | Self::OtherTurn
+            | Self::OpponentPoisonAtLeast { .. }
+            | Self::ControllerHasCitysBlessing
+            | Self::SourceEnteredThisTurn
+            | Self::ControllerIsMonarch
+            | Self::ControllerLifeAtLeast { .. }
+            | Self::ControllerLifeAtMost { .. }
+            | Self::OpponentLifeAtMost { .. }
+            | Self::SourceTotalCountersAtLeast { .. } => false,
         }
     }
 
     pub fn requires_v5(&self) -> bool {
         match self {
             Self::ControllerCreatedTokenThisTurn => true,
-            Self::QuantityAtLeast { quantity, .. } => quantity.requires_v5(),
+            Self::QuantityAtLeast { quantity, .. } | Self::QuantityAtMost { quantity, .. } => {
+                quantity.requires_v5()
+            }
             Self::ObjectMatches { predicate, .. } => predicate.requires_v5(),
             Self::SourceCounterAtLeast { counter, .. } => *counter == CounterKind::Page,
-            Self::ControllerControlsOwnCommander => false,
+            Self::All { conditions } | Self::Any { conditions } => {
+                conditions.iter().any(Self::requires_v5)
+            }
+            Self::ControllerControlsOwnCommander
+            | Self::ControllerTurn
+            | Self::OtherTurn
+            | Self::OpponentPoisonAtLeast { .. }
+            | Self::ControllerHasCitysBlessing
+            | Self::SourceEnteredThisTurn
+            | Self::ControllerIsMonarch
+            | Self::ControllerLifeAtLeast { .. }
+            | Self::ControllerLifeAtMost { .. }
+            | Self::OpponentLifeAtMost { .. }
+            | Self::SourceTotalCountersAtLeast { .. } => false,
         }
     }
 
-    pub fn validate(&self) -> Result<(), Error> {
+    fn validate_depth(&self, depth: usize) -> Result<(), Error> {
+        if depth > MAX_PUBLIC_CONDITION_DEPTH {
+            return Err(unsupported(
+                "public condition exceeds maximum nesting depth",
+            ));
+        }
         match self {
             Self::ObjectMatches { predicate, .. } => {
                 validate_stable_battlefield_predicate(predicate)?;
@@ -735,14 +866,59 @@ impl PublicCondition {
                     return Err(unsupported("unrepresented public quantity condition"));
                 }
             }
+            Self::QuantityAtMost { quantity, maximum } => {
+                quantity.validate_stable()?;
+                if *maximum < 0 {
+                    return Err(unsupported("unrepresented public quantity condition"));
+                }
+            }
             Self::SourceCounterAtLeast { minimum: 0, .. } => {
                 return Err(unsupported("source counter threshold must be positive"));
             }
+            Self::SourceTotalCountersAtLeast { minimum: 0 } => {
+                return Err(unsupported(
+                    "source total counter threshold must be positive",
+                ));
+            }
+            Self::OpponentPoisonAtLeast { minimum: 0 } => {
+                return Err(unsupported("opponent poison threshold must be positive"));
+            }
+            Self::All { conditions } | Self::Any { conditions } => {
+                if conditions.is_empty() {
+                    return Err(unsupported("compound public condition cannot be empty"));
+                }
+                if conditions.len() > MAX_PUBLIC_CONDITION_CHILDREN {
+                    return Err(unsupported(
+                        "compound public condition exceeds maximum branch count",
+                    ));
+                }
+                for child in conditions {
+                    child.validate_depth(depth + 1)?;
+                }
+            }
             Self::SourceCounterAtLeast { .. }
+            | Self::SourceTotalCountersAtLeast { .. }
             | Self::ControllerControlsOwnCommander
-            | Self::ControllerCreatedTokenThisTurn => {}
+            | Self::ControllerCreatedTokenThisTurn
+            | Self::ControllerTurn
+            | Self::OtherTurn
+            | Self::OpponentPoisonAtLeast { .. }
+            | Self::ControllerHasCitysBlessing
+            | Self::SourceEnteredThisTurn
+            | Self::ControllerIsMonarch
+            | Self::ControllerLifeAtLeast { .. }
+            | Self::ControllerLifeAtMost { .. }
+            | Self::OpponentLifeAtMost { .. } => {}
         }
         Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        self.validate_depth(0)
+    }
+
+    pub fn validate_stable(&self) -> Result<(), Error> {
+        self.validate()
     }
 }
 
@@ -751,17 +927,33 @@ impl PublicCondition {
 pub struct DefinedStat {
     pub characteristic: EffectiveStat,
     pub quantity: QueryQuantity,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: i32,
 }
 
 impl DefinedStat {
     pub fn validate(&self) -> Result<(), Error> {
         self.quantity.validate_stable()?;
-        if self.quantity.domain != QueryDomain::Battlefield {
+        if !matches!(
+            self.quantity.domain,
+            QueryDomain::Battlefield
+                | QueryDomain::Graveyard { .. }
+                | QueryDomain::Exile { .. }
+                | QueryDomain::Hand { .. }
+                | QueryDomain::ControllerHandCount
+                | QueryDomain::ControllerDevotion(_)
+                | QueryDomain::ControllerDevotionColors(_)
+                | QueryDomain::BasicLandTypes { .. }
+        ) {
             return Err(unsupported(
-                "characteristic definition requires a stable battlefield collection",
+                "characteristic definition requires a stable public collection",
             ));
         }
         Ok(())
+    }
+
+    pub fn requires_v6(&self) -> bool {
+        self.offset != 0 || self.quantity.requires_v6()
     }
 }
 
@@ -1092,5 +1284,491 @@ mod tests {
         assert!(!ZoneScope::Controller.matches(SeatId(0), SeatId(1)));
         assert!(ZoneScope::Opponent.matches(SeatId(0), SeatId(1)));
         assert!(ZoneScope::AllPlayers.matches(SeatId(0), SeatId(2)));
+    }
+
+    #[test]
+    fn defined_stat_widened_domains_offset_serde_and_v6_gating() {
+        let battlefield = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+        let stat_no_offset = DefinedStat {
+            characteristic: EffectiveStat::Power,
+            quantity: battlefield.clone(),
+            offset: 0,
+        };
+        assert!(stat_no_offset.validate().is_ok());
+        assert!(!stat_no_offset.requires_v6());
+        let json_zero = serde_json::to_string(&stat_no_offset).unwrap();
+        assert!(!json_zero.contains("\"offset\""));
+        let roundtrip_zero: DefinedStat = serde_json::from_str(&json_zero).unwrap();
+        assert_eq!(roundtrip_zero, stat_no_offset);
+
+        let stat_with_offset = DefinedStat {
+            characteristic: EffectiveStat::Toughness,
+            quantity: battlefield,
+            offset: 1,
+        };
+        assert!(stat_with_offset.validate().is_ok());
+        assert!(stat_with_offset.requires_v6());
+        let json_nonzero = serde_json::to_string(&stat_with_offset).unwrap();
+        assert!(json_nonzero.contains("\"offset\":1"));
+        let roundtrip_nonzero: DefinedStat = serde_json::from_str(&json_nonzero).unwrap();
+        assert_eq!(roundtrip_nonzero, stat_with_offset);
+
+        let allowed_quantities = [
+            QueryQuantity {
+                domain: QueryDomain::Graveyard {
+                    scope: ZoneScope::AllPlayers,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::Exile {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Exile],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::Hand {
+                    scope: ZoneScope::Opponent,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::ControllerHandCount,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::ControllerDevotion(ManaColor::Green),
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::ControllerDevotionColors(
+                    ColorSet::from_colors(&[ManaColor::Black, ManaColor::Red]).unwrap(),
+                ),
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::BasicLandTypes {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Land],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+        ];
+        for quantity in allowed_quantities {
+            let domain = quantity.domain;
+            let stat = DefinedStat {
+                characteristic: EffectiveStat::Power,
+                quantity,
+                offset: 0,
+            };
+            assert!(stat.validate().is_ok(), "{domain:?} should validate");
+        }
+
+        let rejected_quantities = [
+            QueryQuantity {
+                domain: QueryDomain::AttachedToSource,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::Library {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Library],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Sum(EffectiveStat::Power),
+            },
+        ];
+        for quantity in rejected_quantities {
+            let domain = quantity.domain;
+            let stat = DefinedStat {
+                characteristic: EffectiveStat::Power,
+                quantity,
+                offset: 0,
+            };
+            assert!(stat.validate().is_err(), "{domain:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn v6_counter_domains_and_paid_object_mana_value_validate_and_roundtrip() {
+        let source_counter = QueryQuantity {
+            domain: QueryDomain::SourceCounter {
+                counter: CounterKind::Storage,
+            },
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        assert_eq!(source_counter.domain.expected_zone(), None);
+        assert!(source_counter.validate_stable().is_ok());
+        assert!(source_counter.requires_v6());
+        let json = serde_json::to_string(&source_counter).unwrap();
+        let roundtrip: QueryQuantity = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, source_counter);
+
+        let bad_source_counter_pred = QueryQuantity {
+            domain: QueryDomain::SourceCounter {
+                counter: CounterKind::Storage,
+            },
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+        assert!(bad_source_counter_pred.validate().is_err());
+
+        let bad_source_counter_reduction = QueryQuantity {
+            domain: QueryDomain::SourceCounter {
+                counter: CounterKind::Storage,
+            },
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::DistinctTypes,
+        };
+        assert!(bad_source_counter_reduction.validate().is_err());
+
+        let experience = QueryQuantity {
+            domain: QueryDomain::ControllerExperienceCounters,
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        assert_eq!(experience.domain.expected_zone(), None);
+        assert!(experience.validate_stable().is_ok());
+        assert!(experience.requires_v6());
+        let json = serde_json::to_string(&experience).unwrap();
+        let roundtrip: QueryQuantity = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, experience);
+
+        let bad_experience_pred = QueryQuantity {
+            domain: QueryDomain::ControllerExperienceCounters,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+        assert!(bad_experience_pred.validate().is_err());
+
+        let paid_power = AmountExpr::Captured(BoundAmountRef::PaidObject {
+            slot: CostSlotId(0),
+            characteristic: PaidObjectCharacteristic::Power,
+        });
+        assert!(paid_power.validate().is_ok());
+        assert!(!paid_power.requires_v6());
+        let json = serde_json::to_string(&paid_power).unwrap();
+        assert!(json.contains("\"power\""));
+        assert_eq!(serde_json::from_str::<AmountExpr>(&json).unwrap(), paid_power);
+
+        let paid_toughness = AmountExpr::Captured(BoundAmountRef::PaidObject {
+            slot: CostSlotId(1),
+            characteristic: PaidObjectCharacteristic::Toughness,
+        });
+        assert!(paid_toughness.validate().is_ok());
+        assert!(!paid_toughness.requires_v6());
+        let json = serde_json::to_string(&paid_toughness).unwrap();
+        assert!(json.contains("\"toughness\""));
+        assert_eq!(
+            serde_json::from_str::<AmountExpr>(&json).unwrap(),
+            paid_toughness
+        );
+
+        let paid_mv = AmountExpr::Captured(BoundAmountRef::PaidObject {
+            slot: CostSlotId(2),
+            characteristic: PaidObjectCharacteristic::ManaValue,
+        });
+        assert!(paid_mv.validate().is_ok());
+        assert!(paid_mv.requires_v6());
+        let json = serde_json::to_string(&paid_mv).unwrap();
+        assert!(json.contains("\"mana_value\""));
+        assert_eq!(serde_json::from_str::<AmountExpr>(&json).unwrap(), paid_mv);
+
+        assert_eq!(
+            PaidObjectCharacteristic::from(EffectiveStat::Power),
+            PaidObjectCharacteristic::Power
+        );
+        assert_eq!(
+            PaidObjectCharacteristic::from(EffectiveStat::Toughness),
+            PaidObjectCharacteristic::Toughness
+        );
+    }
+
+    #[test]
+    fn v6_public_conditions_and_turn_metrics_validate_roundtrip_and_gate() {
+        let devotion_red = QueryQuantity {
+            domain: QueryDomain::ControllerDevotion(ManaColor::Red),
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+        let qty_at_most = PublicCondition::QuantityAtMost {
+            quantity: devotion_red.clone(),
+            maximum: 4,
+        };
+        assert!(qty_at_most.validate_stable().is_ok());
+        assert!(qty_at_most.requires_v6());
+        let json = serde_json::to_string(&qty_at_most).unwrap();
+        assert!(json.contains("\"kind\":\"quantity_at_most\""));
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(&json).unwrap(),
+            qty_at_most
+        );
+
+        let negative_max = PublicCondition::QuantityAtMost {
+            quantity: devotion_red,
+            maximum: -1,
+        };
+        assert!(negative_max.validate_stable().is_err());
+
+        let unstable_max = PublicCondition::QuantityAtMost {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Maximum(EffectiveStat::Power),
+            },
+            maximum: 3,
+        };
+        assert!(unstable_max.validate_stable().is_err());
+
+        let v6_conditions = [
+            PublicCondition::ControllerTurn,
+            PublicCondition::OtherTurn,
+            PublicCondition::OpponentPoisonAtLeast { minimum: 3 },
+            PublicCondition::ControllerHasCitysBlessing,
+            PublicCondition::SourceEnteredThisTurn,
+            PublicCondition::ControllerIsMonarch,
+            PublicCondition::ControllerLifeAtLeast { minimum: 40 },
+            PublicCondition::ControllerLifeAtLeast { minimum: 0 },
+            PublicCondition::ControllerLifeAtMost { maximum: 5 },
+            PublicCondition::ControllerLifeAtMost { maximum: -3 },
+            PublicCondition::OpponentLifeAtMost { maximum: 10 },
+            PublicCondition::SourceTotalCountersAtLeast { minimum: 3 },
+            PublicCondition::All {
+                conditions: vec![
+                    PublicCondition::ControllerTurn,
+                    PublicCondition::ControllerIsMonarch,
+                ],
+            },
+            PublicCondition::Any {
+                conditions: vec![
+                    PublicCondition::OtherTurn,
+                    PublicCondition::ControllerHasCitysBlessing,
+                ],
+            },
+        ];
+        for cond in v6_conditions {
+            assert!(cond.validate_stable().is_ok(), "{cond:?} should validate");
+            assert!(cond.requires_v6(), "{cond:?} should require schema-v6");
+            let json = serde_json::to_string(&cond).unwrap();
+            let roundtrip: PublicCondition = serde_json::from_str(&json).unwrap();
+            assert_eq!(roundtrip, cond, "{cond:?} should roundtrip");
+        }
+
+        // Reject zero thresholds on counter/poison conditions.
+        assert!(
+            PublicCondition::OpponentPoisonAtLeast { minimum: 0 }
+                .validate_stable()
+                .is_err()
+        );
+        assert!(
+            PublicCondition::SourceTotalCountersAtLeast { minimum: 0 }
+                .validate_stable()
+                .is_err()
+        );
+
+        // Compound condition bounds and child validation.
+        assert!(
+            PublicCondition::All {
+                conditions: Vec::new(),
+            }
+            .validate_stable()
+            .is_err()
+        );
+        assert!(
+            PublicCondition::Any {
+                conditions: Vec::new(),
+            }
+            .validate_stable()
+            .is_err()
+        );
+        assert!(
+            PublicCondition::All {
+                conditions: vec![
+                    PublicCondition::ControllerTurn;
+                    MAX_PUBLIC_CONDITION_CHILDREN + 1
+                ],
+            }
+            .validate_stable()
+            .is_err()
+        );
+        assert!(
+            PublicCondition::Any {
+                conditions: vec![
+                    PublicCondition::OtherTurn;
+                    MAX_PUBLIC_CONDITION_CHILDREN + 1
+                ],
+            }
+            .validate_stable()
+            .is_err()
+        );
+        assert!(
+            PublicCondition::All {
+                conditions: vec![PublicCondition::SourceTotalCountersAtLeast { minimum: 0 }],
+            }
+            .validate_stable()
+            .is_err()
+        );
+
+        let mut nested = PublicCondition::ControllerTurn;
+        for _ in 0..MAX_PUBLIC_CONDITION_DEPTH {
+            nested = PublicCondition::All {
+                conditions: vec![nested],
+            };
+        }
+        assert!(nested.validate_stable().is_ok());
+        let too_deep = PublicCondition::Any {
+            conditions: vec![nested],
+        };
+        assert!(too_deep.validate_stable().is_err());
+
+        // Version flag propagation through wrappers.
+        let hand_max = PublicCondition::QuantityAtMost {
+            quantity: QueryQuantity {
+                domain: QueryDomain::ControllerHandCount,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            maximum: 2,
+        };
+        assert!(hand_max.requires_v4());
+        assert!(hand_max.requires_v6());
+        let all_v5 = PublicCondition::All {
+            conditions: vec![PublicCondition::ControllerCreatedTokenThisTurn],
+        };
+        assert!(all_v5.requires_v5());
+        assert!(all_v5.requires_v6());
+        let any_v4 = PublicCondition::Any {
+            conditions: vec![PublicCondition::ControllerControlsOwnCommander],
+        };
+        assert!(any_v4.requires_v4());
+        assert!(any_v4.requires_v6());
+
+        // Existing unit-variant wire compatibility.
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(
+                "{\"kind\":\"controller_created_token_this_turn\"}"
+            )
+            .unwrap(),
+            PublicCondition::ControllerCreatedTokenThisTurn
+        );
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(
+                "{\"kind\":\"controller_controls_own_commander\"}"
+            )
+            .unwrap(),
+            PublicCondition::ControllerControlsOwnCommander
+        );
+
+        // New TurnMetric variants.
+        for metric in [
+            TurnMetric::CardsDrawn {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::NoncreatureSpellsCast {
+                scope: ZoneScope::Opponent,
+            },
+            TurnMetric::InstantOrSorcerySpellsCast {
+                scope: ZoneScope::AllPlayers,
+            },
+        ] {
+            let quantity = QueryQuantity {
+                domain: QueryDomain::TurnHistory(metric),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            assert!(quantity.validate_stable().is_ok());
+            assert!(quantity.requires_v6());
+            let json = serde_json::to_string(&quantity).unwrap();
+            let roundtrip: QueryQuantity = serde_json::from_str(&json).unwrap();
+            assert_eq!(roundtrip, quantity);
+
+            let cond = PublicCondition::QuantityAtMost {
+                quantity,
+                maximum: 1,
+            };
+            assert!(cond.validate_stable().is_ok());
+            assert!(cond.requires_v6());
+            let json = serde_json::to_string(&cond).unwrap();
+            assert_eq!(
+                serde_json::from_str::<PublicCondition>(&json).unwrap(),
+                cond
+            );
+        }
     }
 }

@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::cost::{ExtendedManaCost, SpecialManaSymbol};
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
 use super::{CardType, ManaCost};
@@ -84,6 +85,11 @@ pub enum CastPermission {
     },
     Evoke {
         mana: ManaCost,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extended_mana: Option<ExtendedManaCost>,
+    },
+    Sneak {
+        mana: ManaCost,
     },
     Bestow {
         mana: ManaCost,
@@ -144,6 +150,8 @@ pub enum CastPermission {
     },
     Disguise {
         mana: ManaCost,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extended_mana: Option<ExtendedManaCost>,
     },
     Cloak {
         mana: ManaCost,
@@ -215,7 +223,8 @@ impl CastPermission {
         match self {
             Self::Flashback { mana }
             | Self::Escape { mana, .. }
-            | Self::Evoke { mana }
+            | Self::Evoke { mana, .. }
+            | Self::Sneak { mana }
             | Self::Bestow { mana }
             | Self::Madness { mana }
             | Self::Spectacle { mana }
@@ -228,7 +237,7 @@ impl CastPermission {
             | Self::Emerge { mana, .. }
             | Self::Morph { mana }
             | Self::Megamorph { mana }
-            | Self::Disguise { mana }
+            | Self::Disguise { mana, .. }
             | Self::Cloak { mana }
             | Self::AlternativeFixedMana { mana, .. }
             | Self::AlternateCostWithObjectCost { mana, .. } => Some(*mana),
@@ -249,6 +258,16 @@ impl CastPermission {
             | Self::PlayFromTopOfLibrary { .. }
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. } => None,
+        }
+    }
+
+    /// Return the extended mana component carried by this permission, if any.
+    pub fn extended_mana_cost(&self) -> Option<&ExtendedManaCost> {
+        match self {
+            Self::Evoke { extended_mana, .. } | Self::Disguise { extended_mana, .. } => {
+                extended_mana.as_ref()
+            }
+            _ => None,
         }
     }
 
@@ -302,7 +321,8 @@ impl CastPermission {
             | Self::CastFromExile { .. }
             | Self::AlternateCostWithObjectCost { .. }
             | Self::PrintedPublicZones { .. }
-            | Self::RestrictedWindow { .. } => None,
+            | Self::RestrictedWindow { .. }
+            | Self::Sneak { .. } => None,
         }
     }
 
@@ -357,6 +377,9 @@ impl CastPermission {
             .into_iter()
             .chain(self.additional_mana_cost())
             .any(|mana| mana.colored != [0; 6])
+            || self
+                .extended_mana_cost()
+                .is_some_and(|ext| !ext.symbols.is_empty())
     }
 
     /// True when this permission defines a hand-origin alternate route or
@@ -366,6 +389,7 @@ impl CastPermission {
         matches!(
             self,
             Self::Evoke { .. }
+                | Self::Sneak { .. }
                 | Self::Bestow { .. }
                 | Self::Warp { .. }
                 | Self::Dash { .. }
@@ -457,6 +481,7 @@ impl CastPermission {
             Self::Flashback { .. } => Some("flashback"),
             Self::Escape { .. } => Some("escape"),
             Self::Evoke { .. } => Some("evoke"),
+            Self::Sneak { .. } => Some("sneak"),
             Self::Bestow { .. } => Some("bestow"),
             Self::Madness { .. } => Some("madness"),
             Self::Spectacle { .. } => Some("spectacle"),
@@ -514,6 +539,7 @@ impl CastPermission {
             | Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
             | Self::Evoke { .. }
+            | Self::Sneak { .. }
             | Self::Bestow { .. }
             | Self::Spectacle { .. }
             | Self::Warp { .. }
@@ -546,6 +572,7 @@ impl CastPermission {
             Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
             | Self::Evoke { .. }
+            | Self::Sneak { .. }
             | Self::Bestow { .. }
             | Self::Madness { .. }
             | Self::Spectacle { .. }
@@ -648,11 +675,47 @@ impl CastPermission {
             {
                 Err("Printed public casting needs exact unique public source zones")
             }
+            Self::Evoke { extended_mana, .. } => {
+                if let Some(ext) = extended_mana {
+                    ext.validate()
+                        .map_err(|_| "Evoke extended mana cost is invalid")?;
+                    if ext.is_empty() || ext.x_count != 0 {
+                        return Err("Evoke extended mana cost must contain only hybrid symbols");
+                    }
+                    if !ext.symbols.iter().all(|sym| {
+                        matches!(sym, SpecialManaSymbol::Hybrid { left, right } if left != right)
+                    }) {
+                        return Err(
+                            "Evoke extended mana cost must contain only distinct-color hybrid symbols",
+                        );
+                    }
+                }
+                Ok(())
+            }
+            Self::Disguise { extended_mana, .. } => {
+                if let Some(ext) = extended_mana {
+                    ext.validate()
+                        .map_err(|_| "Disguise extended mana cost is invalid")?;
+                    if ext.is_empty() || ext.x_count != 0 {
+                        return Err("Disguise extended mana cost must contain only hybrid symbols");
+                    }
+                    if !ext
+                        .symbols
+                        .iter()
+                        .all(|sym| matches!(sym, SpecialManaSymbol::Hybrid { .. }))
+                    {
+                        return Err(
+                            "Disguise extended mana cost must contain only hybrid symbols",
+                        );
+                    }
+                }
+                Ok(())
+            }
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
             | Self::Flashback { .. }
-            | Self::Evoke { .. }
+            | Self::Sneak { .. }
             | Self::Bestow { .. }
             | Self::Madness { .. }
             | Self::Spectacle { .. }
@@ -674,7 +737,6 @@ impl CastPermission {
             | Self::Assist
             | Self::Morph { .. }
             | Self::Megamorph { .. }
-            | Self::Disguise { .. }
             | Self::Cloak { .. }
             | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
@@ -782,7 +844,10 @@ mod tests {
                 time_counters: 4,
             },
             CastPermission::Morph { mana: mana(2, [0; 6]) },
-            CastPermission::Disguise { mana: mana(1, [0, 1, 0, 0, 0, 0]) },
+            CastPermission::Disguise {
+                mana: mana(1, [0, 1, 0, 0, 0, 0]),
+                extended_mana: None,
+            },
             CastPermission::Cloak { mana: mana(3, [0; 6]) },
             CastPermission::FlashWithCondition {
                 condition: FlashCondition::OpponentTurn,
@@ -875,12 +940,24 @@ mod tests {
             }
             .is_exile_permission()
         );
-        assert!(CastPermission::Disguise { mana: mana(2, [0; 6]) }.is_face_down_permission());
+        assert!(
+            CastPermission::Disguise {
+                mana: mana(2, [0; 6]),
+                extended_mana: None,
+            }
+            .is_face_down_permission()
+        );
         assert_eq!(CastPermission::Convoke.payment_keyword_reduces_generic_only(), Some(false));
         assert_eq!(CastPermission::Delve.payment_keyword_reduces_generic_only(), Some(true));
         assert_eq!(CastPermission::Improvise.payment_keyword_reduces_generic_only(), Some(true));
         assert_eq!(affinity_ok.payment_keyword_reduces_generic_only(), Some(true));
-        assert!(CastPermission::Evoke { mana: mana(1, [0; 6]) }.is_hand_alternate_route());
+        assert!(
+            CastPermission::Evoke {
+                mana: mana(1, [0; 6]),
+                extended_mana: None,
+            }
+            .is_hand_alternate_route()
+        );
         assert!(CastPermission::Bestow { mana: mana(3, [1, 0, 0, 0, 0, 0]) }.is_hand_alternate_route());
         assert!(CastPermission::Warp { mana: mana(1, [0, 1, 0, 0, 0, 0]) }.is_exile_on_resolution_or_leave());
         assert!(CastPermission::Rebound.can_cast_from_zone(Zone::Hand));
@@ -916,7 +993,10 @@ mod tests {
                 time_counters: 3,
             },
             CastPermission::Morph { mana: mana(1, [0, 0, 0, 0, 1, 0]) },
-            CastPermission::Disguise { mana: mana(2, [1, 0, 0, 0, 0, 0]) },
+            CastPermission::Disguise {
+                mana: mana(2, [1, 0, 0, 0, 0, 0]),
+                extended_mana: None,
+            },
             CastPermission::Cloak { mana: mana(2, [0; 6]) },
             CastPermission::FlashWithCondition {
                 condition: FlashCondition::CastAnotherSpellThisTurn,
@@ -948,5 +1028,159 @@ mod tests {
                 serde_json::from_str(&encoded).expect("deserialize CastPermission");
             assert_eq!(decoded, sample);
         }
+    }
+
+    #[test]
+    fn evoke_extended_mana_serde_default_and_validation() {
+        use crate::game::artifacts::ManaColor;
+
+        let legacy_json = r#"{"kind":"evoke","mana":{"generic":2,"colored":[0,1,0,0,0,0]}}"#;
+        let decoded: CastPermission =
+            serde_json::from_str(legacy_json).expect("deserialize legacy Evoke");
+        assert_eq!(
+            decoded,
+            CastPermission::Evoke {
+                mana: mana(2, [0, 1, 0, 0, 0, 0]),
+                extended_mana: None,
+            }
+        );
+        let reencoded = serde_json::to_string(&decoded).expect("serialize Evoke");
+        assert!(!reencoded.contains("extended_mana"));
+        assert!(decoded.validate().is_ok());
+        assert!(decoded.requires_v6());
+
+        let hybrid = ExtendedManaCost {
+            symbols: vec![
+                SpecialManaSymbol::Hybrid {
+                    left: ManaColor::Red,
+                    right: ManaColor::White,
+                },
+                SpecialManaSymbol::Hybrid {
+                    left: ManaColor::Red,
+                    right: ManaColor::White,
+                },
+            ],
+            x_count: 0,
+        };
+        let hybrid_evoke = CastPermission::Evoke {
+            mana: mana(0, [0; 6]),
+            extended_mana: Some(hybrid),
+        };
+        assert!(hybrid_evoke.validate().is_ok());
+        assert!(hybrid_evoke.requires_v6());
+        assert!(hybrid_evoke.has_colored_mana_floor());
+        let encoded = serde_json::to_string(&hybrid_evoke).expect("serialize hybrid Evoke");
+        assert!(encoded.contains("extended_mana"));
+        let round_tripped: CastPermission =
+            serde_json::from_str(&encoded).expect("deserialize hybrid Evoke");
+        assert_eq!(round_tripped, hybrid_evoke);
+
+        for invalid in [
+            ExtendedManaCost::default(),
+            ExtendedManaCost {
+                symbols: vec![],
+                x_count: 1,
+            },
+            ExtendedManaCost {
+                symbols: vec![SpecialManaSymbol::Snow { amount: 1 }],
+                x_count: 0,
+            },
+            ExtendedManaCost {
+                symbols: vec![SpecialManaSymbol::Hybrid {
+                    left: ManaColor::Red,
+                    right: ManaColor::Red,
+                }],
+                x_count: 0,
+            },
+        ] {
+            let perm = CastPermission::Evoke {
+                mana: mana(0, [0; 6]),
+                extended_mana: Some(invalid),
+            };
+            assert!(perm.validate().is_err(), "{perm:?} must fail validation");
+        }
+    }
+
+    #[test]
+    fn disguise_extended_mana_serde_default_and_validation() {
+        use crate::game::artifacts::ManaColor;
+
+        let legacy_json = r#"{"kind":"disguise","mana":{"generic":2,"colored":[1,0,0,0,0,0]}}"#;
+        let decoded: CastPermission =
+            serde_json::from_str(legacy_json).expect("deserialize legacy Disguise");
+        assert_eq!(
+            decoded,
+            CastPermission::Disguise {
+                mana: mana(2, [1, 0, 0, 0, 0, 0]),
+                extended_mana: None,
+            }
+        );
+        let reencoded = serde_json::to_string(&decoded).expect("serialize Disguise");
+        assert!(!reencoded.contains("extended_mana"));
+        assert!(decoded.validate().is_ok());
+        assert!(decoded.requires_v6());
+
+        let hybrid = ExtendedManaCost {
+            symbols: vec![SpecialManaSymbol::Hybrid {
+                left: ManaColor::Green,
+                right: ManaColor::White,
+            }],
+            x_count: 0,
+        };
+        let hybrid_disguise = CastPermission::Disguise {
+            mana: mana(1, [0; 6]),
+            extended_mana: Some(hybrid),
+        };
+        assert!(hybrid_disguise.validate().is_ok());
+        assert!(hybrid_disguise.requires_v6());
+        assert!(hybrid_disguise.has_colored_mana_floor());
+        let encoded = serde_json::to_string(&hybrid_disguise).expect("serialize hybrid Disguise");
+        assert!(encoded.contains("extended_mana"));
+        let round_tripped: CastPermission =
+            serde_json::from_str(&encoded).expect("deserialize hybrid Disguise");
+        assert_eq!(round_tripped, hybrid_disguise);
+
+        for invalid in [
+            ExtendedManaCost::default(),
+            ExtendedManaCost {
+                symbols: vec![],
+                x_count: 1,
+            },
+            ExtendedManaCost {
+                symbols: vec![SpecialManaSymbol::Hybrid {
+                    left: ManaColor::Green,
+                    right: ManaColor::White,
+                }],
+                x_count: 1,
+            },
+            ExtendedManaCost {
+                symbols: vec![SpecialManaSymbol::Snow { amount: 1 }],
+                x_count: 0,
+            },
+        ] {
+            let perm = CastPermission::Disguise {
+                mana: mana(0, [0; 6]),
+                extended_mana: Some(invalid),
+            };
+            assert!(perm.validate().is_err(), "{perm:?} must fail validation");
+        }
+    }
+
+    #[test]
+    fn sneak_permission_contract_and_serde() {
+        let sneak = CastPermission::Sneak {
+            mana: mana(0, [0, 1, 0, 0, 0, 0]),
+        };
+        assert!(sneak.requires_v6());
+        assert!(sneak.validate().is_ok());
+        assert_eq!(sneak.keyword_name(), Some("sneak"));
+        assert_eq!(sneak.alternate_mana_cost(), Some(mana(0, [0, 1, 0, 0, 0, 0])));
+        assert_eq!(sneak.cast_method(), None);
+        assert!(sneak.is_hand_alternate_route());
+        assert!(sneak.can_cast_from_zone(Zone::Hand));
+        assert!(!sneak.can_cast_from_zone(Zone::Graveyard));
+        let encoded = serde_json::to_string(&sneak).expect("serialize Sneak");
+        let decoded: CastPermission = serde_json::from_str(&encoded).expect("deserialize Sneak");
+        assert_eq!(decoded, sneak);
     }
 }

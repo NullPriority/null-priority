@@ -12,7 +12,9 @@ use crate::game::artifacts::activation::{
     ActivationResult, ManaColorDomain, ManaOutput, QuantityManaBinding,
 };
 use crate::game::artifacts::cost::CostSlotId;
-use crate::game::artifacts::mana_rider::ImmediateManaRider;
+use crate::game::artifacts::mana_rider::{
+    ImmediateManaRider, ManaRiderScope, TriggeredManaOutput,
+};
 use crate::game::artifacts::{
     AbilityId, AbilityKind, CardType, Catalog, ControllerRelation, ManaBundle, ManaColor,
     ManaSpendRestriction, ObjectPredicate, QueryQuantity,
@@ -501,7 +503,14 @@ pub fn prepare_mana_production(
             .as_ref()
             .is_some_and(|tap| tap.facts().has_type(CardType::Land))
         {
-            gather_land_riders(state, catalog, proposal.source, excluded, &mut lots)?;
+            gather_land_riders(
+                state,
+                catalog,
+                proposal.source,
+                &proposal.replaced_bundle,
+                excluded,
+                &mut lots,
+            )?;
         }
     }
 
@@ -563,10 +572,65 @@ fn mana_rider_subject_matches(
     subject.matches_permanent(types, subtypes, snow, false, false)
 }
 
+fn resolve_triggered_mana_output(
+    state: &State,
+    provider: ObjectRef,
+    output: TriggeredManaOutput,
+    produced_bundle: &ManaBundle,
+) -> Option<ManaBundle> {
+    match output {
+        TriggeredManaOutput::FixedBundle { bundle } => positive(&bundle).then_some(bundle),
+        TriggeredManaOutput::ProducedType { amount } => {
+            if amount == 0 {
+                return None;
+            }
+            let mut single_index: Option<usize> = None;
+            for (idx, &count) in produced_bundle.iter().enumerate() {
+                if count == 0 {
+                    continue;
+                }
+                if single_index.is_some() {
+                    return None;
+                }
+                single_index = Some(idx);
+            }
+            let idx = single_index?;
+            let mut bundle = [0u32; 6];
+            bundle[idx] = amount;
+            Some(bundle)
+        }
+        TriggeredManaOutput::AnyColor { amount } => {
+            if amount == 0 {
+                return None;
+            }
+            let color = state.chosen_color(provider)?;
+            if color == ManaColor::Colorless {
+                return None;
+            }
+            let mut bundle = [0u32; 6];
+            bundle[color.index()] = amount;
+            Some(bundle)
+        }
+        TriggeredManaOutput::ChosenColor { amount } => {
+            if amount == 0 {
+                return None;
+            }
+            let color = state.chosen_color(provider)?;
+            if color == ManaColor::Colorless || produced_bundle[color.index()] == 0 {
+                return None;
+            }
+            let mut bundle = [0u32; 6];
+            bundle[color.index()] = amount;
+            Some(bundle)
+        }
+    }
+}
+
 fn gather_land_riders(
     state: &State,
     catalog: &Catalog,
     source: ObjectRef,
+    produced_bundle: &ManaBundle,
     excluded: &BTreeSet<ObjectRef>,
     lots: &mut Vec<ManaLotSpec>,
 ) -> Result<(), EventError> {
@@ -657,8 +721,28 @@ fn gather_land_riders(
             ) {
                 continue;
             }
+            let provider_snow = catalog.schema_version() >= 5 && facts.snow;
+            let treasure = treasure_mana_source(state, &facts);
             let chosen_color = match rider {
                 ImmediateManaRider::AttachedLand { .. } => None,
+                ImmediateManaRider::TriggeredManaChoice { scope, output, .. } => {
+                    if !matches!(scope, ManaRiderScope::Attached) {
+                        continue;
+                    }
+                    if let Some(bundle) =
+                        resolve_triggered_mana_output(state, provider, *output, produced_bundle)
+                    {
+                        lots.push(ManaLotSpec {
+                            provider,
+                            ability: ability.id.clone(),
+                            bundle,
+                            restriction: None,
+                            snow: provider_snow,
+                            treasure,
+                        });
+                    }
+                    continue;
+                }
                 ImmediateManaRider::AttachedChosenColor {
                     include_colorless, ..
                 } => {
@@ -671,8 +755,6 @@ fn gather_land_riders(
                     Some(color)
                 }
             };
-            let provider_snow = catalog.schema_version() >= 5 && facts.snow;
-            let treasure = treasure_mana_source(state, &facts);
             for (bundle, snow) in rider.split_output_lots(chosen_color, provider_snow) {
                 lots.push(ManaLotSpec {
                     provider,
@@ -682,6 +764,121 @@ fn gather_land_riders(
                     snow,
                     treasure,
                 });
+            }
+        }
+    }
+    for player in state.players() {
+        if !player.in_game {
+            continue;
+        }
+        for &id in state.objects_in(player.id, Zone::Battlefield) {
+            let card = state.card(id).ok_or(EventError::Invalid(
+                "battlefield mana rider provider is stale",
+            ))?;
+            if card.face_down || card.phased_out {
+                continue;
+            }
+            let provider = card.reference();
+            if excluded.contains(&provider) {
+                continue;
+            }
+            let Some(definition) = catalog.card(&card.definition) else {
+                continue;
+            };
+            let has_global_choice_rider = definition.abilities.iter().any(|ability| {
+                matches!(
+                    ability.kind,
+                    AbilityKind::ImmediateManaRider {
+                        rider: ImmediateManaRider::TriggeredManaChoice {
+                            scope: ManaRiderScope::Controller | ManaRiderScope::Any,
+                            ..
+                        }
+                    }
+                )
+            });
+            if !has_global_choice_rider {
+                continue;
+            }
+            let Some(facts) = current_characteristics(state, catalog, provider)
+                .map_err(EventError::Dependency)?
+            else {
+                continue;
+            };
+            if facts.zone != Zone::Battlefield {
+                continue;
+            }
+            let provider_snow = catalog.schema_version() >= 5 && facts.snow;
+            let treasure = treasure_mana_source(state, &facts);
+            for ability in &definition.abilities {
+                let AbilityKind::ImmediateManaRider { rider } = &ability.kind else {
+                    continue;
+                };
+                let ImmediateManaRider::TriggeredManaChoice { scope, output, .. } = rider else {
+                    continue;
+                };
+                match scope {
+                    ManaRiderScope::Attached => continue,
+                    ManaRiderScope::Controller if card.controller != land.controller => continue,
+                    ManaRiderScope::Controller | ManaRiderScope::Any => {}
+                }
+                rider.validate().map_err(EventError::Dependency)?;
+                let land_facts = match &cached_land_facts {
+                    Some(cached) => cached.as_ref(),
+                    None => {
+                        let loaded = current_characteristics(state, catalog, source)
+                            .map_err(EventError::Dependency)?;
+                        cached_land_facts.insert(loaded).as_ref()
+                    }
+                };
+                let Some(land_facts) = land_facts else {
+                    continue;
+                };
+                let land_basic = if rider.basic_only() {
+                    match cached_land_basic {
+                        Some(basic) => basic,
+                        None => {
+                            let basic = select_battlefield(
+                                state,
+                                catalog,
+                                &ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    supertypes_all: vec!["basic".to_owned()],
+                                    ..ObjectPredicate::default()
+                                },
+                                MatchContext {
+                                    controller: land.controller,
+                                    source: Some(source),
+                                },
+                            )
+                            .map_err(EventError::Dependency)?
+                            .contains(&source);
+                            cached_land_basic = Some(basic);
+                            basic
+                        }
+                    }
+                } else {
+                    false
+                };
+                if !rider.matches_subject(
+                    &land_facts.types,
+                    &land_facts.subtypes,
+                    land_facts.snow,
+                    land_basic,
+                ) {
+                    continue;
+                }
+                if let Some(bundle) =
+                    resolve_triggered_mana_output(state, provider, *output, produced_bundle)
+                {
+                    lots.push(ManaLotSpec {
+                        provider,
+                        ability: ability.id.clone(),
+                        bundle,
+                        restriction: None,
+                        snow: provider_snow,
+                        treasure,
+                    });
+                }
             }
         }
     }
@@ -953,6 +1150,7 @@ pub fn commit_mana_production_with_undo(
             snow: lot.snow,
             production_event: None,
             reversible: if index == 0 { reversible.clone() } else { None },
+            retain_until: None,
         })
         .collect();
     let tap_cause = CommittedTapCause::ManaCost {
@@ -1405,12 +1603,284 @@ pub(crate) fn produce_effect_mana(
         .ok_or(EventError::Invalid("effect mana lacks its actual triggering occurrence"))?;
     let first_new_lot = state.mana_source_lots(payer)?.len();
     state.commit_effect_mana_production(payer,entry.id,ManaSourceLot {
-        source,bundle,restriction:None,snow,reversible:None,production_event:None,
+        source,bundle,restriction:None,snow,reversible:None,production_event:None,retain_until:None,
     })?;
     let event = emit_caused(state,cause,EventKind::ManaProduced {
         seat: payer, source, ability: ability.id.clone(), bundle, input_spent: None, restriction: None, snow, treasure,
     })?;
     state.bind_mana_production_events(payer,first_new_lot,&[event])?;
+    Ok(event)
+}
+
+fn effect_source_provenance(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+) -> Result<(bool, bool), EventError> {
+    let current = current_characteristics(state, catalog, source).map_err(EventError::Dependency)?;
+    let facts = current
+        .as_ref()
+        .or_else(|| super::departure(state, source).and_then(|receipt| receipt.effective()))
+        .ok_or(EventError::Invalid(
+            "effect mana source lacks its exact characteristic receipt",
+        ))?;
+    Ok((facts.snow, treasure_mana_source(state, facts)))
+}
+
+fn effect_mana_cause(
+    state: &State,
+    entry: &crate::game::scheduler::StackEntry,
+    source: ObjectRef,
+) -> Option<EventId> {
+    use crate::game::scheduler::StackKind;
+
+    match entry.object.kind {
+        StackKind::TriggeredAbility => entry
+            .trigger_occurrence
+            .map(|receipt| receipt.discovery.unwrap_or(receipt.cause))
+            .filter(|cause| super::event_at(state, *cause).is_some()),
+        StackKind::Spell => super::journal(state).iter().rev().find_map(|row| match &row.kind {
+            EventKind::SpellCast {
+                seat,
+                source: cast_source,
+                ..
+            } if *seat == entry.object.controller && *cast_source == source => Some(row.id),
+            _ => None,
+        }),
+        StackKind::ActivatedAbility => {
+            super::journal(state).iter().rev().find_map(|row| match &row.kind {
+                EventKind::AbilityActivated {
+                    seat,
+                    source: act_source,
+                    ability,
+                    ..
+                } if *seat == entry.object.controller
+                    && *act_source == source
+                    && entry.object.program.ability.as_ref() == Some(ability) =>
+                {
+                    Some(row.id)
+                }
+                _ => None,
+            })
+        }
+    }
+}
+
+fn validate_chosen_mana_bundle(
+    bundle: ManaBundle,
+    amount: u32,
+    combination: bool,
+    colors: [bool; 5],
+) -> Result<(), EventError> {
+    if amount == 0 || !colors.iter().any(|&allowed| allowed) || bundle[5] != 0 {
+        return Err(EventError::Invalid(
+            "chosen effect mana has an invalid amount or color domain",
+        ));
+    }
+    let mut sum = 0_u64;
+    let mut distinct = 0_usize;
+    for color_idx in 0..5 {
+        let count = bundle[color_idx];
+        if count == 0 {
+            continue;
+        }
+        if !colors[color_idx] {
+            return Err(EventError::Invalid(
+                "chosen effect mana selects a disallowed color",
+            ));
+        }
+        distinct += 1;
+        sum = sum.saturating_add(u64::from(count));
+    }
+    if sum != u64::from(amount) || (!combination && distinct != 1) {
+        return Err(EventError::Invalid(
+            "chosen effect mana bundle does not match the authored choice",
+        ));
+    }
+    Ok(())
+}
+
+/// Deposit a fixed effect mana lot, emit `EventKind::ManaProduced`, and bind V6
+/// snow/treasure provenance for a resolving spell, activated ability, or
+/// triggered ability.
+pub(crate) fn produce_fixed_effect_mana(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &crate::game::scheduler::StackEntry,
+    recipient: SeatId,
+    bundle: ManaBundle,
+    retain_until: crate::game::artifacts::ManaRetention,
+    restriction: Option<ManaSpendRestriction>,
+) -> Result<EventId, EventError> {
+    use crate::game::scheduler::StackKind;
+
+    if catalog.schema_version() < 6 {
+        return Err(EventError::Unsupported(
+            "fixed effect mana requires schema version 6",
+        ));
+    }
+    let retain_until = match retain_until {
+        crate::game::artifacts::ManaRetention::EndOfStep => None,
+        crate::game::artifacts::ManaRetention::EndOfCombat => {
+            Some(crate::game::state::ManaRetention::EndOfCombat)
+        }
+        crate::game::artifacts::ManaRetention::EndOfTurn => {
+            Some(crate::game::state::ManaRetention::EndOfTurn)
+        }
+    };
+    if !matches!(
+        entry.object.kind,
+        StackKind::Spell | StackKind::ActivatedAbility | StackKind::TriggeredAbility
+    ) {
+        return Err(EventError::Invalid(
+            "fixed effect mana requires a resolving spell, activated ability, or triggered ability",
+        ));
+    }
+    if !entry.targets_checked || !positive(&bundle) {
+        return Err(EventError::Invalid(
+            "fixed effect mana requires checked targets and a positive bundle",
+        ));
+    }
+    if !state.player(recipient)?.in_game {
+        return Err(EventError::Invalid(
+            "fixed effect mana recipient is not in game",
+        ));
+    }
+    let source = entry
+        .object
+        .source
+        .ok_or(EventError::Invalid("fixed effect mana has no exact source"))?;
+    let ability = entry
+        .object
+        .program
+        .ability
+        .clone()
+        .ok_or(EventError::Invalid(
+            "fixed effect mana lacks its authored ability id",
+        ))?;
+    let (snow, treasure) = effect_source_provenance(state, catalog, source)?;
+    let cause = effect_mana_cause(state, entry, source);
+    if matches!(entry.object.kind, StackKind::TriggeredAbility) && cause.is_none() {
+        return Err(EventError::Invalid(
+            "triggered effect mana lacks its actual triggering occurrence",
+        ));
+    }
+    let first_new_lot = state.mana_source_lots(recipient)?.len();
+    state.add_mana(recipient, bundle)?;
+    state.record_mana_lot(
+        recipient,
+        ManaSourceLot {
+            source,
+            bundle,
+            restriction: restriction.clone(),
+            snow,
+            reversible: None,
+            production_event: None,
+            retain_until,
+        },
+    )?;
+    let event = emit_optional_cause(
+        state,
+        cause,
+        EventKind::ManaProduced {
+            seat: recipient,
+            source,
+            ability,
+            bundle,
+            input_spent: None,
+            restriction,
+            snow,
+            treasure,
+        },
+    )?;
+    state.bind_mana_production_events(recipient, first_new_lot, &[event])?;
+    Ok(event)
+}
+
+/// Validate a player-chosen mana bundle against `(amount, combination, colors)`,
+/// deposit the lot, emit `EventKind::ManaProduced`, and bind V6 provenance for
+/// a resolving spell, activated ability, or triggered ability.
+pub(crate) fn produce_chosen_effect_mana(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &crate::game::scheduler::StackEntry,
+    bundle: ManaBundle,
+    amount: u32,
+    combination: bool,
+    colors: [bool; 5],
+) -> Result<EventId, EventError> {
+    use crate::game::scheduler::StackKind;
+
+    let stack = crate::game::scheduler::stack(state);
+    if catalog.schema_version() < 6 || stack.last() != Some(entry) || !entry.targets_checked {
+        return Err(EventError::Invalid(
+            "chosen effect mana requires the resolving V6 stack entry",
+        ));
+    }
+    if !matches!(
+        entry.object.kind,
+        StackKind::Spell | StackKind::ActivatedAbility | StackKind::TriggeredAbility
+    ) {
+        return Err(EventError::Invalid(
+            "chosen effect mana requires a resolving spell, activated ability, or triggered ability",
+        ));
+    }
+    validate_chosen_mana_bundle(bundle, amount, combination, colors)?;
+    let source = entry
+        .object
+        .source
+        .ok_or(EventError::Invalid("chosen effect mana has no exact source"))?;
+    let ability = entry
+        .object
+        .program
+        .ability
+        .as_deref()
+        .and_then(|id| catalog.ability(id))
+        .ok_or(EventError::Invalid(
+            "chosen effect mana lacks its authored program",
+        ))?;
+    let payer = entry.object.controller;
+    if !state.player(payer)?.in_game {
+        return Err(EventError::Invalid(
+            "chosen effect mana controller is not in game",
+        ));
+    }
+    let (snow, treasure) = effect_source_provenance(state, catalog, source)?;
+    let cause = effect_mana_cause(state, entry, source);
+    if matches!(entry.object.kind, StackKind::TriggeredAbility) && cause.is_none() {
+        return Err(EventError::Invalid(
+            "chosen effect mana lacks its actual triggering occurrence",
+        ));
+    }
+    let first_new_lot = state.mana_source_lots(payer)?.len();
+    state.add_mana(payer, bundle)?;
+    state.record_mana_lot(
+        payer,
+        ManaSourceLot {
+            source,
+            bundle,
+            restriction: None,
+            snow,
+            reversible: None,
+            production_event: None,
+            retain_until: None,
+        },
+    )?;
+    let event = emit_optional_cause(
+        state,
+        cause,
+        EventKind::ManaProduced {
+            seat: payer,
+            source,
+            ability: ability.id.clone(),
+            bundle,
+            input_spent: None,
+            restriction: None,
+            snow,
+            treasure,
+        },
+    )?;
+    state.bind_mana_production_events(payer, first_new_lot, &[event])?;
     Ok(event)
 }
 
@@ -1500,5 +1970,286 @@ mod tests {
             &plains,
             false
         ));
+    }
+
+    #[test]
+    fn triggered_mana_choice_wires_crypt_ghast_and_vernal_bloom() {
+        use crate::game::artifacts::activation::{
+            ActivationAccess, ActivationCost, ActivationSpec, ActivationTiming,
+        };
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::{
+            CardDefinition, ManaCost, fixture_ability, fixture_card_provenance, fixture_catalog_v6,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let basic_land = |id: &str, name: &str, subtype: &str, bundle: ManaBundle| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![subtype.into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:mana"),
+                AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let crypt_ghast = CardDefinition {
+            id: "crypt-ghast".into(),
+            name: "Crypt Ghast".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["Spirit".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Black],
+            color_identity: vec![ManaColor::Black],
+            mana_cost: Some(ManaCost {
+                generic: 3,
+                colored: [0, 0, 1, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                "crypt-ghast:rider",
+                AbilityKind::ImmediateManaRider {
+                    rider: ImmediateManaRider::TriggeredManaChoice {
+                        scope: ManaRiderScope::Controller,
+                        output: TriggeredManaOutput::FixedBundle {
+                            bundle: [0, 0, 1, 0, 0, 0],
+                        },
+                        subtypes_any: vec!["swamp".into()],
+                        basic_only: false,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let vernal_bloom = CardDefinition {
+            id: "vernal-bloom".into(),
+            name: "Vernal Bloom".into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 3,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                "vernal-bloom:rider",
+                AbilityKind::ImmediateManaRider {
+                    rider: ImmediateManaRider::TriggeredManaChoice {
+                        scope: ManaRiderScope::Any,
+                        output: TriggeredManaOutput::FixedBundle {
+                            bundle: [0, 0, 0, 0, 1, 0],
+                        },
+                        subtypes_any: vec!["forest".into()],
+                        basic_only: false,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let catalog = fixture_catalog_v6(vec![
+            basic_land("swamp", "Swamp", "Swamp", [0, 0, 1, 0, 0, 0]),
+            basic_land("forest", "Forest", "Forest", [0, 0, 0, 0, 1, 0]),
+            crypt_ghast,
+            vernal_bloom,
+        ])
+        .unwrap();
+
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "triggered-mana-choice-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: "swamp".into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: "crypt-ghast".into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: "vernal-bloom".into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: "swamp".into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: "forest".into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+
+        let find_ref = |seat: SeatId, def_id: &str| {
+            state
+                .objects_in(seat, Zone::Battlefield)
+                .iter()
+                .map(|&id| state.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference()
+        };
+
+        // P0's Swamp gets +B from P0's Crypt Ghast (controller scope).
+        let p0_swamp = find_ref(SeatId(0), "swamp");
+        let ghast_ref = find_ref(SeatId(0), "crypt-ghast");
+        let p0_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: p0_swamp,
+                ability: "swamp:mana".into(),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 1, 0, 0, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(p0_prep.lots().len(), 2);
+        assert_eq!(p0_prep.lots()[1].provider, ghast_ref);
+        assert_eq!(p0_prep.lots()[1].bundle, [0, 0, 1, 0, 0, 0]);
+
+        // P1's Swamp does NOT trigger P0's Crypt Ghast (controller scope).
+        let p1_swamp = find_ref(SeatId(1), "swamp");
+        let p1_swamp_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(1),
+                source: p1_swamp,
+                ability: "swamp:mana".into(),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 1, 0, 0, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(p1_swamp_prep.lots().len(), 1);
+
+        // P1's Forest DOES get +G from P0's Vernal Bloom (any scope).
+        let p1_forest = find_ref(SeatId(1), "forest");
+        let bloom_ref = find_ref(SeatId(0), "vernal-bloom");
+        let p1_forest_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(1),
+                source: p1_forest,
+                ability: "forest:mana".into(),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 0, 0, 1, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(p1_forest_prep.lots().len(), 2);
+        assert_eq!(p1_forest_prep.lots()[1].provider, bloom_ref);
+        assert_eq!(p1_forest_prep.lots()[1].bundle, [0, 0, 0, 0, 1, 0]);
     }
 }

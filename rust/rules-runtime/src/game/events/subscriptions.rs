@@ -52,6 +52,7 @@ pub enum ZoneTiming {
     Enter,
     Leave,
     Dies,
+    PutIntoGraveyard,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -65,7 +66,9 @@ impl ZoneTiming {
     fn window(self) -> ObservationWindow {
         match self {
             Self::Enter => ObservationWindow::AfterCommit,
-            Self::Leave | Self::Dies => ObservationWindow::BeforeDeparture,
+            Self::Leave | Self::Dies | Self::PutIntoGraveyard => {
+                ObservationWindow::BeforeDeparture
+            }
         }
     }
 }
@@ -139,6 +142,10 @@ pub enum Timing {
     Block {
         subject: BlockSubject,
     },
+    BlockPair {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attacker: Option<ObjectPredicate>,
+    },
     EquippedCombatDamageToPlayer,
     EquippedBlockedByCreature,
     ControlledCombatDamageToPlayer {
@@ -153,6 +160,34 @@ pub enum Timing {
     SpellCast {
         subject: SubjectRelation,
         predicate: ObjectPredicate,
+    },
+    SpellCastOrCopy {
+        subject: SubjectRelation,
+        predicate: ObjectPredicate,
+        #[serde(default)]
+        copies_only: bool,
+    },
+    TurnedFaceUp {
+        subject: SubjectRelation,
+        predicate: ObjectPredicate,
+        #[serde(default)]
+        actor: PlayerRelation,
+    },
+    Sacrificed {
+        subject: SubjectRelation,
+        predicate: ObjectPredicate,
+        #[serde(default)]
+        previous_controller: PlayerRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<bool>,
+        #[serde(default)]
+        during_own_turn: bool,
+    },
+    LeaveGraveyard {
+        owner: PlayerRelation,
+        predicate: ObjectPredicate,
+        #[serde(default)]
+        active_player_only: bool,
     },
     SelfDamageDealt {
         recipient: DamageRecipientKind,
@@ -178,6 +213,14 @@ pub enum Timing {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         counter: Option<String>,
     },
+    CounterRemoved {
+        subject: SubjectRelation,
+        predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        counter: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        last_only: bool,
+    },
     AttachmentChanged {
         subject: SubjectRelation,
         predicate: ObjectPredicate,
@@ -193,15 +236,23 @@ pub enum AttackSubject {
     Source,
     OwnedCommander,
     EquippedCreature,
+    AttachedCreature,
     Controlled,
     ControlledAlone,
     SelfWithMinAttackers { minimum: u32 },
+    SourceAttackingMostLife,
+    SourceWithStrongerCoAttacker,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlockSubject {
     Source,
+    SourceBlocksOrBecomesBlocked,
+    SourceBecomesBlocked,
+    Any,
+    Controlled,
+    AttachedCreature,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -300,6 +351,7 @@ pub enum InterveningCondition {
     SoulbondOwnEntry,
     SoulbondOtherEntry,
     EntrantNameAbsent,
+    EvolveEntrantLarger,
     SourceCounterAtLeast {
         counter: String,
         minimum: u32,
@@ -359,7 +411,13 @@ impl InterveningCondition {
     }
 
     pub(super) fn needs_entry_member(&self) -> bool {
-        matches!(self, Self::SoulbondOwnEntry | Self::SoulbondOtherEntry | Self::EntrantNameAbsent)
+        matches!(
+            self,
+            Self::SoulbondOwnEntry
+                | Self::SoulbondOtherEntry
+                | Self::EntrantNameAbsent
+                | Self::EvolveEntrantLarger
+        )
     }
 
     fn validate(&self) -> Result<(), EventError> {
@@ -367,7 +425,8 @@ impl InterveningCondition {
             Self::OpponentHasMoreLands
             | Self::SoulbondOwnEntry
             | Self::SoulbondOtherEntry
-            | Self::EntrantNameAbsent => return Ok(()),
+            | Self::EntrantNameAbsent
+            | Self::EvolveEntrantLarger => return Ok(()),
             Self::SourceCounterAtLeast { counter, minimum } => {
                 if !is_valid_counter_name(counter) || *minimum == 0 {
                     return Err(EventError::Unsupported(
@@ -417,7 +476,10 @@ impl InterveningCondition {
                 return Ok(source_counter_count(state, context.source, counter)
                     .is_some_and(|count| count == 0));
             }
-            Self::SoulbondOwnEntry | Self::SoulbondOtherEntry | Self::EntrantNameAbsent => {
+            Self::SoulbondOwnEntry
+            | Self::SoulbondOtherEntry
+            | Self::EntrantNameAbsent
+            | Self::EvolveEntrantLarger => {
                 return Err(EventError::Invalid("intervening entry condition needs its exact subject"));
             }
             Self::BattlefieldCountAtMost { quantity, .. }
@@ -433,6 +495,7 @@ impl InterveningCondition {
             | Self::SoulbondOwnEntry
             | Self::SoulbondOtherEntry
             | Self::EntrantNameAbsent
+            | Self::EvolveEntrantLarger
             | Self::SourceCounterAtLeast { .. }
             | Self::SourceCounterAbsent { .. } => {
                 unreachable!("non-count conditions return before evaluating quantities")
@@ -472,19 +535,39 @@ impl Subscription {
         matches!(
             self.timing,
             Timing::EquippedBlockedByCreature
+                | Timing::BlockPair { .. }
+                | Timing::Block {
+                    subject: BlockSubject::SourceBlocksOrBecomesBlocked
+                        | BlockSubject::SourceBecomesBlocked
+                        | BlockSubject::Any
+                        | BlockSubject::Controlled
+                        | BlockSubject::AttachedCreature,
+                }
                 | Timing::ControlledCombatDamageToPlayer { .. }
                 | Timing::SelfCombatDamage { .. }
                 | Timing::SpellCast { .. }
+                | Timing::SpellCastOrCopy { .. }
+                | Timing::TurnedFaceUp { .. }
+                | Timing::Sacrificed { .. }
+                | Timing::LeaveGraveyard { .. }
                 | Timing::SelfDamageDealt { .. }
                 | Timing::DamageDealtToSelf { .. }
                 | Timing::Discard { .. }
                 | Timing::Life { .. }
                 | Timing::CounterPlaced { .. }
+                | Timing::CounterRemoved { .. }
                 | Timing::AttachmentChanged { .. }
                 | Timing::Attack {
-                    subject: AttackSubject::Controlled
+                    subject: AttackSubject::AttachedCreature
+                        | AttackSubject::Controlled
                         | AttackSubject::ControlledAlone
-                        | AttackSubject::SelfWithMinAttackers { .. },
+                        | AttackSubject::SelfWithMinAttackers { .. }
+                        | AttackSubject::SourceAttackingMostLife
+                        | AttackSubject::SourceWithStrongerCoAttacker,
+                }
+                | Timing::Zone {
+                    transition: ZoneTiming::PutIntoGraveyard,
+                    ..
                 }
                 | Timing::Zone {
                     equipped: Some(_),
@@ -501,6 +584,10 @@ impl Subscription {
             || self.intervening.as_ref().is_some_and(InterveningCondition::needs_entry_member)
             || (matches!(self.intervening, Some(InterveningCondition::BattlefieldCountAtLeast { .. }))
                 && matches!(self.timing, Timing::Zone { transition: ZoneTiming::Enter, .. }))
+            || matches!(
+                (&self.timing, self.cardinality),
+                (Timing::Attack { .. }, Cardinality::OneOrMore)
+            )
     }
     pub fn requires_v5(&self) -> bool {
         self.intervening == Some(InterveningCondition::OpponentHasMoreLands)
@@ -522,23 +609,34 @@ impl Subscription {
         let timing = match &self.timing {
             Timing::Tap { .. } | Timing::Library { .. } => true,
             Timing::Zone {
+                transition,
                 predicate,
                 equipped,
                 ..
-            } => predicate.requires_v4() || equipped.is_some(),
+            } => {
+                *transition == ZoneTiming::PutIntoGraveyard
+                    || predicate.requires_v4()
+                    || equipped.is_some()
+            }
             Timing::Step { .. } | Timing::Draw { .. } => false,
             Timing::Attack { .. }
             | Timing::Block { .. }
+            | Timing::BlockPair { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
             | Timing::ControlledCombatDamageToPlayer { .. }
             | Timing::SelfCombatDamage { .. }
             | Timing::SpellCast { .. }
+            | Timing::SpellCastOrCopy { .. }
+            | Timing::TurnedFaceUp { .. }
+            | Timing::Sacrificed { .. }
+            | Timing::LeaveGraveyard { .. }
             | Timing::SelfDamageDealt { .. }
             | Timing::DamageDealtToSelf { .. }
             | Timing::Discard { .. }
             | Timing::Life { .. }
             | Timing::CounterPlaced { .. }
+            | Timing::CounterRemoved { .. }
             | Timing::AttachmentChanged { .. }
             | Timing::Echo
             | Timing::KickedEntry => true,
@@ -552,6 +650,7 @@ impl Subscription {
                     | InterveningCondition::SoulbondOwnEntry
                     | InterveningCondition::SoulbondOtherEntry
                     | InterveningCondition::EntrantNameAbsent
+                    | InterveningCondition::EvolveEntrantLarger
                     | InterveningCondition::SourceCounterAtLeast { .. }
                     | InterveningCondition::SourceCounterAbsent { .. } => true,
                     InterveningCondition::BattlefieldCountAtMost { quantity, .. }
@@ -565,6 +664,7 @@ impl Subscription {
         if let Some(condition) = &self.intervening {
             let valid_timing = match condition {
                 InterveningCondition::EntrantNameAbsent => self.valid_distinct_named_creature_entry(),
+                InterveningCondition::EvolveEntrantLarger => self.valid_evolve_timing(),
                 InterveningCondition::BattlefieldCountAtLeast { quantity, minimum }
                     if matches!(self.timing, Timing::Zone { .. }) => self.valid_self_entry_power_count(quantity, *minimum),
                 InterveningCondition::SoulbondOwnEntry | InterveningCondition::SoulbondOtherEntry => {
@@ -583,7 +683,10 @@ impl Subscription {
                     self.timing,
                     Timing::Step { .. }
                         | Timing::Zone {
-                            transition: ZoneTiming::Enter | ZoneTiming::Dies | ZoneTiming::Leave,
+                            transition: ZoneTiming::Enter
+                                | ZoneTiming::Dies
+                                | ZoneTiming::Leave
+                                | ZoneTiming::PutIntoGraveyard,
                             subject: SubjectRelation::Source,
                             ..
                         }
@@ -595,8 +698,18 @@ impl Subscription {
                             subject: SubjectRelation::Source,
                             ..
                         }
+                        | Timing::CounterRemoved {
+                            subject: SubjectRelation::Source,
+                            ..
+                        }
                 ),
-                _ => matches!(self.timing, Timing::Step { .. }),
+                InterveningCondition::BattlefieldCountAtMost { .. }
+                | InterveningCondition::BattlefieldCountAtLeast { .. } => matches!(
+                    self.timing,
+                    Timing::Step { .. }
+                        | Timing::SelfCombatDamage { .. }
+                        | Timing::SelfDamageDealt { .. }
+                ),
             };
             if !valid_timing {
                 return Err(EventError::Unsupported(
@@ -615,7 +728,10 @@ impl Subscription {
                 ..
             } => {
                 if equipped.is_some()
-                    && !matches!(transition, ZoneTiming::Dies | ZoneTiming::Leave)
+                    && !matches!(
+                        transition,
+                        ZoneTiming::Dies | ZoneTiming::Leave | ZoneTiming::PutIntoGraveyard
+                    )
                 {
                     return Err(EventError::Unsupported(
                         "equipped filter requires a departure or death timing",
@@ -641,7 +757,9 @@ impl Subscription {
                 predicate.validate().map_err(EventError::Dependency)?;
                 let expected = match transition {
                     ZoneTiming::Enter => UsageLimit::OncePerTurnLiveIncarnation,
-                    ZoneTiming::Leave | ZoneTiming::Dies => UsageLimit::OncePerTurnEventIncarnation,
+                    ZoneTiming::Leave | ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard => {
+                        UsageLimit::OncePerTurnEventIncarnation
+                    }
                 };
                 if self.limit.is_some_and(|limit| limit != expected) {
                     return Err(EventError::Unsupported(
@@ -724,7 +842,6 @@ impl Subscription {
             } => {
                 if self.source != SourceRoster::Battlefield
                     || self.limit.is_some()
-                    || self.intervening.is_some()
                     || self.cardinality != Cardinality::EachMember
                     || (matches!(
                         recipient,
@@ -746,6 +863,68 @@ impl Subscription {
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented spell-cast subscription",
+                    ));
+                }
+                predicate.validate().map_err(EventError::Dependency)?;
+            }
+            Timing::SpellCastOrCopy {
+                subject, predicate, ..
+            } => {
+                if self.source != SourceRoster::Battlefield
+                    || !valid_live_limit(self.limit)
+                    || self.cardinality != Cardinality::EachMember
+                    || predicate.zones.as_slice() != [Zone::Stack]
+                    || *subject == SubjectRelation::OwnedCommander
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented spell-cast-or-copy subscription",
+                    ));
+                }
+                predicate.validate().map_err(EventError::Dependency)?;
+            }
+            Timing::TurnedFaceUp {
+                subject, predicate, ..
+            } => {
+                if self.source != SourceRoster::Battlefield
+                    || !valid_live_limit(self.limit)
+                    || self.cardinality != Cardinality::EachMember
+                    || predicate.zones.as_slice() != [Zone::Battlefield]
+                    || *subject == SubjectRelation::OwnedCommander
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented turned-face-up subscription",
+                    ));
+                }
+                predicate.validate().map_err(EventError::Dependency)?;
+            }
+            Timing::Sacrificed {
+                subject, predicate, ..
+            } => {
+                if self.source != SourceRoster::Battlefield
+                    || self
+                        .limit
+                        .is_some_and(|limit| limit != UsageLimit::OncePerTurnEventIncarnation)
+                    || self.cardinality != Cardinality::EachMember
+                    || predicate.zones.as_slice() != [Zone::Battlefield]
+                    || *subject == SubjectRelation::OwnedCommander
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented sacrificed subscription",
+                    ));
+                }
+                predicate.validate().map_err(EventError::Dependency)?;
+            }
+            Timing::LeaveGraveyard { predicate, .. } => {
+                if self.source != SourceRoster::Battlefield
+                    || !valid_live_limit(self.limit)
+                    || !matches!(
+                        self.cardinality,
+                        Cardinality::EachMember | Cardinality::OneOrMore
+                    )
+                    || predicate.zones.as_slice() != [Zone::Graveyard]
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented leave-graveyard subscription",
                     ));
                 }
                 predicate.validate().map_err(EventError::Dependency)?;
@@ -783,6 +962,27 @@ impl Subscription {
                 }
                 predicate.validate().map_err(EventError::Dependency)?;
             }
+            Timing::CounterRemoved {
+                subject,
+                predicate,
+                counter,
+                last_only: _,
+            } => {
+                if self.source != SourceRoster::Battlefield
+                    || !valid_live_limit(self.limit)
+                    || self.cardinality != Cardinality::EachMember
+                    || predicate.zones.as_slice() != [Zone::Battlefield]
+                    || *subject == SubjectRelation::OwnedCommander
+                    || counter
+                        .as_deref()
+                        .is_some_and(|name| !is_valid_counter_name(name))
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented counter-removed subscription",
+                    ));
+                }
+                predicate.validate().map_err(EventError::Dependency)?;
+            }
             Timing::AttachmentChanged {
                 subject, predicate, ..
             } => {
@@ -803,14 +1003,36 @@ impl Subscription {
                     subject,
                     AttackSubject::SelfWithMinAttackers { minimum: 0 }
                 );
+                let valid_cardinality = match self.cardinality {
+                    Cardinality::EachMember => true,
+                    Cardinality::OneOrMore => matches!(subject, AttackSubject::Controlled),
+                };
                 if self.source != SourceRoster::Battlefield
                     || self.limit.is_some()
-                    || self.cardinality != Cardinality::EachMember
+                    || !valid_cardinality
                     || !valid_min
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented attack subscription",
                     ));
+                }
+            }
+            Timing::BlockPair { attacker } => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented block-pair subscription",
+                    ));
+                }
+                if let Some(predicate) = attacker {
+                    if predicate.zones.as_slice() != [Zone::Battlefield] {
+                        return Err(EventError::Unsupported(
+                            "block-pair attacker predicate must target battlefield",
+                        ));
+                    }
+                    predicate.validate().map_err(EventError::Dependency)?;
                 }
             }
             Timing::Block { .. }
@@ -865,6 +1087,23 @@ impl Subscription {
             } if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() })
     }
 
+    fn valid_evolve_timing(&self) -> bool {
+        self.cardinality == Cardinality::EachMember
+            && self.limit.is_none()
+            && matches!(
+                &self.timing,
+                Timing::Zone {
+                    transition: ZoneTiming::Enter,
+                    subject: SubjectRelation::Other,
+                    predicate,
+                    token: None,
+                    mana_value_at_most: None,
+                    equipped: None,
+                } if predicate.zones.as_slice() == [Zone::Battlefield]
+                    && predicate.types_all.contains(&CardType::Creature)
+            )
+    }
+
     fn valid_soulbond_timing(&self, other: bool) -> bool {
         use crate::game::artifacts::ControllerRelation;
         let expected = ObjectPredicate {
@@ -884,22 +1123,29 @@ impl Subscription {
     pub fn window(&self) -> ObservationWindow {
         match &self.timing {
             Timing::Zone { transition, .. } => transition.window(),
+            Timing::Sacrificed { .. } | Timing::LeaveGraveyard { .. } => {
+                ObservationWindow::BeforeDeparture
+            }
             Timing::Step { .. }
             | Timing::Draw { .. }
             | Timing::Tap { .. }
             | Timing::Library { .. }
             | Timing::Attack { .. }
             | Timing::Block { .. }
+            | Timing::BlockPair { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
             | Timing::ControlledCombatDamageToPlayer { .. }
             | Timing::SelfCombatDamage { .. }
             | Timing::SpellCast { .. }
+            | Timing::SpellCastOrCopy { .. }
+            | Timing::TurnedFaceUp { .. }
             | Timing::SelfDamageDealt { .. }
             | Timing::DamageDealtToSelf { .. }
             | Timing::Discard { .. }
             | Timing::Life { .. }
             | Timing::CounterPlaced { .. }
+            | Timing::CounterRemoved { .. }
             | Timing::AttachmentChanged { .. }
             | Timing::KickedEntry
             | Timing::Echo => ObservationWindow::AfterCommit,
@@ -969,6 +1215,8 @@ pub struct ZoneDetails {
     pub kicked_entry: Option<EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equipped: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sacrificed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) participants: Option<super::event_context::ZoneChangeParticipants>,
 }
@@ -987,6 +1235,7 @@ impl ZoneDetails {
             commander: None,
             kicked_entry: None,
             equipped,
+            sacrificed: false,
             participants,
         }
     }
@@ -1002,6 +1251,9 @@ pub struct ZoneMember<'a> {
     pub commander_owner: Option<SeatId>,
     pub kicked_entry: bool,
     pub equipped: Option<bool>,
+    pub sacrificed: bool,
+    pub participants: Option<super::event_context::ZoneChangeParticipants>,
+    pub active_player: Option<SeatId>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1031,26 +1283,16 @@ pub fn match_zone_batch(
     window: ObservationWindow,
     members: &[ZoneMember<'_>],
 ) -> Result<Vec<SubscriptionContext>, EventError> {
-    let (transition, subject, predicate, token, mana_value_at_most, equipped) = match &subscription.timing {
-        Timing::Zone {
-            transition,
-            subject,
-            predicate,
-            token,
-            mana_value_at_most,
-            equipped,
-        } => (
-            *transition,
-            *subject,
-            Some(predicate),
-            *token,
-            *mana_value_at_most,
-            *equipped,
-        ),
-        Timing::KickedEntry => (ZoneTiming::Enter, SubjectRelation::Source, None, None, None, None),
-        _ => return Ok(Vec::new()),
-    };
-    if transition.window() != window || subscription.source.zone() != observer.zone {
+    if !matches!(
+        subscription.timing,
+        Timing::Zone { .. }
+            | Timing::KickedEntry
+            | Timing::Sacrificed { .. }
+            | Timing::LeaveGraveyard { .. }
+    ) {
+        return Ok(Vec::new());
+    }
+    if subscription.window() != window || subscription.source.zone() != observer.zone {
         return Ok(Vec::new());
     }
     let relative = MatchContext {
@@ -1065,47 +1307,118 @@ pub fn match_zone_batch(
                 "zone subscription has a missing or repeated committed member",
             ));
         }
-        let facts = match transition {
-            ZoneTiming::Enter
+        let subject_ref = match &subscription.timing {
+            Timing::Zone {
+                transition,
+                subject,
+                predicate,
+                token,
+                mana_value_at_most,
+                equipped,
+            } => {
+                let facts = match transition {
+                    ZoneTiming::Enter
+                        if member.origin != Zone::Battlefield
+                            && member.destination == Zone::Battlefield =>
+                    {
+                        member.arrival
+                    }
+                    ZoneTiming::Leave
+                        if member.origin == Zone::Battlefield
+                            && member.destination != Zone::Battlefield =>
+                    {
+                        member.before
+                    }
+                    ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard
+                        if member.origin == Zone::Battlefield
+                            && member.destination == Zone::Graveyard =>
+                    {
+                        member.before
+                    }
+                    _ => continue,
+                }
+                .ok_or(EventError::Invalid(
+                    "zone subscription is missing its observation-stage facts",
+                ))?;
+                if *transition == ZoneTiming::Dies && !facts.has_type(CardType::Creature) {
+                    continue;
+                }
+                let ok = mana_value_at_most
+                    .is_none_or(|limit| member.mana_value.is_some_and(|value| value <= limit))
+                    && token.is_none_or(|value| value == member.token)
+                    && equipped.is_none_or(|value| member.equipped == Some(value))
+                    && (if *subject == SubjectRelation::OwnedCommander {
+                        member.commander_owner == Some(observer.controller)
+                    } else {
+                        subject.matches(observer.source, facts.reference)
+                    })
+                    && matches(facts, predicate, relative);
+                ok.then_some(facts.reference)
+            }
+            Timing::KickedEntry => {
+                if member.origin == Zone::Battlefield || member.destination != Zone::Battlefield {
+                    continue;
+                }
+                let facts = member.arrival.ok_or(EventError::Invalid(
+                    "zone subscription is missing its observation-stage facts",
+                ))?;
+                (member.kicked_entry
+                    && SubjectRelation::Source.matches(observer.source, facts.reference))
+                .then_some(facts.reference)
+            }
+            Timing::Sacrificed {
+                subject,
+                predicate,
+                previous_controller,
+                token,
+                during_own_turn,
+            } => {
                 if member.origin != Zone::Battlefield
-                    && member.destination == Zone::Battlefield =>
-            {
-                member.arrival
+                    || member.destination == Zone::Battlefield
+                    || !member.sacrificed
+                {
+                    continue;
+                }
+                let facts = member.before.ok_or(EventError::Invalid(
+                    "zone subscription is missing its observation-stage facts",
+                ))?;
+                let prev_ctrl = member
+                    .participants
+                    .map(|p| p.controller)
+                    .unwrap_or(facts.controller);
+                let ok = token.is_none_or(|value| value == member.token)
+                    && subject.matches(observer.source, facts.reference)
+                    && previous_controller.matches(observer.controller, prev_ctrl)
+                    && (!*during_own_turn || member.active_player == Some(observer.controller))
+                    && matches(facts, predicate, relative);
+                ok.then_some(facts.reference)
             }
-            ZoneTiming::Leave
-                if member.origin == Zone::Battlefield
-                    && member.destination != Zone::Battlefield =>
-            {
-                member.before
-            }
-            ZoneTiming::Dies
-                if member.origin == Zone::Battlefield && member.destination == Zone::Graveyard =>
-            {
-                member.before
+            Timing::LeaveGraveyard {
+                owner,
+                predicate,
+                active_player_only,
+            } => {
+                if member.origin != Zone::Graveyard || member.destination == Zone::Graveyard {
+                    continue;
+                }
+                let facts = member.before.ok_or(EventError::Invalid(
+                    "zone subscription is missing its observation-stage facts",
+                ))?;
+                let owner_ok = *owner == PlayerRelation::Any
+                    || member
+                        .participants
+                        .is_some_and(|p| owner.matches(observer.controller, p.owner));
+                let ok = owner_ok
+                    && (!*active_player_only || member.active_player == Some(observer.controller))
+                    && matches(facts, predicate, relative);
+                ok.then_some(facts.reference)
             }
             _ => continue,
-        }
-        .ok_or(EventError::Invalid(
-            "zone subscription is missing its observation-stage facts",
-        ))?;
-        if transition == ZoneTiming::Dies && !facts.has_type(CardType::Creature) {
-            continue;
-        }
-        if mana_value_at_most
-            .is_none_or(|limit| member.mana_value.is_some_and(|value| value <= limit))
-            && token.is_none_or(|value| value == member.token)
-            && equipped.is_none_or(|value| member.equipped == Some(value))
-            && (!matches!(subscription.timing, Timing::KickedEntry) || member.kicked_entry)
-            && (if subject == SubjectRelation::OwnedCommander {
-                member.commander_owner == Some(observer.controller)
-            } else {
-                subject.matches(observer.source, facts.reference)
-            })
-            && predicate.is_none_or(|predicate| matches(facts, predicate, relative))
-        {
+        };
+        if let Some(subject) = subject_ref {
             matched.push(BoundMember {
                 event: member.event,
-                subject: facts.reference,
+                subject,
             });
         }
     }
@@ -1380,6 +1693,39 @@ pub fn matches_counter_placed(
         && matches(subject_facts, predicate, relative)
 }
 
+pub fn matches_counter_removed(
+    timing: &Timing,
+    source: ObjectRef,
+    controller: SeatId,
+    subject_facts: &CharacteristicFacts,
+    counter: &str,
+    before: u32,
+    after: u32,
+) -> bool {
+    let Timing::CounterRemoved {
+        subject,
+        predicate,
+        counter: required,
+        last_only,
+    } = timing
+    else {
+        return false;
+    };
+    if after >= before {
+        return false;
+    }
+    if *last_only && after != 0 {
+        return false;
+    }
+    let relative = MatchContext {
+        controller,
+        source: Some(source),
+    };
+    subject.matches(source, subject_facts.reference)
+        && required.as_deref().is_none_or(|expected| expected == counter)
+        && matches(subject_facts, predicate, relative)
+}
+
 pub fn matches_attachment_changed(
     timing: &Timing,
     source: ObjectRef,
@@ -1429,6 +1775,8 @@ mod tests {
             name: "fixture".into(),
             types: vec![CardType::Creature],
             subtypes: Vec::new(),
+            all_creature_types: false,
+            basic: false,
             legendary: false,
             colors: Vec::new(),
             power: Some(2),
@@ -1499,6 +1847,9 @@ mod tests {
                 commander_owner: None,
                 kicked_entry: false,
                 equipped: None,
+                sacrificed: false,
+                participants: None,
+                active_player: None,
             })
             .collect();
         assert_eq!(
@@ -1618,6 +1969,9 @@ mod tests {
                     1 => Some(false),
                     _ => None,
                 },
+                sacrificed: false,
+                participants: None,
+                active_player: None,
             })
             .collect();
         assert_eq!(
@@ -1708,6 +2062,8 @@ mod tests {
             name: "bolt".into(),
             types: vec![CardType::Instant],
             subtypes: vec!["arcane".into()],
+            all_creature_types: false,
+            basic: false,
             legendary: false,
             colors: vec![ManaColor::Red],
             power: None,
@@ -1730,6 +2086,8 @@ mod tests {
             name: "bear".into(),
             types: vec![CardType::Creature],
             subtypes: Vec::new(),
+            all_creature_types: false,
+            basic: false,
             legendary: false,
             colors: vec![ManaColor::Green],
             power: Some(2),
@@ -2057,5 +2415,820 @@ mod tests {
         };
         life.validate().unwrap();
         assert!(life.requires_v6());
+    }
+
+    #[test]
+    fn put_into_graveyard_matches_noncreature_permanents_and_allows_counter_absent() {
+        let controller = SeatId(0);
+        let observer = Observer {
+            source: reference(1, 2),
+            owner: controller,
+            controller,
+            zone: Zone::Battlefield,
+        };
+        let subscription = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::PutIntoGraveyard,
+                subject: SubjectRelation::Source,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..Default::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: Some(UsageLimit::OncePerTurnEventIncarnation),
+            intervening: Some(InterveningCondition::SourceCounterAbsent {
+                counter: "-1/-1".into(),
+            }),
+        };
+        subscription.validate().unwrap();
+        assert!(subscription.requires_v6());
+        assert!(subscription.requires_v4());
+        assert_eq!(subscription.window(), ObservationWindow::BeforeDeparture);
+
+        let mut artifact = creature(1, controller);
+        artifact.types = vec![CardType::Artifact];
+        let members = [ZoneMember {
+            event: EventId(40),
+            origin: Zone::Battlefield,
+            destination: Zone::Graveyard,
+            before: Some(&artifact),
+            arrival: None,
+            token: false,
+            mana_value: None,
+            commander_owner: None,
+            kicked_entry: false,
+            equipped: None,
+            sacrificed: false,
+            participants: None,
+            active_player: None,
+        }];
+        assert_eq!(
+            match_zone_batch(
+                &subscription,
+                observer,
+                ObservationWindow::BeforeDeparture,
+                &members,
+            )
+            .unwrap(),
+            vec![SubscriptionContext::Zone {
+                members: vec![BoundMember {
+                    event: EventId(40),
+                    subject: reference(1, 2),
+                }],
+            }],
+        );
+        assert!(
+            match_zone_batch(
+                &subscription,
+                observer,
+                ObservationWindow::AfterCommit,
+                &members,
+            )
+            .unwrap()
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn v6_attack_block_and_zone_details_sacrificed_wire_shapes() {
+        for subject in [
+            AttackSubject::SourceAttackingMostLife,
+            AttackSubject::SourceWithStrongerCoAttacker,
+        ] {
+            let sub = Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack { subject },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            };
+            sub.validate().unwrap();
+            assert!(sub.requires_v6());
+            let decoded: Subscription =
+                serde_json::from_value(serde_json::to_value(&sub).unwrap()).unwrap();
+            assert_eq!(decoded, sub);
+        }
+
+        for subject in [
+            BlockSubject::SourceBlocksOrBecomesBlocked,
+            BlockSubject::SourceBecomesBlocked,
+            BlockSubject::Any,
+            BlockSubject::Controlled,
+            BlockSubject::AttachedCreature,
+        ] {
+            let sub = Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Block { subject },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            };
+            sub.validate().unwrap();
+            assert!(sub.requires_v6());
+            let decoded: Subscription =
+                serde_json::from_value(serde_json::to_value(&sub).unwrap()).unwrap();
+            assert_eq!(decoded, sub);
+        }
+
+        let v5_block = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Block {
+                subject: BlockSubject::Source,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(!v5_block.requires_v6());
+        assert!(v5_block.requires_v5());
+
+        let legacy_details: ZoneDetails = serde_json::from_value(serde_json::json!({
+            "before": null,
+            "token": false,
+            "mana_value": null
+        }))
+        .unwrap();
+        assert!(!legacy_details.sacrificed);
+        let default_json = serde_json::to_value(&legacy_details).unwrap();
+        assert!(default_json.get("sacrificed").is_none());
+
+        let mut sac_details = ZoneDetails::departure(None, None, false, None);
+        sac_details.sacrificed = true;
+        let sac_json = serde_json::to_value(&sac_details).unwrap();
+        assert_eq!(sac_json["sacrificed"], serde_json::json!(true));
+        let decoded_sac: ZoneDetails = serde_json::from_value(sac_json).unwrap();
+        assert_eq!(decoded_sac, sac_details);
+    }
+
+    #[test]
+    fn v6_new_timings_and_evolve_intervening_validate_and_gate() {
+        let bf_predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..Default::default()
+        };
+        let stack_predicate = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            ..Default::default()
+        };
+        let gy_predicate = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            ..Default::default()
+        };
+
+        let turned_face_up = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::TurnedFaceUp {
+                subject: SubjectRelation::Source,
+                predicate: bf_predicate.clone(),
+                actor: PlayerRelation::Controller,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        turned_face_up.validate().unwrap();
+        assert!(turned_face_up.requires_v6());
+        assert_eq!(turned_face_up.window(), ObservationWindow::AfterCommit);
+
+        let sacrificed = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Sacrificed {
+                subject: SubjectRelation::Other,
+                predicate: bf_predicate.clone(),
+                previous_controller: PlayerRelation::Controller,
+                token: Some(false),
+                during_own_turn: true,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: Some(UsageLimit::OncePerTurnEventIncarnation),
+            intervening: None,
+        };
+        sacrificed.validate().unwrap();
+        assert!(sacrificed.requires_v6());
+        assert_eq!(sacrificed.window(), ObservationWindow::BeforeDeparture);
+
+        let leave_gy = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::LeaveGraveyard {
+                owner: PlayerRelation::Controller,
+                predicate: gy_predicate,
+                active_player_only: false,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        leave_gy.validate().unwrap();
+        assert!(leave_gy.requires_v6());
+        assert_eq!(leave_gy.window(), ObservationWindow::BeforeDeparture);
+
+        let spell_or_copy = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::SpellCastOrCopy {
+                subject: SubjectRelation::Any,
+                predicate: stack_predicate,
+                copies_only: true,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        spell_or_copy.validate().unwrap();
+        assert!(spell_or_copy.requires_v6());
+        assert_eq!(spell_or_copy.window(), ObservationWindow::AfterCommit);
+
+        let block_pair = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::BlockPair {
+                attacker: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    keywords_all: vec![crate::game::artifacts::Keyword::Flying],
+                    ..Default::default()
+                }),
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        block_pair.validate().unwrap();
+        assert!(block_pair.requires_v6());
+        assert_eq!(block_pair.window(), ObservationWindow::AfterCommit);
+
+        let mut bad_block_pair = block_pair;
+        if let Timing::BlockPair { attacker } = &mut bad_block_pair.timing {
+            attacker.as_mut().unwrap().zones = vec![Zone::Stack];
+        }
+        assert!(bad_block_pair.validate().is_err());
+
+        let evolve = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Other,
+                predicate: bf_predicate,
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::EvolveEntrantLarger),
+        };
+        evolve.validate().unwrap();
+        assert!(evolve.requires_v6());
+        assert!(evolve.requires_v4());
+
+        let mut bad_evolve = evolve;
+        if let Timing::Zone { subject, .. } = &mut bad_evolve.timing {
+            *subject = SubjectRelation::Source;
+        }
+        assert!(bad_evolve.validate().is_err());
+    }
+
+    #[test]
+    fn self_damage_allows_battlefield_count_intervening_conditions() {
+        let count_quantity = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Artifact],
+                ..Default::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+
+        let combat_at_least = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::SelfCombatDamage {
+                recipient: SelfCombatDamageRecipient::Player,
+                opponents_only: false,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::BattlefieldCountAtLeast {
+                quantity: count_quantity.clone(),
+                minimum: 3,
+            }),
+        };
+        combat_at_least.validate().unwrap();
+        assert!(combat_at_least.requires_v6());
+
+        let any_at_most = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::SelfDamageDealt {
+                recipient: DamageRecipientKind::Any,
+                combat: None,
+                opponents_only: false,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::BattlefieldCountAtMost {
+                quantity: count_quantity,
+                maximum: 0,
+            }),
+        };
+        any_at_most.validate().unwrap();
+        assert!(any_at_most.requires_v6());
+
+        let mut bad_intervening = combat_at_least;
+        bad_intervening.intervening = Some(InterveningCondition::OpponentHasMoreLands);
+        assert!(bad_intervening.validate().is_err());
+    }
+
+    #[test]
+    fn sacrificed_and_leave_graveyard_match_zone_batch() {
+        use super::super::event_context::ZoneChangeParticipants;
+
+        let controller = SeatId(0);
+        let opponent = SeatId(1);
+        let observer = Observer {
+            source: reference(1, 2),
+            owner: controller,
+            controller,
+            zone: Zone::Battlefield,
+        };
+        let sacrificed_sub = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Sacrificed {
+                subject: SubjectRelation::Other,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..Default::default()
+                },
+                previous_controller: PlayerRelation::Controller,
+                token: Some(false),
+                during_own_turn: true,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: Some(UsageLimit::OncePerTurnEventIncarnation),
+            intervening: None,
+        };
+        sacrificed_sub.validate().unwrap();
+        assert!(sacrificed_sub.requires_v6());
+        assert_eq!(sacrificed_sub.window(), ObservationWindow::BeforeDeparture);
+
+        let src_facts = creature(1, controller);
+        let own_sac = creature(2, controller);
+        let not_sac = creature(3, controller);
+        let opp_sac = creature(4, opponent);
+        let token_sac = creature(5, controller);
+        let wrong_turn_sac = creature(6, controller);
+        let sac_members = [
+            ZoneMember {
+                event: EventId(100),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                before: Some(&src_facts),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: true,
+                participants: Some(ZoneChangeParticipants {
+                    owner: controller,
+                    controller,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(101),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                before: Some(&own_sac),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: true,
+                participants: Some(ZoneChangeParticipants {
+                    owner: opponent,
+                    controller,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(102),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                before: Some(&not_sac),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: controller,
+                    controller,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(103),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                before: Some(&opp_sac),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: true,
+                participants: Some(ZoneChangeParticipants {
+                    owner: opponent,
+                    controller: opponent,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(104),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                before: Some(&token_sac),
+                arrival: None,
+                token: true,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: true,
+                participants: Some(ZoneChangeParticipants {
+                    owner: controller,
+                    controller,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(105),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                before: Some(&wrong_turn_sac),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: true,
+                participants: Some(ZoneChangeParticipants {
+                    owner: controller,
+                    controller,
+                }),
+                active_player: Some(opponent),
+            },
+        ];
+        assert_eq!(
+            match_zone_batch(
+                &sacrificed_sub,
+                observer,
+                ObservationWindow::BeforeDeparture,
+                &sac_members,
+            )
+            .unwrap(),
+            vec![SubscriptionContext::Zone {
+                members: vec![BoundMember {
+                    event: EventId(101),
+                    subject: reference(2, 2),
+                }],
+            }],
+        );
+        assert!(
+            match_zone_batch(
+                &sacrificed_sub,
+                observer,
+                ObservationWindow::AfterCommit,
+                &sac_members,
+            )
+            .unwrap()
+            .is_empty()
+        );
+
+        let leave_gy_sub = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::LeaveGraveyard {
+                owner: PlayerRelation::Controller,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_all: vec![CardType::Creature],
+                    ..Default::default()
+                },
+                active_player_only: true,
+            },
+            cardinality: Cardinality::OneOrMore,
+            limit: None,
+            intervening: None,
+        };
+        leave_gy_sub.validate().unwrap();
+        assert!(leave_gy_sub.requires_v6());
+        let mut gy_a = creature(10, controller);
+        gy_a.zone = Zone::Graveyard;
+        let mut gy_b = creature(11, controller);
+        gy_b.zone = Zone::Graveyard;
+        let mut gy_opp = creature(12, opponent);
+        gy_opp.zone = Zone::Graveyard;
+        let mut gy_unknown = creature(13, controller);
+        gy_unknown.zone = Zone::Graveyard;
+        let mut gy_other_turn = creature(14, controller);
+        gy_other_turn.zone = Zone::Graveyard;
+        let gy_members = [
+            ZoneMember {
+                event: EventId(200),
+                origin: Zone::Graveyard,
+                destination: Zone::Exile,
+                before: Some(&gy_a),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: controller,
+                    controller,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(201),
+                origin: Zone::Graveyard,
+                destination: Zone::Battlefield,
+                before: Some(&gy_b),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: controller,
+                    controller,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(202),
+                origin: Zone::Graveyard,
+                destination: Zone::Hand,
+                before: Some(&gy_opp),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: opponent,
+                    controller: opponent,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(203),
+                origin: Zone::Graveyard,
+                destination: Zone::Exile,
+                before: Some(&gy_unknown),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: None,
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(204),
+                origin: Zone::Graveyard,
+                destination: Zone::Exile,
+                before: Some(&gy_other_turn),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: controller,
+                    controller,
+                }),
+                active_player: Some(opponent),
+            },
+        ];
+        assert_eq!(
+            match_zone_batch(
+                &leave_gy_sub,
+                observer,
+                ObservationWindow::BeforeDeparture,
+                &gy_members,
+            )
+            .unwrap(),
+            vec![SubscriptionContext::Zone {
+                members: vec![
+                    BoundMember {
+                        event: EventId(200),
+                        subject: reference(10, 2),
+                    },
+                    BoundMember {
+                        event: EventId(201),
+                        subject: reference(11, 2),
+                    },
+                ],
+            }],
+        );
+    }
+
+    #[test]
+    fn attack_attached_creature_and_one_or_more_controlled_validate_and_gate() {
+        let attached = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Attack {
+                subject: AttackSubject::AttachedCreature,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        attached.validate().unwrap();
+        assert!(attached.requires_v6());
+        let decoded: Subscription =
+            serde_json::from_value(serde_json::to_value(&attached).unwrap()).unwrap();
+        assert_eq!(decoded, attached);
+
+        let batch_attack = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Attack {
+                subject: AttackSubject::Controlled,
+            },
+            cardinality: Cardinality::OneOrMore,
+            limit: None,
+            intervening: None,
+        };
+        batch_attack.validate().unwrap();
+        assert!(batch_attack.requires_v6());
+        let decoded_batch: Subscription =
+            serde_json::from_value(serde_json::to_value(&batch_attack).unwrap()).unwrap();
+        assert_eq!(decoded_batch, batch_attack);
+
+        for single_subject in [
+            AttackSubject::Source,
+            AttackSubject::ControlledAlone,
+            AttackSubject::AttachedCreature,
+            AttackSubject::SelfWithMinAttackers { minimum: 2 },
+        ] {
+            let invalid = Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: single_subject,
+                },
+                cardinality: Cardinality::OneOrMore,
+                limit: None,
+                intervening: None,
+            };
+            assert!(invalid.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn counter_removed_validates_round_trips_and_matches_last_only() {
+        let controller = SeatId(0);
+        let subject_facts = creature(1, controller);
+        let vanishing_timing = Timing::CounterRemoved {
+            subject: SubjectRelation::Source,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..Default::default()
+            },
+            counter: Some("time".into()),
+            last_only: true,
+        };
+        let vanishing = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: vanishing_timing.clone(),
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::SourceCounterAbsent {
+                counter: "time".into(),
+            }),
+        };
+        vanishing.validate().unwrap();
+        assert!(vanishing.requires_v6());
+        assert!(vanishing.requires_v4());
+        assert_eq!(vanishing.window(), ObservationWindow::AfterCommit);
+        let json = serde_json::to_value(&vanishing).unwrap();
+        assert_eq!(json["timing"]["last_only"], serde_json::json!(true));
+        let restored: Subscription = serde_json::from_value(json).unwrap();
+        assert_eq!(restored, vanishing);
+
+        let any_removed: Subscription = serde_json::from_value(serde_json::json!({
+            "source": "battlefield",
+            "timing": {
+                "kind": "counter_removed",
+                "subject": "source",
+                "predicate": {"zones": ["battlefield"]},
+                "counter": "+1/+1"
+            },
+            "cardinality": "each_member"
+        }))
+        .unwrap();
+        any_removed.validate().unwrap();
+        let any_json = serde_json::to_value(&any_removed).unwrap();
+        assert!(any_json["timing"].get("last_only").is_none());
+
+        assert!(matches_counter_removed(
+            &vanishing_timing,
+            reference(1, 2),
+            controller,
+            &subject_facts,
+            "time",
+            1,
+            0,
+        ));
+        assert!(matches_counter_removed(
+            &vanishing_timing,
+            reference(1, 2),
+            controller,
+            &subject_facts,
+            "time",
+            2,
+            0,
+        ));
+        assert!(!matches_counter_removed(
+            &vanishing_timing,
+            reference(1, 2),
+            controller,
+            &subject_facts,
+            "time",
+            2,
+            1,
+        ));
+        assert!(!matches_counter_removed(
+            &vanishing_timing,
+            reference(1, 2),
+            controller,
+            &subject_facts,
+            "time",
+            0,
+            0,
+        ));
+        assert!(!matches_counter_removed(
+            &vanishing_timing,
+            reference(1, 2),
+            controller,
+            &subject_facts,
+            "time",
+            1,
+            2,
+        ));
+        assert!(!matches_counter_removed(
+            &vanishing_timing,
+            reference(1, 2),
+            controller,
+            &subject_facts,
+            "ice",
+            1,
+            0,
+        ));
+        assert!(matches_counter_removed(
+            &any_removed.timing,
+            reference(1, 2),
+            controller,
+            &subject_facts,
+            "+1/+1",
+            3,
+            1,
+        ));
+        assert!(!matches_counter_removed(
+            &any_removed.timing,
+            reference(9, 2),
+            controller,
+            &subject_facts,
+            "+1/+1",
+            3,
+            1,
+        ));
+
+        let mut bad_name = any_removed;
+        if let Timing::CounterRemoved { counter, .. } = &mut bad_name.timing {
+            *counter = Some("Time".into());
+        }
+        assert!(bad_name.validate().is_err());
     }
 }

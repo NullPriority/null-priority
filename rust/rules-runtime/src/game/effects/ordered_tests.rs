@@ -235,12 +235,16 @@ fn real_magma_jet_scries_after_prevention_but_not_after_losing_its_only_target()
         &mut initial.state,
         NewDamageModifier {
             scope: DamageScope::Target(DamageTarget::Object(bears)),
+            scope_filter: None,
+            combat: None,
             effect: DamageModifierEffect::Prevent {
                 amount: PreventionAmount::Shield { remaining: 2 },
                 aftermath: None,
             },
             label: "Prevent the next 2 damage".into(),
             expires_after_turn: None,
+            application_group: None,
+            source: None,
         },
     )
     .unwrap();

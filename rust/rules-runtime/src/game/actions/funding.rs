@@ -76,12 +76,12 @@ impl FundingStep {
             .iter()
             .flat_map(|lots| {
                 lots.iter()
-                    .map(|lot| (lot.bundle, lot.restriction, lot.snow))
+                    .map(|lot| (lot.bundle, lot.restriction.clone(), lot.snow))
             })
             .chain(
                 self.quoted_lots
                     .is_none()
-                    .then_some((self.bundle, self.restriction, false)),
+                    .then(|| (self.bundle, self.restriction.clone(), false)),
             )
     }
 
@@ -139,7 +139,7 @@ impl FundingStep {
             paid_tap,
             replaced_bundle: self.bundle,
             input_spent: self.input_bundle().or(paid_input),
-            restriction: self.restriction,
+            restriction: self.restriction.clone(),
         }
     }
 
@@ -222,7 +222,7 @@ pub(super) fn discover(
                     ability: ability.id.clone(),
                     mode,
                     input: None,
-                    restriction: spec.spend_restriction,
+                    restriction: spec.spend_restriction.clone(),
                     bundle,
                     quoted_lots: None,
                     self_damage: spec.requirements.mana_self_damage.unwrap_or(0),

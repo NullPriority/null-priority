@@ -525,7 +525,7 @@ pub fn observe(
             .find(|offer| offer.id == id)
             .ok_or_else(library::unscoped_candidate)?;
         let observed: std::collections::BTreeSet<_> = prompt.observed.iter().copied().collect();
-        let options = library::domain(prompt.instruction, offer)?
+        let options = library::domain(prompt.instruction.clone(), offer)?
             .iter()
             .map(|issued| {
                 let ChoiceValue::Target {
@@ -555,7 +555,7 @@ pub fn observe(
             .collect::<Result<Vec<_>, Error>>()?;
         observation.library_advice = Some(LibraryAdvice {
             offer: id,
-            kind: prompt.instruction,
+            kind: prompt.instruction.clone(),
             options,
         });
     }
@@ -1341,6 +1341,7 @@ pub(super) fn fixture_land_definition(
             card_program_fingerprint: "0".repeat(64),
             commander_legal: true,
         },
+        saga_final_chapter: None,
     }
 }
 
@@ -1475,6 +1476,7 @@ mod tests {
                 card_program_fingerprint: "0".repeat(64),
                 commander_legal: true,
             },
+            saga_final_chapter: None,
         }
     }
 

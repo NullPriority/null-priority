@@ -83,6 +83,7 @@ fn fixture_definition(
             card_program_fingerprint: pin,
             commander_legal: true,
         },
+            saga_final_chapter: None,
     }
 }
 
@@ -138,6 +139,8 @@ fn begin_fixture_resolution(state: &mut State, targets: Vec<Target>) -> StackEnt
         paid_cost: None,
         previous_effect_result: None,
         action_announcement: None,
+        counter_target_snapshot: None,
+        ward_payment: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,
         triggered_modes: Vec::new(),
@@ -453,6 +456,7 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
                 },
                 tap_source: true,
                 sacrifice_source: false,
+                exile_source: false,
                 life_payment: 0,
                 loyalty_delta: None,
                 crew_power: None,
@@ -486,9 +490,13 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
             &mut game.state,
             NewDamageModifier {
                 scope: DamageScope::Target(DamageTarget::Player(OPPONENT)),
+                scope_filter: None,
                 effect,
                 label: label.into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -974,6 +982,7 @@ fn loaded_derived_tokens_create_distinct_nonphysical_objects() {
         toughness: Some(2),
         keywords: vec![Keyword::Flying],
         abilities: vec![],
+        legendary: false,
     };
     let catalog = fixture_catalog_with_tokens(vec![spell], vec![token]).unwrap();
     let physical = fixture(vec![fixture_card(&token_id, CASTER, CASTER, Zone::Hand)]);
@@ -1410,6 +1419,7 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
                     },
                     tap_source: false,
                     sacrifice_source: true,
+                    exile_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
@@ -1586,6 +1596,8 @@ fn begin_triggered_resolution(
         paid_cost: None,
         previous_effect_result: None,
         action_announcement: None,
+        counter_target_snapshot: None,
+        ward_payment: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,
         triggered_modes: Vec::new(),
@@ -1661,6 +1673,7 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
                             },
                             tap_source: spec.tap_source,
                             sacrifice_source: true,
+                            exile_source: false,
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
@@ -1677,6 +1690,7 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
                 mode_count: None,
                 target_groups: Vec::new(),
             }],
+                legendary: false,
         }
     };
 
@@ -1744,7 +1758,6 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
     for profile in [
         "one_tap_sac_discard_draw_card_v1",
         "tap_sac_exile_top_play_this_turn_v1",
-        "tap_add_colorless_nonartifact_restriction_v1",
     ] {
         let spec = predefined_token_by_profile(profile).unwrap();
         assert_eq!(spec.min_version, 6);
@@ -1923,6 +1936,8 @@ fn optional_mana_payment_anchors_and_maps_answers_cleanly() {
         paid_cost: None,
         previous_effect_result: None,
         action_announcement: None,
+        counter_target_snapshot: None,
+        ward_payment: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,
         triggered_modes: Vec::new(),

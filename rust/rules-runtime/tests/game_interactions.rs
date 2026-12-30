@@ -1465,6 +1465,7 @@ mod v6_interaction_witnesses {
             aura_enchant: None,
             abilities,
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -1518,6 +1519,7 @@ mod v6_interaction_witnesses {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -1710,6 +1712,7 @@ mod v6_interaction_witnesses {
             aura_enchant: Some(enchant.clone()),
             abilities: vec![spell_ability(AURA, vec![enchant.target_requirement()], Vec::new())],
             source: provenance(),
+            saga_final_chapter: None,
         };
         let catalog = fixture_catalog_v6(vec![
             aura,
@@ -2004,6 +2007,7 @@ mod v6_interaction_witnesses {
                 vec![Operation::CounterStackTarget { target: 0 }],
             )],
             source: provenance(),
+            saga_final_chapter: None,
         };
         let catalog = fixture_catalog_v6(vec![
             uncounterable,
@@ -2270,6 +2274,9 @@ mod v6_interaction_witnesses {
                 },
                 label: "Shield 5".into(),
                 expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
             },
         )
         .unwrap();
@@ -2378,6 +2385,7 @@ mod v6_interaction_witnesses {
                 },
             ],
             source: provenance(),
+            saga_final_chapter: None,
         };
         let redirect = MadnessRedirect {
             mana: madness_cost,
@@ -2515,6 +2523,7 @@ mod v6_interaction_witnesses {
             lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
             destination: LinkedReturnDestination::BattlefieldController,
             tapped: true,
+            delayed_next_end_step: false,
         };
         assert!(ret_ok.validate().is_ok());
         assert!(
@@ -2522,6 +2531,7 @@ mod v6_interaction_witnesses {
                 lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
                 destination: LinkedReturnDestination::Hand,
                 tapped: true,
+                delayed_next_end_step: false,
             }
             .validate()
             .is_err()
@@ -2813,6 +2823,7 @@ mod v6_interaction_witnesses {
             aura_enchant: None,
             abilities,
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -2830,7 +2841,7 @@ mod v6_interaction_witnesses {
 
     #[test]
     fn synthetic_equipment_cost_reduction_draw_trigger_and_trample_combat() {
-        use _np_rules_native::game::artifacts::CastCostModifier;
+        use _np_rules_native::game::artifacts::{AffectedSpellController, CastCostModifier};
         use _np_rules_native::game::wire::ErrorCode;
 
         let equip_predicate = ObjectPredicate {
@@ -2852,8 +2863,11 @@ mod v6_interaction_witnesses {
                         modifier: CastCostModifier {
                             predicate: equip_predicate.clone(),
                             generic_reduction: 1,
+                            generic_increase: 0,
+                            affected_controller: AffectedSpellController::SourceController,
                             quantity: None,
                             applies_to_self: false,
+                            condition: None,
                         },
                     },
                     targets: Vec::new(),
@@ -3049,6 +3063,7 @@ mod v6_interaction_witnesses {
             toughness: Some(1),
             keywords: Vec::new(),
             abilities: Vec::new(),
+            legendary: false,
         };
         let raw_token = serde_json::to_value(&token).unwrap();
         token.definition_sha256 = canonical_sha256(&raw_token, "definition_sha256");

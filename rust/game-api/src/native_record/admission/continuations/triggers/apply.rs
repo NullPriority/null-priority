@@ -345,6 +345,7 @@ fn is_clock_due(scheduled: DelayClock, boundary: DelayClock) -> bool {
                 active: actual_active,
             },
         ) => active == actual_active && actual >= turn,
+        (DelayClock::AnyUpkeep { turn }, DelayClock::Upkeep { turn: actual, .. }) => actual >= turn,
         _ => false,
     }
 }

@@ -1150,6 +1150,7 @@ mod live_cold_reopen {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -1192,6 +1193,7 @@ mod live_cold_reopen {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 

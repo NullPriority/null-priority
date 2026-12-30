@@ -41,6 +41,8 @@ use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
 
 const DIFF_VECTORS_ENV: &str = "NP_DIFF_VECTORS_PATH";
+const DIFF_PACK_ENV: &str = "NP_DIFF_PACK_PATH";
+const DIFF_PROFILE_ENV: &str = "NP_DIFF_PROFILE";
 
 const MOUNTAIN_ID: &str = "a3fb7228-e76b-4e96-a40e-20b5fed75685";
 const FOREST_ID: &str = "11111111-2222-3333-4444-555555555501";
@@ -154,6 +156,7 @@ fn basic_land_def(id: &str, name: &str, subtype: &str, color: ManaColor) -> Card
             target_groups: Vec::new(),
         }],
         source: synthetic_provenance(),
+        saga_final_chapter: None,
     }
 }
 
@@ -197,6 +200,7 @@ fn spell_def(
             target_groups: Vec::new(),
         }],
         source: synthetic_provenance(),
+        saga_final_chapter: None,
     }
 }
 
@@ -234,6 +238,7 @@ fn build_synthetic_catalog() -> Arc<Catalog> {
             target_groups: Vec::new(),
         }],
         source: synthetic_provenance(),
+        saga_final_chapter: None,
     };
 
     let cards = vec![
@@ -1109,7 +1114,47 @@ fn external_jsonl_differential_vectors_from_env() {
         "{DIFF_VECTORS_ENV} does not point to a readable file: {}",
         path.display()
     );
-    let catalog = build_synthetic_catalog();
+    let profile = match std::env::var(DIFF_PROFILE_ENV) {
+        Ok(raw) => {
+            let trimmed = raw.trim();
+            CapabilityProfile::from_name(trimmed).unwrap_or_else(|| {
+                panic!("invalid {DIFF_PROFILE_ENV} value: {trimmed:?}")
+            })
+        }
+        Err(std::env::VarError::NotPresent) => CapabilityProfile::CommanderReview,
+        Err(err) => panic!("failed to read {DIFF_PROFILE_ENV}: {err}"),
+    };
+    let catalog = match std::env::var_os(DIFF_PACK_ENV) {
+        Some(pack_os) => {
+            let pack_path = Path::new(&pack_os);
+            assert!(
+                pack_path.is_file(),
+                "{DIFF_PACK_ENV} does not point to a readable file: {}",
+                pack_path.display()
+            );
+            let bytes = std::fs::read(pack_path).unwrap_or_else(|err| {
+                panic!(
+                    "failed to read {DIFF_PACK_ENV} {}: {err}",
+                    pack_path.display()
+                )
+            });
+            let loaded = Catalog::from_json_for(&bytes, profile).unwrap_or_else(|err| {
+                panic!(
+                    "failed to decode pack {} for profile {}: {err}",
+                    pack_path.display(),
+                    profile.name()
+                )
+            });
+            assert_eq!(
+                loaded.fingerprint().len(),
+                64,
+                "loaded pack {} must have a 64-hex fingerprint",
+                pack_path.display()
+            );
+            loaded
+        }
+        None => build_synthetic_catalog(),
+    };
     let suite = run_jsonl_path(&catalog, path, None).unwrap_or_else(|err| {
         panic!(
             "failed to execute differential vectors from {}: {err}",

@@ -7,8 +7,9 @@ use super::context::{
     exact_u32, is_version_one, keyword_from_name, mana_color_from_symbol,
 };
 use crate::game::artifacts::object_predicate::{
-    ControllerRelation, KindredTypeFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate,
-    ObjectStatePredicate, PowerBound, SeatRelation,
+    CombatStateFilter, ControllerRelation, CounterMinimumFilter, KindredTypeFilter,
+    MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, ObjectStatePredicate, PowerBound,
+    SeatRelation,
 };
 use crate::game::artifacts::{CardType, Keyword, ManaColor};
 use crate::game::state::Zone;
@@ -52,6 +53,7 @@ const KNOWN_QUERY_FIELDS: &[&str] = &[
     "include_phased_out",
     "known_to_actor",
     "exclude_ref",
+    "exclude_attached_object",
     "state_predicate",
     "numeric_characteristic",
     "any_of",
@@ -68,6 +70,20 @@ const KNOWN_STATE_PREDICATE_FIELDS: &[&str] = &[
     "entered_this_turn",
     "has_any_counter",
     "counter_absence",
+    "minimum_total_counter_count",
+    "counter_name",
+    "minimum_counter_count",
+    "tapped",
+    "attacking",
+    "blocking",
+    "attacking_or_blocking",
+];
+
+// Optional Python `ObjectStatePredicate` fields that carry no constraint when serialized as `null`.
+const NULL_ONLY_STATE_PREDICATE_FIELDS: &[&str] = &[
+    "face_down",
+    "modified",
+    "monstrous",
 ];
 
 pub(super) fn parse_zone(name: &str) -> LoweringResult<Zone> {
@@ -132,7 +148,9 @@ pub(super) fn parse_seat_relation(raw: &str, field_name: &str) -> LoweringResult
 
 fn is_default_field_value(key: &str, value: &Value) -> bool {
     match key {
-        "include_phased_out" | "controlled_by_nonowner" => value.as_bool() == Some(false),
+        "include_phased_out" | "controlled_by_nonowner" | "exclude_attached_object" => {
+            value.as_bool() == Some(false)
+        }
         "owner"
         | "controller"
         | "colorless"
@@ -181,6 +199,7 @@ fn is_supported_field(
                     | "include_phased_out"
                     | "known_to_actor"
                     | "controlled_by_nonowner"
+                    | "exclude_attached_object"
                     | "any_of"
                     | "state_predicate"
             ))
@@ -323,7 +342,7 @@ fn resolve_exclude_source(
     let inferred = match map.get("exclude_ref") {
         None | Some(Value::Null) => false,
         Some(value) => match exact_str(value, "exclude_ref")? {
-            "$source" | "$source.ref" => true,
+            "$source" | "$source.ref" | "$source.zone_object" => true,
             _ => {
                 return Err(LoweringError::native("unsupported exact source exclusion"));
             }
@@ -442,12 +461,17 @@ fn parse_state_predicate(
     resolved_zones: &[Zone],
     schema_version: u16,
     allow_counter_absence: bool,
-) -> LoweringResult<(Option<String>, Option<ObjectStatePredicate>)> {
+) -> LoweringResult<(
+    Option<bool>,
+    Option<CombatStateFilter>,
+    Option<String>,
+    Option<ObjectStatePredicate>,
+)> {
     let Some(value) = map.get("state_predicate") else {
-        return Ok((None, None));
+        return Ok((None, None, None, None));
     };
     if value.is_null() {
-        return Ok((None, None));
+        return Ok((None, None, None, None));
     }
     if schema_version < 6 {
         return Err(LoweringError::native(
@@ -457,12 +481,16 @@ fn parse_state_predicate(
     let state = value.as_object().ok_or_else(|| {
         LoweringError::native("state_predicate must be a mapping of closed state flags")
     })?;
-    for key in state.keys() {
-        if !KNOWN_STATE_PREDICATE_FIELDS.contains(&key.as_str()) {
-            return Err(LoweringError::native(format!(
-                "unsupported state_predicate field `{key}`"
-            )));
+    for (key, field_value) in state {
+        if KNOWN_STATE_PREDICATE_FIELDS.contains(&key.as_str()) {
+            continue;
         }
+        if NULL_ONLY_STATE_PREDICATE_FIELDS.contains(&key.as_str()) && field_value.is_null() {
+            continue;
+        }
+        return Err(LoweringError::native(format!(
+            "unsupported state_predicate field `{key}`"
+        )));
     }
 
     let parse_opt_bool = |key: &str| -> LoweringResult<Option<bool>> {
@@ -475,6 +503,32 @@ fn parse_state_predicate(
     let equipped = parse_opt_bool("equipped")?;
     let enchanted = parse_opt_bool("enchanted")?;
     let goaded = parse_opt_bool("goaded")?;
+    let tapped = parse_opt_bool("tapped")?;
+    if tapped.is_some() && resolved_zones != [Zone::Battlefield] {
+        return Err(LoweringError::native(
+            "tapped filter requires an exact battlefield zone scope",
+        ));
+    }
+    let attacking = parse_opt_bool("attacking")?;
+    let blocking = parse_opt_bool("blocking")?;
+    let attacking_or_blocking = parse_opt_bool("attacking_or_blocking")?;
+    let combat_state = match (attacking, blocking, attacking_or_blocking) {
+        (None, None, None) => None,
+        (Some(true), None, None) => Some(CombatStateFilter::Attacking),
+        (None, Some(true), None) => Some(CombatStateFilter::Blocking),
+        (None, None, Some(true)) => Some(CombatStateFilter::AttackingOrBlocking),
+        (Some(false), None, None) => Some(CombatStateFilter::Nonattacking),
+        _ => {
+            return Err(LoweringError::native(
+                "unsupported combat state filter combination in state_predicate",
+            ));
+        }
+    };
+    if combat_state.is_some() && resolved_zones != [Zone::Battlefield] {
+        return Err(LoweringError::native(
+            "combat_state filter requires an exact battlefield zone scope",
+        ));
+    }
     // `ObjectStatePredicate.entered_this_turn` defaults to `false` in Python IR.
     let entered_this_turn = match state.get("entered_this_turn") {
         None | Some(Value::Null) => None,
@@ -486,7 +540,22 @@ fn parse_state_predicate(
             }
         }
     };
-    let has_any_counter = parse_opt_bool("has_any_counter")?;
+    let mut has_any_counter = parse_opt_bool("has_any_counter")?;
+    if let Some(min_total) = state.get("minimum_total_counter_count")
+        && !min_total.is_null()
+    {
+        if exact_u32(min_total, "minimum_total_counter_count")? != 1 {
+            return Err(LoweringError::native(
+                "unsupported state_predicate field `minimum_total_counter_count`",
+            ));
+        }
+        if has_any_counter == Some(false) {
+            return Err(LoweringError::native(
+                "contradictory has_any_counter and minimum_total_counter_count",
+            ));
+        }
+        has_any_counter = Some(true);
+    }
 
     let counter_absence = match state.get("counter_absence") {
         None | Some(Value::Null) => None,
@@ -504,13 +573,63 @@ fn parse_state_predicate(
                     "counter_absence requires its exact counter_name field",
                 ));
             }
-            let raw_name = exact_str(&absence["counter_name"], "counter_absence.counter_name")?;
             if resolved_zones != [Zone::Battlefield] {
                 return Err(LoweringError::native(
                     "only battlefield counter_absence state predicates are supported",
                 ));
             }
-            Some(normalize_counter_name(raw_name)?)
+            if absence["counter_name"].is_null() {
+                // `counter_absence: { counter_name: null }` means no counters of any kind.
+                if has_any_counter == Some(true) {
+                    return Err(LoweringError::native(
+                        "contradictory has_any_counter and counter_absence with null counter_name",
+                    ));
+                }
+                has_any_counter = Some(false);
+                None
+            } else {
+                let raw_name = exact_str(&absence["counter_name"], "counter_absence.counter_name")?;
+                Some(normalize_counter_name(raw_name)?)
+            }
+        }
+    };
+
+    let counter_name = match state.get("counter_name") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(normalize_counter_name(exact_str(v, "counter_name")?)?),
+    };
+    let minimum_counter_count = match state.get("minimum_counter_count") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(exact_u32(v, "minimum_counter_count")?),
+    };
+    let counter_minimum = match (counter_name, minimum_counter_count) {
+        (None, None) => None,
+        (None, Some(_)) => {
+            return Err(LoweringError::native(
+                "minimum_counter_count requires counter_name",
+            ));
+        }
+        (Some(name), opt_min) => {
+            let minimum = opt_min.unwrap_or(1);
+            if minimum == 0 {
+                return Err(LoweringError::native(
+                    "minimum_counter_count must be at least 1",
+                ));
+            }
+            if has_any_counter == Some(false) {
+                return Err(LoweringError::native(
+                    "contradictory has_any_counter and counter_minimum",
+                ));
+            }
+            if counter_absence.as_deref() == Some(name.as_str()) {
+                return Err(LoweringError::native(
+                    "contradictory counter_absence and counter_minimum for the same counter",
+                ));
+            }
+            Some(CounterMinimumFilter {
+                counter_name: name,
+                minimum,
+            })
         }
     };
 
@@ -518,10 +637,11 @@ fn parse_state_predicate(
         || enchanted.is_some()
         || goaded.is_some()
         || entered_this_turn.is_some()
-        || has_any_counter.is_some();
+        || has_any_counter.is_some()
+        || counter_minimum.is_some();
 
     if !has_other_flags {
-        return Ok((counter_absence, None));
+        return Ok((tapped, combat_state, counter_absence, None));
     }
 
     if resolved_zones != [Zone::Battlefield] {
@@ -533,11 +653,15 @@ fn parse_state_predicate(
         equipped,
         enchanted,
         goaded,
+        modified: None,
+        monstrous: None,
+        face_down: None,
         entered_this_turn,
         has_any_counter,
         counter_absence,
+        counter_minimum,
     };
-    Ok((None, Some(state_pred)))
+    Ok((tapped, combat_state, None, Some(state_pred)))
 }
 
 fn parse_mana_value(
@@ -899,6 +1023,19 @@ fn lower_object_predicate_inner(
         }
     };
 
+    let exclude_attached_object = match map.get("exclude_attached_object") {
+        None | Some(Value::Null) => false,
+        Some(value) => {
+            let flag = exact_bool(value, "object_predicate.exclude_attached_object")?;
+            if flag && schema_version < 6 {
+                return Err(LoweringError::native(
+                    "exclude_attached_object requires schema version 6+",
+                ));
+            }
+            flag
+        }
+    };
+
     let power = match map.get("numeric_characteristic") {
         None | Some(Value::Null) => None,
         Some(value) => Some(lower_power_bound(value)?),
@@ -906,8 +1043,17 @@ fn lower_object_predicate_inner(
 
     let mana_value = parse_mana_value(map, &resolved_zones, schema_version)?;
 
-    let (counter_absence, state_predicate) =
+    let (state_tapped, combat_state, counter_absence, state_predicate) =
         parse_state_predicate(map, &resolved_zones, schema_version, allow_counter_absence)?;
+    let tapped = match (tapped, state_tapped) {
+        (Some(a), Some(b)) if a != b => {
+            return Err(LoweringError::native(
+                "contradictory tapped and state_predicate.tapped qualifiers",
+            ));
+        }
+        (Some(flag), _) | (_, Some(flag)) => Some(flag),
+        (None, None) => None,
+    };
 
     let any_of = match map.get("any_of") {
         None => Vec::new(),
@@ -991,8 +1137,10 @@ fn lower_object_predicate_inner(
         mana_value,
         counter_absence,
         state_predicate,
+        combat_state,
         any_of,
         exclude_source: resolved_exclude_source,
+        exclude_attached_object,
     };
     predicate
         .validate()
@@ -1172,5 +1320,310 @@ mod tests {
         assert!(parse_color("C").is_err());
         assert_eq!(parse_keyword("first-strike").unwrap(), Keyword::FirstStrike);
         assert_eq!(parse_zone("Graveyard").unwrap(), Zone::Graveyard);
+    }
+
+    #[test]
+    fn accepts_source_zone_object_exclude_ref_and_rejects_other_refs() {
+        let raw = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "exclude_ref": "$source.zone_object"
+        });
+        let pred = lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false).unwrap();
+        assert!(pred.exclude_source);
+
+        let rejected = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "exclude_ref": "$target.0"
+        });
+        assert!(lower_object_predicate_ext(&rejected, None, None, None, 6, false, false, false).is_err());
+    }
+
+    #[test]
+    fn accepts_null_optional_state_predicate_fields_and_rejects_active_ones() {
+        let raw = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": {
+                "attacking": null,
+                "blocking": null,
+                "counter_name": null,
+                "enchanted": true,
+                "entered_this_turn": false,
+                "equipped": null,
+                "minimum_counter_count": null,
+                "modified": null,
+                "monstrous": null,
+                "tapped": null
+            }
+        });
+        let pred = lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false).unwrap();
+        let state = pred.state_predicate.unwrap();
+        assert_eq!(state.enchanted, Some(true));
+        assert_eq!(state.equipped, None);
+        assert_eq!(state.entered_this_turn, None);
+
+        let active = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": { "face_down": true }
+        });
+        assert!(lower_object_predicate_ext(&active, None, None, None, 6, false, false, false).is_err());
+
+        let unknown_null = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": { "unknown_future_flag": null }
+        });
+        assert!(
+            lower_object_predicate_ext(&unknown_null, None, None, None, 6, false, false, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_combat_state_filters_and_rejects_unsupported_combinations() {
+        for (state_predicate, expected) in [
+            (json!({ "attacking": true }), CombatStateFilter::Attacking),
+            (json!({ "blocking": true }), CombatStateFilter::Blocking),
+            (
+                json!({ "attacking_or_blocking": true }),
+                CombatStateFilter::AttackingOrBlocking,
+            ),
+            (json!({ "attacking": false }), CombatStateFilter::Nonattacking),
+        ] {
+            let raw = json!({
+                "zones": ["battlefield"],
+                "types_all": ["creature"],
+                "state_predicate": state_predicate
+            });
+            let pred =
+                lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false).unwrap();
+            assert_eq!(pred.combat_state, Some(expected));
+            assert!(pred.state_predicate.is_none());
+        }
+
+        for unsupported in [
+            json!({ "attacking": false, "blocking": false }),
+            json!({ "attacking": true, "blocking": true }),
+            json!({ "blocking": false }),
+            json!({ "attacking_or_blocking": false }),
+            json!({ "attacking": true, "attacking_or_blocking": true }),
+        ] {
+            let raw = json!({
+                "zones": ["battlefield"],
+                "state_predicate": unsupported
+            });
+            assert!(
+                lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false).is_err()
+            );
+        }
+
+        let wrong_zone = json!({
+            "zones": ["graveyard"],
+            "state_predicate": { "attacking": true }
+        });
+        assert!(
+            lower_object_predicate_ext(&wrong_zone, None, None, None, 6, false, false, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_counter_minimum_and_rejects_invalid_or_conflicting_forms() {
+        let with_min = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": {
+                "counter_name": "Level",
+                "minimum_counter_count": 3
+            }
+        });
+        let pred =
+            lower_object_predicate_ext(&with_min, None, None, None, 6, false, false, false)
+                .unwrap();
+        assert_eq!(
+            pred.state_predicate.unwrap().counter_minimum,
+            Some(CounterMinimumFilter {
+                counter_name: "level".to_string(),
+                minimum: 3,
+            })
+        );
+
+        let default_one = json!({
+            "zones": ["battlefield"],
+            "state_predicate": {
+                "counter_name": "+1/+1",
+                "minimum_counter_count": null
+            }
+        });
+        let pred =
+            lower_object_predicate_ext(&default_one, None, None, None, 6, false, false, false)
+                .unwrap();
+        assert_eq!(
+            pred.state_predicate.unwrap().counter_minimum,
+            Some(CounterMinimumFilter {
+                counter_name: "+1/+1".to_string(),
+                minimum: 1,
+            })
+        );
+
+        for invalid in [
+            json!({ "minimum_counter_count": 1 }),
+            json!({ "counter_name": "oil", "minimum_counter_count": 0 }),
+            json!({ "counter_name": "oil", "has_any_counter": false }),
+            json!({
+                "counter_name": "oil",
+                "minimum_counter_count": 2,
+                "counter_absence": { "counter_name": "Oil" }
+            }),
+        ] {
+            let raw = json!({
+                "zones": ["battlefield"],
+                "state_predicate": invalid
+            });
+            assert!(
+                lower_object_predicate_ext(&raw, None, None, None, 6, false, false, true).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn lowers_exclude_attached_object_and_requires_v6() {
+        let raw = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "exclude_attached_object": true
+        });
+        assert!(lower_object_predicate_ext(&raw, None, None, None, 5, false, false, false).is_err());
+        let pred =
+            lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false).unwrap();
+        assert!(pred.exclude_attached_object);
+
+        let default_v5 = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "exclude_attached_object": false
+        });
+        let pred =
+            lower_object_predicate_ext(&default_v5, None, None, None, 5, false, false, false)
+                .unwrap();
+        assert!(!pred.exclude_attached_object);
+    }
+
+    #[test]
+    fn lowers_minimum_total_counter_count_one_to_has_any_counter_and_rejects_others() {
+        let raw = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": {
+                "attacking": null,
+                "minimum_total_counter_count": 1
+            }
+        });
+        let pred = lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false).unwrap();
+        assert_eq!(pred.state_predicate.unwrap().has_any_counter, Some(true));
+
+        let two = json!({
+            "zones": ["battlefield"],
+            "state_predicate": { "minimum_total_counter_count": 2 }
+        });
+        assert!(lower_object_predicate_ext(&two, None, None, None, 6, false, false, false).is_err());
+
+        let conflict = json!({
+            "zones": ["battlefield"],
+            "state_predicate": {
+                "has_any_counter": false,
+                "minimum_total_counter_count": 1
+            }
+        });
+        assert!(lower_object_predicate_ext(&conflict, None, None, None, 6, false, false, false).is_err());
+    }
+
+    #[test]
+    fn lowers_state_predicate_tapped_onto_top_level_and_rejects_conflicts() {
+        let solo = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": {
+                "counter_name": null,
+                "entered_this_turn": false,
+                "minimum_counter_count": null,
+                "tapped": true
+            }
+        });
+        let pred = lower_object_predicate_ext(&solo, None, None, None, 6, false, false, false).unwrap();
+        assert_eq!(pred.tapped, Some(true));
+        assert!(pred.state_predicate.is_none());
+
+        let combined = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "tapped": false,
+            "state_predicate": {
+                "equipped": true,
+                "tapped": false
+            }
+        });
+        let pred = lower_object_predicate_ext(&combined, None, None, None, 6, false, false, false).unwrap();
+        assert_eq!(pred.tapped, Some(false));
+        assert_eq!(pred.state_predicate.unwrap().equipped, Some(true));
+
+        let conflict = json!({
+            "zones": ["battlefield"],
+            "tapped": true,
+            "state_predicate": { "tapped": false }
+        });
+        assert!(lower_object_predicate_ext(&conflict, None, None, None, 6, false, false, false).is_err());
+
+        let wrong_zone = json!({
+            "zones": ["graveyard"],
+            "state_predicate": { "tapped": true }
+        });
+        assert!(lower_object_predicate_ext(&wrong_zone, None, None, None, 6, false, false, false).is_err());
+    }
+
+    #[test]
+    fn lowers_null_counter_absence_name_to_has_any_counter_false() {
+        let raw = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": {
+                "counter_absence": { "counter_name": null }
+            }
+        });
+        let pred = lower_object_predicate_ext(&raw, None, None, None, 6, false, false, true).unwrap();
+        assert_eq!(pred.counter_absence, None);
+        assert_eq!(pred.state_predicate.unwrap().has_any_counter, Some(false));
+
+        let unauthorized = lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false);
+        assert!(unauthorized.is_err());
+
+        let conflict = json!({
+            "zones": ["battlefield"],
+            "state_predicate": {
+                "has_any_counter": true,
+                "counter_absence": { "counter_name": null }
+            }
+        });
+        assert!(lower_object_predicate_ext(&conflict, None, None, None, 6, false, false, true).is_err());
+
+        let min_conflict = json!({
+            "zones": ["battlefield"],
+            "state_predicate": {
+                "minimum_total_counter_count": 1,
+                "counter_absence": { "counter_name": null }
+            }
+        });
+        assert!(lower_object_predicate_ext(&min_conflict, None, None, None, 6, false, false, true).is_err());
+
+        let wrong_zone = json!({
+            "zones": ["hand"],
+            "state_predicate": {
+                "counter_absence": { "counter_name": null }
+            }
+        });
+        assert!(lower_object_predicate_ext(&wrong_zone, None, None, None, 6, false, false, true).is_err());
     }
 }

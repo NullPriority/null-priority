@@ -1,6 +1,7 @@
 //! Closed private selections used by authored native effect instructions.
 
-use super::ObjectPredicate;
+use super::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
+use super::{CardType, ManaColor, ObjectPredicate};
 use super::action_targets::{is_false, validate_positive_u16, validate_predicate_in_zone};
 use super::instruction::{invalid_artifact, is_player_recipient};
 use super::recipient::RecipientRef;
@@ -23,6 +24,126 @@ impl LibraryRestDestination {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibrarySearchDestination {
+    Hand,
+    Battlefield,
+    BattlefieldTapped,
+    Graveyard,
+    LibraryTop,
+    LibraryThird,
+}
+
+impl LibrarySearchDestination {
+    pub(crate) const fn zone(self) -> Zone {
+        match self {
+            Self::Hand => Zone::Hand,
+            Self::Battlefield | Self::BattlefieldTapped => Zone::Battlefield,
+            Self::Graveyard => Zone::Graveyard,
+            Self::LibraryTop | Self::LibraryThird => Zone::Library,
+        }
+    }
+
+    pub(crate) const fn enters_tapped(self) -> bool {
+        matches!(self, Self::BattlefieldTapped)
+    }
+
+    pub(crate) const fn shuffles_before_placement(self) -> bool {
+        matches!(self, Self::LibraryTop | Self::LibraryThird)
+    }
+}
+
+/// Filter over library cards for `LibrarySelection::SearchLibrary`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LibraryCardFilter {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types_all: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types_any: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtypes_all: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtypes_any: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supertypes_all: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors_any: Vec<ManaColor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colorless: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_value: Option<ManaValueFilter>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mana_value_at_most_announced_x: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub any_of: Vec<LibraryCardFilter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_types: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_supertypes: Vec<String>,
+}
+
+const MAX_LIBRARY_FILTER_DEPTH: usize = 4;
+
+impl LibraryCardFilter {
+    pub fn is_empty(&self) -> bool {
+        self.types_all.is_empty()
+            && self.types_any.is_empty()
+            && self.subtypes_all.is_empty()
+            && self.subtypes_any.is_empty()
+            && self.supertypes_all.is_empty()
+            && self.colors_any.is_empty()
+            && self.colorless.is_none()
+            && self.names.is_empty()
+            && self.mana_value.is_none()
+            && !self.mana_value_at_most_announced_x
+            && self.any_of.is_empty()
+            && self.excluded_types.is_empty()
+            && self.excluded_supertypes.is_empty()
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        self.validate_depth(0)
+    }
+
+    fn validate_depth(&self, depth: usize) -> Result<(), Error> {
+        if depth > MAX_LIBRARY_FILTER_DEPTH {
+            return Err(invalid_artifact(
+                "library card filter nesting exceeds maximum depth",
+            ));
+        }
+        if self.any_of.len() > MAX_ANY_OF_BRANCHES {
+            return Err(invalid_artifact(
+                "library card filter any_of exceeds maximum branch count",
+            ));
+        }
+        for (values, label) in [
+            (&self.subtypes_all, "library card filter subtype must not be empty"),
+            (&self.subtypes_any, "library card filter subtype must not be empty"),
+            (
+                &self.supertypes_all,
+                "library card filter supertype must not be empty",
+            ),
+            (
+                &self.excluded_supertypes,
+                "library card filter excluded supertype must not be empty",
+            ),
+            (&self.names, "library card filter name must not be empty"),
+        ] {
+            if values.iter().any(|value| value.trim().is_empty()) {
+                return Err(invalid_artifact(label));
+            }
+        }
+        for branch in &self.any_of {
+            branch.validate_depth(depth + 1)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LibrarySelection {
     /// Preserve an exact looked-at prefix in the chosen top-to-bottom order.
@@ -41,8 +162,32 @@ pub enum LibrarySelection {
         #[serde(default, skip_serializing_if = "LibraryRestDestination::is_default")]
         rest: LibraryRestDestination,
     },
+    /// Look at the top `look_count` cards, choose between `minimum` and
+    /// `maximum` cards matching `predicate` into hand, then put the rest into
+    /// `rest`.
+    TopFilteredToHandAndRest {
+        look_count: u16,
+        minimum: u16,
+        maximum: u16,
+        predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "LibraryRestDestination::is_default")]
+        rest: LibraryRestDestination,
+        #[serde(default, skip_serializing_if = "is_false")]
+        random_remainder: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        selected_reveal: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        public_reveal: bool,
+    },
     SearchLand {
         search: LandSearch,
+    },
+    SearchLibrary {
+        filter: LibraryCardFilter,
+        max_count: u16,
+        destination: LibrarySearchDestination,
+        #[serde(default, skip_serializing_if = "is_false")]
+        reveal: bool,
     },
 }
 
@@ -132,27 +277,31 @@ impl LandSearch {
 }
 
 impl LibrarySelection {
-    pub(crate) fn is_closed(self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         match self {
             // Counts are the exact initial source cohort. A short library
             // reduces the domain, never the authored operand.
-            Self::OrderTop { count } => count == 3,
-            Self::TopToHand { look } => matches!(look, 2 | 3),
-            Self::TopToHandAndRest { .. } => false,
+            Self::OrderTop { count } => *count == 3,
+            Self::TopToHand { look } => matches!(*look, 2 | 3),
+            Self::TopToHandAndRest { .. }
+            | Self::TopFilteredToHandAndRest { .. }
+            | Self::SearchLibrary { .. } => false,
             Self::SearchLand { search } => search.is_closed(),
         }
     }
 
-    pub(crate) fn requires_v6(self) -> bool {
+    pub(crate) fn requires_v6(&self) -> bool {
         match self {
-            Self::OrderTop { count } => count != 3,
-            Self::TopToHand { look } => look != 2,
-            Self::TopToHandAndRest { .. } => true,
+            Self::OrderTop { count } => *count != 3,
+            Self::TopToHand { look } => *look != 2,
+            Self::TopToHandAndRest { .. }
+            | Self::TopFilteredToHandAndRest { .. }
+            | Self::SearchLibrary { .. } => true,
             Self::SearchLand { search } => search.requires_v6(),
         }
     }
 
-    pub(crate) fn selection_bounds(self, eligible: usize) -> (usize, usize, bool) {
+    pub(crate) fn selection_bounds(&self, eligible: usize) -> (usize, usize, bool) {
         match self {
             Self::OrderTop { .. } | Self::TopToHand { look: 3 } => (eligible, eligible, true),
             Self::TopToHand { .. } => {
@@ -160,27 +309,35 @@ impl LibrarySelection {
                 (exact, exact, false)
             }
             Self::TopToHandAndRest { take, .. } => {
-                let exact = eligible.min(usize::from(take));
+                let exact = eligible.min(usize::from(*take));
                 (exact, exact, false)
             }
+            Self::TopFilteredToHandAndRest {
+                minimum, maximum, ..
+            } => (
+                eligible.min(usize::from(*minimum)),
+                eligible.min(usize::from(*maximum)),
+                false,
+            ),
             Self::SearchLand { search } => (0, eligible.min(search.maximum()), search.maximum() > 1),
+            Self::SearchLibrary { max_count, .. } => (0, eligible.min(usize::from(*max_count)), false),
         }
     }
 
-    pub fn validate(self) -> Result<(), Error> {
+    pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::OrderTop { count } => {
-                validate_positive_u16(count, "library reorder count must be positive")
+                validate_positive_u16(*count, "library reorder count must be positive")
                     .map_err(invalid_artifact)
             }
             Self::TopToHand { look } => {
-                validate_positive_u16(look, "library look count must be positive")
+                validate_positive_u16(*look, "library look count must be positive")
                     .map_err(invalid_artifact)
             }
             Self::TopToHandAndRest { look, take, .. } => {
-                validate_positive_u16(look, "library look count must be positive")
+                validate_positive_u16(*look, "library look count must be positive")
                     .map_err(invalid_artifact)?;
-                validate_positive_u16(take, "library take count must be positive")
+                validate_positive_u16(*take, "library take count must be positive")
                     .map_err(invalid_artifact)?;
                 if take > look {
                     return Err(invalid_artifact(
@@ -189,7 +346,37 @@ impl LibrarySelection {
                 }
                 Ok(())
             }
+            Self::TopFilteredToHandAndRest {
+                look_count,
+                minimum,
+                maximum,
+                predicate,
+                ..
+            } => {
+                validate_positive_u16(*look_count, "library look_count must be positive")
+                    .map_err(invalid_artifact)?;
+                validate_positive_u16(*maximum, "library selection maximum must be positive")
+                    .map_err(invalid_artifact)?;
+                if minimum > maximum {
+                    return Err(invalid_artifact(
+                        "library selection minimum exceeds maximum",
+                    ));
+                }
+                if maximum > look_count {
+                    return Err(invalid_artifact(
+                        "library selection maximum exceeds look_count",
+                    ));
+                }
+                validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)
+            }
             Self::SearchLand { search } => search.validate(),
+            Self::SearchLibrary {
+                filter, max_count, ..
+            } => {
+                validate_positive_u16(*max_count, "library search max_count must be positive")
+                    .map_err(invalid_artifact)?;
+                filter.validate()
+            }
         }
     }
 }
@@ -287,6 +474,8 @@ pub struct ApnapSelection {
     pub zone: ApnapZone,
     pub predicate: ObjectPredicate,
     pub count: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum: Option<u16>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     pub action: ApnapAction,
@@ -299,6 +488,7 @@ impl ApnapSelection {
             || self.zone != ApnapZone::Hand
             || self.action != ApnapAction::Discard
             || !self.hidden
+            || self.minimum.is_some()
     }
 
     pub fn validate(&self) -> Result<(), Error> {
@@ -310,6 +500,18 @@ impl ApnapSelection {
         }
         validate_positive_u16(self.count, "APNAP selection count must be positive")
             .map_err(invalid_artifact)?;
+        if let Some(min) = self.minimum {
+            if min > self.count {
+                return Err(invalid_artifact(
+                    "APNAP selection minimum exceeds count",
+                ));
+            }
+            if self.hidden {
+                return Err(invalid_artifact(
+                    "APNAP selection minimum cannot be combined with hidden selection",
+                ));
+            }
+        }
         validate_predicate_in_zone(&self.predicate, Some(self.zone.as_zone()))
             .map_err(invalid_artifact)?;
         if self.hidden && self.zone != ApnapZone::Hand {
@@ -432,7 +634,7 @@ mod tests {
         assert!(top_rest.requires_v6());
         assert!(top_rest.validate().is_ok());
         assert_eq!(
-            serde_json::from_value::<LibrarySelection>(serde_json::to_value(top_rest).unwrap())
+            serde_json::from_value::<LibrarySelection>(serde_json::to_value(&top_rest).unwrap())
                 .unwrap(),
             top_rest
         );
@@ -500,16 +702,47 @@ mod tests {
                 ..ObjectPredicate::default()
             },
             count: 2,
+            minimum: None,
             hidden: true,
             action: ApnapAction::Discard,
         };
         assert!(valid.requires_v6());
         assert!(valid.validate().is_ok());
+        let valid_json = serde_json::to_value(&valid).unwrap();
+        assert!(valid_json.get("minimum").is_none());
         assert_eq!(
-            serde_json::from_value::<ApnapSelection>(serde_json::to_value(&valid).unwrap())
-                .unwrap(),
+            serde_json::from_value::<ApnapSelection>(valid_json).unwrap(),
             valid
         );
+
+        let optional_return = ApnapSelection {
+            players: RecipientRef::Controller,
+            zone: ApnapZone::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            count: 2,
+            minimum: Some(0),
+            hidden: false,
+            action: ApnapAction::ReturnToHand,
+        };
+        assert!(optional_return.requires_v6());
+        assert!(optional_return.validate().is_ok());
+        let optional_json = serde_json::to_value(&optional_return).unwrap();
+        assert_eq!(optional_json.get("minimum"), Some(&serde_json::json!(0)));
+        assert_eq!(
+            serde_json::from_value::<ApnapSelection>(optional_json).unwrap(),
+            optional_return
+        );
+
+        let mut bad_min = optional_return.clone();
+        bad_min.minimum = Some(3);
+        assert!(bad_min.validate().is_err());
+
+        let mut bad_min_hidden = valid.clone();
+        bad_min_hidden.minimum = Some(0);
+        assert!(bad_min_hidden.validate().is_err());
 
         // Wrong recipient kind.
         let mut bad = valid.clone();
@@ -646,5 +879,241 @@ mod tests {
             HandSelection::PutCardToLibraryTop { count: 2 }.selection_bounds(2),
             (2, 2, true)
         );
+    }
+
+    #[test]
+    fn search_library_round_trip_and_validation() {
+        let search = LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter {
+                types_all: vec![CardType::Artifact],
+                types_any: vec![CardType::Creature, CardType::Enchantment],
+                subtypes_all: vec!["equipment".to_string()],
+                subtypes_any: vec!["vehicle".to_string()],
+                supertypes_all: vec!["legendary".to_string()],
+                colors_any: vec![ManaColor::White, ManaColor::Blue],
+                colorless: Some(false),
+                names: vec!["sol ring".to_string()],
+                mana_value: Some(ManaValueFilter::AtMost(3)),
+                mana_value_at_most_announced_x: true,
+                any_of: vec![LibraryCardFilter {
+                    types_all: vec![CardType::Land],
+                    ..LibraryCardFilter::default()
+                }],
+                excluded_types: vec![CardType::Instant],
+                excluded_supertypes: vec!["legendary".to_string()],
+            },
+            max_count: 2,
+            destination: LibrarySearchDestination::BattlefieldTapped,
+            reveal: true,
+        };
+        assert!(!search.is_closed());
+        assert!(search.requires_v6());
+        assert!(search.validate().is_ok());
+        assert_eq!(search.selection_bounds(1), (0, 1, false));
+        assert_eq!(search.selection_bounds(5), (0, 2, false));
+        assert_eq!(
+            serde_json::from_value::<LibrarySelection>(serde_json::to_value(&search).unwrap())
+                .unwrap(),
+            search
+        );
+
+        let minimal: LibrarySelection = serde_json::from_value(serde_json::json!({
+            "kind": "search_library",
+            "filter": {},
+            "max_count": 1,
+            "destination": "hand"
+        }))
+        .unwrap();
+        assert_eq!(
+            minimal,
+            LibrarySelection::SearchLibrary {
+                filter: LibraryCardFilter::default(),
+                max_count: 1,
+                destination: LibrarySearchDestination::Hand,
+                reveal: false,
+            }
+        );
+        assert!(minimal.validate().is_ok());
+
+        for (dest, zone, tapped, shuffle_before) in [
+            (LibrarySearchDestination::Hand, Zone::Hand, false, false),
+            (
+                LibrarySearchDestination::Battlefield,
+                Zone::Battlefield,
+                false,
+                false,
+            ),
+            (
+                LibrarySearchDestination::BattlefieldTapped,
+                Zone::Battlefield,
+                true,
+                false,
+            ),
+            (
+                LibrarySearchDestination::Graveyard,
+                Zone::Graveyard,
+                false,
+                false,
+            ),
+            (
+                LibrarySearchDestination::LibraryTop,
+                Zone::Library,
+                false,
+                true,
+            ),
+            (
+                LibrarySearchDestination::LibraryThird,
+                Zone::Library,
+                false,
+                true,
+            ),
+        ] {
+            assert_eq!(dest.zone(), zone);
+            assert_eq!(dest.enters_tapped(), tapped);
+            assert_eq!(dest.shuffles_before_placement(), shuffle_before);
+        }
+
+        assert_eq!(
+            serde_json::to_value(LibrarySearchDestination::LibraryTop).unwrap(),
+            serde_json::json!("library_top")
+        );
+        assert_eq!(
+            serde_json::to_value(LibrarySearchDestination::LibraryThird).unwrap(),
+            serde_json::json!("library_third")
+        );
+        assert!(LibraryCardFilter::default().is_empty());
+        let excluded_only = LibraryCardFilter {
+            excluded_types: vec![CardType::Land],
+            ..LibraryCardFilter::default()
+        };
+        assert!(!excluded_only.is_empty());
+        assert!(excluded_only.validate().is_ok());
+        let excluded_json = serde_json::to_value(&excluded_only).unwrap();
+        assert!(excluded_json.get("excluded_types").is_some());
+        assert!(excluded_json.get("excluded_supertypes").is_none());
+        let excluded_super_only = LibraryCardFilter {
+            excluded_supertypes: vec!["legendary".to_string()],
+            ..LibraryCardFilter::default()
+        };
+        assert!(!excluded_super_only.is_empty());
+        assert!(excluded_super_only.validate().is_ok());
+        assert!(LibraryCardFilter {
+            excluded_supertypes: vec!["  ".to_string()],
+            ..LibraryCardFilter::default()
+        }
+        .validate()
+        .is_err());
+
+        assert!(LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter::default(),
+            max_count: 0,
+            destination: LibrarySearchDestination::Hand,
+            reveal: false,
+        }
+        .validate()
+        .is_err());
+
+        assert!(LibraryCardFilter {
+            names: vec!["   ".to_string()],
+            ..LibraryCardFilter::default()
+        }
+        .validate()
+        .is_err());
+
+        let too_many_branches = LibraryCardFilter {
+            any_of: (0..=MAX_ANY_OF_BRANCHES)
+                .map(|_| LibraryCardFilter::default())
+                .collect(),
+            ..LibraryCardFilter::default()
+        };
+        assert!(too_many_branches.validate().is_err());
+
+        let mut deep = LibraryCardFilter::default();
+        for _ in 0..=MAX_LIBRARY_FILTER_DEPTH {
+            deep = LibraryCardFilter {
+                any_of: vec![deep],
+                ..LibraryCardFilter::default()
+            };
+        }
+        assert!(deep.validate().is_err());
+    }
+
+    #[test]
+    fn top_filtered_to_hand_and_rest_round_trip_and_validation() {
+        let full = LibrarySelection::TopFilteredToHandAndRest {
+            look_count: 5,
+            minimum: 0,
+            maximum: 2,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Library],
+                types_all: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            },
+            rest: LibraryRestDestination::Graveyard,
+            random_remainder: true,
+            selected_reveal: true,
+            public_reveal: true,
+        };
+        assert!(!full.is_closed());
+        assert!(full.requires_v6());
+        assert!(full.validate().is_ok());
+        assert_eq!(full.selection_bounds(1), (0, 1, false));
+        assert_eq!(full.selection_bounds(4), (0, 2, false));
+        assert_eq!(
+            serde_json::from_value::<LibrarySelection>(serde_json::to_value(&full).unwrap())
+                .unwrap(),
+            full
+        );
+
+        let minimal: LibrarySelection = serde_json::from_value(serde_json::json!({
+            "kind": "top_filtered_to_hand_and_rest",
+            "look_count": 4,
+            "minimum": 0,
+            "maximum": 1,
+            "predicate": { "zones": ["library"] }
+        }))
+        .unwrap();
+        assert_eq!(
+            minimal,
+            LibrarySelection::TopFilteredToHandAndRest {
+                look_count: 4,
+                minimum: 0,
+                maximum: 1,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Library],
+                    ..ObjectPredicate::default()
+                },
+                rest: LibraryRestDestination::Bottom,
+                random_remainder: false,
+                selected_reveal: false,
+                public_reveal: false,
+            }
+        );
+        let minimal_json = serde_json::to_value(&minimal).unwrap();
+        assert!(minimal_json.get("rest").is_none());
+        assert!(minimal_json.get("random_remainder").is_none());
+        assert!(minimal_json.get("selected_reveal").is_none());
+        assert!(minimal_json.get("public_reveal").is_none());
+        assert!(minimal.validate().is_ok());
+
+        for (look_count, minimum, maximum) in [
+            (0, 0, 1),
+            (4, 0, 0),
+            (4, 2, 1),
+            (3, 0, 4),
+        ] {
+            assert!(LibrarySelection::TopFilteredToHandAndRest {
+                look_count,
+                minimum,
+                maximum,
+                predicate: ObjectPredicate::default(),
+                rest: LibraryRestDestination::Bottom,
+                random_remainder: false,
+                selected_reveal: false,
+                public_reveal: false,
+            }
+            .validate()
+            .is_err());
+        }
     }
 }

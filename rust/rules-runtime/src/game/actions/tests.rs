@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::game::Game;
+use crate::game::artifacts::action_targets::AffectedSpellController;
 use crate::game::artifacts::{
     AbilityDefinition, ActivationCost, ActivationSpec, ActivationTiming, CardProvenance, CardType,
     CastCostModifier, ManaColor, ManaColorDomain, ManaCost, ManaOutput, ObjectPredicate, Operation,
@@ -77,6 +78,7 @@ fn card(id: &str, name: &str, kind: CardType, color: ManaColor) -> CardDefinitio
             card_program_fingerprint: pin,
             commander_legal: true,
         },
+            saga_final_chapter: None,
     }
 }
 
@@ -558,6 +560,7 @@ fn mana_activation(source: &str, output: ManaOutput) -> AbilityDefinition {
             mana: fixed_cost(0),
             tap_source: true,
             sacrifice_source: false,
+            exile_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -599,6 +602,7 @@ fn action_cards() -> Vec<CardDefinition> {
             mana: fixed_cost(1),
             tap_source: true,
             sacrifice_source: true,
+            exile_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -624,6 +628,7 @@ fn action_cards() -> Vec<CardDefinition> {
             mana: fixed_cost(2),
             tap_source: true,
             sacrifice_source: true,
+            exile_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -962,8 +967,11 @@ fn qualifying_prospective_creature_gets_generic_reduction_and_keeps_colored_cost
                     ..ObjectPredicate::default()
                 },
                 generic_reduction: 2,
+                generic_increase: 0,
+                affected_controller: AffectedSpellController::SourceController,
                 quantity: None,
                 applies_to_self: false,
+                condition: None,
             },
         },
         targets: vec![],
@@ -1121,6 +1129,7 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
                     mana: fixed_cost(1),
                     tap_source: false,
                     sacrifice_source: false,
+                    exile_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
@@ -1450,6 +1459,7 @@ fn payment_window_for_player_respects_schema_version_for_restricted_mana() {
                 snow: false,
                 production_event: None,
                 restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+                retain_until: None,
                 reversible: None,
             }],
         )
@@ -1510,6 +1520,7 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
                     mana: fixed_cost(0),
                     tap_source: false,
                     sacrifice_source: false,
+                    exile_source: false,
                     life_payment: 0,
                     loyalty_delta: Some(1),
                     crew_power: None,
@@ -1542,6 +1553,7 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
                     mana: fixed_cost(0),
                     tap_source: false,
                     sacrifice_source: false,
+                    exile_source: false,
                     life_payment: 0,
                     loyalty_delta: Some(-2),
                     crew_power: None,
@@ -1710,6 +1722,7 @@ fn activation_life_payment_and_mana_self_damage_validation() {
         mana: fixed_cost(0),
         tap_source: false,
         sacrifice_source: false,
+        exile_source: false,
         life_payment: 2,
         loyalty_delta: None,
         crew_power: None,

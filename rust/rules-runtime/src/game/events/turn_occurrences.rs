@@ -67,10 +67,10 @@ pub(crate) fn last_upkeep_anchor(state: &State, seat: SeatId) -> Option<EventId>
     state.events.turn_occurrences.last_upkeeps.get(&seat).copied()
 }
 
-/// CR 714.3b: whether `event` is the beginning of `controller`'s draw step
-/// (when a lore counter is placed on each Saga they control).
+/// CR 714.3b: whether `event` is the beginning of `controller`'s precombat
+/// main phase (when a lore counter is placed on each Saga they control).
 pub(crate) fn saga_lore_step_due(state: &State, event: EventId, controller: SeatId) -> bool {
-    is_step_begin(state, event, controller, Step::Draw)
+    is_step_begin(state, event, controller, Step::PrecombatMain)
         && state.player(controller).is_ok_and(|player| player.in_game)
 }
 
@@ -93,6 +93,31 @@ pub(crate) fn spells_cast_before_event(state: &State, event: EventId) -> Result<
         })
         .count();
     u32::try_from(count).map_err(|_| EventError::Invalid("storm count overflow"))
+}
+
+/// CR 702.54a (Bloodthirst): whether an opponent of `controller` was dealt
+/// damage this turn. Requires event-time history.
+pub(crate) fn opponent_dealt_damage_this_turn(
+    state: &State,
+    controller: SeatId,
+) -> Result<bool, EventError> {
+    if !super::has_event_time(state) {
+        return Err(EventError::Unsupported(
+            "opponent damage this turn requires event-time history",
+        ));
+    }
+    let turn_sequence = state.turn_sequence();
+    Ok(super::journal(state).iter().any(|row| {
+        matches!(
+            row.kind,
+            EventKind::Damage {
+                target: super::DamageTarget::Player(seat),
+                dealt,
+                ..
+            } if dealt > 0 && seat != controller
+        ) && super::event_time(state, row.id)
+            .is_some_and(|ts| ts.turn_sequence == turn_sequence)
+    }))
 }
 
 fn upkeep_anchor_timestamp(state: &State, event: EventId, owner: SeatId) -> Option<u64> {
@@ -378,4 +403,145 @@ pub(super) fn controlled_since_previous_upkeep(
             && card.controller == owner
             && card.control_timestamp > previous_control_clock.unwrap_or(0)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::{DamageSource, DamageTarget, emit, enable_event_time};
+    use crate::game::artifacts::fixture_catalog;
+    use crate::game::state::{Fixture, FixturePlayer, GameConfig, ObjectId};
+
+    fn test_state() -> State {
+        let catalog = fixture_catalog(vec![crate::game::view::fixture_land_definition(
+            "60000000-0000-4000-8000-000000000001",
+            "Fixture Mountain",
+        )])
+        .unwrap();
+        State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "turn-occurrences-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: Vec::new(),
+            },
+        )
+        .unwrap()
+    }
+
+    fn damage_event(target: DamageTarget, dealt: u32) -> EventKind {
+        EventKind::Damage {
+            source: DamageSource {
+                object: None,
+                controller: SeatId(0),
+                keywords: Default::default(),
+                colors: Default::default(),
+                protection_creature: None,
+            },
+            target,
+            attempted: dealt.max(1),
+            dealt,
+            combat: false,
+            assigned_target: None,
+            combat_source: None,
+            affected: None,
+            equipment: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn saga_lore_step_due_checks_precombat_main_for_active_in_game_controller() {
+        let mut state = test_state();
+        let draw = emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active: SeatId(0),
+                step: Step::Draw,
+            }),
+        )
+        .unwrap();
+        let main = emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active: SeatId(0),
+                step: Step::PrecombatMain,
+            }),
+        )
+        .unwrap();
+
+        assert!(!saga_lore_step_due(&state, draw, SeatId(0)));
+        assert!(saga_lore_step_due(&state, main, SeatId(0)));
+        assert!(!saga_lore_step_due(&state, main, SeatId(1)));
+
+        state.player_mut(SeatId(0)).unwrap().in_game = false;
+        assert!(!saga_lore_step_due(&state, main, SeatId(0)));
+    }
+
+    #[test]
+    fn opponent_dealt_damage_this_turn_fails_closed_without_event_time() {
+        let state = test_state();
+        assert!(matches!(
+            opponent_dealt_damage_this_turn(&state, SeatId(0)),
+            Err(EventError::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn opponent_dealt_damage_this_turn_filters_turn_target_and_amount() {
+        let mut state = test_state();
+        enable_event_time(&mut state).unwrap();
+
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = SeatId(0);
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        assert!(!opponent_dealt_damage_this_turn(&state, SeatId(0)).unwrap());
+
+        emit(&mut state, damage_event(DamageTarget::Player(SeatId(1)), 2)).unwrap();
+        assert!(opponent_dealt_damage_this_turn(&state, SeatId(0)).unwrap());
+        assert!(!opponent_dealt_damage_this_turn(&state, SeatId(1)).unwrap());
+
+        // Turn 2: prior turn's damage no longer counts.
+        state.scheduler.turn.number = 2;
+        state.scheduler.turn.active = SeatId(1);
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 2;
+        assert!(!opponent_dealt_damage_this_turn(&state, SeatId(0)).unwrap());
+
+        // Zero dealt damage and non-player targets do not qualify.
+        emit(&mut state, damage_event(DamageTarget::Player(SeatId(1)), 0)).unwrap();
+        emit(
+            &mut state,
+            damage_event(
+                DamageTarget::Object(ObjectRef {
+                    id: ObjectId(1),
+                    incarnation: 1,
+                }),
+                3,
+            ),
+        )
+        .unwrap();
+        assert!(!opponent_dealt_damage_this_turn(&state, SeatId(0)).unwrap());
+
+        // Self-damage counts only for the opposing seat.
+        emit(&mut state, damage_event(DamageTarget::Player(SeatId(0)), 3)).unwrap();
+        assert!(!opponent_dealt_damage_this_turn(&state, SeatId(0)).unwrap());
+        assert!(opponent_dealt_damage_this_turn(&state, SeatId(1)).unwrap());
+
+        // Positive damage to an opponent on the current turn qualifies.
+        emit(&mut state, damage_event(DamageTarget::Player(SeatId(1)), 1)).unwrap();
+        assert!(opponent_dealt_damage_this_turn(&state, SeatId(0)).unwrap());
+    }
 }

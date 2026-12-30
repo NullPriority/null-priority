@@ -111,6 +111,56 @@ impl KindredTypeFilter {
     }
 }
 
+/// Closed v6 combat-state filter for battlefield object predicates.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CombatStateFilter {
+    Attacking,
+    Blocking,
+    AttackingOrBlocking,
+    Nonattacking,
+    AttackingAlone,
+    UnblockedAttacking,
+    BlockedAttacking,
+    BlockingSource,
+    BlockedBySource,
+    BlockingOrBlockedBySource,
+    AttackingActor,
+    AttackingActorOrPlaneswalker,
+    BlockingOrTapped,
+    AttackingOrTapped,
+}
+
+/// Minimum count filter for a normalized counter name on a permanent.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CounterMinimumFilter {
+    pub counter_name: String,
+    pub minimum: u32,
+}
+
+impl CounterMinimumFilter {
+    pub fn validate(&self) -> Result<(), Error> {
+        if !is_normalized_token(&self.counter_name) {
+            return Err(invalid_predicate(
+                "invalid counter_minimum name in state_predicate",
+            ));
+        }
+        if self.minimum == 0 {
+            return Err(invalid_predicate(
+                "counter_minimum minimum must be at least 1",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn matches(&self, counters: Option<&BTreeMap<String, u32>>) -> bool {
+        counters.is_some_and(|map| {
+            map.get(&self.counter_name).copied().unwrap_or(0) >= self.minimum
+        })
+    }
+}
+
 /// Battlefield state facts evaluated against `ObjectStatePredicate`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ObjectStateFacts<'a> {
@@ -118,6 +168,9 @@ pub struct ObjectStateFacts<'a> {
     pub enchanted: Option<bool>,
     pub goaded: Option<bool>,
     pub entered_this_turn: Option<bool>,
+    pub modified: Option<bool>,
+    pub monstrous: Option<bool>,
+    pub face_down: Option<bool>,
     pub counters: Option<&'a BTreeMap<String, u32>>,
 }
 
@@ -133,10 +186,18 @@ pub struct ObjectStatePredicate {
     pub goaded: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entered_this_turn: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monstrous: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face_down: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub has_any_counter: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counter_absence: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter_minimum: Option<CounterMinimumFilter>,
 }
 
 impl ObjectStatePredicate {
@@ -145,8 +206,12 @@ impl ObjectStatePredicate {
             && self.enchanted.is_none()
             && self.goaded.is_none()
             && self.entered_this_turn.is_none()
+            && self.modified.is_none()
+            && self.monstrous.is_none()
+            && self.face_down.is_none()
             && self.has_any_counter.is_none()
             && self.counter_absence.is_none()
+            && self.counter_minimum.is_none()
     }
 
     pub fn validate(&self, zones: &[Zone]) -> Result<(), Error> {
@@ -166,6 +231,19 @@ impl ObjectStatePredicate {
             return Err(invalid_predicate(
                 "invalid counter_absence name in state_predicate",
             ));
+        }
+        if let Some(min) = &self.counter_minimum {
+            min.validate()?;
+            if self.has_any_counter == Some(false) {
+                return Err(invalid_predicate(
+                    "counter_minimum conflicts with has_any_counter=false",
+                ));
+            }
+            if self.counter_absence.as_deref() == Some(min.counter_name.as_str()) {
+                return Err(invalid_predicate(
+                    "counter_minimum conflicts with counter_absence for the same counter",
+                ));
+            }
         }
         Ok(())
     }
@@ -191,6 +269,21 @@ impl ObjectStatePredicate {
         {
             return false;
         }
+        if let Some(required) = self.modified
+            && facts.modified != Some(required)
+        {
+            return false;
+        }
+        if let Some(required) = self.monstrous
+            && facts.monstrous != Some(required)
+        {
+            return false;
+        }
+        if let Some(required) = self.face_down
+            && facts.face_down != Some(required)
+        {
+            return false;
+        }
         if let Some(required) = self.has_any_counter
             && !facts
                 .counters
@@ -202,6 +295,11 @@ impl ObjectStatePredicate {
             && !facts
                 .counters
                 .is_some_and(|counters| counters.get(name).copied().unwrap_or(0) == 0)
+        {
+            return false;
+        }
+        if let Some(min) = &self.counter_minimum
+            && !min.matches(facts.counters)
         {
             return false;
         }
@@ -264,6 +362,8 @@ pub struct ObjectPredicate {
     pub commander: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tapped: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combat_state: Option<CombatStateFilter>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_phased_out: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -303,6 +403,8 @@ pub struct ObjectPredicate {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub any_of: Vec<ObjectPredicate>,
     pub exclude_source: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude_attached_object: bool,
 }
 
 fn is_normalized_token(value: &str) -> bool {
@@ -363,6 +465,11 @@ impl ObjectPredicate {
         if self.tapped.is_some() && self.zones.as_slice() != [Zone::Battlefield] {
             return Err(invalid_predicate(
                 "tapped filter requires an exact battlefield zone scope",
+            ));
+        }
+        if self.combat_state.is_some() && self.zones.as_slice() != [Zone::Battlefield] {
+            return Err(invalid_predicate(
+                "combat_state filter requires an exact battlefield zone scope",
             ));
         }
         if self.include_phased_out && !self.zones.contains(&Zone::Battlefield) {
@@ -457,6 +564,15 @@ impl ObjectPredicate {
                     "conflicting counter_absence values in object predicate",
                 ));
             }
+            if let (Some(direct_absent), Some(nested_min)) = (
+                self.counter_absence.as_deref(),
+                state_pred.counter_minimum.as_ref(),
+            ) && direct_absent == nested_min.counter_name
+            {
+                return Err(invalid_predicate(
+                    "conflicting counter_absence and counter_minimum in object predicate",
+                ));
+            }
         }
 
         if !self.any_of.is_empty() {
@@ -513,12 +629,14 @@ impl ObjectPredicate {
             || !self.keywords_none.is_empty()
             || self.commander.is_some()
             || self.tapped.is_some()
+            || self.combat_state.is_some()
             || self.include_phased_out
             || self.known_to_actor.is_some()
             || self.controlled_by_nonowner
             || self.counter_absence.is_some()
             || self.state_predicate.is_some()
             || !self.any_of.is_empty()
+            || self.exclude_attached_object
     }
 
     pub fn needs_completed_facts(&self) -> bool {
@@ -537,6 +655,10 @@ impl ObjectPredicate {
             return false;
         }
         if self.exclude_source && context.source == Some(subject.reference) {
+            return false;
+        }
+        // Fail closed until `PredicateSubject` carries attachment/combat facts.
+        if self.exclude_attached_object || self.combat_state.is_some() {
             return false;
         }
         if !self
@@ -832,6 +954,7 @@ mod tests {
             "kindred",
             "commander",
             "tapped",
+            "combat_state",
             "include_phased_out",
             "known_to_actor",
             "controlled_by_nonowner",
@@ -846,6 +969,7 @@ mod tests {
             "keywords_none",
             "state_predicate",
             "any_of",
+            "exclude_attached_object",
         ] {
             assert!(!obj.contains_key(omitted), "{omitted} should be omitted");
         }
@@ -1023,6 +1147,9 @@ mod tests {
                 equipped: Some(true),
                 enchanted: Some(false),
                 goaded: Some(false),
+                modified: None,
+                monstrous: None,
+                face_down: None,
                 entered_this_turn: Some(true),
                 counters: Some(&counters),
             },
@@ -1066,5 +1193,297 @@ mod tests {
             ..predicate
         };
         assert!(!excluded_kindred.matches(&subject, ctx));
+    }
+
+    #[test]
+    fn combat_state_validates_requires_v6_and_roundtrips_snake_case() {
+        let all_variants = [
+            (CombatStateFilter::Attacking, "attacking"),
+            (CombatStateFilter::Blocking, "blocking"),
+            (CombatStateFilter::AttackingOrBlocking, "attacking_or_blocking"),
+            (CombatStateFilter::Nonattacking, "nonattacking"),
+            (CombatStateFilter::AttackingAlone, "attacking_alone"),
+            (CombatStateFilter::UnblockedAttacking, "unblocked_attacking"),
+            (CombatStateFilter::BlockedAttacking, "blocked_attacking"),
+            (CombatStateFilter::BlockingSource, "blocking_source"),
+            (CombatStateFilter::BlockedBySource, "blocked_by_source"),
+            (
+                CombatStateFilter::BlockingOrBlockedBySource,
+                "blocking_or_blocked_by_source",
+            ),
+            (CombatStateFilter::AttackingActor, "attacking_actor"),
+            (
+                CombatStateFilter::AttackingActorOrPlaneswalker,
+                "attacking_actor_or_planeswalker",
+            ),
+            (CombatStateFilter::BlockingOrTapped, "blocking_or_tapped"),
+            (CombatStateFilter::AttackingOrTapped, "attacking_or_tapped"),
+        ];
+        for (variant, expected_wire) in all_variants {
+            let pred = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                combat_state: Some(variant),
+                ..ObjectPredicate::default()
+            };
+            assert!(pred.validate().is_ok());
+            assert!(pred.requires_v6());
+            assert!(!pred.requires_v4());
+            assert!(!pred.requires_v5());
+            let encoded = serde_json::to_value(&pred).unwrap();
+            assert_eq!(encoded["combat_state"], expected_wire);
+            let decoded: ObjectPredicate = serde_json::from_value(encoded).unwrap();
+            assert_eq!(decoded, pred);
+        }
+
+        let wrong_zone = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            combat_state: Some(CombatStateFilter::Attacking),
+            ..ObjectPredicate::default()
+        };
+        assert!(wrong_zone.validate().is_err());
+
+        let subject = PredicateSubject {
+            reference: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            zone: Zone::Battlefield,
+            controller: SeatId(0),
+            owner: Some(SeatId(0)),
+            types: &[CardType::Creature],
+            is_kindred: false,
+            subtypes: &[],
+            supertypes: &[],
+            colors: &[],
+            keywords: &[],
+            legendary: false,
+            commander: Some(false),
+            token: Some(false),
+            tapped: Some(false),
+            phased_out: Some(false),
+            known_to_actor: Some(true),
+            power: Some(2),
+            mana_value: Some(2),
+            state: ObjectStateFacts::default(),
+        };
+        let ctx = PredicateMatchContext {
+            controller: SeatId(0),
+            source: None,
+            source_owner: Some(SeatId(0)),
+            target_player: None,
+        };
+        let pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            combat_state: Some(CombatStateFilter::Attacking),
+            ..ObjectPredicate::default()
+        };
+        assert!(!pred.matches(&subject, ctx));
+    }
+
+    #[test]
+    fn counter_minimum_validates_matches_and_omits_when_none() {
+        let legacy_state: ObjectStatePredicate =
+            serde_json::from_str(r#"{"equipped": true}"#).unwrap();
+        assert!(legacy_state.counter_minimum.is_none());
+        let encoded_legacy = serde_json::to_value(&legacy_state).unwrap();
+        assert!(!encoded_legacy.as_object().unwrap().contains_key("counter_minimum"));
+
+        let pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            state_predicate: Some(ObjectStatePredicate {
+                counter_minimum: Some(CounterMinimumFilter {
+                    counter_name: "+1/+1".into(),
+                    minimum: 2,
+                }),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        };
+        assert!(pred.validate().is_ok());
+        assert!(pred.requires_v6());
+        let encoded = serde_json::to_value(&pred).unwrap();
+        assert_eq!(
+            encoded["state_predicate"]["counter_minimum"],
+            serde_json::json!({"counter_name": "+1/+1", "minimum": 2})
+        );
+        let decoded: ObjectPredicate = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, pred);
+
+        let mut counters = BTreeMap::new();
+        counters.insert("+1/+1".into(), 1);
+        let state_pred = pred.state_predicate.as_ref().unwrap();
+        assert!(!state_pred.matches(ObjectStateFacts::default()));
+        assert!(!state_pred.matches(ObjectStateFacts {
+            counters: Some(&counters),
+            ..ObjectStateFacts::default()
+        }));
+        counters.insert("+1/+1".into(), 2);
+        assert!(state_pred.matches(ObjectStateFacts {
+            counters: Some(&counters),
+            ..ObjectStateFacts::default()
+        }));
+
+        for (bad_name, bad_min) in [("", 1), (" +1/+1", 1), ("Charge", 1), ("+1/+1", 0)] {
+            let invalid = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                state_predicate: Some(ObjectStatePredicate {
+                    counter_minimum: Some(CounterMinimumFilter {
+                        counter_name: bad_name.into(),
+                        minimum: bad_min,
+                    }),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            };
+            assert!(invalid.validate().is_err(), "{bad_name:?}/{bad_min} should fail");
+        }
+
+        let wrong_zone = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            state_predicate: pred.state_predicate.clone(),
+            ..ObjectPredicate::default()
+        };
+        assert!(wrong_zone.validate().is_err());
+
+        let conflict_nested = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            state_predicate: Some(ObjectStatePredicate {
+                counter_absence: Some("+1/+1".into()),
+                counter_minimum: Some(CounterMinimumFilter {
+                    counter_name: "+1/+1".into(),
+                    minimum: 1,
+                }),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict_nested.validate().is_err());
+
+        let conflict_direct = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            counter_absence: Some("+1/+1".into()),
+            state_predicate: pred.state_predicate.clone(),
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict_direct.validate().is_err());
+
+        let conflict_has_any = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            state_predicate: Some(ObjectStatePredicate {
+                has_any_counter: Some(false),
+                counter_minimum: Some(CounterMinimumFilter {
+                    counter_name: "+1/+1".into(),
+                    minimum: 1,
+                }),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict_has_any.validate().is_err());
+    }
+
+    #[test]
+    fn exclude_attached_object_requires_v6_and_omits_when_false() {
+        let default_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        assert!(!default_pred.exclude_attached_object);
+        assert!(!default_pred.requires_v6());
+        let encoded_default = serde_json::to_value(&default_pred).unwrap();
+        assert!(
+            !encoded_default
+                .as_object()
+                .unwrap()
+                .contains_key("exclude_attached_object")
+        );
+
+        let pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            exclude_attached_object: true,
+            ..ObjectPredicate::default()
+        };
+        assert!(pred.validate().is_ok());
+        assert!(pred.requires_v6());
+        assert!(!pred.requires_v4());
+        assert!(!pred.requires_v5());
+        let encoded = serde_json::to_value(&pred).unwrap();
+        assert_eq!(encoded["exclude_attached_object"], true);
+        let decoded: ObjectPredicate = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, pred);
+
+        let subject = PredicateSubject {
+            reference: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            zone: Zone::Battlefield,
+            controller: SeatId(0),
+            owner: Some(SeatId(0)),
+            types: &[CardType::Creature],
+            is_kindred: false,
+            subtypes: &[],
+            supertypes: &[],
+            colors: &[],
+            keywords: &[],
+            legendary: false,
+            commander: Some(false),
+            token: Some(false),
+            tapped: Some(false),
+            phased_out: Some(false),
+            known_to_actor: Some(true),
+            power: Some(2),
+            mana_value: Some(2),
+            state: ObjectStateFacts::default(),
+        };
+        let ctx = PredicateMatchContext {
+            controller: SeatId(0),
+            source: None,
+            source_owner: Some(SeatId(0)),
+            target_player: None,
+        };
+        assert!(!pred.matches(&subject, ctx));
+    }
+
+    #[test]
+    fn state_predicate_modified_monstrous_face_down_round_trip_and_match() {
+        let legacy: ObjectStatePredicate = serde_json::from_str(r#"{"equipped": true}"#).unwrap();
+        assert!(legacy.modified.is_none());
+        assert!(legacy.monstrous.is_none());
+        assert!(legacy.face_down.is_none());
+        let encoded_legacy = serde_json::to_value(&legacy).unwrap();
+        let obj = encoded_legacy.as_object().unwrap();
+        assert!(!obj.contains_key("modified"));
+        assert!(!obj.contains_key("monstrous"));
+        assert!(!obj.contains_key("face_down"));
+
+        let state_pred = ObjectStatePredicate {
+            modified: Some(true),
+            monstrous: Some(false),
+            face_down: Some(true),
+            ..ObjectStatePredicate::default()
+        };
+        assert!(!state_pred.is_empty());
+        assert!(state_pred.validate(&[Zone::Battlefield]).is_ok());
+        assert!(state_pred.validate(&[Zone::Graveyard]).is_err());
+
+        let encoded = serde_json::to_value(&state_pred).unwrap();
+        let decoded: ObjectStatePredicate = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, state_pred);
+
+        // Fails closed when live facts are None.
+        assert!(!state_pred.matches(ObjectStateFacts::default()));
+        assert!(!state_pred.matches(ObjectStateFacts {
+            modified: Some(true),
+            monstrous: Some(false),
+            face_down: None,
+            ..ObjectStateFacts::default()
+        }));
+        assert!(state_pred.matches(ObjectStateFacts {
+            modified: Some(true),
+            monstrous: Some(false),
+            face_down: Some(true),
+            ..ObjectStateFacts::default()
+        }));
     }
 }

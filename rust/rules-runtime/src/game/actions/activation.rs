@@ -44,7 +44,8 @@ pub(super) fn is_crew_slot(slot_id: &str) -> bool {
 }
 
 /// Closed activation-limit policy helper aligned with `ActivationUseLimit`
-/// and extensible for twice-per-turn, your-turn, sorcery, and combat-only limits.
+/// and extensible for twice-per-turn, your-turn, sorcery, combat, pre-attackers,
+/// upkeep, and exhaust limits.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ActivationLimitWindow {
@@ -53,6 +54,9 @@ pub(super) enum ActivationLimitWindow {
     YourTurnOnly,
     SorceryOnly,
     CombatOnly,
+    YourTurnBeforeAttackers,
+    YourUpkeepOnly,
+    ExhaustOnce,
 }
 
 impl From<ActivationUseLimit> for ActivationLimitWindow {
@@ -63,6 +67,9 @@ impl From<ActivationUseLimit> for ActivationLimitWindow {
             ActivationUseLimit::YourTurnOnly => Self::YourTurnOnly,
             ActivationUseLimit::CombatOnly => Self::CombatOnly,
             ActivationUseLimit::SorceryTiming => Self::SorceryOnly,
+            ActivationUseLimit::YourTurnBeforeAttackers => Self::YourTurnBeforeAttackers,
+            ActivationUseLimit::YourUpkeepOnly => Self::YourUpkeepOnly,
+            ActivationUseLimit::ExhaustOnce => Self::ExhaustOnce,
         }
     }
 }
@@ -74,11 +81,20 @@ pub(super) fn activation_limit_permits(
     in_combat_phase: bool,
 ) -> bool {
     match window {
-        ActivationLimitWindow::OncePerTurn => uses_this_turn == 0,
+        ActivationLimitWindow::OncePerTurn | ActivationLimitWindow::ExhaustOnce => {
+            uses_this_turn == 0
+        }
         ActivationLimitWindow::TwicePerTurn => uses_this_turn < 2,
         ActivationLimitWindow::YourTurnOnly => context.is_some_and(|ctx| ctx.is_active_player),
         ActivationLimitWindow::SorceryOnly => context.is_some_and(PriorityContext::sorcery_timing),
         ActivationLimitWindow::CombatOnly => in_combat_phase,
+        ActivationLimitWindow::YourTurnBeforeAttackers => {
+            context.is_some_and(|ctx| ctx.is_active_player) && !in_combat_phase
+        }
+        ActivationLimitWindow::YourUpkeepOnly => {
+            context.is_some_and(|ctx| ctx.is_active_player && !ctx.sorcery_timing())
+                && !in_combat_phase
+        }
     }
 }
 
@@ -233,6 +249,7 @@ fn battlefield_available(
     if spec.requirements.mana_self_damage.is_some()
         && (catalog.schema_version() < 6
             || spec.cost.sacrifice_source
+            || spec.cost.exile_source
             || !matches!(spec.result, ActivationResult::Mana(_))
             || damage_source_for_object(state, catalog, card.reference())
                 .map_err(Error::from)?
@@ -826,11 +843,13 @@ fn activate_mana(
         pay_activation_life(state, catalog, actor, source, &ability.id, spec.cost.life_payment)?;
     }
     if spec.requirements.mana_self_damage.is_some()
-        && (catalog.schema_version() < 6 || spec.cost.sacrifice_source)
+        && (catalog.schema_version() < 6
+            || spec.cost.sacrifice_source
+            || spec.cost.exile_source)
     {
         return Err(Error::new(
             ErrorCode::UnsupportedCapability,
-            "Mana self-damage requires schema version 6 and cannot accompany source sacrifice",
+            "Mana self-damage requires schema version 6 and cannot accompany source sacrifice or exile",
         ));
     }
     let event = produce(
@@ -842,7 +861,7 @@ fn activate_mana(
             ability: ability.id.clone(),
             mode,
             input: None,
-            restriction: spec.spend_restriction,
+            restriction: spec.spend_restriction.clone(),
             bundle,
             quoted_lots: None,
             self_damage: spec.requirements.mana_self_damage.unwrap_or(0),
@@ -1027,7 +1046,14 @@ fn commit_stack_source_costs(
             commit_counters(state, prepared)?;
         }
     }
-    let usage_cap = spec.requirements.usage_cap();
+    let has_exhaust_once = spec
+        .requirements
+        .all_limits()
+        .any(|limit| limit == ActivationUseLimit::ExhaustOnce);
+    let usage_cap = spec
+        .requirements
+        .usage_cap()
+        .or_else(|| has_exhaust_once.then_some(1));
     let is_battlefield_loyalty =
         spec.access == ActivationAccess::BattlefieldController && is_loyalty_ability(spec);
     if let Some(cap) = match (is_battlefield_loyalty, usage_cap) {
@@ -1099,10 +1125,18 @@ fn commit_source_departure(
     demand: &DepartureDemand,
 ) -> Result<Option<PaidObjectCost>, Error> {
     let cycling = spec.access == ActivationAccess::CyclingHand;
-    if !spec.cost.sacrifice_source && !cycling {
+    let exiling = spec.cost.exile_source;
+    if !spec.cost.sacrifice_source && !exiling && !cycling {
         return Ok(None);
     }
-    let proposal = ZoneProposal::for_object(state, source, Zone::Graveyard, None).map_err(Error::from)?;
+    let (destination, operation) = if cycling {
+        (Zone::Graveyard, PaidDepartureKind::Discard)
+    } else if exiling {
+        (Zone::Exile, PaidDepartureKind::Exile)
+    } else {
+        (Zone::Graveyard, PaidDepartureKind::Sacrifice)
+    };
+    let proposal = ZoneProposal::for_object(state, source, destination, None).map_err(Error::from)?;
     if catalog.schema_version() < 3 {
         move_zone(state, catalog, proposal).map_err(Error::from)?;
         return Ok(None);
@@ -1115,11 +1149,7 @@ fn commit_source_departure(
             payer: actor,
             ability: ability.id.clone(),
             cost_slot: CostSlotId::SOURCE,
-            operation: if cycling {
-                PaidDepartureKind::Discard
-            } else {
-                PaidDepartureKind::Sacrifice
-            },
+            operation,
         },
         demand.clone(),
     )
@@ -1512,6 +1542,7 @@ fn produce(
                         bundle: selected.bundle,
                         reversible,
                         restriction: selected.restriction,
+                        retain_until: None,
                         snow: false,
                         production_event: None,
                     },
@@ -1635,6 +1666,7 @@ mod tests {
                 mana: zero_mana(),
                 tap_source: false,
                 sacrifice_source: false,
+                exile_source: false,
                 life_payment: 0,
                 loyalty_delta: Some(delta),
                 crew_power: None,
@@ -1678,5 +1710,34 @@ mod tests {
         assert!(!activation_limit_permits(ActivationLimitWindow::SorceryOnly, 0, Some(opp_combat), true));
         assert!(activation_limit_permits(ActivationLimitWindow::CombatOnly, 0, Some(opp_combat), true));
         assert!(!activation_limit_permits(ActivationLimitWindow::CombatOnly, 0, Some(own_main_empty), false));
+
+        let own_upkeep = PriorityContext {
+            is_active_player: true,
+            in_main_phase: false,
+            stack_is_empty: true,
+        };
+        assert_eq!(
+            ActivationLimitWindow::from(ActivationUseLimit::YourTurnBeforeAttackers),
+            ActivationLimitWindow::YourTurnBeforeAttackers
+        );
+        assert!(activation_limit_permits(ActivationLimitWindow::YourTurnBeforeAttackers, 0, Some(own_main_empty), false));
+        assert!(!activation_limit_permits(ActivationLimitWindow::YourTurnBeforeAttackers, 0, Some(own_main_empty), true));
+        assert!(!activation_limit_permits(ActivationLimitWindow::YourTurnBeforeAttackers, 0, Some(opp_combat), false));
+
+        assert_eq!(
+            ActivationLimitWindow::from(ActivationUseLimit::YourUpkeepOnly),
+            ActivationLimitWindow::YourUpkeepOnly
+        );
+        assert!(activation_limit_permits(ActivationLimitWindow::YourUpkeepOnly, 0, Some(own_upkeep), false));
+        assert!(!activation_limit_permits(ActivationLimitWindow::YourUpkeepOnly, 0, Some(own_main_empty), false));
+        assert!(!activation_limit_permits(ActivationLimitWindow::YourUpkeepOnly, 0, Some(own_upkeep), true));
+        assert!(!activation_limit_permits(ActivationLimitWindow::YourUpkeepOnly, 0, Some(opp_combat), false));
+
+        assert_eq!(
+            ActivationLimitWindow::from(ActivationUseLimit::ExhaustOnce),
+            ActivationLimitWindow::ExhaustOnce
+        );
+        assert!(activation_limit_permits(ActivationLimitWindow::ExhaustOnce, 0, Some(own_main_empty), false));
+        assert!(!activation_limit_permits(ActivationLimitWindow::ExhaustOnce, 1, Some(own_main_empty), false));
     }
 }

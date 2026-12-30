@@ -109,6 +109,10 @@ impl DesignationChange {
 }
 
 impl DesignationState {
+    pub fn is_empty(&self) -> bool {
+        self.monarch.is_none() && self.day_night.is_none()
+    }
+
     pub(crate) fn monarch(&self) -> Option<SeatId> {
         self.monarch
     }

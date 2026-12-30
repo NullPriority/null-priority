@@ -1,0 +1,812 @@
+//! Standalone pure evaluation helpers for W9 `#20` `creature.dies` observer triggers.
+//!
+//! Per `F:/NullPriority-development/artifacts/native-1230/gemini-runtime/work/specs/w8-mishra-copy-and-remaining-triggers.md`
+//! (`#20 creature.dies`, 144 dist / 103 solo), this module reuses
+//! `crate::game::events::departures::DepartureReceipt` (specifically
+//! `receipt.attachments()`, `receipt.had_attachment(...)`, `receipt.effective()`,
+//! `receipt.left_battlefield_to_graveyard()`, and `receipt.before`) without adding any
+//! new runtime state journal.
+//!
+//! Covered sub-shapes:
+//! - **K1a** (`50` / `35` solo): `attachments contains_any ["$source.ref"]`
+//!   (e.g. `Demonic Vigor`).
+//! - **K1b** (`3` / `2` solo): K1a + `subtypes contains_any [...]`
+//!   (e.g. `Slayer's Plate`).
+//! - **K3a** (`12` / `11` solo): `ANY(card == $source.ref, ALL(card != $source.ref,
+//!   controller == $source.controller, subtypes contains_any [...]))`
+//!   (optional `token == false`, e.g. `Midnight Entourage`, `Vengeful Dead`).
+//! - **K3b** (`6` / `5` solo): `ALL(card == $source.ref,
+//!   card_object_identity == $source.logical_object_id)`
+//!   (e.g. `Greenwarden of Murasa`).
+//! - **K4** (`13` / `7` solo): `types: [creature]` + `counter_names contains_any
+//!   ["+1/+1" | "-1/-1"]` (optional `controller == $source.controller`, `token == false`,
+//!   e.g. `Skyclave Shadowcat`, `Blowfly Infestation`, `Rayblade Trooper`).
+//! - **K5a** (`7` / `7` solo): `owner == $source.owner` (optional `token == false`,
+//!   e.g. `Grim Harvest`).
+//! - **K5b** (`3` / `1` solo): `owner == $source.controller`, `token == false`
+//!   (e.g. `Field of Souls`).
+//! - **K5c** (`3` / `3` solo): `controller == $source.controller`, `toughness >= 4`,
+//!   `types: [creature]` (e.g. `Kheru Bloodsucker`).
+//! - **K5d** (`2` / `0` solo): `owner != $source.controller` (e.g. `Grim Feast`).
+//!
+//! Out of scope here (requires a turn-scoped damage ledger cleared in cleanup):
+//! - **K2** (`16` / `10` solo): `source_dealt_damage_to_dead_incarnation_this_turn`.
+//!
+//! ## Wiring Notes (not yet connected — standalone blitz module)
+//!
+//! ### 1. `src/game/events/occurrences.rs`
+//! - In `match_zone_batch` dispatch around line `2445` (calling
+//!   `events::subscriptions::match_zone_batch` at `subscriptions.rs:1280`):
+//!   - For `Timing::Zone { transition: ZoneTiming::Dies, .. }` with an extended
+//!     subject/filter, look up the exact `DepartureReceipt` via
+//!     `super::departures::departure(state, member.before?.reference)`.
+//!   - Ensure the departure capture path sets `DepartureDemand { effective: true,
+//!     attachments: true, .. }` whenever a live battlefield observer subscribes to
+//!     `AttachedToSource` (note `departures.rs:516` already populates
+//!     `AttachmentFacts { attached_to, attachment_timestamp, attachments }`).
+//!   - For **K4**, pass the pre-departure `card.counters` snapshot (captured before
+//!     `objects.rs:929` clears `card.counters` on zone change) as `counters_before` to
+//!     [`matches_dies_observer`].
+//!   - For **K1/K3/K5**, no extra state beyond the existing `DepartureReceipt` is
+//!     required: `receipt.attachments()`, `receipt.effective()`, and `receipt.before`
+//!     already hold attachment refs, subtypes, toughness, owner, controller, and
+//!     `physical` (for `token == false`).
+//!
+//! ### 2. `src/game/lowering/triggers.rs`
+//! - Near `lower_state_qualified_dies` (line `1801`) and the `creature.dies` arm at
+//!   line `3412`:
+//!   - **K1a/K1b**: match conjunct `{"field": "attachments", "op": "contains_any",
+//!     "value": ["$source.ref"]}` (with optional `types: ["creature"]` and
+//!     `subtypes contains_any [...]`) and emit `DiesSubjectFilter::AttachedToSource`.
+//!   - **K3a**: match `ANY(card == $source.ref, ALL(card != $source.ref,
+//!     controller == $source.controller, subtypes contains_any [...]))` (plus optional
+//!     `token == false`) and emit `DiesSubjectFilter::SelfOrMatching`.
+//!   - **K3b**: match `ALL(card == $source.ref, card_object_identity ==
+//!     $source.logical_object_id)` alongside the existing `json_exact_eq(condition,
+//!     &source_obj)` arm at line `3412`, emitting `DiesSubjectFilter::SelfIncarnation`.
+//!   - **K4**: match `types: ["creature"]` + `counter_names contains_any ["+1/+1" |
+//!     "-1/-1"]` (optional `controller == $source.controller`, `token == false`) and
+//!     map to `required_counter: Some(CounterKind::PlusOnePlusOne | MinusOneMinusOne)`.
+//!   - **K5a/K5b/K5c/K5d**: map `owner == $source.owner`, `owner == $source.controller`,
+//!     `owner != $source.controller`, `token == false`, and `toughness >= N` onto
+//!     `DiesObserverFilter { owner, non_token_only, toughness, controller, .. }`.
+
+use crate::game::artifacts::{CardType, CounterKind};
+use crate::game::events::departures::DepartureReceipt;
+use crate::game::events::subscriptions::Observer;
+use crate::game::layers::CharacteristicFacts;
+use crate::game::state::Zone;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Subject relationship for a `creature.dies` observer trigger.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiesSubjectFilter {
+    /// Any dying creature matching the remaining filter predicates.
+    #[default]
+    Any,
+    /// K1a / K1b: the dying creature had `observer.source` attached immediately
+    /// before departure (`receipt.attachments()` contains `observer.source`).
+    AttachedToSource,
+    /// K3a: either `observer.source` itself died, or another creature matching
+    /// `controller`, `owner`, `subtypes_any`, `non_token_only`, `toughness`, and
+    /// `required_counter` died.
+    SelfOrMatching,
+    /// K3b: the exact `(ObjectId, incarnation)` of `observer.source` died.
+    SelfIncarnation,
+}
+
+/// Relationship between the dying creature's owner and the observer.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiesOwnerRelation {
+    #[default]
+    Any,
+    /// K5a: `receipt.before.owner == observer.owner` (e.g. `Grim Harvest`).
+    SourceOwner,
+    /// K5b: `receipt.before.owner == observer.controller` (e.g. `Field of Souls`).
+    SourceController,
+    /// K5d: `receipt.before.owner != observer.controller` (e.g. `Grim Feast`).
+    NotSourceController,
+}
+
+impl DiesOwnerRelation {
+    /// Returns whether `subject_owner` satisfies this owner relation.
+    pub fn matches(self, observer: Observer, subject_owner: crate::game::state::SeatId) -> bool {
+        match self {
+            Self::Any => true,
+            Self::SourceOwner => subject_owner == observer.owner,
+            Self::SourceController => subject_owner == observer.controller,
+            Self::NotSourceController => subject_owner != observer.controller,
+        }
+    }
+}
+
+/// Relationship between the dying creature's controller and the observer.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiesControllerRelation {
+    #[default]
+    Any,
+    SourceController,
+    NotSourceController,
+}
+
+impl DiesControllerRelation {
+    /// Returns whether `subject_controller` satisfies this controller relation.
+    pub fn matches(
+        self,
+        observer: Observer,
+        subject_controller: crate::game::state::SeatId,
+    ) -> bool {
+        match self {
+            Self::Any => true,
+            Self::SourceController => subject_controller == observer.controller,
+            Self::NotSourceController => subject_controller != observer.controller,
+        }
+    }
+}
+
+/// Toughness comparison evaluated against the departure's sealed LKI facts.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "op", content = "value", rename_all = "snake_case")]
+pub enum ToughnessBound {
+    /// K5c: `toughness >= value` (e.g. `Kheru Bloodsucker`).
+    AtLeast(i32),
+    AtMost(i32),
+}
+
+impl ToughnessBound {
+    /// Returns whether `toughness` satisfies this bound. Missing toughness fails closed.
+    pub fn matches(self, toughness: Option<i32>) -> bool {
+        let Some(value) = toughness else {
+            return false;
+        };
+        match self {
+            Self::AtLeast(min) => value >= min,
+            Self::AtMost(max) => value <= max,
+        }
+    }
+}
+
+/// Normalized pure filter for `#20 creature.dies` sub-shapes K1, K3, K4, and K5.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DiesObserverFilter {
+    pub subject: DiesSubjectFilter,
+    pub require_creature: bool,
+    pub controller: DiesControllerRelation,
+    pub owner: DiesOwnerRelation,
+    pub non_token_only: bool,
+    pub subtypes_any: Vec<String>,
+    pub toughness: Option<ToughnessBound>,
+    pub required_counter: Option<CounterKind>,
+}
+
+impl Default for DiesObserverFilter {
+    fn default() -> Self {
+        Self {
+            subject: DiesSubjectFilter::Any,
+            require_creature: true,
+            controller: DiesControllerRelation::Any,
+            owner: DiesOwnerRelation::Any,
+            non_token_only: false,
+            subtypes_any: Vec::new(),
+            toughness: None,
+            required_counter: None,
+        }
+    }
+}
+
+/// Maps supported `CounterKind` variants to the canonical counter key used in
+/// `Card.counters` (see `state/links.rs` and `state/counters.rs`).
+pub fn counter_kind_key(kind: CounterKind) -> Option<&'static str> {
+    match kind {
+        CounterKind::PlusOnePlusOne => Some("+1/+1"),
+        CounterKind::MinusOneMinusOne => Some("-1/-1"),
+        CounterKind::Loyalty => Some("loyalty"),
+        CounterKind::Lore => Some("lore"),
+        CounterKind::Charge => Some("charge"),
+        CounterKind::Oil => Some("oil"),
+        CounterKind::Time => Some("time"),
+        CounterKind::Finality => Some("finality"),
+        CounterKind::Shield => Some("shield"),
+        CounterKind::Stun => Some("stun"),
+        CounterKind::Age => Some("age"),
+        CounterKind::Spore => Some("spore"),
+        CounterKind::Level => Some("level"),
+        CounterKind::Defense => Some("defense"),
+        _ => None,
+    }
+}
+
+/// Returns true when the pre-departure counter snapshot contains at least one
+/// counter matching `required`.
+pub fn has_required_counter(
+    counters_before: Option<&BTreeMap<String, u32>>,
+    required: CounterKind,
+) -> bool {
+    let Some(key) = counter_kind_key(required) else {
+        return false;
+    };
+    counters_before
+        .and_then(|map| map.get(key))
+        .copied()
+        .is_some_and(|count| count > 0)
+}
+
+fn matches_subtypes_any(facts: &CharacteristicFacts, required: &[String]) -> bool {
+    if required.is_empty() {
+        return true;
+    }
+    if facts.all_creature_types {
+        return true;
+    }
+    required.iter().any(|wanted| {
+        facts
+            .subtypes
+            .iter()
+            .any(|actual| actual.eq_ignore_ascii_case(wanted))
+    })
+}
+
+fn is_creature_death(receipt: &DepartureReceipt, require_creature: bool) -> bool {
+    if !receipt.left_battlefield_to_graveyard() {
+        return false;
+    }
+    if !require_creature {
+        return true;
+    }
+    receipt
+        .effective()
+        .is_some_and(|facts| facts.has_type(CardType::Creature))
+}
+
+/// Direct K1a/K1b check: returns true when `receipt` records a creature dying
+/// while `observer.source` was attached to it (and matching optional `subtypes_any`).
+///
+/// Reuses `DepartureReceipt::attachments()` / `DepartureReceipt::had_attachment`.
+pub fn matches_attached_creature_dies(
+    receipt: &DepartureReceipt,
+    observer: Observer,
+    subtypes_any: &[String],
+) -> bool {
+    if !is_creature_death(receipt, true) {
+        return false;
+    }
+    if receipt.attachments().is_none() || !receipt.had_attachment(observer.source) {
+        return false;
+    }
+    if subtypes_any.is_empty() {
+        return true;
+    }
+    receipt
+        .effective()
+        .is_some_and(|facts| matches_subtypes_any(facts, subtypes_any))
+}
+
+/// Direct K3b check: returns true when the exact `(ObjectId, incarnation)` of
+/// `observer.source` died (moved from battlefield to graveyard as a creature).
+pub fn matches_self_incarnation_dies(receipt: &DepartureReceipt, observer: Observer) -> bool {
+    observer.zone == Zone::Battlefield
+        && is_creature_death(receipt, true)
+        && receipt.before.object == observer.source
+}
+
+/// Unified pure evaluator for `#20 creature.dies` sub-shapes K1, K3, K4, and K5.
+///
+/// `counters_before` is optional and only consulted when `filter.required_counter`
+/// is `Some(...)` (K4). If a counter is required and no snapshot is supplied, this
+/// function fails closed and returns `false`.
+pub fn matches_dies_observer(
+    receipt: &DepartureReceipt,
+    observer: Observer,
+    filter: &DiesObserverFilter,
+    counters_before: Option<&BTreeMap<String, u32>>,
+) -> bool {
+    if !is_creature_death(receipt, filter.require_creature) {
+        return false;
+    }
+
+    let is_self = receipt.before.object == observer.source;
+    match filter.subject {
+        DiesSubjectFilter::Any => {}
+        DiesSubjectFilter::AttachedToSource => {
+            if receipt.attachments().is_none() || !receipt.had_attachment(observer.source) {
+                return false;
+            }
+        }
+        DiesSubjectFilter::SelfIncarnation => {
+            if !is_self {
+                return false;
+            }
+        }
+        DiesSubjectFilter::SelfOrMatching => {
+            if is_self {
+                return true;
+            }
+        }
+    }
+
+    if filter.non_token_only && !receipt.before.is_physical_card() {
+        return false;
+    }
+    if !filter.owner.matches(observer, receipt.before.owner) {
+        return false;
+    }
+    let subject_controller = receipt
+        .effective()
+        .map_or(receipt.before.controller, |facts| facts.controller);
+    if !filter.controller.matches(observer, subject_controller) {
+        return false;
+    }
+    if !filter.subtypes_any.is_empty()
+        && !receipt
+            .effective()
+            .is_some_and(|facts| matches_subtypes_any(facts, &filter.subtypes_any))
+    {
+        return false;
+    }
+    if let Some(bound) = filter.toughness {
+        if !bound.matches(receipt.effective().and_then(|facts| facts.toughness)) {
+            return false;
+        }
+    }
+    if let Some(required) = filter.required_counter {
+        if !has_required_counter(counters_before, required) {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::{ObjectId, ObjectRef, SeatId};
+    use serde_json::json;
+
+    fn obj(id: u64, incarnation: u32) -> ObjectRef {
+        ObjectRef {
+            id: ObjectId(id),
+            incarnation,
+        }
+    }
+
+    fn observer(source: ObjectRef, owner: u16, controller: u16) -> Observer {
+        Observer {
+            source,
+            owner: SeatId(owner),
+            controller: SeatId(controller),
+            zone: Zone::Battlefield,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make_receipt(
+        subject: ObjectRef,
+        origin: &str,
+        destination: &str,
+        owner: u16,
+        controller: u16,
+        physical: Option<u64>,
+        types: &[&str],
+        subtypes: &[&str],
+        toughness: Option<i32>,
+        attachments: Option<Vec<ObjectRef>>,
+    ) -> DepartureReceipt {
+        let arrival = ObjectRef {
+            id: subject.id,
+            incarnation: subject.incarnation + 1,
+        };
+        let attachment_facts = attachments.map(|refs| {
+            json!({
+                "attached_to": null,
+                "attachments": refs,
+            })
+        });
+        let value = json!({
+            "before": {
+                "object": subject,
+                "origin": origin,
+                "definition": "test-card",
+                "owner": owner,
+                "controller": controller,
+                "physical": physical,
+                "commander": null
+            },
+            "event": 42,
+            "destination": destination,
+            "arrival": arrival,
+            "cause": { "kind": "move" },
+            "facts": {
+                "effective": {
+                    "reference": subject,
+                    "zone": origin,
+                    "controller": controller,
+                    "name": "Test Creature",
+                    "types": types,
+                    "subtypes": subtypes,
+                    "legendary": false,
+                    "colors": [],
+                    "power": 2,
+                    "toughness": toughness,
+                    "keywords": []
+                },
+                "attachments": attachment_facts
+            }
+        });
+        serde_json::from_value(value).expect("valid DepartureReceipt fixture")
+    }
+
+    #[test]
+    fn k1a_attached_creature_dies_matches_only_attached_source() {
+        let aura = obj(10, 1);
+        let other_aura = obj(11, 1);
+        let host = obj(20, 1);
+        let obs = observer(aura, 1, 1);
+
+        let attached = make_receipt(
+            host,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &["human"],
+            Some(2),
+            Some(vec![aura]),
+        );
+        let other_attached = make_receipt(
+            host,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &["human"],
+            Some(2),
+            Some(vec![other_aura]),
+        );
+        let uncaptured = make_receipt(
+            host,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &["human"],
+            Some(2),
+            None,
+        );
+
+        let filter = DiesObserverFilter {
+            subject: DiesSubjectFilter::AttachedToSource,
+            ..DiesObserverFilter::default()
+        };
+
+        assert!(matches_attached_creature_dies(&attached, obs, &[]));
+        assert!(matches_dies_observer(&attached, obs, &filter, None));
+        assert!(!matches_attached_creature_dies(&other_attached, obs, &[]));
+        assert!(!matches_dies_observer(&other_attached, obs, &filter, None));
+        assert!(!matches_attached_creature_dies(&uncaptured, obs, &[]));
+        assert!(!matches_dies_observer(&uncaptured, obs, &filter, None));
+    }
+
+    #[test]
+    fn k1b_attached_creature_dies_respects_subtypes_any() {
+        let equip = obj(10, 1);
+        let host = obj(20, 1);
+        let obs = observer(equip, 1, 1);
+
+        let human = make_receipt(
+            host,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &["Human", "Soldier"],
+            Some(2),
+            Some(vec![equip]),
+        );
+        let zombie = make_receipt(
+            host,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(101),
+            &["creature"],
+            &["Zombie"],
+            Some(2),
+            Some(vec![equip]),
+        );
+
+        let subtypes = vec!["human".to_string()];
+        let filter = DiesObserverFilter {
+            subject: DiesSubjectFilter::AttachedToSource,
+            subtypes_any: subtypes.clone(),
+            ..DiesObserverFilter::default()
+        };
+
+        assert!(matches_attached_creature_dies(&human, obs, &subtypes));
+        assert!(matches_dies_observer(&human, obs, &filter, None));
+        assert!(!matches_attached_creature_dies(&zombie, obs, &subtypes));
+        assert!(!matches_dies_observer(&zombie, obs, &filter, None));
+    }
+
+    #[test]
+    fn k3a_self_or_matching_matches_self_and_controlled_subtype() {
+        let self_ref = obj(10, 1);
+        let ally = obj(11, 1);
+        let enemy = obj(12, 1);
+        let wrong_subtype = obj(13, 1);
+        let obs = observer(self_ref, 1, 1);
+
+        let filter = DiesObserverFilter {
+            subject: DiesSubjectFilter::SelfOrMatching,
+            controller: DiesControllerRelation::SourceController,
+            subtypes_any: vec!["aetherborn".to_string()],
+            non_token_only: true,
+            ..DiesObserverFilter::default()
+        };
+
+        // Self matches even if token or lacking the subtype predicate.
+        let self_dies = make_receipt(
+            self_ref,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            None,
+            &["creature"],
+            &[],
+            Some(3),
+            None,
+        );
+        let ally_dies = make_receipt(
+            ally,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(101),
+            &["creature"],
+            &["Aetherborn"],
+            Some(2),
+            None,
+        );
+        let enemy_dies = make_receipt(
+            enemy,
+            "battlefield",
+            "graveyard",
+            2,
+            2,
+            Some(102),
+            &["creature"],
+            &["Aetherborn"],
+            Some(2),
+            None,
+        );
+        let wrong_dies = make_receipt(
+            wrong_subtype,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(103),
+            &["creature"],
+            &["Goblin"],
+            Some(2),
+            None,
+        );
+
+        assert!(matches_dies_observer(&self_dies, obs, &filter, None));
+        assert!(matches_dies_observer(&ally_dies, obs, &filter, None));
+        assert!(!matches_dies_observer(&enemy_dies, obs, &filter, None));
+        assert!(!matches_dies_observer(&wrong_dies, obs, &filter, None));
+    }
+
+    #[test]
+    fn k3b_self_incarnation_rejects_different_incarnation() {
+        let obs = observer(obj(10, 2), 1, 1);
+        let exact = make_receipt(
+            obj(10, 2),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &["elemental"],
+            Some(5),
+            None,
+        );
+        let stale = make_receipt(
+            obj(10, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &["elemental"],
+            Some(5),
+            None,
+        );
+
+        let filter = DiesObserverFilter {
+            subject: DiesSubjectFilter::SelfIncarnation,
+            ..DiesObserverFilter::default()
+        };
+
+        assert!(matches_self_incarnation_dies(&exact, obs));
+        assert!(matches_dies_observer(&exact, obs, &filter, None));
+        assert!(!matches_self_incarnation_dies(&stale, obs));
+        assert!(!matches_dies_observer(&stale, obs, &filter, None));
+    }
+
+    #[test]
+    fn k4_counter_predicate_matches_plus_one_and_minus_one_snapshots() {
+        let obs = observer(obj(10, 1), 1, 1);
+        let creature = make_receipt(
+            obj(20, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &["cat"],
+            Some(2),
+            None,
+        );
+
+        let mut plus = BTreeMap::new();
+        plus.insert("+1/+1".to_string(), 1);
+        let mut minus = BTreeMap::new();
+        minus.insert("-1/-1".to_string(), 2);
+        let mut zero = BTreeMap::new();
+        zero.insert("+1/+1".to_string(), 0);
+
+        let plus_filter = DiesObserverFilter {
+            controller: DiesControllerRelation::SourceController,
+            required_counter: Some(CounterKind::PlusOnePlusOne),
+            ..DiesObserverFilter::default()
+        };
+        let minus_filter = DiesObserverFilter {
+            required_counter: Some(CounterKind::MinusOneMinusOne),
+            ..DiesObserverFilter::default()
+        };
+
+        assert!(matches_dies_observer(&creature, obs, &plus_filter, Some(&plus)));
+        assert!(!matches_dies_observer(&creature, obs, &plus_filter, Some(&minus)));
+        assert!(!matches_dies_observer(&creature, obs, &plus_filter, Some(&zero)));
+        assert!(!matches_dies_observer(&creature, obs, &plus_filter, None));
+        assert!(matches_dies_observer(&creature, obs, &minus_filter, Some(&minus)));
+    }
+
+    #[test]
+    fn k5a_k5b_k5c_k5d_owner_nontoken_and_toughness_filters() {
+        let obs = observer(obj(10, 1), 1, 2); // owner=1, controller=2
+
+        let own_card = make_receipt(
+            obj(20, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            2,
+            Some(100),
+            &["creature"],
+            &[],
+            Some(4),
+            None,
+        );
+        let ctrl_card = make_receipt(
+            obj(21, 1),
+            "battlefield",
+            "graveyard",
+            2,
+            2,
+            Some(101),
+            &["creature"],
+            &[],
+            Some(3),
+            None,
+        );
+        let ctrl_token = make_receipt(
+            obj(22, 1),
+            "battlefield",
+            "graveyard",
+            2,
+            2,
+            None,
+            &["creature"],
+            &[],
+            Some(4),
+            None,
+        );
+
+        // K5a: owner == $source.owner
+        let k5a = DiesObserverFilter {
+            owner: DiesOwnerRelation::SourceOwner,
+            non_token_only: true,
+            ..DiesObserverFilter::default()
+        };
+        assert!(matches_dies_observer(&own_card, obs, &k5a, None));
+        assert!(!matches_dies_observer(&ctrl_card, obs, &k5a, None));
+
+        // K5b: owner == $source.controller && token == false
+        let k5b = DiesObserverFilter {
+            owner: DiesOwnerRelation::SourceController,
+            non_token_only: true,
+            ..DiesObserverFilter::default()
+        };
+        assert!(matches_dies_observer(&ctrl_card, obs, &k5b, None));
+        assert!(!matches_dies_observer(&ctrl_token, obs, &k5b, None));
+        assert!(!matches_dies_observer(&own_card, obs, &k5b, None));
+
+        // K5c: controller == $source.controller && toughness >= 4
+        let k5c = DiesObserverFilter {
+            controller: DiesControllerRelation::SourceController,
+            toughness: Some(ToughnessBound::AtLeast(4)),
+            ..DiesObserverFilter::default()
+        };
+        assert!(matches_dies_observer(&own_card, obs, &k5c, None));
+        assert!(matches_dies_observer(&ctrl_token, obs, &k5c, None));
+        assert!(!matches_dies_observer(&ctrl_card, obs, &k5c, None));
+
+        // K5d: owner != $source.controller
+        let k5d = DiesObserverFilter {
+            owner: DiesOwnerRelation::NotSourceController,
+            ..DiesObserverFilter::default()
+        };
+        assert!(matches_dies_observer(&own_card, obs, &k5d, None));
+        assert!(!matches_dies_observer(&ctrl_card, obs, &k5d, None));
+    }
+
+    #[test]
+    fn non_battlefield_to_graveyard_or_non_creature_rejected() {
+        let aura = obj(10, 1);
+        let obs = observer(aura, 1, 1);
+
+        let exiled = make_receipt(
+            obj(20, 1),
+            "battlefield",
+            "exile",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &[],
+            Some(2),
+            Some(vec![aura]),
+        );
+        let artifact = make_receipt(
+            obj(21, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(101),
+            &["artifact"],
+            &[],
+            None,
+            Some(vec![aura]),
+        );
+
+        let filter = DiesObserverFilter {
+            subject: DiesSubjectFilter::AttachedToSource,
+            ..DiesObserverFilter::default()
+        };
+
+        assert!(!matches_dies_observer(&exiled, obs, &filter, None));
+        assert!(!matches_dies_observer(&artifact, obs, &filter, None));
+    }
+}

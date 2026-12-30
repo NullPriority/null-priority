@@ -19,9 +19,12 @@ use _np_rules_native::game::{
         CardStatus,
         context::{is_kindred_type_name, keyword_from_name},
         project::{
-            ProjectedCardRow, ProjectionInput, ProjectionOptions, ProjectionSummary,
-            decode_capture_value, finalize_summary, for_each_capture_jsonl, load_baseline_summary,
-            project_batch_parallel,
+            DeckConfigInput, PackEmitConfig, PackProvenanceInput, PackScope, ProgramMetadata,
+            ProjectedCardRow, ProjectedPackCard, ProjectionInput, ProjectionOptions,
+            ProjectionSummary, decode_capture_value, decode_capture_value_with_metadata,
+            emit_verified_pack, finalize_summary, for_each_capture_jsonl,
+            for_each_capture_jsonl_with_metadata, load_baseline_summary,
+            project_batch_for_pack_parallel, project_batch_parallel,
         },
         rank::{
             BehaviorRankEntry, CapabilityDemandEntry, GapRankingReport, GroupBreakdown,
@@ -34,7 +37,7 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const HELP: &str = "np_project --input PATH [--input PATH ...] --output DIR [--schema-version 1..=6] [--profile commander_review|commander_duel|traditional] [--threads N] [--format json|jsonl] [--diff-baseline PATH] [--check-groups]
+const HELP: &str = "np_project --input PATH [--input PATH ...] --output DIR [--schema-version 1..=6] [--profile commander_review|commander_duel|traditional] [--threads N] [--format json|jsonl] [--diff-baseline PATH] [--check-groups] [--emit-pack PATH ...]
   --input PATH            Input .json/.jsonl file or directory of *.jsonl block files (repeatable)
   --output DIR            Directory to write summary.json (or results.jsonl + summary.json), demand.json, refusal-reasons.json, and optional diff.json atomically
   --schema-version 1..=6  Target card pack schema version (default: 6)
@@ -42,7 +45,17 @@ const HELP: &str = "np_project --input PATH [--input PATH ...] --output DIR [--s
   --threads N             Worker thread count (default: available parallelism)
   --format json|jsonl     Output format: monolithic summary.json (default) or streaming results.jsonl + compact summary.json
   --diff-baseline PATH    Compare against a prior summary.json, results.jsonl, or output directory and emit diff.json
-  --check-groups          Run rank::verify_checked_groups and exit nonzero on invariant violation";
+  --check-groups          Run rank::verify_checked_groups and exit nonzero on invariant violation
+  --emit-pack PATH        Emit a self-verified playable pack.json atomically to PATH
+  --provenance PATH       JSON file with PackProvenanceInput fields (requires --emit-pack)
+  --rules-manifest PATH   rules/manifest.json fallback for rules/oracle/rulings SHA-256 (requires --emit-pack)
+  --source-revision HEX40 40-char lowercase hex source revision override (requires --emit-pack)
+  --capability-evidence-sha256 HEX64  64-char lowercase hex capability evidence fallback (requires --emit-pack)
+  --self-producer-hash    SHA-256 the current executable for producer_extension_sha256 when unset (requires --emit-pack)
+  --decks PATH            JSON file { \"decks\": [...] } or [...] of deck definitions (requires --emit-pack)
+  --pack-scope SCOPE      Pack card scope: lowered|decks-only (default: lowered; requires --emit-pack)
+  --allow-partial-pack    Emit pack with lowered cards even if some inputs are blocked (requires --emit-pack)
+  --pack-receipt PATH     Optional JSON path to write PackEmitReceipt atomically (requires --emit-pack)";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -70,6 +83,16 @@ struct Options {
     format: OutputFormat,
     diff_baseline: Option<PathBuf>,
     check_groups: bool,
+    emit_pack: Option<PathBuf>,
+    provenance: Option<PathBuf>,
+    rules_manifest: Option<PathBuf>,
+    source_revision: Option<String>,
+    capability_evidence_sha256: Option<String>,
+    self_producer_hash: bool,
+    decks: Option<PathBuf>,
+    pack_scope: PackScope,
+    allow_partial_pack: bool,
+    pack_receipt: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
@@ -642,6 +665,16 @@ struct Receipt<'a> {
     diff_still_blocked: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     diff_sha256: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pack_fingerprint: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pack_cards: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pack_tokens: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pack_decks: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pack_skipped_cards: Option<usize>,
     elapsed_ms: f64,
     threads: usize,
     summary_sha256: &'a str,
@@ -650,10 +683,24 @@ struct Receipt<'a> {
     combined_report_sha256: &'a str,
 }
 
+fn parse_pack_scope(raw: &str) -> Result<PackScope, String> {
+    match raw {
+        "lowered" => Ok(PackScope::Lowered),
+        "decks-only" => Ok(PackScope::DecksOnly),
+        _ => Err("--pack-scope must be lowered or decks-only".to_owned()),
+    }
+}
+
+fn is_lower_hex(raw: &str, expected_len: usize) -> bool {
+    raw.len() == expected_len && raw.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut fields = BTreeMap::new();
     let mut inputs = Vec::new();
     let mut check_groups = false;
+    let mut self_producer_hash = false;
+    let mut allow_partial_pack = false;
 
     while let Some(flag) = arguments.next() {
         match flag.as_str() {
@@ -662,6 +709,18 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
                     return Err("--check-groups may be supplied only once".to_owned());
                 }
                 check_groups = true;
+            }
+            "--self-producer-hash" => {
+                if self_producer_hash {
+                    return Err("--self-producer-hash may be supplied only once".to_owned());
+                }
+                self_producer_hash = true;
+            }
+            "--allow-partial-pack" => {
+                if allow_partial_pack {
+                    return Err("--allow-partial-pack may be supplied only once".to_owned());
+                }
+                allow_partial_pack = true;
             }
             "--input" => {
                 let value = arguments
@@ -672,8 +731,20 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
                 }
                 inputs.push(PathBuf::from(value));
             }
-            "--output" | "--schema-version" | "--profile" | "--threads" | "--format"
-            | "--diff-baseline" => {
+            "--output"
+            | "--schema-version"
+            | "--profile"
+            | "--threads"
+            | "--format"
+            | "--diff-baseline"
+            | "--emit-pack"
+            | "--provenance"
+            | "--rules-manifest"
+            | "--source-revision"
+            | "--capability-evidence-sha256"
+            | "--decks"
+            | "--pack-scope"
+            | "--pack-receipt" => {
                 let value = arguments
                     .next()
                     .ok_or_else(|| format!("{flag} requires a value"))?;
@@ -747,6 +818,104 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
             .unwrap_or(1),
     };
 
+    let non_empty_path = |raw: String, flag: &str| -> Result<PathBuf, String> {
+        if raw.trim().is_empty() {
+            return Err(format!("{flag} requires a nonempty path"));
+        }
+        Ok(PathBuf::from(raw))
+    };
+
+    let emit_pack = match fields.remove("--emit-pack") {
+        Some(raw) => {
+            let path = non_empty_path(raw, "--emit-pack")?;
+            if path == output {
+                return Err("--emit-pack must be distinct from --output directory".to_owned());
+            }
+            Some(path)
+        }
+        None => None,
+    };
+
+    let provenance = fields
+        .remove("--provenance")
+        .map(|raw| non_empty_path(raw, "--provenance"))
+        .transpose()?;
+    let rules_manifest = fields
+        .remove("--rules-manifest")
+        .map(|raw| non_empty_path(raw, "--rules-manifest"))
+        .transpose()?;
+    let source_revision = match fields.remove("--source-revision") {
+        Some(raw) => {
+            if !is_lower_hex(&raw, 40) {
+                return Err("--source-revision requires 40 lowercase hex characters".to_owned());
+            }
+            Some(raw)
+        }
+        None => None,
+    };
+    let capability_evidence_sha256 = match fields.remove("--capability-evidence-sha256") {
+        Some(raw) => {
+            if !is_lower_hex(&raw, 64) {
+                return Err(
+                    "--capability-evidence-sha256 requires 64 lowercase hex characters".to_owned(),
+                );
+            }
+            Some(raw)
+        }
+        None => None,
+    };
+    let decks = fields
+        .remove("--decks")
+        .map(|raw| non_empty_path(raw, "--decks"))
+        .transpose()?;
+    let raw_pack_scope = fields.remove("--pack-scope");
+    let pack_scope = match raw_pack_scope.as_deref() {
+        Some(raw) => parse_pack_scope(raw)?,
+        None => PackScope::Lowered,
+    };
+    let pack_receipt = fields
+        .remove("--pack-receipt")
+        .map(|raw| non_empty_path(raw, "--pack-receipt"))
+        .transpose()?;
+
+    if emit_pack.is_none() {
+        if provenance.is_some() {
+            return Err("--provenance requires --emit-pack".to_owned());
+        }
+        if rules_manifest.is_some() {
+            return Err("--rules-manifest requires --emit-pack".to_owned());
+        }
+        if source_revision.is_some() {
+            return Err("--source-revision requires --emit-pack".to_owned());
+        }
+        if capability_evidence_sha256.is_some() {
+            return Err("--capability-evidence-sha256 requires --emit-pack".to_owned());
+        }
+        if self_producer_hash {
+            return Err("--self-producer-hash requires --emit-pack".to_owned());
+        }
+        if decks.is_some() {
+            return Err("--decks requires --emit-pack".to_owned());
+        }
+        if raw_pack_scope.is_some() {
+            return Err("--pack-scope requires --emit-pack".to_owned());
+        }
+        if allow_partial_pack {
+            return Err("--allow-partial-pack requires --emit-pack".to_owned());
+        }
+        if pack_receipt.is_some() {
+            return Err("--pack-receipt requires --emit-pack".to_owned());
+        }
+    }
+
+    if pack_scope == PackScope::DecksOnly && decks.is_none() {
+        return Err("--pack-scope decks-only requires --decks".to_owned());
+    }
+
+    if decks.is_some() && profile != CapabilityProfile::CommanderReview {
+        return Err("--decks is only supported with --profile commander_review".to_owned());
+    }
+
     if let Some((flag, _)) = fields.first_key_value() {
         return Err(format!("{flag} is unavailable for this invocation"));
     }
@@ -760,6 +929,16 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         format,
         diff_baseline,
         check_groups,
+        emit_pack,
+        provenance,
+        rules_manifest,
+        source_revision,
+        capability_evidence_sha256,
+        self_producer_hash,
+        decks,
+        pack_scope,
+        allow_partial_pack,
+        pack_receipt,
     })
 }
 
@@ -907,6 +1086,271 @@ fn load_capture_json(path: &Path) -> Result<Vec<ProjectionInput>, String> {
     }
 }
 
+fn load_capture_json_with_metadata(
+    path: &Path,
+) -> Result<Vec<(ProjectionInput, ProgramMetadata)>, String> {
+    let bytes = fs::read(path)
+        .map_err(|error| format!("failed to read input JSON {}: {error}", path.display()))?;
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("invalid JSON in {}: {error}", path.display()))?;
+    match value {
+        Value::Array(items) => {
+            let mut inputs = Vec::with_capacity(items.len());
+            for (index, item) in items.into_iter().enumerate() {
+                inputs.push(decode_capture_value_with_metadata(item, path, index + 1)?);
+            }
+            Ok(inputs)
+        }
+        Value::Object(_) => Ok(vec![decode_capture_value_with_metadata(value, path, 1)?]),
+        _ => Err(format!(
+            "{} must contain a JSON object or array of objects",
+            path.display()
+        )),
+    }
+}
+
+fn project_inputs_for_pack(
+    paths: &[PathBuf],
+    projection_options: &ProjectionOptions,
+) -> Result<
+    (
+        ProjectionSummary,
+        BTreeMap<String, CardFeatureFlags>,
+        Vec<ProjectedPackCard>,
+    ),
+    String,
+> {
+    let batch_limit = projection_options
+        .threads
+        .saturating_mul(64)
+        .clamp(64, 1024);
+    let mut batch: Vec<(ProjectionInput, ProgramMetadata)> = Vec::with_capacity(batch_limit);
+    let mut rows: Vec<ProjectedCardRow> = Vec::new();
+    let mut pack_cards: Vec<ProjectedPackCard> = Vec::new();
+    let mut features: BTreeMap<String, CardFeatureFlags> = BTreeMap::new();
+
+    let mut flush = |batch: &mut Vec<(ProjectionInput, ProgramMetadata)>| {
+        if !batch.is_empty() {
+            for (input, _) in batch.iter() {
+                let extracted = extract_input_features(input);
+                let entry = features.entry(input.record.oracle_id.clone()).or_default();
+                entry.is_kindred |= extracted.is_kindred;
+                entry.is_world |= extracted.is_world;
+                entry.is_saga |= extracted.is_saga;
+                entry.is_battle |= extracted.is_battle;
+                entry.is_planeswalker |= extracted.is_planeswalker;
+                entry.s01_keywords.extend(extracted.s01_keywords);
+            }
+            let projected = project_batch_for_pack_parallel(batch, projection_options);
+            rows.reserve(projected.len());
+            pack_cards.reserve(projected.len());
+            for item in projected {
+                rows.push(item.row.clone());
+                pack_cards.push(item);
+            }
+            batch.clear();
+        }
+    };
+
+    for path in paths {
+        if !path.exists() {
+            return Err(format!("input path does not exist: {}", path.display()));
+        }
+        if path.is_dir() {
+            let mut files = Vec::new();
+            let entries = fs::read_dir(path).map_err(|error| {
+                format!("failed to read input directory {}: {error}", path.display())
+            })?;
+            for entry in entries {
+                let entry = entry.map_err(|error| {
+                    format!("failed to read entry in {}: {error}", path.display())
+                })?;
+                let entry_path = entry.path();
+                if entry_path.is_file()
+                    && entry_path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
+                {
+                    files.push(entry_path);
+                }
+            }
+            files.sort();
+            if files.is_empty() {
+                return Err(format!(
+                    "input directory {} contains no *.jsonl files",
+                    path.display()
+                ));
+            }
+            for file in files {
+                for_each_capture_jsonl_with_metadata(&file, |input, metadata| {
+                    batch.push((input, metadata));
+                    if batch.len() >= batch_limit {
+                        flush(&mut batch);
+                    }
+                    Ok(())
+                })?;
+            }
+        } else if path.is_file() {
+            let ext = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(str::to_ascii_lowercase);
+            match ext.as_deref() {
+                Some("jsonl") => {
+                    for_each_capture_jsonl_with_metadata(path, |input, metadata| {
+                        batch.push((input, metadata));
+                        if batch.len() >= batch_limit {
+                            flush(&mut batch);
+                        }
+                        Ok(())
+                    })?;
+                }
+                Some("json") => {
+                    for item in load_capture_json_with_metadata(path)? {
+                        batch.push(item);
+                        if batch.len() >= batch_limit {
+                            flush(&mut batch);
+                        }
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "unsupported input file extension for {} (expected .json, .jsonl, or directory)",
+                        path.display()
+                    ));
+                }
+            }
+        } else {
+            return Err(format!(
+                "input path is neither a regular file nor a directory: {}",
+                path.display()
+            ));
+        }
+    }
+
+    flush(&mut batch);
+    Ok((finalize_summary(rows, projection_options), features, pack_cards))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecksFileWrapper {
+    decks: Vec<DeckConfigInput>,
+}
+
+fn load_provenance_input(path: &Path) -> Result<PackProvenanceInput, String> {
+    let bytes = fs::read(path)
+        .map_err(|error| format!("failed to read provenance JSON {}: {error}", path.display()))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|error| format!("invalid provenance JSON in {}: {error}", path.display()))
+}
+
+fn apply_rules_manifest(
+    provenance: &mut PackProvenanceInput,
+    manifest: &Value,
+) -> Result<(), String> {
+    let extract_string = |value: Option<&Value>, label: &str| -> Result<Option<String>, String> {
+        match value {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err(format!("rules manifest field {label} must be a string")),
+        }
+    };
+
+    if provenance.rules_source_sha256.is_none() {
+        provenance.rules_source_sha256 =
+            extract_string(manifest.get("source_sha256"), "source_sha256")?;
+    }
+    let snapshot = manifest.get("card_data_snapshot");
+    if provenance.oracle_source_sha256.is_none() {
+        provenance.oracle_source_sha256 = extract_string(
+            snapshot
+                .and_then(|s| s.get("oracle_bulk"))
+                .and_then(|b| b.get("sha256")),
+            "card_data_snapshot.oracle_bulk.sha256",
+        )?;
+    }
+    if provenance.rulings_source_sha256.is_none() {
+        provenance.rulings_source_sha256 = extract_string(
+            snapshot
+                .and_then(|s| s.get("rulings_bulk"))
+                .and_then(|b| b.get("sha256")),
+            "card_data_snapshot.rulings_bulk.sha256",
+        )?;
+    }
+    Ok(())
+}
+
+fn load_rules_manifest(path: &Path) -> Result<Value, String> {
+    let bytes = fs::read(path)
+        .map_err(|error| format!("failed to read rules manifest {}: {error}", path.display()))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|error| format!("invalid rules manifest JSON in {}: {error}", path.display()))
+}
+
+fn load_decks_config(path: &Path) -> Result<Vec<DeckConfigInput>, String> {
+    let bytes = fs::read(path)
+        .map_err(|error| format!("failed to read decks JSON {}: {error}", path.display()))?;
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("invalid decks JSON in {}: {error}", path.display()))?;
+    match value {
+        Value::Array(_) => serde_json::from_value::<Vec<DeckConfigInput>>(value)
+            .map_err(|error| format!("invalid decks array in {}: {error}", path.display())),
+        Value::Object(_) => serde_json::from_value::<DecksFileWrapper>(value)
+            .map(|wrapper| wrapper.decks)
+            .map_err(|error| format!("invalid decks object in {}: {error}", path.display())),
+        _ => Err(format!(
+            "{} must contain a JSON object {{\"decks\": [...]}} or array",
+            path.display()
+        )),
+    }
+}
+
+fn build_pack_emit_config(options: &Options) -> Result<PackEmitConfig, String> {
+    let mut provenance = match options.provenance.as_deref() {
+        Some(path) => load_provenance_input(path)?,
+        None => PackProvenanceInput::default(),
+    };
+    if let Some(manifest_path) = options.rules_manifest.as_deref() {
+        let manifest = load_rules_manifest(manifest_path)?;
+        apply_rules_manifest(&mut provenance, &manifest)?;
+    }
+    if let Some(source_revision) = options.source_revision.as_deref() {
+        provenance.source_revision = Some(source_revision.to_owned());
+    }
+    if provenance.capability_evidence_fingerprint.is_none() {
+        if let Some(evidence) = options.capability_evidence_sha256.as_deref() {
+            provenance.capability_evidence_fingerprint = Some(evidence.to_owned());
+        }
+    }
+    if options.self_producer_hash && provenance.producer_extension_sha256.is_none() {
+        let exe_path = env::current_exe()
+            .map_err(|error| format!("failed to resolve current executable path: {error}"))?;
+        let exe_bytes = fs::read(&exe_path).map_err(|error| {
+            format!(
+                "failed to read current executable {} for --self-producer-hash: {error}",
+                exe_path.display()
+            )
+        })?;
+        provenance.producer_extension_sha256 = Some(sha256_hex(&exe_bytes));
+    }
+
+    let decks = match options.decks.as_deref() {
+        Some(path) => load_decks_config(path)?,
+        None => Vec::new(),
+    };
+
+    Ok(PackEmitConfig {
+        schema_version: options.schema_version,
+        profile: options.profile,
+        scope: options.pack_scope,
+        allow_partial: options.allow_partial_pack,
+        provenance,
+        decks,
+    })
+}
+
 fn write_outputs(
     dir: &Path,
     format: OutputFormat,
@@ -1043,6 +1487,45 @@ fn write_jsonl_atomic(
     Ok(())
 }
 
+fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| format!("target path must include a file name: {}", path.display()))?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+    if let Some(dir) = parent {
+        fs::create_dir_all(dir).map_err(|error| {
+            format!(
+                "failed to create parent directory {}: {error}",
+                dir.display()
+            )
+        })?;
+    }
+    let tmp_name = format!(".{}.tmp.{}", file_name.to_string_lossy(), std::process::id());
+    let tmp = match parent {
+        Some(dir) => dir.join(tmp_name),
+        None => PathBuf::from(tmp_name),
+    };
+
+    let result = (|| -> io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+
+    if let Err(error) = result {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("failed to write {}: {error}", path.display()));
+    }
+    Ok(())
+}
+
 fn write_json_atomic(dir: &Path, file_name: &str, value: &impl Serialize) -> Result<(), String> {
     let target = dir.join(file_name);
     let tmp = dir.join(format!(".{file_name}.tmp.{}", std::process::id()));
@@ -1089,7 +1572,24 @@ fn run(options: Options) -> Result<ExitCode, String> {
         profile: options.profile,
         threads: options.threads,
     };
-    let (summary, mut features) = project_inputs_bounded(&options.inputs, &projection_options)?;
+    let (summary, mut features, pack_cards) = match options.emit_pack.as_deref() {
+        Some(pack_path) => {
+            if pack_path.is_dir() {
+                return Err(format!(
+                    "--emit-pack target must be a file path, not a directory: {}",
+                    pack_path.display()
+                ));
+            }
+            let (summary, features, pack_cards) =
+                project_inputs_for_pack(&options.inputs, &projection_options)?;
+            (summary, features, Some(pack_cards))
+        }
+        None => {
+            let (summary, features) =
+                project_inputs_bounded(&options.inputs, &projection_options)?;
+            (summary, features, None)
+        }
+    };
     let status_breakdown = compute_status_breakdown(&summary);
     let coverage = build_coverage_report(&summary, &mut features);
     let report = rank_projection(&summary);
@@ -1100,6 +1600,23 @@ fn run(options: Options) -> Result<ExitCode, String> {
         verify_coverage_invariants(&summary, &status_breakdown, &coverage)
             .map_err(|error| format!("coverage invariant violation: {error}"))?;
     }
+
+    let emitted_pack = if let (Some(pack_path), Some(cards)) =
+        (options.emit_pack.as_deref(), pack_cards)
+    {
+        let pack_config = build_pack_emit_config(&options)?;
+        let (pack_bytes, pack_receipt) = emit_verified_pack(cards, &pack_config)?;
+        write_bytes_atomic(pack_path, &pack_bytes)?;
+        if let Some(receipt_path) = options.pack_receipt.as_deref() {
+            let mut receipt_bytes = serde_json::to_vec_pretty(&pack_receipt)
+                .map_err(|error| format!("failed to serialize pack receipt: {error}"))?;
+            receipt_bytes.push(b'\n');
+            write_bytes_atomic(receipt_path, &receipt_bytes)?;
+        }
+        Some(pack_receipt)
+    } else {
+        None
+    };
 
     let mut diff_sha256_owned: Option<String> = None;
     let diff = match options.diff_baseline.as_deref() {
@@ -1220,6 +1737,11 @@ fn run(options: Options) -> Result<ExitCode, String> {
         diff_regressed: diff.as_ref().map(|d| d.diff.regressed_count),
         diff_still_blocked: diff.as_ref().map(|d| d.diff.still_blocked_count),
         diff_sha256: diff_sha256_owned.as_deref(),
+        pack_fingerprint: emitted_pack.as_ref().map(|p| p.fingerprint.as_str()),
+        pack_cards: emitted_pack.as_ref().map(|p| p.cards_included),
+        pack_tokens: emitted_pack.as_ref().map(|p| p.tokens_included),
+        pack_decks: emitted_pack.as_ref().map(|p| p.decks_included),
+        pack_skipped_cards: emitted_pack.as_ref().map(|p| p.cards_skipped),
         elapsed_ms: millis(started.elapsed()),
         threads: options.threads,
         summary_sha256: &summary.sha256,
@@ -1376,5 +1898,196 @@ mod argument_tests {
         let c = compute_combined_report_sha256("aaa", "bbb", "ccc", Some("ddd"));
         assert_eq!(a, b);
         assert_ne!(a, c);
+    }
+
+    #[test]
+    fn parses_emit_pack_flags_and_defaults() {
+        let minimal = parse_args(&[
+            "--input",
+            "cards.jsonl",
+            "--output",
+            "out",
+            "--emit-pack",
+            "out/pack.json",
+        ])
+        .unwrap();
+        assert_eq!(minimal.emit_pack, Some(PathBuf::from("out/pack.json")));
+        assert_eq!(minimal.pack_scope, PackScope::Lowered);
+        assert!(!minimal.self_producer_hash);
+        assert!(!minimal.allow_partial_pack);
+        assert!(minimal.provenance.is_none());
+        assert!(minimal.rules_manifest.is_none());
+        assert!(minimal.source_revision.is_none());
+        assert!(minimal.capability_evidence_sha256.is_none());
+        assert!(minimal.decks.is_none());
+        assert!(minimal.pack_receipt.is_none());
+
+        let rev = "0123456789abcdef0123456789abcdef01234567";
+        let ev = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let full = parse_args(&[
+            "--input",
+            "cards.jsonl",
+            "--output",
+            "out",
+            "--emit-pack",
+            "out/pack.json",
+            "--provenance",
+            "prov.json",
+            "--rules-manifest",
+            "rules/manifest.json",
+            "--source-revision",
+            rev,
+            "--capability-evidence-sha256",
+            ev,
+            "--self-producer-hash",
+            "--decks",
+            "decks.json",
+            "--pack-scope",
+            "decks-only",
+            "--allow-partial-pack",
+            "--pack-receipt",
+            "out/pack.receipt.json",
+        ])
+        .unwrap();
+        assert_eq!(full.provenance, Some(PathBuf::from("prov.json")));
+        assert_eq!(full.rules_manifest, Some(PathBuf::from("rules/manifest.json")));
+        assert_eq!(full.source_revision.as_deref(), Some(rev));
+        assert_eq!(full.capability_evidence_sha256.as_deref(), Some(ev));
+        assert!(full.self_producer_hash);
+        assert_eq!(full.decks, Some(PathBuf::from("decks.json")));
+        assert_eq!(full.pack_scope, PackScope::DecksOnly);
+        assert!(full.allow_partial_pack);
+        assert_eq!(
+            full.pack_receipt,
+            Some(PathBuf::from("out/pack.receipt.json"))
+        );
+    }
+
+    #[test]
+    fn rejects_pack_only_flags_without_emit_pack() {
+        let rev = "0123456789abcdef0123456789abcdef01234567";
+        let ev = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        for invalid in [
+            &["--input", "c.jsonl", "--output", "out", "--provenance", "p.json"][..],
+            &["--input", "c.jsonl", "--output", "out", "--rules-manifest", "m.json"][..],
+            &["--input", "c.jsonl", "--output", "out", "--source-revision", rev][..],
+            &[
+                "--input",
+                "c.jsonl",
+                "--output",
+                "out",
+                "--capability-evidence-sha256",
+                ev,
+            ][..],
+            &["--input", "c.jsonl", "--output", "out", "--self-producer-hash"][..],
+            &["--input", "c.jsonl", "--output", "out", "--decks", "d.json"][..],
+            &["--input", "c.jsonl", "--output", "out", "--pack-scope", "lowered"][..],
+            &["--input", "c.jsonl", "--output", "out", "--allow-partial-pack"][..],
+            &["--input", "c.jsonl", "--output", "out", "--pack-receipt", "r.json"][..],
+        ] {
+            assert!(parse_args(invalid).is_err(), "expected error for {invalid:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_pack_scope_or_decks_only_without_decks() {
+        for invalid in [
+            &[
+                "--input",
+                "c.jsonl",
+                "--output",
+                "out",
+                "--emit-pack",
+                "out/pack.json",
+                "--pack-scope",
+                "invalid",
+            ][..],
+            &[
+                "--input",
+                "c.jsonl",
+                "--output",
+                "out",
+                "--emit-pack",
+                "out/pack.json",
+                "--pack-scope",
+                "decks-only",
+            ][..],
+            &[
+                "--input",
+                "c.jsonl",
+                "--output",
+                "out",
+                "--emit-pack",
+                "out/pack.json",
+                "--profile",
+                "commander_duel",
+                "--decks",
+                "decks.json",
+            ][..],
+            &[
+                "--input",
+                "c.jsonl",
+                "--output",
+                "out",
+                "--emit-pack",
+                "out",
+            ][..],
+            &[
+                "--input",
+                "c.jsonl",
+                "--output",
+                "out",
+                "--emit-pack",
+                "out/pack.json",
+                "--source-revision",
+                "not-hex",
+            ][..],
+            &[
+                "--input",
+                "c.jsonl",
+                "--output",
+                "out",
+                "--emit-pack",
+                "out/pack.json",
+                "--capability-evidence-sha256",
+                "not-hex",
+            ][..],
+        ] {
+            assert!(parse_args(invalid).is_err(), "expected error for {invalid:?}");
+        }
+    }
+
+    #[test]
+    fn parses_rules_manifest_fallback_without_overwriting_explicit_provenance() {
+        let manifest = serde_json::json!({
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "card_data_snapshot": {
+                "oracle_bulk": {
+                    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                },
+                "rulings_bulk": {
+                    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+            }
+        });
+        let mut provenance = PackProvenanceInput {
+            rules_source_sha256: Some(
+                "1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+            ),
+            ..PackProvenanceInput::default()
+        };
+        apply_rules_manifest(&mut provenance, &manifest).unwrap();
+        assert_eq!(
+            provenance.rules_source_sha256.as_deref(),
+            Some("1111111111111111111111111111111111111111111111111111111111111111")
+        );
+        assert_eq!(
+            provenance.oracle_source_sha256.as_deref(),
+            Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        );
+        assert_eq!(
+            provenance.rulings_source_sha256.as_deref(),
+            Some("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+        );
     }
 }

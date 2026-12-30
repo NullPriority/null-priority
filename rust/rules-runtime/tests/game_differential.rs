@@ -998,6 +998,7 @@ fn differential_helpers_verify_hash_choices_events_and_all_seat_privacy() {
             target_groups: Vec::new(),
         }],
         source: prov.clone(),
+        saga_final_chapter: None,
     };
     let mut green_colored = [0u16; 6];
     green_colored[ManaColor::Green.index()] = 1;
@@ -1032,6 +1033,7 @@ fn differential_helpers_verify_hash_choices_events_and_all_seat_privacy() {
             target_groups: Vec::new(),
         }],
         source: prov,
+        saga_final_chapter: None,
     };
     let cards = vec![mountain_def, bear_def];
     let programs: Vec<(&str, &str)> = cards
@@ -1284,6 +1286,7 @@ fn synthetic_catalog() -> Arc<Catalog> {
             target_groups: Vec::new(),
         }],
         source: prov.clone(),
+        saga_final_chapter: None,
     };
     let mut green_colored = [0u16; 6];
     green_colored[ManaColor::Green.index()] = 1;
@@ -1318,6 +1321,7 @@ fn synthetic_catalog() -> Arc<Catalog> {
             target_groups: Vec::new(),
         }],
         source: prov,
+        saga_final_chapter: None,
     };
     let cards = vec![mountain_def, bear_def];
     let programs: Vec<(&str, &str)> = cards

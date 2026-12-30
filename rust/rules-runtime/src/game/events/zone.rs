@@ -92,6 +92,11 @@ pub enum ZoneSelection {
     ChoosePlayer { seat: SeatId },
     ChooseOpponent { seat: SeatId },
     RevealFromHand { object: Option<ObjectRef> },
+    EnterWithCounters,
+    DeclineEntryCounters,
+    EnterWithKeyword {
+        keyword: crate::game::artifacts::Keyword,
+    },
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -118,6 +123,16 @@ pub enum ZoneChoiceKind {
     },
     RevealFromHand {
         candidates: Vec<ObjectRef>,
+    },
+    EntryOptionalCounters {
+        counter: crate::game::artifacts::CounterKind,
+        amount: u32,
+    },
+    EntryRiot {
+        amount: u32,
+    },
+    EntryTribute {
+        amount: u32,
     },
 }
 
@@ -160,6 +175,14 @@ impl ZoneChoiceKind {
                     Some(card) => candidates.contains(card),
                     None => true,
                 }
+            }
+            (
+                Self::EntryOptionalCounters { .. } | Self::EntryTribute { .. },
+                ZoneSelection::EnterWithCounters | ZoneSelection::DeclineEntryCounters,
+            ) => true,
+            (Self::EntryRiot { .. }, ZoneSelection::EnterWithCounters) => true,
+            (Self::EntryRiot { .. }, ZoneSelection::EnterWithKeyword { keyword }) => {
+                *keyword == crate::game::artifacts::Keyword::Haste
             }
             _ => false,
         }
@@ -575,15 +598,49 @@ impl ZoneBasis {
                 .iter()
                 .find(|entry| entry.subject == proposal.object)
             {
-                for (ability, kind) in
-                    entry.choices(reserved.get(&entry.controller).copied().unwrap_or(0))
-                {
+                let chosen_opponent = accepted.iter().find_map(|receipt| {
+                    (receipt.choice.object == proposal.object
+                        && matches!(receipt.choice.kind, ZoneChoiceKind::EntryOpponent { .. }))
+                    .then_some(match receipt.selected {
+                        ZoneSelection::ChooseOpponent { seat } => Some(seat),
+                        _ => None,
+                    })
+                    .flatten()
+                });
+                let choices: Vec<_> = entry
+                    .choices(reserved.get(&entry.controller).copied().unwrap_or(0))
+                    .collect();
+                let has_pending_opponent = choices.iter().any(|(_, kind)| {
+                    matches!(kind, ZoneChoiceKind::EntryOpponent { .. })
+                        && !accepted.iter().any(|receipt| {
+                            receipt.choice.object == proposal.object
+                                && receipt.choice.kind == *kind
+                        })
+                });
+                for (ability, kind) in choices {
+                    let actor = if matches!(kind, ZoneChoiceKind::EntryTribute { .. }) {
+                        if let Some(opponent) = chosen_opponent {
+                            opponent
+                        } else if has_pending_opponent {
+                            // Offer EntryOpponent first; EntryTribute routes strictly to chosen_opponent.
+                            continue;
+                        } else {
+                            return Err(EventError::Invalid(
+                                "tribute entry choice requires a chosen opponent",
+                            ));
+                        }
+                    } else {
+                        entry.controller
+                    };
                     let optional = matches!(
                         kind,
-                        ZoneChoiceKind::EntryPayLife { .. } | ZoneChoiceKind::RevealFromHand { .. }
+                        ZoneChoiceKind::EntryPayLife { .. }
+                            | ZoneChoiceKind::RevealFromHand { .. }
+                            | ZoneChoiceKind::EntryOptionalCounters { .. }
+                            | ZoneChoiceKind::EntryTribute { .. }
                     );
                     add(
-                        entry.controller,
+                        actor,
                         kind,
                         RuleOccurrence::Artifact {
                             provider: entry.subject,
@@ -680,8 +737,17 @@ pub struct ZoneOptions {
     pub enters_tapped: Vec<ObjectRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entry_counters: Vec<ConditionalEntryCounter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub library_positions: Vec<LibraryPlacement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<EventId>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryPlacement {
+    pub object: ObjectRef,
+    pub position: crate::game::state::LibraryPosition,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -703,7 +769,10 @@ fn is_proposed_battlefield_entry(proposals: &[ZoneProposal], object: ObjectRef) 
 
 impl ZoneOptions {
     fn is_empty(&self) -> bool {
-        self.enters_tapped.is_empty() && self.cause.is_none() && self.entry_counters.is_empty()
+        self.enters_tapped.is_empty()
+            && self.cause.is_none()
+            && self.entry_counters.is_empty()
+            && self.library_positions.is_empty()
     }
 
     fn validate(
@@ -738,6 +807,19 @@ impl ZoneOptions {
             return Err(EventError::Invalid(
                 "tapped entry requires an exact proposed arrival",
             ));
+        }
+        let mut placed = BTreeSet::new();
+        for placement in &self.library_positions {
+            placement.position.validate().map_err(EventError::Invalid)?;
+            if !placed.insert(placement.object)
+                || !proposals.iter().any(|proposal| {
+                    proposal.object == placement.object && proposal.destination == Zone::Library
+                })
+            {
+                return Err(EventError::Invalid(
+                    "library position requires a distinct proposed library move",
+                ));
+            }
         }
         Ok(())
     }
@@ -812,6 +894,7 @@ pub(crate) struct ResolvedZoneMove {
     proposal: ZoneProposal,
     commander: Option<CommanderDesignationId>,
     destination: Zone,
+    library_position: crate::game::state::LibraryPosition,
     play_permission: Option<crate::game::state::ConsumedPlayPermission>,
 }
 
@@ -834,6 +917,11 @@ impl ResolvedZoneMove {
 
     pub(crate) fn destination(&self) -> Zone {
         self.destination
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn library_position(&self) -> crate::game::state::LibraryPosition {
+        self.library_position
     }
 
     pub(crate) fn play_permission(&self) -> Option<&crate::game::state::ConsumedPlayPermission> {
@@ -874,10 +962,8 @@ fn progress(
         proposals
             .iter()
             .zip(&basis.prior)
-            .map(|(proposal, prior)| ResolvedZoneMove {
-                commander: prior.commander,
-                proposal: *proposal,
-                destination: resolve_zone_destination(
+            .map(|(proposal, prior)| {
+                let destination = resolve_zone_destination(
                     proposal,
                     command.contains(&proposal.object),
                     basis.finality_exile.contains(&proposal.object),
@@ -885,8 +971,25 @@ fn progress(
                         .madness_redirects
                         .iter()
                         .any(|(subject, _)| *subject == proposal.object),
-                ),
-                play_permission: None,
+                );
+                let library_position = if destination == Zone::Library {
+                    options
+                        .library_positions
+                        .iter()
+                        .find(|placement| placement.object == proposal.object)
+                        .map_or(crate::game::state::LibraryPosition::Top, |placement| {
+                            placement.position
+                        })
+                } else {
+                    crate::game::state::LibraryPosition::Top
+                };
+                ResolvedZoneMove {
+                    commander: prior.commander,
+                    proposal: *proposal,
+                    destination,
+                    library_position,
+                    play_permission: None,
+                }
             })
             .collect(),
     );
@@ -977,6 +1080,7 @@ struct ZonePublication {
     observes_entry: bool,
     departing_controller: Option<SeatId>,
     kicked_entry: Option<EventId>,
+    sacrificed: bool,
 }
 
 impl ZonePublication {
@@ -1001,6 +1105,7 @@ impl ZonePublication {
             observes_entry,
             departing_controller: None,
             kicked_entry: None,
+            sacrificed: false,
         })
     }
 
@@ -1095,6 +1200,7 @@ impl ZonePublication {
                 mana_value,
                 kicked_entry: self.kicked_entry,
                 commander,
+                sacrificed: self.sacrificed && public_object_zone(self.origin),
                 ..super::ZoneDetails::departure(participants, before, is_token, equipped)
             }),
         };
@@ -1371,6 +1477,18 @@ fn commit_zone_transaction(
             true,
         )?;
         publication.kicked_entry = draft.kicked_entry;
+        publication.sacrificed = matches!(
+            requests.get(&before.object).map(|(cause, _)| cause),
+            Some(
+                DepartureCause::PaidCost {
+                    operation: super::departures::PaidDepartureKind::Sacrifice,
+                    ..
+                } | DepartureCause::SelectedPaidCost {
+                    operation: super::departures::PaidDepartureKind::Sacrifice,
+                    ..
+                }
+            )
+        );
         if super::has_event_time(state) {
             if before.origin == Zone::Battlefield {
                 publication.departing_controller = Some(before.controller);
@@ -1461,6 +1579,15 @@ fn commit_zone_transaction(
         }
         if let Some(mode) = entry.siege_mode {
             state.install_entry_siege_mode(object, mode)?;
+        }
+        if let Some(keyword) = entry.granted_keyword {
+            crate::game::layers::add_zone_object_keywords(
+                state,
+                catalog,
+                object,
+                vec![keyword],
+            )
+            .map_err(EventError::Dependency)?;
         }
         if let Some(revealed) = entry.revealed_card {
             let controller = state.object(object)?.controller;
@@ -2044,6 +2171,7 @@ mod tests {
                 card_program_fingerprint: "fp".into(),
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -2260,5 +2388,137 @@ mod tests {
             ..commander_departure
         };
         assert!(!requires_commander_zone_choice(&non_commander, Zone::Hand));
+    }
+
+    #[test]
+    fn library_positions_roundtrip_and_resolve_with_commander_redirect() {
+        use crate::game::state::LibraryPosition;
+
+        let obj = ObjectRef {
+            id: ObjectId(4),
+            incarnation: 1,
+        };
+        let options = ZoneOptions {
+            library_positions: vec![LibraryPlacement {
+                object: obj,
+                position: LibraryPosition::FromTop(2),
+            }],
+            ..ZoneOptions::default()
+        };
+        assert!(!options.is_empty());
+        let json = serde_json::to_value(&options).unwrap();
+        assert_eq!(json["library_positions"][0]["position"]["from_top"], 2);
+        let decoded: ZoneOptions = serde_json::from_value(json).unwrap();
+        assert_eq!(decoded, options);
+
+        let default_json = serde_json::to_value(ZoneOptions::default()).unwrap();
+        assert!(default_json.get("library_positions").is_none());
+
+        let owner = SeatId(0);
+        let proposal = ZoneProposal {
+            object: obj,
+            origin: Zone::Battlefield,
+            owner,
+            destination: Zone::Library,
+            controller: None,
+            discard_actor: None,
+        };
+        let basis = ZoneBasis {
+            prior: vec![ZoneDeparture {
+                object: obj,
+                origin: Zone::Battlefield,
+                definition: "card".into(),
+                owner,
+                controller: owner,
+                physical: Some(PhysicalCardId(4)),
+                commander: None,
+                discard_actor: None,
+            }],
+            apnap: vec![owner, SeatId(1)],
+            entries: Vec::new(),
+            finality_exile: Vec::new(),
+            madness_redirects: Vec::new(),
+        };
+        let ZoneProgress::Complete(draft) =
+            progress(vec![proposal], basis, options, Vec::new()).unwrap()
+        else {
+            panic!("expected completed draft");
+        };
+        assert_eq!(
+            draft.resolved.movements()[0].library_position(),
+            LibraryPosition::FromTop(2)
+        );
+    }
+
+    #[test]
+    fn entry_optional_riot_and_tribute_choice_acceptance() {
+        use crate::game::artifacts::{CounterKind, Keyword};
+
+        let optional = ZoneChoiceKind::EntryOptionalCounters {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: 1,
+        };
+        assert!(optional.accepts(&ZoneSelection::EnterWithCounters));
+        assert!(optional.accepts(&ZoneSelection::DeclineEntryCounters));
+        assert!(!optional.accepts(&ZoneSelection::EnterWithKeyword {
+            keyword: Keyword::Haste
+        }));
+
+        let riot = ZoneChoiceKind::EntryRiot { amount: 1 };
+        assert!(riot.accepts(&ZoneSelection::EnterWithCounters));
+        assert!(riot.accepts(&ZoneSelection::EnterWithKeyword {
+            keyword: Keyword::Haste
+        }));
+        assert!(!riot.accepts(&ZoneSelection::EnterWithKeyword {
+            keyword: Keyword::Flying
+        }));
+        assert!(!riot.accepts(&ZoneSelection::DeclineEntryCounters));
+
+        let tribute = ZoneChoiceKind::EntryTribute { amount: 2 };
+        assert!(tribute.accepts(&ZoneSelection::EnterWithCounters));
+        assert!(tribute.accepts(&ZoneSelection::DeclineEntryCounters));
+        assert!(!tribute.accepts(&ZoneSelection::EnterTapped));
+    }
+
+    #[test]
+    fn is_sacrificed_departure_matches_only_paid_sacrifice_kinds() {
+        use super::super::departures::PaidDepartureKind;
+
+        let seat = SeatId(0);
+        let paid_sac = DepartureCause::PaidCost {
+            payer: seat,
+            ability: "ab".into(),
+            cost_slot: crate::game::artifacts::cost::CostSlotId(0),
+            operation: PaidDepartureKind::Sacrifice,
+        };
+        let selected_sac = DepartureCause::SelectedPaidCost {
+            payer: seat,
+            ability: "ab".into(),
+            cost_slot: crate::game::artifacts::cost::CostSlotId(0),
+            occurrence: 0,
+            operation: PaidDepartureKind::Sacrifice,
+        };
+        let paid_discard = DepartureCause::PaidCost {
+            payer: seat,
+            ability: "ab".into(),
+            cost_slot: crate::game::artifacts::cost::CostSlotId(0),
+            operation: PaidDepartureKind::Discard,
+        };
+        let is_sac = |cause: &DepartureCause| {
+            matches!(
+                cause,
+                DepartureCause::PaidCost {
+                    operation: PaidDepartureKind::Sacrifice,
+                    ..
+                } | DepartureCause::SelectedPaidCost {
+                    operation: PaidDepartureKind::Sacrifice,
+                    ..
+                }
+            )
+        };
+        assert!(is_sac(&paid_sac));
+        assert!(is_sac(&selected_sac));
+        assert!(!is_sac(&paid_discard));
+        assert!(!is_sac(&DepartureCause::Move));
     }
 }

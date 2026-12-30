@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use super::{effect_error, invalid_state};
 use crate::game::artifacts::quantity::{
-    AmountExpr, BoundAmountRef, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH, ObjectRead, QueryDomain,
-    QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
+    AmountExpr, BoundAmountRef, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH, ObjectRead,
+    PaidObjectCharacteristic, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
 };
 use crate::game::artifacts::{CardType, Catalog, ObjectPredicate};
 use crate::game::combat::CombatEvent;
@@ -231,6 +231,57 @@ fn read_turn_history(
             }
             count
         }
+        TurnMetric::NoncreatureSpellsCast { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::SpellCast { seat, facts, .. } = &row.kind
+                    && scope_matches(active, scope, *seat)
+                {
+                    let facts = facts.as_ref().ok_or_else(|| {
+                        invalid_state("noncreature spells cast history lacks spell characteristics")
+                    })?;
+                    if !facts.has_type(CardType::Creature) {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("noncreature spells cast count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::InstantOrSorcerySpellsCast { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::SpellCast { seat, facts, .. } = &row.kind
+                    && scope_matches(active, scope, *seat)
+                {
+                    let facts = facts.as_ref().ok_or_else(|| {
+                        invalid_state(
+                            "instant or sorcery spells cast history lacks spell characteristics",
+                        )
+                    })?;
+                    if facts.has_type(CardType::Instant) || facts.has_type(CardType::Sorcery) {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("instant or sorcery spells cast count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::CardsDrawn { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::CardDrawn { seat, .. } = &row.kind
+                    && scope_matches(active, scope, *seat)
+                {
+                    count = count
+                        .checked_add(1)
+                        .ok_or_else(|| invalid_state("cards drawn count overflow"))?;
+                }
+            }
+            count
+        }
         TurnMetric::LifeGained { scope } => {
             let mut total = 0i64;
             for row in turn_rows {
@@ -316,6 +367,36 @@ fn read_query_raw(
             read_zone_reduction(state, catalog, quantity, context, stage, scope)
         }
         QueryDomain::TurnHistory(metric) => read_turn_history(state, context.controller, metric),
+        QueryDomain::SourceCounter { counter } => {
+            let Some(source) = context.source else {
+                return Err(invalid_state("source counter quantity has no exact source"));
+            };
+            let Ok(card) = state.object(source) else {
+                return Ok(None);
+            };
+            if card.zone != Zone::Battlefield || card.phased_out {
+                return Ok(None);
+            }
+            let count = card
+                .counters
+                .get(events::counter_name(counter))
+                .copied()
+                .unwrap_or(0);
+            i32::try_from(count)
+                .map(Some)
+                .map_err(|_| invalid_state("source counter quantity exceeds signed i32 range"))
+        }
+        QueryDomain::ControllerExperienceCounters => {
+            let Some(active) = active_controller_seat(state, context.controller)? else {
+                return Ok(None);
+            };
+            let count = state
+                .player_experience(active)
+                .map_err(|_| invalid_state("experience counter quantity requires a known controller"))?;
+            i32::try_from(count)
+                .map(Some)
+                .map_err(|_| invalid_state("experience counter quantity exceeds signed i32 range"))
+        }
         QueryDomain::Battlefield
         | QueryDomain::AttachedToSource
         | QueryDomain::ControllerHandCount
@@ -508,18 +589,41 @@ fn signed_value_at_depth(
                 PaidDepartureKind::Sacrifice,
             )
             .map_err(|error| effect_error(entry, error))?;
-            receipt
-                .quantity(&QuantityDemand::SourceStat(*characteristic))
-                .and_then(|seal| seal.value)
-                .or_else(|| {
-                    receipt.effective().and_then(|facts| match characteristic {
-                        EffectiveStat::Power => facts.power,
-                        EffectiveStat::Toughness => facts.toughness,
+            match characteristic {
+                PaidObjectCharacteristic::Power | PaidObjectCharacteristic::Toughness => {
+                    let stat = match characteristic {
+                        PaidObjectCharacteristic::Power => EffectiveStat::Power,
+                        PaidObjectCharacteristic::Toughness => EffectiveStat::Toughness,
+                        PaidObjectCharacteristic::ManaValue => unreachable!(),
+                    };
+                    receipt
+                        .quantity(&QuantityDemand::SourceStat(stat))
+                        .and_then(|seal| seal.value)
+                        .or_else(|| {
+                            receipt.effective().and_then(|facts| match stat {
+                                EffectiveStat::Power => facts.power,
+                                EffectiveStat::Toughness => facts.toughness,
+                            })
+                        })
+                        .ok_or_else(|| {
+                            invalid_state("paid quantity lacks its pre-sacrifice characteristic")
+                        })
+                }
+                PaidObjectCharacteristic::ManaValue => {
+                    let mv = match receipt.effective().and_then(|facts| facts.mana_value) {
+                        Some(mv) => Some(mv),
+                        None => layers::predicates::mana_value_of(state, catalog, object.object)?,
+                    };
+                    mv.ok_or_else(|| {
+                        invalid_state("paid quantity lacks its pre-sacrifice mana value")
                     })
-                })
-                .ok_or_else(|| {
-                    invalid_state("paid quantity lacks its pre-sacrifice characteristic")
-                })
+                    .and_then(|value| {
+                        i32::try_from(value).map_err(|_| {
+                            invalid_state("paid mana value exceeds signed i32 range")
+                        })
+                    })
+                }
+            }
         }
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
             let (costs, declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
@@ -571,5 +675,267 @@ fn signed_value_at_depth(
             let inner = signed_value_at_depth(state, catalog, entry, expr, depth + 1)?;
             arithmetic.apply(inner)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::layers::CharacteristicFacts;
+    use crate::game::state::{Fixture, FixturePlayer, GameConfig, ObjectId, ObjectRef};
+
+    const ALICE: SeatId = SeatId(0);
+    const BOB: SeatId = SeatId(1);
+
+    fn turn_history_state() -> State {
+        let catalog = fixture_catalog_v6(vec![]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-turn-metrics".into(),
+                seed: 7,
+                first_player: ALICE,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![],
+            },
+        )
+        .unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = ALICE;
+        events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: ALICE,
+                number: 1,
+            }),
+        )
+        .unwrap();
+        state
+    }
+
+    fn spell_facts(id: u64, controller: SeatId, types: Vec<CardType>) -> CharacteristicFacts {
+        CharacteristicFacts {
+            reference: ObjectRef {
+                id: ObjectId(id),
+                incarnation: 1,
+            },
+            zone: Zone::Stack,
+            controller,
+            name: format!("Spell {id}"),
+            types,
+            subtypes: vec![],
+            all_creature_types: false,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            colors: vec![],
+            mana_value: Some(1),
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            protection: vec![],
+            hexproof_from: vec![],
+            hexproof_from_qualities: vec![],
+            toxic_value: 0,
+            declaration_rules: vec![],
+            band_qualities: vec![],
+        }
+    }
+
+    fn emit_cast(
+        state: &mut State,
+        id: u64,
+        seat: SeatId,
+        facts: Option<CharacteristicFacts>,
+    ) {
+        events::emit(
+            state,
+            EventKind::SpellCast {
+                seat,
+                source: ObjectRef {
+                    id: ObjectId(id),
+                    incarnation: 1,
+                },
+                origin: Zone::Hand,
+                ability: format!("spell:{id}"),
+                targets: vec![],
+                spent: [0; 6],
+                spent_sources: vec![],
+                kicker_paid: false,
+                announced_x: None,
+                addons: vec![],
+                default_destination: None,
+                facts,
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn turn_history_counts_typed_spells_and_cards_drawn() {
+        let mut state = turn_history_state();
+        // Turn 1 events that must be ignored once turn 2 begins.
+        emit_cast(&mut state, 1, ALICE, Some(spell_facts(1, ALICE, vec![CardType::Instant])));
+        events::emit(
+            &mut state,
+            EventKind::CardDrawn {
+                seat: ALICE,
+                facts: None,
+            },
+        )
+        .unwrap();
+
+        state.scheduler.turn.number = 2;
+        state.scheduler.turn.active = BOB;
+        events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: BOB,
+                number: 2,
+            }),
+        )
+        .unwrap();
+
+        emit_cast(&mut state, 2, ALICE, Some(spell_facts(2, ALICE, vec![CardType::Creature])));
+        emit_cast(&mut state, 3, ALICE, Some(spell_facts(3, ALICE, vec![CardType::Instant])));
+        emit_cast(&mut state, 4, ALICE, Some(spell_facts(4, ALICE, vec![CardType::Artifact])));
+        emit_cast(&mut state, 5, BOB, Some(spell_facts(5, BOB, vec![CardType::Sorcery])));
+        emit_cast(
+            &mut state,
+            6,
+            BOB,
+            Some(spell_facts(6, BOB, vec![CardType::Artifact, CardType::Creature])),
+        );
+        for seat in [ALICE, ALICE, BOB] {
+            events::emit(&mut state, EventKind::CardDrawn { seat, facts: None }).unwrap();
+        }
+
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::NoncreatureSpellsCast {
+                    scope: ZoneScope::Controller,
+                },
+            )
+            .unwrap(),
+            Some(2)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::NoncreatureSpellsCast {
+                    scope: ZoneScope::Opponent,
+                },
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::NoncreatureSpellsCast {
+                    scope: ZoneScope::AllPlayers,
+                },
+            )
+            .unwrap(),
+            Some(3)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::InstantOrSorcerySpellsCast {
+                    scope: ZoneScope::Controller,
+                },
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::InstantOrSorcerySpellsCast {
+                    scope: ZoneScope::AllPlayers,
+                },
+            )
+            .unwrap(),
+            Some(2)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::CardsDrawn {
+                    scope: ZoneScope::Controller,
+                },
+            )
+            .unwrap(),
+            Some(2)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::CardsDrawn {
+                    scope: ZoneScope::Opponent,
+                },
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::CardsDrawn {
+                    scope: ZoneScope::AllPlayers,
+                },
+            )
+            .unwrap(),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn turn_history_typed_spell_metrics_fail_closed_without_facts() {
+        let mut state = turn_history_state();
+        emit_cast(&mut state, 10, ALICE, None);
+
+        assert!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::NoncreatureSpellsCast {
+                    scope: ZoneScope::Controller,
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            read_turn_history(
+                &state,
+                ALICE,
+                TurnMetric::InstantOrSorcerySpellsCast {
+                    scope: ZoneScope::Controller,
+                },
+            )
+            .is_err()
+        );
     }
 }

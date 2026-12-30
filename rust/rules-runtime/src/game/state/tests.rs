@@ -478,6 +478,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
             target_groups: Vec::new(),
         }],
         source: source.clone(),
+        saga_final_chapter: None,
     };
     let plains = CardDefinition {
         id: PLAINS.into(),
@@ -509,6 +510,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
             target_groups: Vec::new(),
         }],
         source,
+            saga_final_chapter: None,
     };
     let mut ineligible = plains.clone();
     ineligible.id = INELIGIBLE.into();
@@ -1007,6 +1009,7 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
         snow: false,
         production_event: None,
         restriction: None,
+        retain_until: None,
         reversible: None,
     };
     state.record_mana_lot(actor, old_lot.clone()).unwrap();
@@ -1030,6 +1033,7 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
                 snow: false,
                 production_event: None,
                 restriction: None,
+                retain_until: None,
                 reversible: Some(stamp.clone()),
             },
         )
@@ -1231,6 +1235,7 @@ fn restricted_mana_pays_only_the_named_tier_and_failed_spends_leave_rows_unchang
         snow: false,
         production_event: None,
         restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+        retain_until: None,
         reversible: None,
     };
     state
@@ -1403,6 +1408,7 @@ fn snow_attribution_survives_a_mixed_ordinary_balance_until_its_exact_lot_is_spe
         snow: true,
         production_event: None,
         restriction: None,
+        retain_until: None,
         reversible: None,
     };
     state
@@ -1418,6 +1424,7 @@ fn snow_attribution_survives_a_mixed_ordinary_balance_until_its_exact_lot_is_spe
                 snow: false,
                 production_event: None,
                 restriction: None,
+                retain_until: None,
                 reversible: None,
             }],
         )
@@ -1490,6 +1497,7 @@ fn v6_test_catalog() -> crate::game::Catalog {
             Vec::new(),
         )],
         source: source.clone(),
+        saga_final_chapter: None,
     };
     let land = CardDefinition {
         id: LAND_ID.into(),
@@ -1517,6 +1525,7 @@ fn v6_test_catalog() -> crate::game::Catalog {
             Vec::new(),
         )],
         source: source.clone(),
+        saga_final_chapter: None,
     };
     let spell = CardDefinition {
         id: SPELL_ID.into(),
@@ -1545,6 +1554,7 @@ fn v6_test_catalog() -> crate::game::Catalog {
             vec![crate::game::artifacts::Operation::GainLife { amount: 1 }],
         )],
         source,
+            saga_final_chapter: None,
     };
     fixture_catalog_v6(vec![creature, land, spell]).unwrap()
 }

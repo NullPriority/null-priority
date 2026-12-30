@@ -572,12 +572,18 @@ pub(super) fn create_predefined_ability_tokens_with_flags(
     if count == 0 {
         return Ok(Vec::new());
     }
-    let Some(controller) = super::batch::token_controller(state, catalog, entry, recipient)? else {
+    let controllers = super::batch::token_controllers(state, catalog, entry, recipient)?;
+    if controllers.is_empty() {
         return Ok(Vec::new());
-    };
-    create_checked(
-        state, catalog, entry, definition, controller, count, tapped, attacking, cleanup, false,
-    )
+    }
+    let mut created = Vec::new();
+    for controller in controllers {
+        created.extend(create_checked(
+            state, catalog, entry, definition, controller, count, tapped, attacking, cleanup,
+            false,
+        )?);
+    }
+    Ok(created)
 }
 
 /// Create token copies of an exact battlefield permanent or graveyard creature
@@ -696,6 +702,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -714,6 +721,7 @@ mod tests {
             toughness: Some(1),
             keywords: vec![],
             abilities: vec![],
+            legendary: false,
         }
     }
 

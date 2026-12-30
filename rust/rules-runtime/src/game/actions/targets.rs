@@ -6,18 +6,20 @@ use crate::game::artifacts::continuous::{
     GrantedAbility, HexproofQuality, QualifiedContinuousModifier, RecipientBinding,
 };
 use crate::game::artifacts::protection::{
-    ProtectionQuality, ProtectionSubject, matches_hexproof_quality,
+    ProtectionQuality, ProtectionSubject, eval_protection, matches_hexproof_quality,
 };
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardType, Catalog, Keyword, ManaColor, ManaCost,
-    ObjectPredicate, TargetRequirement,
+    ObjectPredicate, SeatRelation, TargetRequirement,
 };
 use crate::game::combat::mentor_eligible_target;
-use crate::game::combat::protection::{ProtectionSource, hexproof_from_blocks, protected_from};
+use crate::game::combat::protection::{ProtectionSource, hexproof_from_blocks};
 use crate::game::events::{Trigger, TriggerContext};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead, MatchContext, matches};
 use crate::game::scheduler::{StackKind, stack};
-use crate::game::state::{Card, FaceDownForm, ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::state::{
+    AttachmentTarget, Card, FaceDownForm, ObjectKind, ObjectRef, SeatId, StackId, State, Zone,
+};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
 use std::collections::BTreeSet;
 
@@ -117,6 +119,20 @@ fn resolve_source_facts(
         .cloned())
 }
 
+fn protection_subject_from_facts(facts: &CharacteristicFacts) -> ProtectionSubject<'_> {
+    ProtectionSubject::for_object_full(
+        &facts.types,
+        &facts.subtypes,
+        &facts.colors,
+        facts.mana_value,
+        facts.basic,
+        facts.legendary,
+        false,
+        facts.snow,
+        facts.world,
+    )
+}
+
 /// CR 702.11d: quality-qualified hexproof ("hexproof from artifacts",
 /// "hexproof from multicolored", "hexproof from colorless", etc.) blocks only
 /// opposing actors' spells or abilities from sources matching a granted quality.
@@ -137,7 +153,7 @@ pub(crate) fn hexproof_from_qualities_block(
             ),
         ));
     };
-    let subject = ProtectionSubject::for_object(&source.types, &source.colors, source.mana_value);
+    let subject = protection_subject_from_facts(source);
     Ok(qualities
         .iter()
         .copied()
@@ -160,30 +176,36 @@ fn blocked_by_battlefield_abilities(
     if facts.has_keyword(Keyword::Shroud) || (opposing && facts.has_keyword(Keyword::Hexproof)) {
         return Ok(true);
     }
-    let relevant_protection: Vec<ProtectionQuality> = facts
+    let has_relevant_protection = facts
         .protection
         .iter()
-        .copied()
-        .filter(|&quality| !matches!(quality, ProtectionQuality::Color(ManaColor::Colorless)))
-        .collect();
+        .any(|quality| !matches!(quality, ProtectionQuality::Color(ManaColor::Colorless)));
     let needs_hexproof_from = opposing && !facts.hexproof_from.is_empty();
     let needs_hexproof_from_qualities = opposing && !facts.hexproof_from_qualities.is_empty();
-    if relevant_protection.is_empty() && !needs_hexproof_from && !needs_hexproof_from_qualities {
+    if !has_relevant_protection && !needs_hexproof_from && !needs_hexproof_from_qualities {
         return Ok(false);
     }
-    let source_facts = resolve_source_facts(state, frame, context)?;
-    let blocked_by_protection = if relevant_protection.is_empty() {
-        false
-    } else if let Some(ref source) = source_facts {
-        let subject =
-            ProtectionSubject::for_object(&source.types, &source.colors, source.mana_value);
-        relevant_protection
-            .iter()
-            .copied()
-            .any(|quality| quality.matches_subject(subject))
+    let has_protection_from_everything = facts
+        .protection
+        .iter()
+        .any(|quality| matches!(quality, ProtectionQuality::Everything));
+    let source_facts = if has_protection_from_everything
+        && !needs_hexproof_from
+        && !needs_hexproof_from_qualities
+    {
+        None
     } else {
-        // Delegate missing-source fail-closed error to shared protection helper.
-        protected_from(&facts.protection, None)?
+        resolve_source_facts(state, frame, context)?
+    };
+    let blocked_by_protection = if !has_relevant_protection {
+        false
+    } else if has_protection_from_everything {
+        true
+    } else {
+        eval_protection(
+            &facts.protection,
+            source_facts.as_ref().map(protection_subject_from_facts),
+        )?
     };
     let blocked_by_hexproof_from = needs_hexproof_from
         && hexproof_from_blocks(
@@ -202,24 +224,201 @@ fn blocked_by_battlefield_abilities(
     Ok(blocked_by_protection || blocked_by_hexproof_from || blocked_by_hexproof_from_qualities)
 }
 
+fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
+    predicate.counter_absence.is_some()
+        || predicate.commander.is_some()
+        || predicate
+            .owner
+            .is_some_and(|relation| relation != SeatRelation::Any)
+        || predicate.exclude_attached_object
+        || predicate.token.is_some()
+        || predicate.tapped.is_some()
+        || predicate.state_predicate.is_some()
+        || predicate
+            .supertypes_all
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case("basic"))
+        || predicate
+            .supertypes_none
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case("basic"))
+        || predicate.any_of.iter().any(predicate_needs_live_fields)
+}
+
+/// Determine whether a permanent has live Equipment / Aura attachments.
+/// Mirrors `layers::predicates::attachment_flags` (private to that module).
+fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, bool) {
+    let mut equipped = false;
+    let mut enchanted = false;
+    for &att_ref in &card.attachments {
+        let Ok(att_card) = state.object(att_ref) else {
+            continue;
+        };
+        if att_card.zone != Zone::Battlefield || att_card.phased_out || att_card.face_down {
+            continue;
+        }
+        let Some(def) = catalog.card(&att_card.definition) else {
+            continue;
+        };
+        if def.has_type(CardType::Artifact)
+            && def
+                .subtypes
+                .iter()
+                .any(|subtype| subtype.eq_ignore_ascii_case("equipment"))
+        {
+            equipped = true;
+        }
+        if def.has_type(CardType::Enchantment)
+            && def
+                .subtypes
+                .iter()
+                .any(|subtype| subtype.eq_ignore_ascii_case("aura"))
+        {
+            enchanted = true;
+        }
+        if equipped && enchanted {
+            break;
+        }
+    }
+    (equipped, enchanted)
+}
+
 /// Evaluate `ObjectPredicate` against completed characteristics and live
-/// counter storage (since `CharacteristicFacts` omits counters and
-/// `layers::matches` fails closed when `counter_absence` is set).
+/// storage fields that `CharacteristicFacts` / `layers::matches` omit
+/// (`counter_absence`, `commander`, `owner`, `exclude_attached_object`, `token`,
+/// `tapped`, `state_predicate`, and the `basic` supertype).
 fn matches_object_predicate(
+    state: &State,
+    catalog: &Catalog,
     card: &Card,
     facts: &CharacteristicFacts,
     predicate: &ObjectPredicate,
     context: MatchContext,
 ) -> bool {
-    let Some(name) = predicate.counter_absence.as_deref() else {
+    if !predicate_needs_live_fields(predicate) {
         return matches(facts, predicate, context);
-    };
-    if card.counters.get(name).copied().unwrap_or(0) != 0 {
+    }
+    if let Some(name) = predicate.counter_absence.as_deref()
+        && card.counters.get(name).copied().unwrap_or(0) != 0
+    {
         return false;
     }
-    let mut without_counter = predicate.clone();
-    without_counter.counter_absence = None;
-    matches(facts, &without_counter, context)
+    if let Some(required) = predicate.commander
+        && card.commander.is_some() != required
+    {
+        return false;
+    }
+    if let Some(relation) = predicate.owner
+        && relation != SeatRelation::Any
+    {
+        let source_owner = context
+            .source
+            .and_then(|source| state.object(source).ok().map(|src| src.owner));
+        if !relation.matches(context.controller, source_owner, None, card.owner) {
+            return false;
+        }
+    }
+    if predicate.exclude_attached_object {
+        let is_source_attached_object = context.source.and_then(|source_ref| {
+            let source_card = state.object(source_ref).ok()?;
+            if source_card.zone != Zone::Battlefield {
+                return None;
+            }
+            match source_card.attached_to {
+                Some(AttachmentTarget::Object(host)) => Some(card.reference() == host),
+                Some(AttachmentTarget::Player(_)) | None => None,
+            }
+        });
+        if is_source_attached_object != Some(false) {
+            return false;
+        }
+    }
+    if let Some(required) = predicate.token
+        && (card.kind == ObjectKind::Token) != required
+    {
+        return false;
+    }
+    if let Some(required) = predicate.tapped
+        && card.tapped != required
+    {
+        return false;
+    }
+    if let Some(state_pred) = &predicate.state_predicate {
+        if let Some(required) = state_pred.goaded
+            && (!card.goad_designations().is_empty()) != required
+        {
+            return false;
+        }
+        if let Some(required) = state_pred.entered_this_turn {
+            let turn = state.turn_sequence();
+            let entered = card.zone == Zone::Battlefield && turn > 0 && card.entered_on == turn;
+            if entered != required {
+                return false;
+            }
+        }
+        if let Some(required) = state_pred.has_any_counter
+            && card.counters.values().any(|&count| count > 0) != required
+        {
+            return false;
+        }
+        if let Some(name) = state_pred.counter_absence.as_deref()
+            && card.counters.get(name).copied().unwrap_or(0) != 0
+        {
+            return false;
+        }
+        if state_pred.equipped.is_some() || state_pred.enchanted.is_some() {
+            let (equipped, enchanted) = attachment_flags(state, catalog, card);
+            if state_pred
+                .equipped
+                .is_some_and(|required| equipped != required)
+                || state_pred
+                    .enchanted
+                    .is_some_and(|required| enchanted != required)
+            {
+                return false;
+            }
+        }
+    }
+    if predicate
+        .supertypes_all
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case("basic"))
+        && !facts.basic
+    {
+        return false;
+    }
+    if predicate
+        .supertypes_none
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case("basic"))
+        && facts.basic
+    {
+        return false;
+    }
+    if !predicate.any_of.is_empty()
+        && !predicate
+            .any_of
+            .iter()
+            .any(|branch| matches_object_predicate(state, catalog, card, facts, branch, context))
+    {
+        return false;
+    }
+    let mut normalized = predicate.clone();
+    normalized.counter_absence = None;
+    normalized.commander = None;
+    normalized.owner = None;
+    normalized.exclude_attached_object = false;
+    normalized.token = None;
+    normalized.tapped = None;
+    normalized.state_predicate = None;
+    normalized
+        .supertypes_all
+        .retain(|s| !s.eq_ignore_ascii_case("basic"));
+    normalized
+        .supertypes_none
+        .retain(|s| !s.eq_ignore_ascii_case("basic"));
+    normalized.any_of.clear();
+    matches(facts, &normalized, context)
 }
 
 fn target_is_legal_in(
@@ -237,9 +436,13 @@ fn target_is_legal_in(
                 TargetRequirement::AnyTarget
                     | TargetRequirement::PermanentOrPlayer
                     | TargetRequirement::Player
+                    | TargetRequirement::PlayerOrPlaneswalker
                     | TargetRequirement::TargetController
-            ) || matches!(requirement, TargetRequirement::OpponentPlayer)
-                && *seat != context.actor)
+            ) || matches!(
+                requirement,
+                TargetRequirement::OpponentPlayer
+                    | TargetRequirement::OpponentPlayerOrPlaneswalker
+            ) && *seat != context.actor)
                 && state.player(*seat).is_ok_and(|player| player.in_game))
         }
         Target::Object { object } => {
@@ -311,7 +514,9 @@ fn target_is_legal_in(
                 TargetRequirement::Creature => {
                     card.zone == Zone::Battlefield && facts.has_type(CardType::Creature)
                 }
-                TargetRequirement::Planeswalker => {
+                TargetRequirement::Planeswalker
+                | TargetRequirement::PlayerOrPlaneswalker
+                | TargetRequirement::OpponentPlayerOrPlaneswalker => {
                     card.zone == Zone::Battlefield && facts.has_type(CardType::Planeswalker)
                 }
                 TargetRequirement::Battle => {
@@ -332,12 +537,26 @@ fn target_is_legal_in(
                 TargetRequirement::Object { predicate }
                 | TargetRequirement::OwnGraveyard { predicate, .. }
                 | TargetRequirement::AnyGraveyard { predicate, .. }
-                | TargetRequirement::Exile { predicate } => {
-                    matches_object_predicate(card, &facts, predicate, match_context)
-                }
-                TargetRequirement::ObjectAlternatives { predicates } => predicates.iter().any(
-                    |predicate| matches_object_predicate(card, &facts, predicate, match_context),
+                | TargetRequirement::Exile { predicate } => matches_object_predicate(
+                    state,
+                    frame.catalog(),
+                    card,
+                    &facts,
+                    predicate,
+                    match_context,
                 ),
+                TargetRequirement::ObjectAlternatives { predicates } => {
+                    predicates.iter().any(|predicate| {
+                        matches_object_predicate(
+                            state,
+                            frame.catalog(),
+                            card,
+                            &facts,
+                            predicate,
+                            match_context,
+                        )
+                    })
+                }
                 _ => false,
             })
         }
@@ -394,7 +613,9 @@ fn target_is_legal_in(
                     name: String::new(),
                     types: Vec::new(),
                     subtypes: Vec::new(),
+                    all_creature_types: false,
                     legendary: false,
+                    basic: false,
                     snow: false,
                     world: false,
                     colors: Vec::new(),
@@ -581,14 +802,21 @@ fn candidates<'a>(
                 .filter(move |&seat| seat != actor)
                 .map(|seat| Target::Player { seat }),
         ),
+        TargetRequirement::OpponentPlayerOrPlaneswalker => Box::new(
+            state
+                .live_seats()
+                .filter(move |&seat| seat != actor)
+                .map(|seat| Target::Player { seat })
+                .chain(battlefield()),
+        ),
         TargetRequirement::Creature
         | TargetRequirement::Planeswalker
         | TargetRequirement::Battle
         | TargetRequirement::CreatureOrPlaneswalker
         | TargetRequirement::MentorAttackingCreature => Box::new(battlefield()),
-        TargetRequirement::AnyTarget | TargetRequirement::PermanentOrPlayer => {
-            Box::new(players().chain(battlefield()))
-        }
+        TargetRequirement::AnyTarget
+        | TargetRequirement::PermanentOrPlayer
+        | TargetRequirement::PlayerOrPlaneswalker => Box::new(players().chain(battlefield())),
         TargetRequirement::Object { predicate } => Box::new(
             state
                 .cards()
@@ -822,7 +1050,8 @@ mod tests {
     use crate::game::artifacts::object_predicate::ManaValueFilter;
     use crate::game::artifacts::{
         AbilityKind, CardDefinition, CardProvenance, CounterKind, EntryRule, ManaColor, ManaCost,
-        fixture_ability, fixture_catalog_v6,
+        TokenDefinition, activation::ActivationSpec, fixture_ability, fixture_catalog_v6,
+        fixture_catalog_v6_with_tokens, instruction::Operation,
     };
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
@@ -864,6 +1093,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -1613,5 +1843,857 @@ mod tests {
             .code,
             ErrorCode::UnsupportedCapability
         );
+    }
+
+    #[test]
+    fn protection_legality_uses_full_source_facts_and_everything() {
+        use crate::game::artifacts::continuous::ContinuousModifier;
+        use crate::game::artifacts::protection::{ProtectionPredicate, ProtectionSupertype};
+        use crate::game::layers::Modifier;
+
+        const DRAGON_SRC: &str = "30000000-0000-0000-0000-000000000030";
+        const PRO_DRAGON: &str = "30000000-0000-0000-0000-000000000031";
+        const PRO_BASIC: &str = "30000000-0000-0000-0000-000000000032";
+        const PRO_EVERYTHING: &str = "30000000-0000-0000-0000-000000000033";
+        const BASIC_LAND: &str = "30000000-0000-0000-0000-000000000034";
+
+        let with_protection = |id: &str, name: &str, protection: Vec<ProtectionQuality>| {
+            let mut def = fixture_creature(id, name, 1, Vec::new());
+            def.abilities.push(fixture_ability(
+                format!("{id}:pro"),
+                AbilityKind::QualifiedContinuous {
+                    modifier: QualifiedContinuousModifier {
+                        base: ContinuousModifier {
+                            recipients: RecipientBinding::SourceObject {
+                                predicate: ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    types_all: vec![CardType::Creature],
+                                    ..ObjectPredicate::default()
+                                },
+                            },
+                            modifier: Modifier {
+                                power: 0,
+                                toughness: 0,
+                                keywords: Vec::new(),
+                            },
+                        },
+                        condition: None,
+                        quantity: None,
+                        exclude_recipient_from_quantity: false,
+                        recipient_quantity: None,
+                        protection,
+                        declaration_rules: Vec::new(),
+                        form: None,
+                        form_changes: Vec::new(),
+                        hexproof_from: Vec::new(),
+                        hexproof_from_qualities: Vec::new(),
+                        granted_abilities: Vec::new(),
+                        all_creature_types: false,
+                        leveler_bands: None,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            ));
+            def
+        };
+
+        let mut dragon = fixture_creature(DRAGON_SRC, "Dragon", 3, Vec::new());
+        dragon.subtypes = vec!["dragon".into()];
+        let mut basic_land =
+            fixture_card_of_type(BASIC_LAND, "Forest", vec![CardType::Land], 0, Vec::new(), Vec::new());
+        basic_land.basic = true;
+        basic_land.mana_cost = None;
+        basic_land.color_identity = vec![ManaColor::Green];
+        basic_land.abilities = vec![fixture_ability(
+            format!("{BASIC_LAND}:mana"),
+            AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::Green),
+            },
+            Vec::new(),
+            Vec::new(),
+        )];
+
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Bear", 1, Vec::new()),
+            dragon,
+            basic_land,
+            with_protection(
+                PRO_DRAGON,
+                "ProDragon",
+                vec![ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+                    subtypes_all: vec!["dragon".into()],
+                    ..Default::default()
+                }))],
+            ),
+            with_protection(
+                PRO_BASIC,
+                "ProBasic",
+                vec![ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+                    supertypes_all: vec![ProtectionSupertype::Basic],
+                    ..Default::default()
+                }))],
+            ),
+            with_protection(
+                PRO_EVERYTHING,
+                "ProEverything",
+                vec![ProtectionQuality::Everything],
+            ),
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-pro-full".into(),
+                seed: 3,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(CREATURE, SeatId(0)),
+                    make(DRAGON_SRC, SeatId(0)),
+                    make(BASIC_LAND, SeatId(0)),
+                    make(PRO_DRAGON, SeatId(1)),
+                    make(PRO_BASIC, SeatId(1)),
+                    make(PRO_EVERYTHING, SeatId(1)),
+                ],
+            },
+        )
+        .unwrap();
+        let a_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let b_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [bear_src, dragon_src, basic_src] = a_bf.as_slice() else {
+            panic!("expected three sources");
+        };
+        let [pro_dragon, pro_basic, pro_everything] = b_bf.as_slice() else {
+            panic!("expected three targets");
+        };
+
+        let ctx = |source: Option<ObjectRef>| TargetContext {
+            actor: SeatId(0),
+            source,
+            source_stack: None,
+        };
+
+        // Subtype protection blocks dragon source, allows non-dragon creature.
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx(Some(*dragon_src)),
+            &TargetRequirement::Creature,
+            &Target::Object { object: *pro_dragon },
+        )
+        .unwrap());
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx(Some(*bear_src)),
+            &TargetRequirement::Creature,
+            &Target::Object { object: *pro_dragon },
+        )
+        .unwrap());
+
+        // Basic supertype protection blocks basic land source, allows non-basic creature.
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx(Some(*basic_src)),
+            &TargetRequirement::Creature,
+            &Target::Object { object: *pro_basic },
+        )
+        .unwrap());
+        assert!(target_is_legal(
+            &state,
+            &catalog,
+            ctx(Some(*bear_src)),
+            &TargetRequirement::Creature,
+            &Target::Object { object: *pro_basic },
+        )
+        .unwrap());
+
+        // Protection from everything blocks even when source facts are absent (CR 702.16j).
+        assert!(!target_is_legal(
+            &state,
+            &catalog,
+            ctx(None),
+            &TargetRequirement::Creature,
+            &Target::Object {
+                object: *pro_everything
+            },
+        )
+        .unwrap());
+    }
+
+    #[test]
+    fn matches_object_predicate_evaluates_live_token_and_basic_supertype() {
+        let token_id = format!("token:{CREATURE}:spell:0");
+        const BASIC_LAND: &str = "30000000-0000-0000-0000-000000000041";
+        const NONBASIC_LAND: &str = "30000000-0000-0000-0000-000000000042";
+
+        let mut bear = fixture_creature(CREATURE, "Bear", 1, Vec::new());
+        bear.abilities = vec![fixture_ability(
+            format!("{CREATURE}:spell"),
+            AbilityKind::Spell,
+            Vec::new(),
+            vec![Operation::CreateToken {
+                token: token_id.clone(),
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+        )];
+        let token_def = TokenDefinition {
+            id: token_id.clone(),
+            parent_card: CREATURE.into(),
+            parent_ability: format!("{CREATURE}:spell"),
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Saproling".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["saproling".into()],
+            colors: vec![ManaColor::Green],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            abilities: Vec::new(),
+            legendary: false,
+        };
+        let mut basic_land =
+            fixture_card_of_type(BASIC_LAND, "Plains", vec![CardType::Land], 0, Vec::new(), Vec::new());
+        basic_land.basic = true;
+        basic_land.mana_cost = None;
+        basic_land.color_identity = vec![ManaColor::White];
+        basic_land.abilities = vec![fixture_ability(
+            format!("{BASIC_LAND}:mana"),
+            AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::White),
+            },
+            Vec::new(),
+            Vec::new(),
+        )];
+        let mut nonbasic_land =
+            fixture_card_of_type(NONBASIC_LAND, "Wastes Town", vec![CardType::Land], 0, Vec::new(), Vec::new());
+        nonbasic_land.mana_cost = None;
+        nonbasic_land.abilities = vec![fixture_ability(
+            format!("{NONBASIC_LAND}:mana"),
+            AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::Colorless),
+            },
+            Vec::new(),
+            Vec::new(),
+        )];
+
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![bear, basic_land, nonbasic_land],
+            vec![token_def],
+        )
+        .unwrap();
+        let make = |def: &str| FixtureCard {
+            definition: def.into(),
+            owner: SeatId(0),
+            controller: SeatId(0),
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-live-predicates".into(),
+                seed: 4,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![make(CREATURE), make(BASIC_LAND), make(NONBASIC_LAND)],
+            },
+        )
+        .unwrap();
+        let bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [nontoken, basic, nonbasic] = bf.as_slice() else {
+            panic!("expected three battlefield cards");
+        };
+        let token = state.create_token(token_id, SeatId(0)).unwrap();
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: None,
+            source_stack: None,
+        };
+
+        let only_token = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                token: Some(true),
+                ..ObjectPredicate::default()
+            },
+        };
+        let only_nontoken = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                token: Some(false),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &only_token, &Target::Object { object: token }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &only_token, &Target::Object { object: *nontoken }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &only_nontoken, &Target::Object { object: *nontoken }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &only_nontoken, &Target::Object { object: token }).unwrap());
+
+        let nonbasic_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Land],
+                supertypes_none: vec!["basic".into()],
+                ..ObjectPredicate::default()
+            },
+        };
+        let basic_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Land],
+                supertypes_all: vec!["basic".into()],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &nonbasic_req, &Target::Object { object: *nonbasic }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &nonbasic_req, &Target::Object { object: *basic }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &basic_req, &Target::Object { object: *basic }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &basic_req, &Target::Object { object: *nonbasic }).unwrap());
+
+        // `any_of` branch carrying live `token` filter evaluates faithfully.
+        let any_of_token = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                any_of: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    token: Some(true),
+                    ..ObjectPredicate::default()
+                }],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &any_of_token, &Target::Object { object: token }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &any_of_token, &Target::Object { object: *nontoken }).unwrap());
+    }
+
+    #[test]
+    fn player_or_planeswalker_and_opponent_player_or_planeswalker_legality_and_candidates() {
+        const PW_ID: &str = "30000000-0000-0000-0000-000000000050";
+        const BATTLE_ID: &str = "30000000-0000-0000-0000-000000000051";
+
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Bear", 1, Vec::new()),
+            fixture_card_of_type(
+                PW_ID,
+                "Walker",
+                vec![CardType::Planeswalker],
+                2,
+                vec![ManaColor::Blue],
+                Vec::new(),
+            ),
+            fixture_card_of_type(
+                BATTLE_ID,
+                "Siege",
+                vec![CardType::Battle],
+                3,
+                vec![ManaColor::Red],
+                Vec::new(),
+            ),
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-player-or-pw".into(),
+                seed: 5,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(CREATURE, SeatId(0)),
+                    make(PW_ID, SeatId(0)),
+                    make(BATTLE_ID, SeatId(0)),
+                    make(PW_ID, SeatId(1)),
+                ],
+            },
+        )
+        .unwrap();
+        let a_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [creature, own_pw, battle] = a_bf.as_slice() else {
+            panic!("expected three seat 0 permanents");
+        };
+        let opp_pw = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: None,
+            source_stack: None,
+        };
+        let frame = CharacteristicRead::new(&state, &catalog);
+
+        // PlayerOrPlaneswalker accepts self, opponent, and any planeswalker; rejects creature/battle.
+        let pop = TargetRequirement::PlayerOrPlaneswalker;
+        assert!(target_is_legal(&state, &catalog, ctx, &pop, &Target::Player { seat: SeatId(0) }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &pop, &Target::Player { seat: SeatId(1) }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &pop, &Target::Object { object: *own_pw }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &pop, &Target::Object { object: opp_pw }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &pop, &Target::Object { object: *creature }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &pop, &Target::Object { object: *battle }).unwrap());
+        let pop_candidates = group_candidates(&frame, ctx, None, &pop).unwrap();
+        assert_eq!(
+            pop_candidates,
+            vec![
+                Target::Player { seat: SeatId(0) },
+                Target::Player { seat: SeatId(1) },
+                Target::Object { object: *own_pw },
+                Target::Object { object: opp_pw },
+            ]
+        );
+
+        // OpponentPlayerOrPlaneswalker rejects self and non-planeswalkers; accepts opponent and planeswalkers.
+        let opp_pop = TargetRequirement::OpponentPlayerOrPlaneswalker;
+        assert!(!target_is_legal(&state, &catalog, ctx, &opp_pop, &Target::Player { seat: SeatId(0) }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &opp_pop, &Target::Player { seat: SeatId(1) }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &opp_pop, &Target::Object { object: *own_pw }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &opp_pop, &Target::Object { object: opp_pw }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &opp_pop, &Target::Object { object: *creature }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &opp_pop, &Target::Object { object: *battle }).unwrap());
+        let opp_pop_candidates = group_candidates(&frame, ctx, None, &opp_pop).unwrap();
+        assert_eq!(
+            opp_pop_candidates,
+            vec![
+                Target::Player { seat: SeatId(1) },
+                Target::Object { object: *own_pw },
+                Target::Object { object: opp_pw },
+            ]
+        );
+    }
+
+    #[test]
+    fn matches_object_predicate_evaluates_live_tapped_and_state_predicate_fields() {
+        use crate::game::artifacts::{AuraEnchant, ObjectStatePredicate};
+        use crate::game::state::AttachmentTarget;
+
+        const EQUIP_ID: &str = "30000000-0000-0000-0000-000000000060";
+        const AURA_ID: &str = "30000000-0000-0000-0000-000000000061";
+
+        let mut equipment = fixture_card_of_type(
+            EQUIP_ID,
+            "Blade",
+            vec![CardType::Artifact],
+            1,
+            Vec::new(),
+            Vec::new(),
+        );
+        equipment.subtypes = vec!["equipment".into()];
+
+        let enchant = AuraEnchant {
+            ability: format!("{AURA_ID}:static:front:n1"),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let mut aura = fixture_card_of_type(
+            AURA_ID,
+            "Blessing",
+            vec![CardType::Enchantment],
+            1,
+            vec![ManaColor::White],
+            Vec::new(),
+        );
+        aura.subtypes = vec!["aura".into()];
+        aura.abilities = vec![fixture_ability(
+            format!("{AURA_ID}:spell"),
+            AbilityKind::Spell,
+            vec![enchant.target_requirement()],
+            Vec::new(),
+        )];
+        aura.aura_enchant = Some(enchant);
+
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Bear", 1, Vec::new()),
+            equipment,
+            aura,
+        ])
+        .unwrap();
+        let make = |def: &str, tapped: bool| FixtureCard {
+            definition: def.into(),
+            owner: SeatId(0),
+            controller: SeatId(0),
+            zone: Zone::Battlefield,
+            tapped,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-live-state-predicates".into(),
+                seed: 6,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(CREATURE, false),
+                    make(CREATURE, true),
+                    make(EQUIP_ID, false),
+                    make(AURA_ID, false),
+                ],
+            },
+        )
+        .unwrap();
+        let bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [clean, adorned, blade, blessing] = bf.as_slice() else {
+            panic!("expected four battlefield permanents");
+        };
+
+        state.scheduler.turn.number = 2;
+        state.object_mut(*adorned).unwrap().entered_on = 2;
+        state.object_mut(*clean).unwrap().entered_on = 1;
+        state.add_counters(*adorned, "+1/+1", 1).unwrap();
+        state.object_mut(*adorned).unwrap().attachments.insert(*blade);
+        state.object_mut(*adorned).unwrap().attachments.insert(*blessing);
+        state.object_mut(*blade).unwrap().attached_to = Some(AttachmentTarget::Object(*adorned));
+        state.object_mut(*blessing).unwrap().attached_to = Some(AttachmentTarget::Object(*adorned));
+
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: None,
+            source_stack: None,
+        };
+
+        let tapped_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                tapped: Some(true),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &tapped_req, &Target::Object { object: *adorned }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &tapped_req, &Target::Object { object: *clean }).unwrap());
+
+        let entered_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                state_predicate: Some(ObjectStatePredicate {
+                    entered_this_turn: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &entered_req, &Target::Object { object: *adorned }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &entered_req, &Target::Object { object: *clean }).unwrap());
+
+        let counter_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                state_predicate: Some(ObjectStatePredicate {
+                    has_any_counter: Some(true),
+                    counter_absence: Some("stun".into()),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &counter_req, &Target::Object { object: *adorned }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &counter_req, &Target::Object { object: *clean }).unwrap());
+
+        let equipped_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                state_predicate: Some(ObjectStatePredicate {
+                    equipped: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &equipped_req, &Target::Object { object: *adorned }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &equipped_req, &Target::Object { object: *clean }).unwrap());
+
+        let enchanted_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                state_predicate: Some(ObjectStatePredicate {
+                    enchanted: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &enchanted_req, &Target::Object { object: *adorned }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &enchanted_req, &Target::Object { object: *clean }).unwrap());
+
+        // `any_of` branch carrying live `state_predicate` evaluates faithfully.
+        let any_of_equipped = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                any_of: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    state_predicate: Some(ObjectStatePredicate {
+                        equipped: Some(true),
+                        ..ObjectStatePredicate::default()
+                    }),
+                    ..ObjectPredicate::default()
+                }],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &any_of_equipped, &Target::Object { object: *adorned }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &any_of_equipped, &Target::Object { object: *clean }).unwrap());
+
+        // Phased-out Equipment stops counting toward `equipped`.
+        state.object_mut(*blade).unwrap().phased_out = true;
+        assert!(!target_is_legal(&state, &catalog, ctx, &equipped_req, &Target::Object { object: *adorned }).unwrap());
+    }
+
+    #[test]
+    fn matches_object_predicate_evaluates_commander_owner_and_exclude_attached_object() {
+        use crate::game::artifacts::AuraEnchant;
+
+        const AURA_ID: &str = "30000000-0000-0000-0000-000000000070";
+
+        let enchant = AuraEnchant {
+            ability: format!("{AURA_ID}:static:front:n1"),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let mut aura = fixture_card_of_type(
+            AURA_ID,
+            "Pride",
+            vec![CardType::Enchantment],
+            2,
+            vec![ManaColor::White],
+            Vec::new(),
+        );
+        aura.subtypes = vec!["aura".into()];
+        aura.abilities = vec![fixture_ability(
+            format!("{AURA_ID}:spell"),
+            AbilityKind::Spell,
+            vec![enchant.target_requirement()],
+            Vec::new(),
+        )];
+        aura.aura_enchant = Some(enchant);
+
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Bear", 1, Vec::new()),
+            aura,
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId, controller: SeatId, commander: bool| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-live-commander-owner-attach".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(CREATURE, SeatId(0), SeatId(0), true),
+                    make(CREATURE, SeatId(0), SeatId(1), false),
+                    make(CREATURE, SeatId(1), SeatId(0), false),
+                    make(AURA_ID, SeatId(0), SeatId(0), false),
+                ],
+            },
+        )
+        .unwrap();
+        let a_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [own_cmd, opp_controlled_by_a, pride] = a_bf.as_slice() else {
+            panic!("expected three seat 0 battlefield permanents");
+        };
+        let b_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [own_stolen] = b_bf.as_slice() else {
+            panic!("expected one seat 1 battlefield permanent");
+        };
+        state.object_mut(*own_cmd).unwrap().attachments.insert(*pride);
+        state.object_mut(*pride).unwrap().attached_to = Some(AttachmentTarget::Object(*own_cmd));
+
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: Some(*pride),
+            source_stack: None,
+        };
+
+        // `commander` matches live commander designation.
+        let cmd_true = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                commander: Some(true),
+                ..ObjectPredicate::default()
+            },
+        };
+        let cmd_false = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                commander: Some(false),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &cmd_true, &Target::Object { object: *own_cmd }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &cmd_true, &Target::Object { object: *own_stolen }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &cmd_false, &Target::Object { object: *own_stolen }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &cmd_false, &Target::Object { object: *own_cmd }).unwrap());
+
+        // `owner` evaluates live card.owner independently of controller.
+        let owner_you = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                owner: Some(SeatRelation::ContextController),
+                ..ObjectPredicate::default()
+            },
+        };
+        let owner_opp = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                owner: Some(SeatRelation::Opponent),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &owner_you, &Target::Object { object: *own_stolen }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &owner_you, &Target::Object { object: *opp_controlled_by_a }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &owner_opp, &Target::Object { object: *opp_controlled_by_a }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &owner_opp, &Target::Object { object: *own_stolen }).unwrap());
+
+        // `exclude_attached_object` rejects source's attached host and fails closed without source.
+        let not_attached = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                exclude_attached_object: true,
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(!target_is_legal(&state, &catalog, ctx, &not_attached, &Target::Object { object: *own_cmd }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &not_attached, &Target::Object { object: *own_stolen }).unwrap());
+        let no_source_ctx = TargetContext {
+            actor: SeatId(0),
+            source: None,
+            source_stack: None,
+        };
+        assert!(!target_is_legal(&state, &catalog, no_source_ctx, &not_attached, &Target::Object { object: *own_stolen }).unwrap());
+
+        // `any_of` branch carrying live `commander` evaluates faithfully.
+        let any_of_cmd = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                any_of: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    commander: Some(true),
+                    ..ObjectPredicate::default()
+                }],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &any_of_cmd, &Target::Object { object: *own_cmd }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &any_of_cmd, &Target::Object { object: *own_stolen }).unwrap());
     }
 }

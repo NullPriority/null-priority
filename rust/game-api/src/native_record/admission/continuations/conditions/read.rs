@@ -469,6 +469,91 @@ pub(crate) fn evaluate_restored_public_condition(
             )?;
             Ok(count >= *minimum)
         }
+        PublicCondition::QuantityAtMost { quantity, maximum } => {
+            let count = evaluate_restored_attached_quantity(
+                quantity, admitted, card_facts, source_id, source_id,
+            )?;
+            Ok(count <= *maximum)
+        }
+        PublicCondition::SourceTotalCountersAtLeast { minimum } => {
+            if *minimum == 0 {
+                return Err(malformed("conditions.public.source_total_counters_at_least"));
+            }
+            if !admitted.card_ids.contains(source_id) {
+                return Err(malformed(&format!("state.cards.{source_id}")));
+            }
+            let total: u32 = admitted
+                .counters
+                .get(source_id)
+                .into_iter()
+                .flat_map(|map| map.values().copied())
+                .try_fold(0u32, |acc, count| {
+                    acc.checked_add(count).ok_or_else(|| {
+                        malformed("conditions.public.source_total_counters_overflow")
+                    })
+                })?;
+            Ok(total >= *minimum)
+        }
+        PublicCondition::SourceEnteredThisTurn => {
+            let source = card_facts
+                .get(source_id)
+                .ok_or_else(|| malformed(&format!("state.cards.{source_id}")))?;
+            source
+                .entered_this_turn
+                .ok_or_else(|| unsupported(&format!("state.cards.{source_id}.entered_this_turn")))
+        }
+        PublicCondition::All { conditions } => {
+            let mut all_true = true;
+            for child in conditions {
+                if !evaluate_restored_public_condition(
+                    child,
+                    admitted,
+                    card_facts,
+                    source_id,
+                    recipient_id,
+                    controller_created_token_this_turn,
+                )? {
+                    all_true = false;
+                }
+            }
+            Ok(all_true)
+        }
+        PublicCondition::Any { conditions } => {
+            let mut any_true = false;
+            for child in conditions {
+                if evaluate_restored_public_condition(
+                    child,
+                    admitted,
+                    card_facts,
+                    source_id,
+                    recipient_id,
+                    controller_created_token_this_turn,
+                )? {
+                    any_true = true;
+                }
+            }
+            Ok(any_true)
+        }
+        PublicCondition::ControllerTurn => Err(unsupported("conditions.public.controller_turn")),
+        PublicCondition::OtherTurn => Err(unsupported("conditions.public.other_turn")),
+        PublicCondition::OpponentPoisonAtLeast { .. } => {
+            Err(unsupported("conditions.public.opponent_poison_at_least"))
+        }
+        PublicCondition::ControllerHasCitysBlessing => {
+            Err(unsupported("conditions.public.controller_has_citys_blessing"))
+        }
+        PublicCondition::ControllerIsMonarch => {
+            Err(unsupported("conditions.public.controller_is_monarch"))
+        }
+        PublicCondition::ControllerLifeAtLeast { .. } => {
+            Err(unsupported("conditions.public.controller_life_at_least"))
+        }
+        PublicCondition::ControllerLifeAtMost { .. } => {
+            Err(unsupported("conditions.public.controller_life_at_most"))
+        }
+        PublicCondition::OpponentLifeAtMost { .. } => {
+            Err(unsupported("conditions.public.opponent_life_at_most"))
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! Validate and commit exact counter changes after replacement preparation.
 
 use super::library_disclosure::emit_optional_cause;
-use super::occurrences::discover_counter_placed;
+use super::occurrences::{discover_counter_placed, discover_counter_removed};
 use super::{EventError, EventId, EventKind, event_at, tail};
 use crate::game::artifacts::{AbilityId, Catalog, CounterKind, cost::CostSlotId};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
@@ -268,6 +268,35 @@ pub(super) fn discover_placed_counters(
     Ok(())
 }
 
+/// Publish `discover_counter_removed` for every actual positive counter
+/// removal receipt across all counter kinds (including time counters for
+/// CR 702.63 Vanishing).
+pub(super) fn discover_removed_counters(
+    state: &mut State,
+    catalog: &Catalog,
+    receipts: &[CounterReceipt],
+) -> Result<(), EventError> {
+    for receipt in receipts {
+        if receipt.update.after < receipt.update.before {
+            let event = receipt.event;
+            let subject = receipt.update.object;
+            let counter = counter_name(receipt.update.counter);
+            let amount = receipt.update.before - receipt.update.after;
+            let before = receipt.update.before;
+            let after = receipt.update.after;
+            discover_counter_removed(state, catalog, event, subject, counter, amount, before, after)?;
+        }
+    }
+    Ok(())
+}
+
+/// CR 702.63a (Vanishing): true when a transition actually removes the last
+/// counter of `counter` from a permanent (`before > 0 && after == 0`).
+#[allow(dead_code)]
+pub(super) fn is_last_counter_removed(update: CounterAmountUpdate, counter: CounterKind) -> bool {
+    update.counter == counter && update.before > 0 && update.after == 0
+}
+
 /// Commit prepared counter changes and discover placed-counter triggers for
 /// every actual positive placement without altering `commit_counters`'s
 /// signature for existing callers that lack a `&Catalog`.
@@ -278,6 +307,7 @@ pub fn commit_counters_with_catalog(
 ) -> Result<Vec<CounterReceipt>, EventError> {
     let receipts = commit_counters(state, prepared)?;
     discover_placed_counters(state, catalog, &receipts)?;
+    discover_removed_counters(state, catalog, &receipts)?;
     Ok(receipts)
 }
 
@@ -413,5 +443,44 @@ mod tests {
         assert_eq!(leg.direction, CounterDirection::Remove);
         assert_eq!(leg.amount, 1);
         assert_eq!(leg.cause, None);
+    }
+
+    #[test]
+    fn last_counter_removed_matches_vanishing_transition() {
+        let object = ObjectRef {
+            id: ObjectId(7),
+            incarnation: 1,
+        };
+        let make = |counter, before, after| CounterAmountUpdate {
+            object,
+            counter,
+            before,
+            after,
+        };
+
+        assert!(is_last_counter_removed(
+            make(CounterKind::Time, 1, 0),
+            CounterKind::Time
+        ));
+        assert!(is_last_counter_removed(
+            make(CounterKind::Time, 3, 0),
+            CounterKind::Time
+        ));
+        assert!(!is_last_counter_removed(
+            make(CounterKind::Time, 2, 1),
+            CounterKind::Time
+        ));
+        assert!(!is_last_counter_removed(
+            make(CounterKind::Time, 0, 0),
+            CounterKind::Time
+        ));
+        assert!(!is_last_counter_removed(
+            make(CounterKind::Time, 0, 1),
+            CounterKind::Time
+        ));
+        assert!(!is_last_counter_removed(
+            make(CounterKind::PlusOnePlusOne, 1, 0),
+            CounterKind::Time
+        ));
     }
 }

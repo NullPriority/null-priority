@@ -514,6 +514,7 @@ impl LegacyPriorityCandidate {
                         snow: false,
                         production_event: None,
                         restriction: None,
+                        retain_until: None,
                         reversible: lot.reversible,
                     },
                 )?;

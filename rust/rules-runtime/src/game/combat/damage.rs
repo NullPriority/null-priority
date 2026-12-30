@@ -1245,6 +1245,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         };
         let catalog = fixture_catalog_v6_with_tokens(vec![def], vec![]).unwrap();
         let fixture = Fixture {

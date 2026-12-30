@@ -2030,6 +2030,7 @@ mod autonomous_commander_smoke {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -2072,6 +2073,7 @@ mod autonomous_commander_smoke {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -2703,6 +2705,7 @@ mod b03_runtime_integration {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -2744,6 +2747,7 @@ mod b03_runtime_integration {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -2794,6 +2798,7 @@ mod b03_runtime_integration {
                 target_groups: Vec::new(),
             }],
             source: provenance(),
+            saga_final_chapter: None,
         };
         let token = TokenDefinition {
             id: token_id,
@@ -2809,6 +2814,7 @@ mod b03_runtime_integration {
             toughness: Some(1),
             keywords: Vec::new(),
             abilities: Vec::new(),
+            legendary: false,
         };
         (card, token)
     }

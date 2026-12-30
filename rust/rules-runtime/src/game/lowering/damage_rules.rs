@@ -11,7 +11,9 @@ use super::input::AbilityIR;
 use crate::game::artifacts::damage_rules::{
     DamageRecipientPredicate, DamageRule, PreventionProhibition, PreventionProhibitionScope,
 };
-use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use crate::game::artifacts::object_predicate::{
+    ControllerRelation, CounterMinimumFilter, ObjectPredicate, ObjectStatePredicate,
+};
 use crate::game::artifacts::{AbilityKind, CardType, ManaColor};
 use crate::game::state::Zone;
 
@@ -20,6 +22,8 @@ const EVENT_PERMISSION: &str = "damage.permission";
 
 const HANDLER_QUANTITY_V1: &str = "replacement.damage.quantity.v1";
 const HANDLER_QUANTITY_V2: &str = "replacement.damage.quantity.v2";
+const HANDLER_SOURCE_QUALIFIED_DOUBLE_V1: &str = "replacement.damage.source_qualified_double.v1";
+const HANDLER_RED_OR_ARTIFACT_BONUS_V1: &str = "replacement.damage.red-or-artifact-bonus.v1";
 const HANDLER_PREVENT_FIXED_V1: &str = "prevention.damage.fixed.v1";
 const HANDLER_PREVENT_FIXED_V2: &str = "prevention.damage.fixed.v2";
 const HANDLER_PREVENT_UNTAPPED_V3: &str = "prevention.damage.fixed.untapped.v3";
@@ -143,6 +147,38 @@ fn parse_source_types_or_subtypes(
     Ok((types, subtypes))
 }
 
+fn parse_source_types_and_subtypes(
+    value: Option<&Value>,
+    label: &str,
+) -> LoweringResult<(Vec<CardType>, Vec<String>)> {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return Err(LoweringError::native(format!("{label} must be an array")));
+    };
+    let mut types = Vec::new();
+    let mut subtypes = Vec::new();
+    for item in items {
+        let name = exact_str(item, label)?;
+        if let Some(card_type) = card_type_from_name(name) {
+            if !types.contains(&card_type) {
+                types.push(card_type);
+            }
+        } else {
+            let subtype = name.trim().to_ascii_lowercase();
+            if subtype.is_empty() {
+                return Err(LoweringError::native(format!(
+                    "{label} contains empty qualifier"
+                )));
+            }
+            if !subtypes.contains(&subtype) {
+                subtypes.push(subtype);
+            }
+        }
+    }
+    types.sort();
+    subtypes.sort();
+    Ok((types, subtypes))
+}
+
 fn parse_damage_recipient(
     target_rel_raw: &str,
     kinds_val: Option<&Value>,
@@ -223,10 +259,11 @@ fn parse_damage_source_and_recipient(
         condition.get("target_kinds"),
         condition.get("target_types_all"),
     )?;
-    let types_all = parse_sorted_card_types(condition.get("source_types_all"), "source_types_all")?;
+    let (types_all, source_subtypes_all) =
+        parse_source_types_and_subtypes(condition.get("source_types_all"), "source_types_all")?;
     let combat = parse_optional_bool(condition.get("combat"), "condition.combat")?;
 
-    let (types_any, subtypes_any, colors_all, exclude_source) = if include_v2_fields {
+    let (types_any, mut subtypes_any, colors_all, exclude_source) = if include_v2_fields {
         let (types_any, subtypes_any) =
             parse_source_types_or_subtypes(condition.get("source_types_any"), "source_types_any")?;
         let colors_all =
@@ -239,6 +276,24 @@ fn parse_damage_source_and_recipient(
     } else {
         (Vec::new(), Vec::new(), Vec::new(), false)
     };
+
+    // Route a single subtype from source_types_all through subtypes_any (exact
+    // equivalence for one element) because events/modifiers.rs::is_source_predicate_sealed
+    // checks subtypes_any.is_empty() but not subtypes_all.is_empty().
+    match source_subtypes_all.as_slice() {
+        [] => {}
+        [single] if subtypes_any.is_empty() => subtypes_any.push(single.clone()),
+        [_] => {
+            return Err(LoweringError::native(
+                "combining subtype in source_types_all with source_types_any subtypes is not supported",
+            ));
+        }
+        _ => {
+            return Err(LoweringError::native(
+                "multiple subtypes in source_types_all require runtime support in is_source_predicate_sealed",
+            ));
+        }
+    }
 
     let source = ObjectPredicate {
         controller: source_rel,
@@ -427,7 +482,7 @@ fn lower_prevent_all_rule(
         entry.get("damage_kind").unwrap_or(&Value::Null),
         "scope.damage_kind",
     )? {
-        "all" => None,
+        "all" | "any" => None,
         "combat" => Some(true),
         "noncombat" => Some(false),
         other => {
@@ -646,6 +701,233 @@ fn lower_prevention_prohibition(
     finish_rule(ctx, rule)
 }
 
+fn lower_source_qualified_double(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 5
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_SOURCE_QUALIFIED_DOUBLE_V1} descriptor"
+        )));
+    }
+    let condition = map
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("source_qualified_double condition must be an object")
+        })?;
+    if condition.len() != 1 {
+        return Err(LoweringError::native(
+            "source_qualified_double condition fields are closed",
+        ));
+    }
+    let scope = exact_str(
+        condition.get("scope").unwrap_or(&Value::Null),
+        "condition.scope",
+    )?;
+    let modification = map
+        .get("modification")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("source_qualified_double modification must be an object")
+        })?;
+    if modification.len() != 2 {
+        return Err(LoweringError::native(
+            "source_qualified_double modification fields are closed",
+        ));
+    }
+    let multiplier = exact_i32(
+        modification.get("multiplier").unwrap_or(&Value::Null),
+        "modification.multiplier",
+    )?;
+    let additional = exact_i32(
+        modification.get("additional").unwrap_or(&Value::Null),
+        "modification.additional",
+    )?;
+    if multiplier < 2 || additional != 0 {
+        return Err(LoweringError::native(format!(
+            "unsupported source_qualified_double modification (multiplier={multiplier}, additional={additional})"
+        )));
+    }
+    let source = match scope {
+        "red_instant_or_sorcery_spell" => ObjectPredicate {
+            zones: vec![Zone::Stack],
+            controller: ControllerRelation::ContextController,
+            types_any: vec![CardType::Instant, CardType::Sorcery],
+            colors_all: vec![ManaColor::Red],
+            ..ObjectPredicate::default()
+        },
+        "creature_with_counters" => ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            state_predicate: Some(ObjectStatePredicate {
+                has_any_counter: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        },
+        "creature_with_plus_one_counters" => ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            state_predicate: Some(ObjectStatePredicate {
+                counter_minimum: Some(CounterMinimumFilter {
+                    counter_name: "+1/+1".to_string(),
+                    minimum: 1,
+                }),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        },
+        "creature_entered_this_turn" => ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            state_predicate: Some(ObjectStatePredicate {
+                entered_this_turn: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        },
+        other => {
+            return Err(LoweringError::native(format!(
+                "source_qualified_double scope {other:?} is outside the closed DamageRule::Multiply domain"
+            )));
+        }
+    };
+    finish_rule(
+        ctx,
+        DamageRule::Multiply {
+            factor: multiplier as u32,
+            source,
+            recipient: DamageRecipientPredicate::Any,
+            combat: None,
+        },
+    )
+}
+
+fn lower_red_or_artifact_bonus(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 5
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_RED_OR_ARTIFACT_BONUS_V1} descriptor"
+        )));
+    }
+    let condition = map
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("red-or-artifact bonus condition must be an object")
+        })?;
+    if condition.len() != 6 {
+        return Err(LoweringError::native(
+            "red-or-artifact bonus condition has unexpected field count",
+        ));
+    }
+    let source_rel = parse_controller_relation(
+        exact_str(
+            condition
+                .get("source_controller_relation")
+                .unwrap_or(&Value::Null),
+            "condition.source_controller_relation",
+        )?,
+        "damage source",
+    )?;
+    let target_rel = parse_controller_relation(
+        exact_str(
+            condition
+                .get("target_controller_relation")
+                .unwrap_or(&Value::Null),
+            "condition.target_controller_relation",
+        )?,
+        "damage target",
+    )?;
+    if source_rel != ControllerRelation::ContextController
+        || target_rel != ControllerRelation::Opponent
+        || !is_empty_array(condition.get("source_types_all"))
+        || !is_empty_array(condition.get("target_types_all"))
+    {
+        return Err(LoweringError::native(
+            "unsupported red-or-artifact bonus condition scope",
+        ));
+    }
+    let target_kinds = condition
+        .get("target_kinds")
+        .and_then(Value::as_array)
+        .ok_or_else(|| LoweringError::native("target_kinds must be an array"))?;
+    let mut kind_names = Vec::with_capacity(target_kinds.len());
+    for item in target_kinds {
+        kind_names.push(exact_str(item, "target_kinds")?);
+    }
+    let recipient = match kind_names.as_slice() {
+        [] | ["player", "permanent"] | ["permanent", "player"] => {
+            DamageRecipientPredicate::OpponentOrOpponentPermanent
+        }
+        _ => {
+            return Err(LoweringError::native(format!(
+                "unsupported red-or-artifact bonus target_kinds {kind_names:?}"
+            )));
+        }
+    };
+    let combat = parse_optional_bool(condition.get("combat"), "condition.combat")?;
+    let modification = map
+        .get("modification")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("red-or-artifact bonus modification must be an object")
+        })?;
+    if modification.len() != 2 {
+        return Err(LoweringError::native(
+            "red-or-artifact bonus modification fields are closed",
+        ));
+    }
+    let multiplier = exact_i32(
+        modification.get("multiplier").unwrap_or(&Value::Null),
+        "modification.multiplier",
+    )?;
+    let additional = exact_i32(
+        modification.get("additional").unwrap_or(&Value::Null),
+        "modification.additional",
+    )?;
+    if multiplier != 1 || additional <= 0 {
+        return Err(LoweringError::native(format!(
+            "unsupported red-or-artifact bonus modification (multiplier={multiplier}, additional={additional})"
+        )));
+    }
+    let source = ObjectPredicate {
+        controller: ControllerRelation::ContextController,
+        any_of: vec![
+            ObjectPredicate {
+                colors_all: vec![ManaColor::Red],
+                ..ObjectPredicate::default()
+            },
+            ObjectPredicate {
+                types_all: vec![CardType::Artifact],
+                ..ObjectPredicate::default()
+            },
+        ],
+        ..ObjectPredicate::default()
+    };
+    finish_rule(
+        ctx,
+        DamageRule::AddAmount {
+            source,
+            recipient,
+            combat,
+            amount: additional as u32,
+        },
+    )
+}
+
 /// Lower `damage` (`AddAmount`, `Multiply`, `PreventAmount`, `PreventAll`) and
 /// `damage.permission` (`ProhibitPrevention`, `ProhibitPreventionScoped`) abilities
 /// into `AbilityKind::DamageRule`.
@@ -664,6 +946,8 @@ pub fn lower_damage_rule(
             Some(handler_id @ (HANDLER_QUANTITY_V1 | HANDLER_QUANTITY_V2)) => {
                 lower_quantity_rule(ctx, map, handler_id)
             }
+            Some(HANDLER_SOURCE_QUALIFIED_DOUBLE_V1) => lower_source_qualified_double(ctx, map),
+            Some(HANDLER_RED_OR_ARTIFACT_BONUS_V1) => lower_red_or_artifact_bonus(ctx, map),
             Some(
                 handler_id @ (HANDLER_PREVENT_FIXED_V1
                 | HANDLER_PREVENT_FIXED_V2
@@ -1013,6 +1297,46 @@ mod tests {
             }
             other => panic!("unexpected ability kind: {other:?}"),
         }
+
+        let prevent_all_any = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_ALL_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "scopes": [{
+                        "damage_kind": "any",
+                        "source_controller_turn_only": false,
+                        "scope": {
+                            "source_controller_relation": "any",
+                            "target_controller_relation": "source_controller",
+                            "target_kinds": [],
+                            "source_characteristics_all": ["creature"],
+                            "source_characteristics_any": [],
+                            "source_characteristics_none": [],
+                            "source_colors_any": [],
+                            "source_colors_none": [],
+                            "target_characteristics_all": [],
+                            "target_characteristics_any": [],
+                            "target_characteristics_none": [],
+                            "source_ref": null,
+                            "target_ref": null,
+                            "excluded_source_ref": null,
+                            "excluded_target_ref": null,
+                        }
+                    }]
+                },
+                "modification": { "amount": "all" },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx, &prevent_all_any).unwrap(),
+            Some(AbilityKind::DamageRule {
+                rule: DamageRule::PreventAll { combat: None, .. }
+            })
+        ));
     }
 
     #[test]
@@ -1094,5 +1418,267 @@ mod tests {
                 }
             }
         ));
+    }
+
+    #[test]
+    fn lowers_single_subtype_in_source_types_all() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+
+        let calamity_bearer = damage_ability(
+            json!({
+                "handler_id": HANDLER_QUANTITY_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "source_controller_relation": "source_controller",
+                    "target_controller_relation": "opponent",
+                    "target_kinds": [],
+                    "source_types_all": ["giant"],
+                    "target_types_all": [],
+                    "combat": null,
+                },
+                "modification": { "multiplier": 2, "additional": 0 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        match lower_damage_rule(&ctx, &calamity_bearer).unwrap().unwrap() {
+            AbilityKind::DamageRule {
+                rule: DamageRule::Multiply { factor, source, .. },
+            } => {
+                assert_eq!(factor, 2);
+                assert!(source.types_all.is_empty());
+                assert_eq!(source.subtypes_any, vec!["giant"]);
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let creature_giant = damage_ability(
+            json!({
+                "handler_id": HANDLER_QUANTITY_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "source_controller_relation": "source_controller",
+                    "target_controller_relation": "any",
+                    "target_kinds": [],
+                    "source_types_all": ["creature", "Giant"],
+                    "target_types_all": [],
+                    "combat": null,
+                },
+                "modification": { "multiplier": 2, "additional": 0 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        match lower_damage_rule(&ctx, &creature_giant).unwrap().unwrap() {
+            AbilityKind::DamageRule {
+                rule: DamageRule::Multiply { source, .. },
+            } => {
+                assert_eq!(source.types_all, vec![CardType::Creature]);
+                assert_eq!(source.subtypes_any, vec!["giant"]);
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let multi_subtype = damage_ability(
+            json!({
+                "handler_id": HANDLER_QUANTITY_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "source_controller_relation": "source_controller",
+                    "target_controller_relation": "any",
+                    "target_kinds": [],
+                    "source_types_all": ["giant", "warrior"],
+                    "target_types_all": [],
+                    "combat": null,
+                },
+                "modification": { "multiplier": 2, "additional": 0 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx, &multi_subtype).is_err());
+
+        let conflicting_subtypes = damage_ability(
+            json!({
+                "handler_id": HANDLER_QUANTITY_V2,
+                "schema_version": 2,
+                "event": "damage",
+                "condition": v2_condition(
+                    "source_controller", "any", json!([]),
+                    json!(["giant"]), json!(["wizard"]), json!([]), json!([]), json!(null), false
+                ),
+                "modification": { "multiplier": 2, "additional": 0 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx, &conflicting_subtypes).is_err());
+    }
+
+    #[test]
+    fn lowers_source_qualified_double_representable_scopes() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        let make = |scope: &str| {
+            damage_ability(
+                json!({
+                    "handler_id": HANDLER_SOURCE_QUALIFIED_DOUBLE_V1,
+                    "schema_version": 1,
+                    "event": "damage",
+                    "condition": { "scope": scope },
+                    "modification": { "multiplier": 2, "additional": 0 },
+                }),
+                EVENT_DAMAGE,
+                &[],
+            )
+        };
+
+        let fire_servant = make("red_instant_or_sorcery_spell");
+        assert!(lower_damage_rule(&ctx_v5, &fire_servant).is_err());
+        match lower_damage_rule(&ctx_v6, &fire_servant).unwrap().unwrap() {
+            AbilityKind::DamageRule {
+                rule:
+                    DamageRule::Multiply {
+                        factor,
+                        source,
+                        recipient,
+                        combat,
+                    },
+            } => {
+                assert_eq!(factor, 2);
+                assert_eq!(source.zones, vec![Zone::Stack]);
+                assert_eq!(source.controller, ControllerRelation::ContextController);
+                assert_eq!(source.types_any, vec![CardType::Instant, CardType::Sorcery]);
+                assert_eq!(source.colors_all, vec![ManaColor::Red]);
+                assert_eq!(recipient, DamageRecipientPredicate::Any);
+                assert_eq!(combat, None);
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        match lower_damage_rule(&ctx_v6, &make("creature_with_counters"))
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::DamageRule {
+                rule: DamageRule::Multiply { source, .. },
+            } => {
+                assert_eq!(source.zones, vec![Zone::Battlefield]);
+                assert_eq!(source.types_all, vec![CardType::Creature]);
+                assert_eq!(
+                    source.state_predicate.as_ref().and_then(|s| s.has_any_counter),
+                    Some(true)
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        match lower_damage_rule(&ctx_v6, &make("creature_with_plus_one_counters"))
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::DamageRule {
+                rule: DamageRule::Multiply { source, .. },
+            } => {
+                assert_eq!(source.zones, vec![Zone::Battlefield]);
+                assert_eq!(source.types_all, vec![CardType::Creature]);
+                assert_eq!(
+                    source
+                        .state_predicate
+                        .as_ref()
+                        .and_then(|s| s.counter_minimum.as_ref()),
+                    Some(&CounterMinimumFilter {
+                        counter_name: "+1/+1".to_string(),
+                        minimum: 1,
+                    })
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        match lower_damage_rule(&ctx_v6, &make("creature_entered_this_turn"))
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::DamageRule {
+                rule: DamageRule::Multiply { source, .. },
+            } => {
+                assert_eq!(source.zones, vec![Zone::Battlefield]);
+                assert_eq!(source.types_all, vec![CardType::Creature]);
+                assert_eq!(
+                    source
+                        .state_predicate
+                        .as_ref()
+                        .and_then(|s| s.entered_this_turn),
+                    Some(true)
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        assert!(lower_damage_rule(&ctx_v6, &make("self_combat_damage_to_player")).is_err());
+        assert!(lower_damage_rule(&ctx_v6, &make("source_chosen_creature_type")).is_err());
+    }
+
+    #[test]
+    fn lowers_red_or_artifact_bonus() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        let mechanized_warfare = damage_ability(
+            json!({
+                "handler_id": HANDLER_RED_OR_ARTIFACT_BONUS_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "source_controller_relation": "source_controller",
+                    "target_controller_relation": "opponent",
+                    "target_kinds": ["player", "permanent"],
+                    "source_types_all": [],
+                    "target_types_all": [],
+                    "combat": null,
+                },
+                "modification": { "multiplier": 1, "additional": 1 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx_v5, &mechanized_warfare).is_err());
+        match lower_damage_rule(&ctx_v6, &mechanized_warfare)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::DamageRule {
+                rule:
+                    DamageRule::AddAmount {
+                        source,
+                        recipient,
+                        combat,
+                        amount,
+                    },
+            } => {
+                assert_eq!(source.controller, ControllerRelation::ContextController);
+                assert_eq!(source.any_of.len(), 2);
+                assert_eq!(source.any_of[0].colors_all, vec![ManaColor::Red]);
+                assert_eq!(source.any_of[1].types_all, vec![CardType::Artifact]);
+                assert_eq!(
+                    recipient,
+                    DamageRecipientPredicate::OpponentOrOpponentPermanent
+                );
+                assert_eq!(combat, None);
+                assert_eq!(amount, 1);
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
     }
 }

@@ -5,7 +5,7 @@ use super::{
     stack,
 };
 use crate::game::actions::{LandAnnouncement, PendingLandPlay};
-use crate::game::artifacts::{Catalog, ManaColor};
+use crate::game::artifacts::{Catalog, Keyword, ManaColor};
 use crate::game::events::{
     self, EventId, EventKind, ZoneChoice, ZoneChoiceKind, ZoneContinuation, ZoneSelection,
 };
@@ -262,6 +262,18 @@ pub(crate) fn zone_choice_slot(choice: &ZoneChoice) -> Result<ChoiceSlot, Error>
             .into_iter()
             .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
             .collect(),
+        ZoneChoiceKind::EntryOptionalCounters { .. } => optional_counters_options()
+            .into_iter()
+            .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
+            .collect(),
+        ZoneChoiceKind::EntryRiot { .. } => riot_options()
+            .into_iter()
+            .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
+            .collect(),
+        ZoneChoiceKind::EntryTribute { .. } => tribute_options()
+            .into_iter()
+            .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
+            .collect(),
         ZoneChoiceKind::EntryCreatureType { options } if options.is_empty() => {
             vec![ChoiceValue::NonEmptyText]
         }
@@ -422,6 +434,15 @@ pub(crate) fn decode_zone_choice(
                 ZoneChoiceKind::EntrySiegeMode => siege_mode_options()
                     .into_iter()
                     .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
+                ZoneChoiceKind::EntryOptionalCounters { .. } => optional_counters_options()
+                    .into_iter()
+                    .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
+                ZoneChoiceKind::EntryRiot { .. } => riot_options()
+                    .into_iter()
+                    .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
+                ZoneChoiceKind::EntryTribute { .. } => tribute_options()
+                    .into_iter()
+                    .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
                 ZoneChoiceKind::EntryCreatureType { options } => options
                     .iter()
                     .map(|option| option.trim())
@@ -445,6 +466,9 @@ fn slot_id(kind: &ZoneChoiceKind) -> &'static str {
         ZoneChoiceKind::EntryPayLife { .. } => "entry_life",
         ZoneChoiceKind::EntryColor { .. } => "entry_color",
         ZoneChoiceKind::EntrySiegeMode => "siege_mode",
+        ZoneChoiceKind::EntryOptionalCounters { .. } => "entry_optional_counters",
+        ZoneChoiceKind::EntryRiot { .. } => "entry_riot",
+        ZoneChoiceKind::EntryTribute { .. } => "entry_tribute",
         ZoneChoiceKind::EntryCreatureType { .. } => "entry_creature_type",
         ZoneChoiceKind::EntryPlayer { .. } => "entry_player",
         ZoneChoiceKind::EntryOpponent { .. } => "entry_opponent",
@@ -473,6 +497,32 @@ fn siege_mode_options() -> [(&'static str, ZoneSelection); 2] {
                 mode: SiegeMode::Dragons,
             },
         ),
+    ]
+}
+
+fn optional_counters_options() -> [(&'static str, ZoneSelection); 2] {
+    [
+        ("put_counters", ZoneSelection::EnterWithCounters),
+        ("decline", ZoneSelection::DeclineEntryCounters),
+    ]
+}
+
+fn riot_options() -> [(&'static str, ZoneSelection); 2] {
+    [
+        ("plus_one", ZoneSelection::EnterWithCounters),
+        (
+            "haste",
+            ZoneSelection::EnterWithKeyword {
+                keyword: Keyword::Haste,
+            },
+        ),
+    ]
+}
+
+fn tribute_options() -> [(&'static str, ZoneSelection); 2] {
+    [
+        ("pay_tribute", ZoneSelection::EnterWithCounters),
+        ("decline", ZoneSelection::DeclineEntryCounters),
     ]
 }
 
@@ -546,5 +596,95 @@ mod tests {
         assert!(decode_zone_choice(&held, &reply("replacement", "command")).is_err());
         let commander = choice(ZoneChoiceKind::CommanderDestination);
         assert_eq!("replacement", zone_choice_slot(&commander).unwrap().id);
+    }
+
+    #[test]
+    fn optional_counters_choice_roundtrips_and_rejects_invalid_options() {
+        let held = choice(ZoneChoiceKind::EntryOptionalCounters {
+            counter: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+            amount: 1,
+        });
+        let slot = zone_choice_slot(&held).unwrap();
+        assert_eq!("entry_optional_counters", slot.id);
+        assert_eq!(
+            vec![
+                ChoiceValue::Option {
+                    id: "put_counters".into()
+                },
+                ChoiceValue::Option {
+                    id: "decline".into()
+                },
+            ],
+            slot.options
+        );
+        assert_eq!(
+            ZoneSelection::EnterWithCounters,
+            decode_zone_choice(&held, &reply("entry_optional_counters", "put_counters")).unwrap()
+        );
+        assert_eq!(
+            ZoneSelection::DeclineEntryCounters,
+            decode_zone_choice(&held, &reply("entry_optional_counters", "decline")).unwrap()
+        );
+        assert!(decode_zone_choice(&held, &reply("entry_optional_counters", "haste")).is_err());
+        assert!(decode_zone_choice(&held, &reply("entry_tribute", "put_counters")).is_err());
+        assert!(decode_zone_choice(&held, &Selection::default()).is_err());
+    }
+
+    #[test]
+    fn riot_choice_roundtrips_and_rejects_invalid_options() {
+        let held = choice(ZoneChoiceKind::EntryRiot { amount: 1 });
+        let slot = zone_choice_slot(&held).unwrap();
+        assert_eq!("entry_riot", slot.id);
+        assert_eq!(
+            vec![
+                ChoiceValue::Option {
+                    id: "plus_one".into()
+                },
+                ChoiceValue::Option { id: "haste".into() },
+            ],
+            slot.options
+        );
+        assert_eq!(
+            ZoneSelection::EnterWithCounters,
+            decode_zone_choice(&held, &reply("entry_riot", "plus_one")).unwrap()
+        );
+        assert_eq!(
+            ZoneSelection::EnterWithKeyword {
+                keyword: Keyword::Haste
+            },
+            decode_zone_choice(&held, &reply("entry_riot", "haste")).unwrap()
+        );
+        assert!(decode_zone_choice(&held, &reply("entry_riot", "decline")).is_err());
+        assert!(decode_zone_choice(&held, &reply("entry_optional_counters", "haste")).is_err());
+        assert!(decode_zone_choice(&held, &Selection::default()).is_err());
+    }
+
+    #[test]
+    fn tribute_choice_roundtrips_and_rejects_invalid_options() {
+        let held = choice(ZoneChoiceKind::EntryTribute { amount: 1 });
+        let slot = zone_choice_slot(&held).unwrap();
+        assert_eq!("entry_tribute", slot.id);
+        assert_eq!(
+            vec![
+                ChoiceValue::Option {
+                    id: "pay_tribute".into()
+                },
+                ChoiceValue::Option {
+                    id: "decline".into()
+                },
+            ],
+            slot.options
+        );
+        assert_eq!(
+            ZoneSelection::EnterWithCounters,
+            decode_zone_choice(&held, &reply("entry_tribute", "pay_tribute")).unwrap()
+        );
+        assert_eq!(
+            ZoneSelection::DeclineEntryCounters,
+            decode_zone_choice(&held, &reply("entry_tribute", "decline")).unwrap()
+        );
+        assert!(decode_zone_choice(&held, &reply("entry_tribute", "put_counters")).is_err());
+        assert!(decode_zone_choice(&held, &reply("entry_optional_counters", "decline")).is_err());
+        assert!(decode_zone_choice(&held, &Selection::default()).is_err());
     }
 }

@@ -196,7 +196,9 @@ impl DelayedTriggerInput {
     pub(crate) fn clock_turn(&self) -> Option<u64> {
         match self.clock {
             DelayedTriggerClock::Native(
-                DelayClock::EndStep { turn } | DelayClock::Upkeep { turn, .. },
+                DelayClock::EndStep { turn }
+                | DelayClock::Upkeep { turn, .. }
+                | DelayClock::AnyUpkeep { turn },
             ) => Some(turn),
             DelayedTriggerClock::UnsupportedWatcher { .. } => None,
         }
@@ -553,7 +555,9 @@ fn read_delayed_trigger(
                 return Err(malformed(&format!("{path}.expires_turn_sequence")));
             }
             if let DelayedTriggerClock::Native(
-                DelayClock::EndStep { turn } | DelayClock::Upkeep { turn, .. },
+                DelayClock::EndStep { turn }
+                | DelayClock::Upkeep { turn, .. }
+                | DelayClock::AnyUpkeep { turn },
             ) = clock
                 && expires < turn
             {

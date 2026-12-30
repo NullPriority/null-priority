@@ -601,6 +601,7 @@ mod tests {
                 card_program_fingerprint: "0".repeat(64),
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -828,6 +829,7 @@ mod tests {
                         },
                         tap_source: true,
                         sacrifice_source: false,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,

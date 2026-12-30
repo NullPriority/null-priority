@@ -186,6 +186,7 @@ fn mountain_def() -> CardDefinition {
             target_groups: Vec::new(),
         }],
         source: provenance(),
+        saga_final_chapter: None,
     }
 }
 
@@ -212,6 +213,7 @@ fn commander_bear_def() -> CardDefinition {
         aura_enchant: None,
         abilities: vec![spell_ability(COMMANDER_BEAR, Vec::new(), Vec::new())],
         source: provenance(),
+        saga_final_chapter: None,
     }
 }
 
@@ -245,6 +247,7 @@ fn spark_def() -> CardDefinition {
             }],
         )],
         source: provenance(),
+        saga_final_chapter: None,
     }
 }
 

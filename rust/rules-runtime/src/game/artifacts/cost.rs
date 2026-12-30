@@ -983,19 +983,25 @@ impl CostSpec {
 /// Existing ActivationSpec remains the one owner for all mana production.
 /// This is the extra guard called for a nonzero input on its mana result.
 pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> Result<(), Error> {
+    let has_mana_payment = cost.mana.generic > 0 || cost.mana.colored.iter().any(|&c| c > 0);
+    let supported_output = match output {
+        ManaOutput::OneFrom(_) => true,
+        ManaOutput::FixedBundle(bundle) => {
+            bundle.iter().copied().map(u64::from).sum::<u64>() >= 1
+        }
+        _ => false,
+    };
     if cost.tap_source
         && !cost.sacrifice_source
         && !cost.has_non_mana_payment()
-        && cost.mana.generic == 1
-        && cost.mana.colored == [0; 6]
-        && matches!(output, ManaOutput::FixedBundle(bundle)
-            if bundle.iter().copied().map(u64::from).sum::<u64>() == 2)
+        && has_mana_payment
+        && supported_output
     {
         return Ok(());
     }
     Err(Error::new(
         ErrorCode::UnsupportedCapability,
-        "Priced mana requires one generic plus tap for one simultaneous fixed two-unit output",
+        "Priced mana requires nonzero mana plus tap (no sacrifice or non-mana payment) for OneFrom or non-empty FixedBundle output",
     ))
 }
 
@@ -1390,6 +1396,7 @@ impl PaidCostReceipt {
 
 #[cfg(test)]
 mod tests {
+    use crate::game::artifacts::ManaColorDomain;
     use super::*;
     use crate::game::state::ObjectId;
 
@@ -1717,5 +1724,80 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn validate_priced_mana_input_accepts_one_from_and_nonempty_fixed_bundle() {
+        let base_cost = ActivationCost {
+            mana: ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            },
+            tap_source: true,
+            sacrifice_source: false,
+            exile_source: false,
+            life_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+        };
+        let colored_cost = ActivationCost {
+            mana: ManaCost {
+                generic: 0,
+                colored: [1, 0, 0, 0, 0, 0],
+            },
+            tap_source: true,
+            sacrifice_source: false,
+            exile_source: false,
+            life_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+        };
+        let bundle_two = ManaOutput::FixedBundle([0, 0, 0, 0, 2, 0]);
+        let bundle_one = ManaOutput::FixedBundle([1, 0, 0, 0, 0, 0]);
+        let one_from = ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
+            ManaColor::White,
+            ManaColor::Blue,
+        ]));
+
+        assert!(validate_priced_mana_input(base_cost, &bundle_two).is_ok());
+        assert!(validate_priced_mana_input(base_cost, &bundle_one).is_ok());
+        assert!(validate_priced_mana_input(base_cost, &one_from).is_ok());
+        assert!(validate_priced_mana_input(colored_cost, &one_from).is_ok());
+
+        // Reject life payment
+        let life_cost = ActivationCost {
+            life_payment: 1,
+            ..base_cost
+        };
+        assert!(validate_priced_mana_input(life_cost, &bundle_two).is_err());
+
+        // Reject sacrifice_source
+        let sac_cost = ActivationCost {
+            sacrifice_source: true,
+            ..base_cost
+        };
+        assert!(validate_priced_mana_input(sac_cost, &one_from).is_err());
+
+        // Reject missing tap, zero mana, empty bundle, and unsupported output
+        let untap_cost = ActivationCost {
+            tap_source: false,
+            ..base_cost
+        };
+        assert!(validate_priced_mana_input(untap_cost, &bundle_two).is_err());
+        let zero_mana = ActivationCost {
+            mana: ManaCost {
+                generic: 0,
+                colored: [0; 6],
+            },
+            tap_source: true,
+            sacrifice_source: false,
+            exile_source: false,
+            life_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+        };
+        assert!(validate_priced_mana_input(zero_mana, &one_from).is_err());
+        assert!(validate_priced_mana_input(base_cost, &ManaOutput::FixedBundle([0; 6])).is_err());
+        assert!(validate_priced_mana_input(base_cost, &ManaOutput::ChosenColor).is_err());
     }
 }

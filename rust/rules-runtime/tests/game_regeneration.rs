@@ -892,6 +892,9 @@ fn v6_prohibit_prevention_questing_beast_scopes_combat_controller_and_creature()
         },
         label: "Fog shield".into(),
         expires_after_turn: None,
+        combat: None,
+        application_group: None,
+        source: None,
     };
 
     // Questing Beast controller's combat damage ignores the prevention shield.

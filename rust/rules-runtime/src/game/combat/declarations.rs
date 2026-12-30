@@ -6,7 +6,7 @@ use super::constraints::{DeclarationProblem, Edge, Restriction};
 use super::declaration_rules::{
     BlockPairInput, MENACE_MIN_BLOCKERS, attacker_allows_own_declaration,
     bands::{band_facts_from_characteristics, is_band_leader, validate_bands},
-    blocker_allows_own_declaration, blocker_count_cap, blocker_count_satisfied,
+    blocker_allows_own_declaration, blocker_capacity, blocker_count_cap, blocker_count_satisfied,
     defender_land_subtypes, evaluate_block_pair, flanking_trigger_count, menace_satisfied,
     requires_another_attacker,
 };
@@ -616,6 +616,15 @@ pub(super) fn blocking_problem_with_costs(
             }
         }
     }
+    let mut capacities = BTreeMap::new();
+    for option in options {
+        if let Some(creature) = live_battlefield_creature(&read, option.blocker, None)? {
+            let cap = blocker_capacity(&creature).unwrap_or(u16::MAX);
+            if cap != 1 {
+                capacities.insert(option.blocker, cap);
+            }
+        }
+    }
     let requirements = state
         .combat
         .blocking_requirements
@@ -624,7 +633,7 @@ pub(super) fn blocking_problem_with_costs(
         .collect();
     Ok(DeclarationProblem {
         edges,
-        capacities: BTreeMap::new(),
+        capacities,
         costed,
         restrictions,
         requirements,
@@ -652,10 +661,11 @@ pub(super) fn commit_blockers(
         .iter()
         .map(|option| (option.blocker, option))
         .collect();
-    let mut declared = BTreeSet::new();
+    let mut declared_pairs = BTreeSet::new();
+    let mut assigned_by_blocker = BTreeMap::<ObjectRef, usize>::new();
     let mut block_counts = BTreeMap::<ObjectRef, usize>::new();
     for assignment in &assignments {
-        if !declared.insert(assignment.blocker)
+        if !declared_pairs.insert((assignment.blocker, assignment.attacker))
             || !by_blocker
                 .get(&assignment.blocker)
                 .is_some_and(|option| option.attackers.contains(&assignment.attacker))
@@ -664,10 +674,21 @@ pub(super) fn commit_blockers(
                 "A declared blocker or its attacker is illegal",
             ));
         }
+        *assigned_by_blocker.entry(assignment.blocker).or_default() += 1;
         *block_counts.entry(assignment.attacker).or_default() += 1;
     }
     {
         let read = CharacteristicRead::new(state, catalog);
+        for (&blocker, &count) in &assigned_by_blocker {
+            if let Some(creature) = live_battlefield_creature(&read, blocker, None)?
+                && let Some(max) = blocker_capacity(&creature)
+                && count > usize::from(max)
+            {
+                return Err(invalid_selection(
+                    "A creature cannot block more attackers than its block capacity",
+                ));
+            }
+        }
         for (&attacker, &count) in &block_counts {
             if let Some(creature) = live_battlefield_creature(&read, attacker, None)? {
                 if !menace_satisfied(&creature, count) {
@@ -722,7 +743,7 @@ pub(super) fn commit_blockers(
             }
         }
     }
-    assignments.sort_by_key(|assignment| assignment.blocker);
+    assignments.sort_by_key(|assignment| (assignment.blocker, assignment.attacker));
     state.combat.blockers_declared.insert(actor);
     for attack in &mut state.combat.attacks {
         attack.was_blocked |= block_counts.contains_key(&attack.assignment.attacker);

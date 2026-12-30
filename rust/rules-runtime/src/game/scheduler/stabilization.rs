@@ -87,6 +87,17 @@ pub(super) fn settle(
     let _profile = crate::game::profile::scope("scheduler.settle");
     combat::reconcile_after_departure(catalog, state)?;
     state.reconcile_soulbond(catalog)?;
+    match crate::game::effects::linked_exile::reconcile_linked_exile_departures(
+        catalog, state, None,
+    )? {
+        crate::game::effects::linked_exile::LinkedReturnOutcome::None
+        | crate::game::effects::linked_exile::LinkedReturnOutcome::Returned(_) => {}
+        crate::game::effects::linked_exile::LinkedReturnOutcome::Awaiting { .. } => {
+            return Err(invalid_state(
+                "linked exile departure return requires an awaiting choice before PendingKind::LinkedExileReturn exists",
+            ));
+        }
+    }
     let progress = sba::prepare(catalog, state, &apnap_order(state))?;
     continue_sba(catalog, state, resume, progress)
 }
@@ -211,6 +222,16 @@ pub(super) fn eliminate(
 ) -> Result<bool, Error> {
     let departures = events::capture_elimination_departures(state, catalog, seats)?;
     let actual = state.eliminate_many(seats)?;
+    if let Some(previous) = state.designations.monarch() {
+        if seats.contains(&previous) {
+            let next = apnap_order(state).first().copied();
+            let change =
+                crate::game::effects::designations::DesignationChange::new(Some(previous), next);
+            state.designations.apply(change)?;
+            // CR 724.4: monarch changed from `previous` to `next` on elimination;
+            // no SchedulerEvent::MonarchChanged variant exists in types.rs yet.
+        }
+    }
     combat::reconcile_after_departure(catalog, state)?;
     let prior_stack = std::mem::take(&mut state.scheduler.stack);
     state.scheduler.stack = retain_live_stack(state, prior_stack);
@@ -290,6 +311,7 @@ mod tests {
                 card_program_fingerprint: pin,
                 commander_legal: true,
             },
+                saga_final_chapter: None,
         }
     }
 
@@ -313,6 +335,8 @@ mod tests {
             triggered_modes: vec![],
             triggered_target_groups: vec![],
             trigger_declaration: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
             object: StackObject {
                 controller,
                 kind,

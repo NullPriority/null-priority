@@ -140,6 +140,15 @@ pub struct StackObject {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct CounterTargetSnapshot {
+    pub stack: StackId,
+    pub controller: SeatId,
+    pub mana_value: u32,
+    pub countered: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct StackEntry {
     pub id: StackId,
     #[serde(default, skip_serializing_if = "TriggerContext::is_none")]
@@ -165,6 +174,10 @@ pub struct StackEntry {
         Vec<crate::game::artifacts::action_targets::DeclaredTargetGroup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) trigger_declaration: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) ward_payment: Option<crate::game::actions::WardPaymentCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) counter_target_snapshot: Option<CounterTargetSnapshot>,
     pub object: StackObject,
     pub instruction: usize,
     pub targets_checked: bool,

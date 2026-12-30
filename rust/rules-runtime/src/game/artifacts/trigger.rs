@@ -23,6 +23,10 @@ pub enum TriggerEvent {
         recipient: PlayerRelation,
         combat: Option<bool>,
     },
+    /// Closed v6 filtered `damage.dealt` trigger descriptor (D1–D4).
+    DamageDealtFiltered {
+        filter: super::DamageDealtFilter,
+    },
     DamageDealtToSelf {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         combat: Option<bool>,
@@ -67,6 +71,24 @@ pub enum TriggerEvent {
     Prowess,
     /// CR 207.2c: Whenever an enchantment enters the battlefield under your control.
     Constellation,
+    /// CR 702.35: When this card is discarded.
+    SelfCardDiscarded,
+    /// CR 714.2: When the given chapter number is reached on this Saga.
+    SagaChapter {
+        chapter: u8,
+    },
+    /// CR 603.7: Companion ability invoked strictly via `EventKind::DelayedTriggerFired`,
+    /// never by ordinary event subscriptions.
+    DelayedBoundary,
+    /// CR 702.63a: When a counter is removed from a permanent (e.g. last time counter for Vanishing).
+    CounterRemoved {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<CounterKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+        #[serde(default)]
+        last_only: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -149,22 +171,35 @@ impl TriggerEvent {
     }
 
     pub fn requires_v6(&self) -> bool {
-        matches!(
-            self,
+        match self {
+            Self::Subscription(subscription) => subscription.requires_v6(),
+            Self::Subscriptions(subscriptions) => subscriptions
+                .iter()
+                .any(crate::game::events::Subscription::requires_v6),
+            Self::EnteredBattlefield { predicate }
+            | Self::SpellCast { predicate }
+            | Self::Attacked { predicate } => predicate.requires_v6(),
+            // These variants are v6-only regardless of whether their optional predicate requires v6.
             Self::SelfSpellCast
-                | Self::CardDiscarded { .. }
-                | Self::LifeGained { .. }
-                | Self::LifeLost { .. }
-                | Self::CounterPlaced { .. }
-                | Self::AttachmentChanged { .. }
-                | Self::Battalion
-                | Self::Prowess
-                | Self::Constellation
-                | Self::DamageDealtToSelf { .. }
-        ) || self
-            .subscriptions()
-            .iter()
-            .any(crate::game::events::Subscription::requires_v6)
+            | Self::CardDiscarded { .. }
+            | Self::LifeGained { .. }
+            | Self::LifeLost { .. }
+            | Self::CounterPlaced { .. }
+            | Self::AttachmentChanged { .. }
+            | Self::Battalion
+            | Self::Prowess
+            | Self::Constellation
+            | Self::DamageDealtToSelf { .. }
+            | Self::DamageDealtFiltered { .. }
+            | Self::SelfCardDiscarded
+            | Self::SagaChapter { .. }
+            | Self::DelayedBoundary
+            | Self::CounterRemoved { .. } => true,
+            Self::SelfEnteredBattlefield
+            | Self::SelfAttacked
+            | Self::DamageDealt { .. }
+            | Self::LifeChanged { .. } => false,
+        }
     }
 
     pub fn requires_equipment(&self) -> bool {
@@ -187,6 +222,7 @@ impl TriggerEvent {
             | Self::Attacked { predicate } => predicate.requires_v4(),
             Self::CardDiscarded { predicate, .. }
             | Self::CounterPlaced { predicate, .. }
+            | Self::CounterRemoved { predicate, .. }
             | Self::AttachmentChanged { predicate, .. } => {
                 predicate.as_ref().is_some_and(ObjectPredicate::requires_v4)
             }
@@ -211,7 +247,10 @@ impl TriggerEvent {
                                 ..
                             } => 0,
                             Timing::Zone {
-                                transition: ZoneTiming::Leave | ZoneTiming::Dies,
+                                transition:
+                                    ZoneTiming::Leave
+                                    | ZoneTiming::Dies
+                                    | ZoneTiming::PutIntoGraveyard,
                                 ..
                             } => 1,
                             Timing::Attack { .. } => 2,
@@ -239,12 +278,15 @@ impl TriggerEvent {
                     && predicate.validate().is_ok()
             }),
             Self::CounterPlaced { predicate, .. }
+            | Self::CounterRemoved { predicate, .. }
             | Self::AttachmentChanged { predicate, .. } => {
                 predicate.as_ref().is_none_or(is_battlefield_predicate)
             }
             Self::LifeGained { minimum, .. } | Self::LifeLost { minimum, .. } => {
                 minimum.is_none_or(|amount| amount > 0)
             }
+            Self::SagaChapter { chapter } => *chapter > 0,
+            Self::DamageDealtFiltered { filter } => filter.validate().is_ok(),
             _ => true,
         }
     }
@@ -319,6 +361,14 @@ mod tests {
             TriggerEvent::Prowess,
             TriggerEvent::Constellation,
             TriggerEvent::DamageDealtToSelf { combat: Some(true) },
+            TriggerEvent::SelfCardDiscarded,
+            TriggerEvent::SagaChapter { chapter: 1 },
+            TriggerEvent::DelayedBoundary,
+            TriggerEvent::CounterRemoved {
+                kind: Some(CounterKind::Time),
+                predicate: None,
+                last_only: true,
+            },
         ];
         for event in &events {
             assert!(event.requires_v6(), "{event:?} must require v6");
@@ -354,6 +404,14 @@ mod tests {
             serde_json::from_str::<TriggerEvent>(r#"{"damage_dealt_to_self":{}}"#).unwrap(),
             TriggerEvent::DamageDealtToSelf { combat: None }
         );
+        assert_eq!(
+            serde_json::from_str::<TriggerEvent>(r#"{"counter_removed":{}}"#).unwrap(),
+            TriggerEvent::CounterRemoved {
+                kind: None,
+                predicate: None,
+                last_only: false,
+            }
+        );
     }
 
     #[test]
@@ -372,6 +430,8 @@ mod tests {
             }
             .is_closed()
         );
+        assert!(!TriggerEvent::SagaChapter { chapter: 0 }.is_closed());
+        assert!(TriggerEvent::SagaChapter { chapter: 1 }.is_closed());
 
         let battlefield = ObjectPredicate {
             zones: vec![Zone::Battlefield],
@@ -401,6 +461,22 @@ mod tests {
             .is_closed()
         );
         assert!(
+            TriggerEvent::CounterRemoved {
+                kind: Some(CounterKind::Time),
+                predicate: Some(battlefield.clone()),
+                last_only: true,
+            }
+            .is_closed()
+        );
+        assert!(
+            !TriggerEvent::CounterRemoved {
+                kind: Some(CounterKind::Time),
+                predicate: Some(stack.clone()),
+                last_only: true,
+            }
+            .is_closed()
+        );
+        assert!(
             TriggerEvent::AttachmentChanged {
                 change: AttachmentChangeKind::Unattached,
                 predicate: Some(battlefield),
@@ -424,6 +500,39 @@ mod tests {
     }
 
     #[test]
+    fn damage_dealt_filtered_requires_v6_validates_and_roundtrips() {
+        use super::super::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
+
+        let valid = TriggerEvent::DamageDealtFiltered {
+            filter: DamageDealtFilter {
+                combat_only: Some(true),
+                source_relation: DamageSourceRelation::ControlledBySourceController,
+                source_predicate: None,
+                recipient: DamageRecipientFilter::Player,
+            },
+        };
+        assert!(valid.requires_v6());
+        assert!(valid.is_closed());
+        let json = serde_json::to_string(&valid).unwrap();
+        let roundtrip: TriggerEvent = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, valid);
+
+        let invalid = TriggerEvent::DamageDealtFiltered {
+            filter: DamageDealtFilter {
+                recipient: DamageRecipientFilter::Permanent {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                ..DamageDealtFilter::default()
+            },
+        };
+        assert!(invalid.requires_v6());
+        assert!(!invalid.is_closed());
+    }
+
+    #[test]
     fn saga_final_chapter_validates_and_evaluates_sba() {
         assert!(validate_saga_final_chapter(true, Some(3), 6).is_ok());
         assert!(validate_saga_final_chapter(true, None, 6).is_ok());
@@ -438,5 +547,145 @@ mod tests {
         assert!(!saga_should_sacrifice(3, Some(3), true));
         assert!(!saga_should_sacrifice(3, None, false));
         assert!(!saga_should_sacrifice(0, Some(0), false));
+    }
+
+    #[test]
+    fn predicate_trigger_events_delegate_requires_v6() {
+        let base_stack = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            ..ObjectPredicate::default()
+        };
+        let base_battlefield = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        let base_hand = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            ..ObjectPredicate::default()
+        };
+
+        assert!(!TriggerEvent::SpellCast {
+            predicate: base_stack.clone(),
+        }
+        .requires_v6());
+        assert!(!TriggerEvent::EnteredBattlefield {
+            predicate: base_battlefield.clone(),
+        }
+        .requires_v6());
+        assert!(!TriggerEvent::Attacked {
+            predicate: base_battlefield.clone(),
+        }
+        .requires_v6());
+
+        let v6_predicates = [
+            ObjectPredicate {
+                colorless: Some(true),
+                ..base_battlefield.clone()
+            },
+            ObjectPredicate {
+                minimum_color_count: Some(2),
+                ..base_battlefield.clone()
+            },
+            ObjectPredicate {
+                subtypes_all: vec!["human".into()],
+                ..base_battlefield.clone()
+            },
+            ObjectPredicate {
+                supertypes_all: vec!["legendary".into()],
+                ..base_battlefield.clone()
+            },
+            ObjectPredicate {
+                any_of: vec![base_battlefield.clone()],
+                ..base_battlefield.clone()
+            },
+        ];
+
+        for predicate in v6_predicates {
+            assert!(predicate.requires_v6(), "{predicate:?} must require v6");
+            assert!(
+                TriggerEvent::SpellCast {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        ..predicate.clone()
+                    },
+                }
+                .requires_v6()
+            );
+            assert!(
+                TriggerEvent::EnteredBattlefield {
+                    predicate: predicate.clone(),
+                }
+                .requires_v6()
+            );
+            assert!(
+                TriggerEvent::Attacked {
+                    predicate: predicate.clone(),
+                }
+                .requires_v6()
+            );
+            assert!(
+                TriggerEvent::CardDiscarded {
+                    player: PlayerRelation::Any,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Hand],
+                        ..predicate.clone()
+                    }),
+                }
+                .requires_v6()
+            );
+            assert!(
+                TriggerEvent::CounterPlaced {
+                    kind: None,
+                    predicate: Some(predicate.clone()),
+                }
+                .requires_v6()
+            );
+            assert!(
+                TriggerEvent::CounterRemoved {
+                    kind: None,
+                    predicate: Some(predicate.clone()),
+                    last_only: false,
+                }
+                .requires_v6()
+            );
+            assert!(
+                TriggerEvent::AttachmentChanged {
+                    change: AttachmentChangeKind::Any,
+                    predicate: Some(predicate),
+                }
+                .requires_v6()
+            );
+        }
+
+        // Optional-predicate v6-only variants still require v6 with baseline predicates.
+        assert!(
+            TriggerEvent::CardDiscarded {
+                player: PlayerRelation::Any,
+                predicate: Some(base_hand),
+            }
+            .requires_v6()
+        );
+        assert!(
+            TriggerEvent::CounterPlaced {
+                kind: None,
+                predicate: Some(base_battlefield.clone()),
+            }
+            .requires_v6()
+        );
+        assert!(
+            TriggerEvent::CounterRemoved {
+                kind: None,
+                predicate: Some(base_battlefield.clone()),
+                last_only: false,
+            }
+            .requires_v6()
+        );
+        assert!(
+            TriggerEvent::AttachmentChanged {
+                change: AttachmentChangeKind::Any,
+                predicate: Some(base_battlefield),
+            }
+            .requires_v6()
+        );
     }
 }

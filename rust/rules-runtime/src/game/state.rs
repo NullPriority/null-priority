@@ -26,10 +26,13 @@ pub use entry_designation::SiegeMode;
 pub use exile_links::{ExileLink, ExileLinkLifetime};
 pub use goad::{GoadDesignation, GoadExpiry};
 pub use links::ObjectLki;
-pub use mana::{ManaSourceLot, ReversibleManaStamp, SpentManaPortion};
+pub use mana::{
+    ManaClearBoundary, ManaRetention, ManaSourceLot, ReversibleManaStamp, SpentManaPortion,
+};
 pub use object_forms::{CopiedTokenForm, FaceDownForm, FaceState};
+pub use objects::LibraryPosition;
 pub(crate) use play_permissions::ConsumedPlayPermission;
-pub(crate) use play_permissions::{ExileDesignation, ExileDesignationKind};
+pub(crate) use play_permissions::ExileDesignationKind;
 pub use play_permissions::{
     PermittedPlayPrice, PlayPermissionDuration, PlayPermissionId, PlayPermissionView,
 };
@@ -202,6 +205,10 @@ impl AcquiredControlTurnCount {
     }
 }
 
+fn is_zero_u8(value: &u8) -> bool {
+    *value == 0
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Card {
@@ -223,6 +230,8 @@ pub struct Card {
     pub control_timestamp: u64,
     pub entered_on: u64,
     pub tapped: bool,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub next_untap_skip_steps: u8,
     pub marked_damage: u32,
     pub deathtouch_damage: bool,
     pub counters: BTreeMap<String, u32>,
@@ -382,6 +391,8 @@ pub struct Player {
     zones: BTreeMap<Zone, Vec<ObjectId>>,
     attachments: BTreeSet<ObjectRef>,
     shuffle_count: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ring_state: Option<crate::game::effects::tempt::RingState>,
 }
 
 impl Player {
@@ -421,6 +432,7 @@ impl Player {
             zones: BTreeMap::new(),
             attachments: BTreeSet::new(),
             shuffle_count: 0,
+            ring_state: None,
         }
     }
 }
@@ -755,10 +767,18 @@ pub struct State {
     isolated_import_aliases: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stock_import_origin: Option<StockImportOrigin>,
+    #[serde(default, skip_serializing_if = "designations_is_empty")]
+    pub(crate) designations: super::effects::designations::DesignationState,
     pub(crate) scheduler: SchedulerState,
     pub(crate) events: EventState,
     pub(crate) combat: CombatState,
     pub(crate) continuous_effects: Vec<TimedModifier>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) control_effects: Vec<super::effects::ControlEffect>,
+}
+
+fn designations_is_empty(designations: &super::effects::designations::DesignationState) -> bool {
+    designations.monarch().is_none() && designations.day_night().is_none()
 }
 
 /// Identity of the independently verified stock checkpoint that admitted a
@@ -1058,11 +1078,49 @@ impl State {
             rng: rng::RngState::new(seed),
             isolated_import_aliases: false,
             stock_import_origin: None,
+            designations: super::effects::designations::DesignationState::default(),
             scheduler: SchedulerState::default(),
             events: EventState::default(),
             combat: CombatState::default(),
             continuous_effects: Vec::new(),
+            control_effects: Vec::new(),
         })
+    }
+
+    pub fn monarch(&self) -> Option<SeatId> {
+        self.designations.monarch()
+    }
+
+    pub(crate) fn designations_mut(
+        &mut self,
+    ) -> &mut super::effects::designations::DesignationState {
+        &mut self.designations
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn validate_designations(&self) -> Result<(), StateError> {
+        self.designations.validate(self)
+    }
+
+    pub(crate) fn take_ring_state(
+        &mut self,
+        seat: SeatId,
+    ) -> crate::game::effects::tempt::RingState {
+        self.players
+            .iter_mut()
+            .find(|player| player.id == seat)
+            .and_then(|player| player.ring_state.take())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn set_ring_state(
+        &mut self,
+        seat: SeatId,
+        ring: crate::game::effects::tempt::RingState,
+    ) {
+        if let Some(player) = self.players.iter_mut().find(|player| player.id == seat) {
+            player.ring_state = (!ring.is_empty()).then_some(ring);
+        }
     }
 
     pub fn snapshot(&self, catalog_fingerprint: &str) -> Snapshot {

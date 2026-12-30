@@ -270,6 +270,7 @@ fn battlefield_change(state: &State, kind: &EventKind) -> bool {
         | EventKind::TokensCreated { .. }
         | EventKind::SoulbondPaired { .. }
         | EventKind::RegenerationShieldCreated { .. }
+        | EventKind::RegenerationSourceShieldCreated { .. }
         | EventKind::PermanentPhased { .. }
         | EventKind::PermanentGoaded { .. } => true,
         EventKind::CounterPlaced { subject, .. } | EventKind::CounterRemoved { subject, .. } => {

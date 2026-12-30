@@ -1752,6 +1752,7 @@ mod v6_attachments_tests {
             aura_enchant: None,
             abilities: Vec::new(),
             source: source_pin(),
+            saga_final_chapter: None,
         }
     }
 
@@ -2417,6 +2418,7 @@ mod v6_attachments_tests {
             toughness: Some(0),
             keywords: Vec::new(),
             abilities: Vec::new(),
+            legendary: false,
         };
         let catalog = build_v6_catalog(&[plains.clone(), lw.clone()], &[germ]);
         let mut game = Game::from_checked_fixture(
@@ -3065,6 +3067,7 @@ mod v6_attachments_tests {
             toughness: Some(0),
             keywords: Vec::new(),
             abilities: Vec::new(),
+            legendary: false,
         };
         let mut destroy = base_card(uuid(93), "Shatter Witness", vec![CardType::Instant]);
         destroy.abilities.push(spell_ab(

@@ -34,6 +34,9 @@ pub enum ActivationUseLimit {
     YourTurnOnly,
     CombatOnly,
     SorceryTiming,
+    YourTurnBeforeAttackers,
+    YourUpkeepOnly,
+    ExhaustOnce,
 }
 
 /// Maximum damage admitted for `mana_self_damage`, matching runtime i32 bounds.
@@ -43,19 +46,27 @@ const MAX_MANA_SELF_DAMAGE: u32 = i32::MAX as u32;
 pub type ActivationLimit = ActivationUseLimit;
 
 impl ActivationUseLimit {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::OncePerTurn,
         Self::TwicePerTurn,
         Self::YourTurnOnly,
         Self::CombatOnly,
         Self::SorceryTiming,
+        Self::YourTurnBeforeAttackers,
+        Self::YourUpkeepOnly,
+        Self::ExhaustOnce,
     ];
 
     pub const fn max_per_turn(self) -> Option<u32> {
         match self {
             Self::OncePerTurn => Some(1),
             Self::TwicePerTurn => Some(2),
-            Self::YourTurnOnly | Self::CombatOnly | Self::SorceryTiming => None,
+            Self::YourTurnOnly
+            | Self::CombatOnly
+            | Self::SorceryTiming
+            | Self::YourTurnBeforeAttackers
+            | Self::YourUpkeepOnly
+            | Self::ExhaustOnce => None,
         }
     }
 
@@ -66,7 +77,11 @@ impl ActivationUseLimit {
     pub const fn restricts_timing(self) -> bool {
         matches!(
             self,
-            Self::YourTurnOnly | Self::CombatOnly | Self::SorceryTiming
+            Self::YourTurnOnly
+                | Self::CombatOnly
+                | Self::SorceryTiming
+                | Self::YourTurnBeforeAttackers
+                | Self::YourUpkeepOnly
         )
     }
 
@@ -79,7 +94,12 @@ impl ActivationUseLimit {
         }
         !matches!(
             (self, other),
-            (Self::CombatOnly, Self::SorceryTiming) | (Self::SorceryTiming, Self::CombatOnly)
+            (Self::CombatOnly, Self::SorceryTiming)
+                | (Self::SorceryTiming, Self::CombatOnly)
+                | (Self::YourUpkeepOnly, Self::CombatOnly)
+                | (Self::CombatOnly, Self::YourUpkeepOnly)
+                | (Self::YourUpkeepOnly, Self::SorceryTiming)
+                | (Self::SorceryTiming, Self::YourUpkeepOnly)
         )
     }
 
@@ -91,11 +111,13 @@ impl ActivationUseLimit {
         sorcery_timing: bool,
     ) -> bool {
         match self {
-            Self::OncePerTurn => uses_this_turn == 0,
+            Self::OncePerTurn | Self::ExhaustOnce => uses_this_turn == 0,
             Self::TwicePerTurn => uses_this_turn < 2,
             Self::YourTurnOnly => your_turn,
             Self::CombatOnly => in_combat,
             Self::SorceryTiming => sorcery_timing,
+            Self::YourTurnBeforeAttackers => your_turn && !in_combat,
+            Self::YourUpkeepOnly => your_turn && !in_combat && !sorcery_timing,
         }
     }
 
@@ -110,6 +132,9 @@ impl ActivationUseLimit {
             Self::YourTurnOnly => "your_turn_only",
             Self::CombatOnly => "combat_only",
             Self::SorceryTiming => "sorcery_timing",
+            Self::YourTurnBeforeAttackers => "your_turn_before_attackers",
+            Self::YourUpkeepOnly => "your_upkeep_only",
+            Self::ExhaustOnce => "exhaust_once",
         }
     }
 }
@@ -364,6 +389,19 @@ mod tests {
             (ActivationUseLimit::YourTurnOnly, None, true, "your_turn_only"),
             (ActivationUseLimit::CombatOnly, None, true, "combat_only"),
             (ActivationUseLimit::SorceryTiming, None, true, "sorcery_timing"),
+            (
+                ActivationUseLimit::YourTurnBeforeAttackers,
+                None,
+                true,
+                "your_turn_before_attackers",
+            ),
+            (
+                ActivationUseLimit::YourUpkeepOnly,
+                None,
+                true,
+                "your_upkeep_only",
+            ),
+            (ActivationUseLimit::ExhaustOnce, None, false, "exhaust_once"),
         ] {
             assert_eq!(limit.max_per_turn(), expected_cap);
             assert_eq!(limit.restricts_timing(), expected_timing);
@@ -417,6 +455,13 @@ mod tests {
             ..ActivationRequirements::default()
         };
         assert!(timing_conflict.validate().is_err());
+
+        let upkeep_combat_conflict = ActivationRequirements {
+            limit: Some(ActivationUseLimit::YourUpkeepOnly),
+            extra_limits: vec![ActivationUseLimit::CombatOnly],
+            ..ActivationRequirements::default()
+        };
+        assert!(upkeep_combat_conflict.validate().is_err());
 
         let self_damage_only = ActivationRequirements {
             mana_self_damage: Some(1),

@@ -31,14 +31,14 @@ pub(super) fn selection(
         };
         if !factorized
             && matches!(
-                advice.operand,
+                &advice.operand,
                 PrivateOperand::Library(LibrarySelection::TopToHand { look: 3 })
                     | PrivateOperand::Hand(HandSelection::PutLandTapped)
             )
         {
             return Some(None);
         }
-        let ordered = match advice.operand {
+        let ordered = match &advice.operand {
             PrivateOperand::Library(
                 LibrarySelection::OrderTop { .. }
                     | LibrarySelection::TopToHand { look: 3 }
@@ -51,7 +51,7 @@ pub(super) fn selection(
                     },
             ) => true,
             PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { count }) => {
-                advice.options.len().min(usize::from(count)) > 1
+                advice.options.len().min(usize::from(*count)) > 1
             }
             _ => false,
         };
@@ -59,7 +59,7 @@ pub(super) fn selection(
             return Some(None);
         }
         return Some(view.player(seat).and_then(|player| {
-            super::library::private_selection(player, advice.operand, slot, &advice.options)
+            super::library::private_selection(player, advice.operand.clone(), slot, &advice.options)
         }));
     }
     if let Some(advice) = view
@@ -173,6 +173,7 @@ fn optional_effect(
                     .sum();
                 enemies > own
             }
+            PublicZoneSelection::Filtered { .. } => false,
         },
         [
             Operation::Draw { amount },

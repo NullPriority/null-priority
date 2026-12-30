@@ -151,7 +151,7 @@ impl<'a> LibraryChoice<'a> {
             form: LibraryForm::Selection {
                 cards,
                 ordered: advice.ordered,
-                operand: advice.operand,
+                operand: advice.operand.clone(),
             },
         }))
     }
@@ -166,7 +166,7 @@ impl<'a> LibraryChoice<'a> {
         }
         Ok(Some(Self {
             decision,
-            form: LibraryForm::for_offer(advice.kind, offer)?,
+            form: LibraryForm::for_offer(advice.kind.clone(), offer)?,
             previews: &advice.options,
         }))
     }
@@ -270,7 +270,8 @@ impl<'a> LibraryChoice<'a> {
                 operand,
             } => {
                 use crate::game::artifacts::private_selection::{
-                    HandSelection, LandPlacement, LibraryRestDestination, LibrarySelection,
+                    HandSelection, LandPlacement, LibraryRestDestination, LibrarySearchDestination,
+                    LibrarySelection,
                 };
                 let (zone, kind, title, count, rest_destination) = match operand {
                     PrivateOperand::Hand(HandSelection::Discard { count }) => (
@@ -340,9 +341,30 @@ impl<'a> LibraryChoice<'a> {
                             LibraryRestDestination::Graveyard => "graveyard",
                         }),
                     ),
+                    PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest {
+                        maximum,
+                        rest,
+                        ..
+                    }) => (
+                        "library",
+                        "top_filtered_to_hand_and_rest",
+                        "Choose cards to put into your hand",
+                        Some(*maximum),
+                        Some(match rest {
+                            LibraryRestDestination::Bottom => "bottom",
+                            LibraryRestDestination::Graveyard => "graveyard",
+                        }),
+                    ),
                     PrivateOperand::Library(LibrarySelection::SearchLand { .. }) => (
                         "library",
                         "search_land",
+                        "Choose cards from the search",
+                        None,
+                        None,
+                    ),
+                    PrivateOperand::Library(LibrarySelection::SearchLibrary { .. }) => (
+                        "library",
+                        "search_library",
                         "Choose cards from the search",
                         None,
                         None,
@@ -367,6 +389,21 @@ impl<'a> LibraryChoice<'a> {
                         if search.placement == LandPlacement::HandRevealed
                 ) {
                     context["search_spec"] = json!({"destination": "hand", "reveal": true});
+                } else if let PrivateOperand::Library(LibrarySelection::SearchLibrary {
+                    destination,
+                    reveal,
+                    ..
+                }) = operand
+                {
+                    let destination = match destination {
+                        LibrarySearchDestination::Hand => "hand",
+                        LibrarySearchDestination::Battlefield
+                        | LibrarySearchDestination::BattlefieldTapped => "battlefield",
+                        LibrarySearchDestination::Graveyard => "graveyard",
+                        LibrarySearchDestination::LibraryTop
+                        | LibrarySearchDestination::LibraryThird => "library",
+                    };
+                    context["search_spec"] = json!({"destination": destination, "reveal": reveal});
                 }
                 (
                     json!({

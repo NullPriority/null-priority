@@ -162,7 +162,10 @@ pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
         | Operation::ReanimateTargets { .. }
         | Operation::ReturnLinkedExiled { .. }
         | Operation::Transform { .. }
-        | Operation::MadnessCastChoice { .. } => {
+        | Operation::MadnessCastChoice { .. }
+        | Operation::ChooseOption { .. }
+        | Operation::DrawAmount { .. }
+        | Operation::DrawEachPlayerAmount { .. } => {
             operation.validate()?;
             CanonicalEffect::Other
         }
@@ -176,7 +179,7 @@ mod tests {
     use crate::game::artifacts::ManaCost;
     use crate::game::artifacts::action_targets::TargetGroupId;
     use crate::game::artifacts::allocated_damage::AllocatedDamage;
-    use crate::game::artifacts::instruction::LinkedReturnDestination;
+    use crate::game::artifacts::instruction::{CopySpecOrigin, LinkedReturnDestination};
     use crate::game::state::ExileLinkLifetime;
 
     #[test]
@@ -234,6 +237,7 @@ mod tests {
                 lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
                 destination: LinkedReturnDestination::BattlefieldOwner,
                 tapped: false,
+                delayed_next_end_step: false,
             },
             Operation::ReanimateTargets {
                 targets: vec![0, 1],
@@ -256,6 +260,10 @@ mod tests {
                 tapped: false,
                 attacking: false,
                 cleanup: None,
+                origin: CopySpecOrigin::Target,
+                copy_exception: None,
+                temporary_keywords: Vec::new(),
+                keyword_duration: None,
             },
         ] {
             assert_eq!(normalize(op).unwrap(), CanonicalEffect::Other);
@@ -265,6 +273,7 @@ mod tests {
             lifetime: ExileLinkLifetime::LinkedSourceEffect,
             destination: LinkedReturnDestination::Hand,
             tapped: true,
+            delayed_next_end_step: false,
         })
         .is_err());
         assert!(normalize(Operation::ReanimateTargets {

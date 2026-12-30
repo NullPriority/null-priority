@@ -18,7 +18,7 @@ mod rule_modes;
 mod stabilization;
 mod turn;
 mod turn_agenda;
-mod types;
+pub(crate) mod types;
 mod yield_lifetime;
 pub use yield_lifetime::PriorityOpportunityFacts;
 pub(crate) use yield_lifetime::LIMIT_SLOTS as YIELD_LIMIT_SLOTS;

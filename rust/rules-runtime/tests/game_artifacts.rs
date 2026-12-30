@@ -770,6 +770,7 @@ mod v6_artifacts_tests {
             aura_enchant: None,
             abilities: Vec::new(),
             source: source_pin(),
+            saga_final_chapter: None,
         }
     }
 
@@ -868,6 +869,7 @@ mod v6_artifacts_tests {
                 mode_count: None,
                 target_groups: Vec::new(),
             }],
+                legendary: false,
         }
     }
 
@@ -1695,6 +1697,7 @@ mod v6_artifacts_tests {
             lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
             destination: LinkedReturnDestination::BattlefieldOwner,
             tapped: true,
+            delayed_next_end_step: false,
         };
         assert!(ret_ok.validate().is_ok());
         assert!(
@@ -1702,6 +1705,7 @@ mod v6_artifacts_tests {
                 lifetime: ExileLinkLifetime::LinkedSourceEffect,
                 destination: LinkedReturnDestination::Hand,
                 tapped: true,
+                delayed_next_end_step: false,
             }
             .validate()
             .is_err()

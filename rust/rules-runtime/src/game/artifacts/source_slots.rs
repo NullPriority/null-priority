@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct SourceSlotReceipt {
+pub(crate) struct SourceSlotReceipt {
     schema_version: u16,
     stock_preflight_schema_version: u16,
     profile: CapabilityProfile,
@@ -22,7 +22,7 @@ pub(super) struct SourceSlotReceipt {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct CardSlots {
+pub(crate) struct CardSlots {
     oracle_id: String,
     card_program_fingerprint: String,
     stock_preflight_program_fingerprint: String,
@@ -32,16 +32,16 @@ struct CardSlots {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct SourceSlot {
-    key: String,
-    face_id: String,
-    source_line: Option<u32>,
-    representation: SlotRepresentation,
+pub(crate) struct SourceSlot {
+    pub(crate) key: String,
+    pub(crate) face_id: String,
+    pub(crate) source_line: Option<u32>,
+    pub(crate) representation: SlotRepresentation,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum SlotRepresentation {
+pub(crate) enum SlotRepresentation {
     Ability {
         keywords: Vec<Keyword>,
         equip: bool,
@@ -278,6 +278,57 @@ impl CardSlots {
     }
 }
 
+pub(crate) fn is_admitted_face(face_id: &str, schema_version: u16) -> bool {
+    is_admitted_slot_face(face_id, schema_version)
+}
+
+pub(crate) fn is_cycling(definition: &AbilityDefinition) -> bool {
+    is_cycling_activation(definition)
+}
+
+pub(crate) fn has_scry(definition: &AbilityDefinition) -> Result<bool, ArtifactError> {
+    ability_has_scry(definition, &|reason| ArtifactError::new(reason.to_owned()))
+}
+
+pub(crate) fn ordinary_equip_flag(ability: &AbilityDefinition) -> bool {
+    super::validation::ordinary_equip(ability)
+}
+
+pub(crate) fn build_card_slots(
+    card: &CardDefinition,
+    stock_preflight_program_fingerprint: String,
+    implicit_permanent_spell: bool,
+    slots: Vec<SourceSlot>,
+    schema_version: u16,
+) -> Result<CardSlots, ArtifactError> {
+    let candidate = CardSlots {
+        oracle_id: card.id.clone(),
+        card_program_fingerprint: card.source.card_program_fingerprint.clone(),
+        stock_preflight_program_fingerprint,
+        implicit_permanent_spell,
+        slots,
+    };
+    let raw_card =
+        serde_json::to_value(card).map_err(|err| ArtifactError::new(format!("{}: {err}", card.id)))?;
+    candidate.verify(card, &raw_card, schema_version)?;
+    Ok(candidate)
+}
+
+pub(crate) fn build_receipt(
+    profile: CapabilityProfile,
+    cards: Vec<CardSlots>,
+) -> Result<SourceSlotReceipt, ArtifactError> {
+    let mut receipt = SourceSlotReceipt {
+        schema_version: 1,
+        stock_preflight_schema_version: 3,
+        profile,
+        cards,
+        receipt_sha256: String::new(),
+    };
+    receipt.receipt_sha256 = fingerprint(&receipt, "receipt_sha256")?;
+    Ok(receipt)
+}
+
 pub(super) fn verify(
     pack: &Pack,
     profile: CapabilityProfile,
@@ -357,5 +408,441 @@ mod tests {
 
         let bad_prefix = sample_slot("other:static:front:n1", "front", Some(1));
         assert!(!validate_slot_header("card:", &bad_prefix, &mut seen, 6));
+    }
+
+    fn hex64(digit: char) -> String {
+        digit.to_string().repeat(64)
+    }
+
+    fn sample_provenance(id: &str) -> super::super::CardProvenance {
+        super::super::CardProvenance {
+            oracle_source_hash: hex64('a'),
+            rulings_source_hash: hex64('b'),
+            card_program_fingerprint: format!("{id:0>64}"),
+            commander_legal: true,
+        }
+    }
+
+    fn sample_card(
+        id: &str,
+        card_types: Vec<CardType>,
+        keywords: Vec<Keyword>,
+        abilities: Vec<AbilityDefinition>,
+        aura_enchant: Option<super::super::AuraEnchant>,
+    ) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: format!("Test {id}"),
+            card_types,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords,
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant,
+            abilities,
+            source: sample_provenance(&"c".repeat(64)),
+            saga_final_chapter: None,
+        }
+    }
+
+    fn ability_wire_sha256(ability: &AbilityDefinition) -> String {
+        fingerprint(&serde_json::to_value(ability).unwrap(), "").unwrap()
+    }
+
+    fn sample_pack(cards: Vec<CardDefinition>, receipt: SourceSlotReceipt) -> Pack {
+        let profile = receipt.profile;
+        Pack {
+            schema_version: super::super::PACK_SCHEMA_VERSION,
+            fingerprint: hex64('0'),
+            provenance: super::super::PackProvenance {
+                source_revision: "1".repeat(40),
+                compiler_version: "oracle-ir-v1301".into(),
+                card_program_schema_version: 2,
+                profile: profile.name().into(),
+                rules_source_sha256: hex64('2'),
+                oracle_source_sha256: hex64('3'),
+                rulings_source_sha256: hex64('4'),
+                capability_registry_fingerprint: hex64('5'),
+                capability_evidence_fingerprint: hex64('6'),
+                authoring_inputs_sha256: Some(hex64('7')),
+                producer_extension_sha256: Some(hex64('8')),
+                profile_receipt: None,
+            },
+            cards,
+            decks: Vec::new(),
+            token_definitions: Vec::new(),
+            source_slots: Some(receipt),
+            registered_decks: Vec::new(),
+        }
+    }
+
+    fn scry_spell(id: &str) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: super::super::AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![super::super::Operation::Library {
+                instruction: super::super::library::LibraryInstruction::Scry { count: 1 },
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn cycling_ability(id: &str) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: super::super::AbilityKind::Activated {
+                activation: super::super::ActivationSpec {
+                    access: super::super::ActivationAccess::CyclingHand,
+                    timing: super::super::ActivationTiming::Priority,
+                    cost: super::super::ActivationCost {
+                        mana: super::super::ManaCost {
+                            generic: 2,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: super::super::ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: super::super::ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn ordinary_equip_ability(id: &str) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: super::super::AbilityKind::Activated {
+                activation: super::super::ActivationSpec {
+                    access: super::super::ActivationAccess::BattlefieldController,
+                    timing: super::super::ActivationTiming::Sorcery,
+                    cost: super::super::ActivationCost {
+                        mana: super::super::ManaCost {
+                            generic: 1,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: super::super::ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: super::super::ActivationRequirements::default(),
+                },
+            },
+            targets: vec![super::super::TargetRequirement::Object {
+                predicate: super::super::ObjectPredicate {
+                    zones: vec![crate::game::state::Zone::Battlefield],
+                    controller: super::super::ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    ..super::super::ObjectPredicate::default()
+                },
+            }],
+            instructions: vec![super::super::Operation::AttachSource { target: 0 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn build_receipt_and_verify_round_trip_vanilla_and_scry_and_cycling() {
+        let vanilla = sample_card(
+            "00000000-0000-0000-0000-000000000001",
+            vec![CardType::Creature],
+            vec![Keyword::Flying],
+            Vec::new(),
+            None,
+        );
+        let vanilla_slots = build_card_slots(
+            &vanilla,
+            hex64('d'),
+            false,
+            vec![SourceSlot {
+                key: format!("{}:static:front:n1", vanilla.id),
+                face_id: "front".into(),
+                source_line: Some(1),
+                representation: SlotRepresentation::PrintedKeywords {
+                    keywords: vec![Keyword::Flying],
+                    equip: false,
+                },
+            }],
+            super::super::PACK_SCHEMA_VERSION,
+        )
+        .unwrap();
+
+        let scry_id = "00000000-0000-0000-0000-000000000002:spell:front";
+        let scry_ab = scry_spell(scry_id);
+        assert!(has_scry(&scry_ab).unwrap());
+        let scry_card = sample_card(
+            "00000000-0000-0000-0000-000000000002",
+            vec![CardType::Sorcery],
+            Vec::new(),
+            vec![scry_ab.clone()],
+            None,
+        );
+        let scry_slots = build_card_slots(
+            &scry_card,
+            hex64('e'),
+            false,
+            vec![SourceSlot {
+                key: scry_id.into(),
+                face_id: "front".into(),
+                source_line: Some(1),
+                representation: SlotRepresentation::Ability {
+                    keywords: Vec::new(),
+                    equip: false,
+                    scry: true,
+                    cycling: false,
+                    wire_sha256: ability_wire_sha256(&scry_ab),
+                },
+            }],
+            super::super::PACK_SCHEMA_VERSION,
+        )
+        .unwrap();
+
+        let cyc_id = "00000000-0000-0000-0000-000000000003:activated:front:n1";
+        let cyc_ab = cycling_ability(cyc_id);
+        assert!(is_cycling(&cyc_ab));
+        let cyc_card = sample_card(
+            "00000000-0000-0000-0000-000000000003",
+            vec![CardType::Instant],
+            Vec::new(),
+            vec![cyc_ab.clone()],
+            None,
+        );
+        let cyc_slots = build_card_slots(
+            &cyc_card,
+            hex64('f'),
+            false,
+            vec![SourceSlot {
+                key: cyc_id.into(),
+                face_id: "front".into(),
+                source_line: Some(1),
+                representation: SlotRepresentation::Ability {
+                    keywords: Vec::new(),
+                    equip: false,
+                    scry: false,
+                    cycling: true,
+                    wire_sha256: ability_wire_sha256(&cyc_ab),
+                },
+            }],
+            super::super::PACK_SCHEMA_VERSION,
+        )
+        .unwrap();
+
+        let cards = vec![vanilla, scry_card, cyc_card];
+        let receipt = build_receipt(
+            CapabilityProfile::CommanderReview,
+            vec![vanilla_slots, scry_slots, cyc_slots],
+        )
+        .unwrap();
+        let pack = sample_pack(cards, receipt);
+        let wire = serde_json::to_value(&pack).unwrap();
+        verify(&pack, CapabilityProfile::CommanderReview, Some(&wire)).unwrap();
+    }
+
+    #[test]
+    fn build_card_slots_rejects_zero_source_line_bad_face_and_keyword_mismatch() {
+        let card = sample_card(
+            "00000000-0000-0000-0000-000000000010",
+            vec![CardType::Creature],
+            vec![Keyword::Flying],
+            Vec::new(),
+            None,
+        );
+        let zero_line = build_card_slots(
+            &card,
+            hex64('d'),
+            false,
+            vec![sample_slot(
+                &format!("{}:static:front:n1", card.id),
+                "front",
+                Some(0),
+            )],
+            super::super::PACK_SCHEMA_VERSION,
+        );
+        assert!(zero_line.is_err());
+
+        let bad_face = build_card_slots(
+            &card,
+            hex64('d'),
+            false,
+            vec![sample_slot(
+                &format!("{}:static:front:n1", card.id),
+                "unknown",
+                Some(1),
+            )],
+            super::super::PACK_SCHEMA_VERSION,
+        );
+        assert!(bad_face.is_err());
+
+        let kw_mismatch = build_card_slots(
+            &card,
+            hex64('d'),
+            false,
+            vec![SourceSlot {
+                key: format!("{}:static:front:n1", card.id),
+                face_id: "front".into(),
+                source_line: Some(1),
+                representation: SlotRepresentation::PrintedKeywords {
+                    keywords: vec![Keyword::Trample],
+                    equip: false,
+                },
+            }],
+            super::super::PACK_SCHEMA_VERSION,
+        );
+        assert!(kw_mismatch.is_err());
+    }
+
+    #[test]
+    fn build_card_slots_rejects_missing_or_foreign_ability_wire_sha256() {
+        let id = "00000000-0000-0000-0000-000000000020";
+        let ab_id = format!("{id}:spell:front");
+        let ab = scry_spell(&ab_id);
+        let card = sample_card(id, vec![CardType::Sorcery], Vec::new(), vec![ab], None);
+
+        let missing = build_card_slots(
+            &card,
+            hex64('d'),
+            false,
+            Vec::new(),
+            super::super::PACK_SCHEMA_VERSION,
+        );
+        assert!(missing.is_err());
+
+        let foreign_sha = build_card_slots(
+            &card,
+            hex64('d'),
+            false,
+            vec![SourceSlot {
+                key: ab_id,
+                face_id: "front".into(),
+                source_line: Some(1),
+                representation: SlotRepresentation::Ability {
+                    keywords: Vec::new(),
+                    equip: false,
+                    scry: true,
+                    cycling: false,
+                    wire_sha256: hex64('9'),
+                },
+            }],
+            super::super::PACK_SCHEMA_VERSION,
+        );
+        assert!(foreign_sha.is_err());
+    }
+
+    #[test]
+    fn build_card_slots_accepts_implicit_permanent_spell_and_aura_enchant() {
+        let id = "00000000-0000-0000-0000-000000000030";
+        let implicit_spell = AbilityDefinition {
+            id: format!("{id}:spell:front"),
+            kind: super::super::AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let enchant_key = format!("{id}:static:front:n1");
+        let card = sample_card(
+            id,
+            vec![CardType::Enchantment],
+            Vec::new(),
+            vec![implicit_spell],
+            Some(super::super::AuraEnchant {
+                ability: enchant_key.clone(),
+                predicate: None,
+                player: Some(super::super::attachment::PlayerEnchant::Any),
+            }),
+        );
+        let slots = build_card_slots(
+            &card,
+            hex64('d'),
+            true,
+            vec![SourceSlot {
+                key: enchant_key,
+                face_id: "front".into(),
+                source_line: Some(1),
+                representation: SlotRepresentation::AuraEnchant,
+            }],
+            super::super::PACK_SCHEMA_VERSION,
+        )
+        .unwrap();
+        assert!(slots.implicit_permanent_spell);
+    }
+
+    #[test]
+    fn build_card_slots_accepts_ordinary_equip_keyword_slot() {
+        let id = "00000000-0000-0000-0000-000000000040";
+        let ab_id = format!("{id}:activated:front:n1");
+        let equip_ab = ordinary_equip_ability(&ab_id);
+        assert!(ordinary_equip_flag(&equip_ab));
+        let card = sample_card(
+            id,
+            vec![CardType::Artifact],
+            Vec::new(),
+            vec![equip_ab.clone()],
+            None,
+        );
+        let slots = build_card_slots(
+            &card,
+            hex64('d'),
+            false,
+            vec![
+                SourceSlot {
+                    key: ab_id,
+                    face_id: "front".into(),
+                    source_line: Some(1),
+                    representation: SlotRepresentation::Ability {
+                        keywords: Vec::new(),
+                        equip: false,
+                        scry: false,
+                        cycling: false,
+                        wire_sha256: ability_wire_sha256(&equip_ab),
+                    },
+                },
+                SourceSlot {
+                    key: format!("{id}:static:front:n2"),
+                    face_id: "front".into(),
+                    source_line: Some(2),
+                    representation: SlotRepresentation::PrintedKeywords {
+                        keywords: Vec::new(),
+                        equip: true,
+                    },
+                },
+            ],
+            super::super::PACK_SCHEMA_VERSION,
+        )
+        .unwrap();
+        assert_eq!(slots.slots.len(), 2);
     }
 }

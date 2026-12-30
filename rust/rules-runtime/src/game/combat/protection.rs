@@ -1,19 +1,77 @@
 //! Common quality matching after the caller establishes current or retained source facts.
 
-use crate::game::artifacts::protection::{ACTUAL_COLORS, ProtectionQuality, ProtectionSubject};
+use crate::game::artifacts::protection::{
+    ACTUAL_COLORS, ProtectionQuality, ProtectionSubject, eval_protection,
+};
 use crate::game::artifacts::{CardType, ManaColor};
 use crate::game::events::SourceColors;
 use crate::game::layers::CharacteristicFacts;
 use crate::game::state::SeatId;
 use crate::game::wire::{Error, ErrorCode};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+const ALL_CARD_TYPES: [CardType; 9] = [
+    CardType::Land,
+    CardType::Creature,
+    CardType::Artifact,
+    CardType::Enchantment,
+    CardType::Instant,
+    CardType::Sorcery,
+    CardType::Planeswalker,
+    CardType::Battle,
+    CardType::Kindred,
+];
+
+const fn card_type_bit(card_type: CardType) -> u16 {
+    match card_type {
+        CardType::Land => 1 << 0,
+        CardType::Creature => 1 << 1,
+        CardType::Artifact => 1 << 2,
+        CardType::Enchantment => 1 << 3,
+        CardType::Instant => 1 << 4,
+        CardType::Sorcery => 1 << 5,
+        CardType::Planeswalker => 1 << 6,
+        CardType::Battle => 1 << 7,
+        CardType::Kindred => 1 << 8,
+    }
+}
+
+fn card_type_mask(card_types: &[CardType]) -> u16 {
+    card_types
+        .iter()
+        .fold(0u16, |mask, &card_type| mask | card_type_bit(card_type))
+}
+
+const SUPERTYPE_BASIC: u8 = 1 << 0;
+const SUPERTYPE_LEGENDARY: u8 = 1 << 1;
+const SUPERTYPE_ONGOING: u8 = 1 << 2;
+const SUPERTYPE_SNOW: u8 = 1 << 3;
+const SUPERTYPE_WORLD: u8 = 1 << 4;
+
+const fn supertype_mask(basic: bool, legendary: bool, ongoing: bool, snow: bool, world: bool) -> u8 {
+    let mut mask = 0u8;
+    if basic {
+        mask |= SUPERTYPE_BASIC;
+    }
+    if legendary {
+        mask |= SUPERTYPE_LEGENDARY;
+    }
+    if ongoing {
+        mask |= SUPERTYPE_ONGOING;
+    }
+    if snow {
+        mask |= SUPERTYPE_SNOW;
+    }
+    if world {
+        mask |= SUPERTYPE_WORLD;
+    }
+    mask
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProtectionSource {
-    creature: bool,
-    artifact: bool,
-    instant: bool,
-    sorcery: bool,
-    planeswalker: bool,
+    card_types: u16,
+    subtypes: Vec<String>,
+    supertypes: u8,
     player: bool,
     mana_value: Option<u32>,
     colors: SourceColors,
@@ -22,11 +80,13 @@ pub struct ProtectionSource {
 impl ProtectionSource {
     pub fn new(creature: bool, colors: SourceColors) -> Self {
         Self {
-            creature,
-            artifact: false,
-            instant: false,
-            sorcery: false,
-            planeswalker: false,
+            card_types: if creature {
+                card_type_bit(CardType::Creature)
+            } else {
+                0
+            },
+            subtypes: Vec::new(),
+            supertypes: 0,
             player: false,
             mana_value: None,
             colors,
@@ -39,11 +99,9 @@ impl ProtectionSource {
         mana_value: Option<u32>,
     ) -> Self {
         Self {
-            creature: card_types.contains(&CardType::Creature),
-            artifact: card_types.contains(&CardType::Artifact),
-            instant: card_types.contains(&CardType::Instant),
-            sorcery: card_types.contains(&CardType::Sorcery),
-            planeswalker: card_types.contains(&CardType::Planeswalker),
+            card_types: card_type_mask(card_types),
+            subtypes: Vec::new(),
+            supertypes: 0,
             player: false,
             mana_value,
             colors,
@@ -52,11 +110,9 @@ impl ProtectionSource {
 
     pub fn from_player() -> Self {
         Self {
-            creature: false,
-            artifact: false,
-            instant: false,
-            sorcery: false,
-            planeswalker: false,
+            card_types: 0,
+            subtypes: Vec::new(),
+            supertypes: 0,
             player: true,
             mana_value: None,
             colors: SourceColors::default(),
@@ -67,40 +123,60 @@ impl ProtectionSource {
         if subject.is_player {
             Self::from_player()
         } else {
-            Self::from_object(
-                subject.card_types,
-                SourceColors::from_colors(subject.colors),
-                subject.mana_value,
-            )
+            Self {
+                card_types: card_type_mask(subject.card_types),
+                subtypes: subject
+                    .subtypes
+                    .iter()
+                    .map(|subtype| subtype.to_ascii_lowercase())
+                    .collect(),
+                supertypes: supertype_mask(
+                    subject.basic,
+                    subject.legendary,
+                    subject.ongoing,
+                    subject.snow,
+                    subject.world,
+                ),
+                player: false,
+                mana_value: subject.mana_value,
+                colors: SourceColors::from_colors(subject.colors),
+            }
         }
     }
 
     pub fn from_facts(facts: &CharacteristicFacts) -> Self {
-        Self::from_object(
-            &facts.types,
-            SourceColors::from_colors(&facts.colors),
-            facts.mana_value,
-        )
+        Self {
+            card_types: card_type_mask(&facts.types),
+            subtypes: facts
+                .subtypes
+                .iter()
+                .map(|subtype| subtype.to_ascii_lowercase())
+                .collect(),
+            supertypes: supertype_mask(
+                facts.basic,
+                facts.legendary,
+                false,
+                facts.snow,
+                facts.world,
+            ),
+            player: false,
+            mana_value: facts.mana_value,
+            colors: SourceColors::from_colors(&facts.colors),
+        }
     }
 
-    pub fn matches_color(self, color: ManaColor) -> bool {
+    pub fn matches_color(&self, color: ManaColor) -> bool {
         !self.player && self.colors.contains(color)
     }
 
-    pub fn matches(self, quality: ProtectionQuality) -> bool {
+    fn with_subject<R>(&self, f: impl FnOnce(ProtectionSubject<'_>) -> R) -> R {
         if self.player {
-            return quality.matches_subject(ProtectionSubject::for_player());
+            return f(ProtectionSubject::for_player());
         }
-        let mut card_types = [CardType::Creature; 5];
+        let mut card_types = [CardType::Creature; ALL_CARD_TYPES.len()];
         let mut type_len = 0;
-        for (present, card_type) in [
-            (self.creature, CardType::Creature),
-            (self.artifact, CardType::Artifact),
-            (self.instant, CardType::Instant),
-            (self.sorcery, CardType::Sorcery),
-            (self.planeswalker, CardType::Planeswalker),
-        ] {
-            if present {
+        for card_type in ALL_CARD_TYPES {
+            if self.card_types & card_type_bit(card_type) != 0 {
                 card_types[type_len] = card_type;
                 type_len += 1;
             }
@@ -113,19 +189,33 @@ impl ProtectionSource {
                 color_len += 1;
             }
         }
-        quality.matches_subject(ProtectionSubject::for_object(
+        f(ProtectionSubject::for_object_full(
             &card_types[..type_len],
+            &self.subtypes,
             &colors[..color_len],
             self.mana_value,
+            self.supertypes & SUPERTYPE_BASIC != 0,
+            self.supertypes & SUPERTYPE_LEGENDARY != 0,
+            self.supertypes & SUPERTYPE_ONGOING != 0,
+            self.supertypes & SUPERTYPE_SNOW != 0,
+            self.supertypes & SUPERTYPE_WORLD != 0,
         ))
+    }
+
+    pub fn matches(&self, quality: &ProtectionQuality) -> bool {
+        self.with_subject(|subject| quality.matches_subject(subject))
+    }
+
+    fn eval_qualities(&self, qualities: &[ProtectionQuality]) -> Result<bool, Error> {
+        self.with_subject(|subject| eval_protection(qualities, Some(subject)))
     }
 }
 
-fn is_relevant_quality(quality: ProtectionQuality) -> bool {
+fn is_relevant_quality(quality: &ProtectionQuality) -> bool {
     !matches!(quality, ProtectionQuality::Color(ManaColor::Colorless))
 }
 
-fn format_qualities(qualities: &[ProtectionQuality]) -> String {
+fn format_qualities(qualities: &[&ProtectionQuality]) -> String {
     qualities
         .iter()
         .map(|quality| format!("{quality:?}"))
@@ -143,18 +233,25 @@ fn format_colors(colors: &[ManaColor]) -> String {
 
 /// Applies only the typed quality. The action, attachment, combat, or
 /// damage owner decides what that quality means at its current stage.
-/// A missing stage fact is explicit when a grant could matter.
+/// `ProtectionQuality::Everything` short-circuits to `Ok(true)` even when
+/// `source` is `None` (CR 702.16j). Any other missing stage fact is explicit
+/// when a grant could matter.
 pub fn protected_from(
     grants: &[ProtectionQuality],
     source: Option<ProtectionSource>,
 ) -> Result<bool, Error> {
-    let relevant: Vec<ProtectionQuality> = grants
+    let relevant: Vec<&ProtectionQuality> = grants
         .iter()
-        .copied()
-        .filter(|&quality| is_relevant_quality(quality))
+        .filter(|quality| is_relevant_quality(quality))
         .collect();
     if relevant.is_empty() {
         return Ok(false);
+    }
+    if relevant
+        .iter()
+        .any(|quality| matches!(quality, ProtectionQuality::Everything))
+    {
+        return Ok(true);
     }
     let source = source.ok_or_else(|| {
         Error::new(
@@ -165,7 +262,7 @@ pub fn protected_from(
             ),
         )
     })?;
-    Ok(relevant.into_iter().any(|quality| source.matches(quality)))
+    source.eval_qualities(grants)
 }
 
 /// CR 702.11d: color-qualified hexproof blocks only opposing actors' spells
@@ -206,28 +303,41 @@ pub fn hexproof_from_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::artifacts::protection::{
+        ProtectionColorCount, ProtectionPredicate, ProtectionSupertype,
+    };
 
     #[test]
     fn quality_uses_types_and_distinct_actual_source_colors() {
         let colorless_creature = ProtectionSource::new(true, SourceColors::default());
-        assert!(protected_from(&[ProtectionQuality::Creature], Some(colorless_creature)).unwrap());
         assert!(
-            !protected_from(&[ProtectionQuality::Multicolored], Some(colorless_creature)).unwrap()
+            protected_from(
+                &[ProtectionQuality::Creature],
+                Some(colorless_creature.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            !protected_from(
+                &[ProtectionQuality::Multicolored],
+                Some(colorless_creature)
+            )
+            .unwrap()
         );
 
         let blue_artifact = ProtectionSource::new(
             false,
             SourceColors::from_colors(&[ManaColor::Blue, ManaColor::Blue, ManaColor::Colorless]),
         );
-        assert!(!blue_artifact.matches(ProtectionQuality::Creature));
-        assert!(!blue_artifact.matches(ProtectionQuality::Multicolored));
-        assert!(blue_artifact.matches(ProtectionQuality::Color(ManaColor::Blue)));
+        assert!(!blue_artifact.matches(&ProtectionQuality::Creature));
+        assert!(!blue_artifact.matches(&ProtectionQuality::Multicolored));
+        assert!(blue_artifact.matches(&ProtectionQuality::Color(ManaColor::Blue)));
 
         let two_colors = ProtectionSource::new(
             false,
             SourceColors::from_colors(&[ManaColor::White, ManaColor::Blue]),
         );
-        assert!(two_colors.matches(ProtectionQuality::Multicolored));
+        assert!(two_colors.matches(&ProtectionQuality::Multicolored));
     }
 
     #[test]
@@ -239,20 +349,38 @@ mod tests {
             SourceColors::from_colors(&[ManaColor::White]),
             Some(2),
         );
-        assert!(protected_from(&[ProtectionQuality::Monocolored], Some(mono_white_creature)).unwrap());
-        assert!(protected_from(&[ProtectionQuality::AllColors], Some(mono_white_creature)).unwrap());
-        assert!(!protected_from(&[ProtectionQuality::Multicolored], Some(mono_white_creature)).unwrap());
+        assert!(
+            protected_from(
+                &[ProtectionQuality::Monocolored],
+                Some(mono_white_creature.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            protected_from(
+                &[ProtectionQuality::AllColors],
+                Some(mono_white_creature.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            !protected_from(
+                &[ProtectionQuality::Multicolored],
+                Some(mono_white_creature.clone())
+            )
+            .unwrap()
+        );
         assert!(
             protected_from(
                 &[ProtectionQuality::ManaValue(ManaValueFilter::Equal(2))],
-                Some(mono_white_creature)
+                Some(mono_white_creature.clone())
             )
             .unwrap()
         );
         assert!(
             !protected_from(
                 &[ProtectionQuality::ManaValue(ManaValueFilter::AtLeast(3))],
-                Some(mono_white_creature)
+                Some(mono_white_creature.clone())
             )
             .unwrap()
         );
@@ -263,9 +391,27 @@ mod tests {
             SourceColors::default(),
             Some(0),
         );
-        assert!(protected_from(&[ProtectionQuality::Artifact], Some(colorless_artifact)).unwrap());
-        assert!(!protected_from(&[ProtectionQuality::AllColors], Some(colorless_artifact)).unwrap());
-        assert!(!protected_from(&[ProtectionQuality::Monocolored], Some(colorless_artifact)).unwrap());
+        assert!(
+            protected_from(
+                &[ProtectionQuality::Artifact],
+                Some(colorless_artifact.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            !protected_from(
+                &[ProtectionQuality::AllColors],
+                Some(colorless_artifact.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            !protected_from(
+                &[ProtectionQuality::Monocolored],
+                Some(colorless_artifact.clone())
+            )
+            .unwrap()
+        );
         assert!(
             protected_from(
                 &[ProtectionQuality::ManaValue(ManaValueFilter::AtMost(0))],
@@ -279,7 +425,7 @@ mod tests {
             SourceColors::from_colors(&[ManaColor::Red]),
             Some(1),
         );
-        assert!(protected_from(&[ProtectionQuality::Instant], Some(instant)).unwrap());
+        assert!(protected_from(&[ProtectionQuality::Instant], Some(instant.clone())).unwrap());
         assert!(!protected_from(&[ProtectionQuality::Sorcery], Some(instant)).unwrap());
 
         let sorcery = ProtectionSource::from_object(
@@ -287,23 +433,37 @@ mod tests {
             SourceColors::from_colors(&[ManaColor::Green]),
             Some(3),
         );
-        assert!(protected_from(&[ProtectionQuality::Sorcery], Some(sorcery)).unwrap());
+        assert!(protected_from(&[ProtectionQuality::Sorcery], Some(sorcery.clone())).unwrap());
         assert!(!protected_from(&[ProtectionQuality::Instant], Some(sorcery)).unwrap());
+
+        let enchantment = ProtectionSource::from_object(
+            &[CardType::Enchantment],
+            SourceColors::from_colors(&[ManaColor::White]),
+            Some(2),
+        );
+        assert!(
+            protected_from(&[ProtectionQuality::Enchantment], Some(enchantment.clone())).unwrap()
+        );
+        assert!(!protected_from(&[ProtectionQuality::Land], Some(enchantment)).unwrap());
+
+        let land = ProtectionSource::from_object(&[CardType::Land], SourceColors::default(), Some(0));
+        assert!(protected_from(&[ProtectionQuality::Land], Some(land.clone())).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::Enchantment], Some(land)).unwrap());
 
         let pw = ProtectionSource::from_object(
             &[CardType::Planeswalker],
             SourceColors::from_colors(&[ManaColor::Blue, ManaColor::Black]),
             Some(4),
         );
-        assert!(protected_from(&[ProtectionQuality::Planeswalker], Some(pw)).unwrap());
-        assert!(protected_from(&[ProtectionQuality::AllColors], Some(pw)).unwrap());
-        assert!(protected_from(&[ProtectionQuality::Multicolored], Some(pw)).unwrap());
+        assert!(protected_from(&[ProtectionQuality::Planeswalker], Some(pw.clone())).unwrap());
+        assert!(protected_from(&[ProtectionQuality::AllColors], Some(pw.clone())).unwrap());
+        assert!(protected_from(&[ProtectionQuality::Multicolored], Some(pw.clone())).unwrap());
         assert!(!protected_from(&[ProtectionQuality::Monocolored], Some(pw)).unwrap());
 
         let player = ProtectionSource::from_player();
-        assert!(protected_from(&[ProtectionQuality::Player], Some(player)).unwrap());
-        assert!(!protected_from(&[ProtectionQuality::AllColors], Some(player)).unwrap());
-        assert!(!protected_from(&[ProtectionQuality::Creature], Some(player)).unwrap());
+        assert!(protected_from(&[ProtectionQuality::Player], Some(player.clone())).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::AllColors], Some(player.clone())).unwrap());
+        assert!(!protected_from(&[ProtectionQuality::Creature], Some(player.clone())).unwrap());
         assert!(
             !protected_from(
                 &[ProtectionQuality::ManaValue(ManaValueFilter::Equal(0))],
@@ -326,11 +486,109 @@ mod tests {
             &[ManaColor::White, ManaColor::Green],
             Some(3),
         ));
-        assert!(from_subj.matches(ProtectionQuality::Artifact));
-        assert!(from_subj.matches(ProtectionQuality::Creature));
-        assert!(from_subj.matches(ProtectionQuality::Multicolored));
-        assert!(from_subj.matches(ProtectionQuality::AllColors));
-        assert!(from_subj.matches(ProtectionQuality::ManaValue(ManaValueFilter::Equal(3))));
+        assert!(from_subj.matches(&ProtectionQuality::Artifact));
+        assert!(from_subj.matches(&ProtectionQuality::Creature));
+        assert!(from_subj.matches(&ProtectionQuality::Multicolored));
+        assert!(from_subj.matches(&ProtectionQuality::AllColors));
+        assert!(from_subj.matches(&ProtectionQuality::ManaValue(ManaValueFilter::Equal(3))));
+    }
+
+    #[test]
+    fn everything_short_circuits_and_predicates_match_subtypes_and_supertypes() {
+        assert!(protected_from(&[ProtectionQuality::Everything], None).unwrap());
+        assert!(
+            protected_from(
+                &[ProtectionQuality::Everything],
+                Some(ProtectionSource::from_player())
+            )
+            .unwrap()
+        );
+
+        let snow_basic_land = ProtectionSource::from_subject(ProtectionSubject::for_object_full(
+            &[CardType::Land],
+            &[],
+            &[],
+            Some(0),
+            true,
+            false,
+            false,
+            true,
+            false,
+        ));
+        let dragon_legend = ProtectionSource::from_subject(ProtectionSubject::for_object_full(
+            &[CardType::Creature],
+            &["Dragon".to_owned()],
+            &[ManaColor::Red],
+            Some(5),
+            false,
+            true,
+            false,
+            false,
+            false,
+        ));
+        let spirit = ProtectionSource::from_subject(ProtectionSubject::for_object_full(
+            &[CardType::Creature],
+            &["Spirit".to_owned()],
+            &[ManaColor::White],
+            Some(2),
+            false,
+            false,
+            false,
+            false,
+            false,
+        ));
+        let dragon_missing_mv = ProtectionSource::from_subject(ProtectionSubject::for_object_full(
+            &[CardType::Creature],
+            &["Dragon".to_owned()],
+            &[ManaColor::Red],
+            None,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ));
+
+        let basic_snow = ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+            supertypes_all: vec![ProtectionSupertype::Basic, ProtectionSupertype::Snow],
+            ..Default::default()
+        }));
+        assert!(protected_from(&[basic_snow.clone()], Some(snow_basic_land.clone())).unwrap());
+        assert!(!protected_from(&[basic_snow], Some(dragon_legend.clone())).unwrap());
+
+        let dragon_pred = ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+            subtypes_all: vec!["dragon".to_owned()],
+            ..Default::default()
+        }));
+        assert!(protected_from(&[dragon_pred.clone()], Some(dragon_legend.clone())).unwrap());
+        assert!(!protected_from(&[dragon_pred], Some(spirit.clone())).unwrap());
+
+        let non_spirit_creature = ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+            types_all: vec![CardType::Creature],
+            excluded_subtypes: vec!["spirit".to_owned()],
+            ..Default::default()
+        }));
+        assert!(protected_from(&[non_spirit_creature.clone()], Some(dragon_legend.clone())).unwrap());
+        assert!(!protected_from(&[non_spirit_creature.clone()], Some(spirit.clone())).unwrap());
+        assert!(!protected_from(&[non_spirit_creature], Some(snow_basic_land.clone())).unwrap());
+
+        let colorless_pred = ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+            color_count: Some(ProtectionColorCount::Colorless),
+            ..Default::default()
+        }));
+        assert!(protected_from(&[colorless_pred.clone()], Some(snow_basic_land)).unwrap());
+        assert!(!protected_from(&[colorless_pred], Some(dragon_legend)).unwrap());
+
+        let dragon_max_mv_3 = ProtectionQuality::Predicate(Box::new(ProtectionPredicate {
+            subtypes_all: vec!["dragon".to_owned()],
+            maximum_mana_value: Some(3),
+            ..Default::default()
+        }));
+        // Non-matching subtype short-circuits even without checking mana value.
+        assert!(!protected_from(&[dragon_max_mv_3.clone()], Some(spirit)).unwrap());
+        // Matching subtype with missing mana value fails closed.
+        let err = protected_from(&[dragon_max_mv_3], Some(dragon_missing_mv)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
     }
 
     #[test]

@@ -118,6 +118,11 @@ pub(super) fn project_decision(
                 private_kind = Some("semantic.choice");
                 let title = match &entry.kind {
                     ZoneChoiceKind::EntryPayLife { .. } => "Choose how the permanent enters",
+                    ZoneChoiceKind::EntryOptionalCounters { .. } => {
+                        "Choose how the permanent enters"
+                    }
+                    ZoneChoiceKind::EntryRiot { .. } => "Choose how the permanent enters",
+                    ZoneChoiceKind::EntryTribute { .. } => "Choose whether to pay tribute",
                     ZoneChoiceKind::EntryColor { .. } => "Choose a color",
                     ZoneChoiceKind::EntrySiegeMode => "Choose siege mode",
                     ZoneChoiceKind::EntryCreatureType { .. } => "Choose a creature type",

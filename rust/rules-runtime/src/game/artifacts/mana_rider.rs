@@ -111,6 +111,39 @@ impl ManaRiderSubject {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManaRiderScope {
+    Attached,
+    Controller,
+    Any,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TriggeredManaOutput {
+    AnyColor { amount: u32 },
+    ProducedType { amount: u32 },
+    ChosenColor { amount: u32 },
+    FixedBundle { bundle: ManaBundle },
+}
+
+impl TriggeredManaOutput {
+    pub const fn amount(self) -> u32 {
+        match self {
+            Self::AnyColor { amount }
+            | Self::ProducedType { amount }
+            | Self::ChosenColor { amount } => amount,
+            Self::FixedBundle { bundle } => bundle[0]
+                .saturating_add(bundle[1])
+                .saturating_add(bundle[2])
+                .saturating_add(bundle[3])
+                .saturating_add(bundle[4])
+                .saturating_add(bundle[5]),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ImmediateManaRider {
@@ -130,6 +163,14 @@ pub enum ImmediateManaRider {
         include_colorless: bool,
         #[serde(default, skip_serializing_if = "is_zero_u32")]
         snow_amount: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        basic_only: bool,
+    },
+    TriggeredManaChoice {
+        scope: ManaRiderScope,
+        output: TriggeredManaOutput,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        subtypes_any: Vec<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         basic_only: bool,
     },
@@ -160,6 +201,7 @@ impl ImmediateManaRider {
             Self::AttachedLand { subject, .. } | Self::AttachedChosenColor { subject, .. } => {
                 *subject
             }
+            Self::TriggeredManaChoice { .. } => ManaRiderSubject::Land,
         }
     }
 
@@ -167,13 +209,15 @@ impl ImmediateManaRider {
         match self {
             Self::AttachedLand { snow_amount, .. }
             | Self::AttachedChosenColor { snow_amount, .. } => *snow_amount,
+            Self::TriggeredManaChoice { .. } => 0,
         }
     }
 
     pub const fn basic_only(&self) -> bool {
         match self {
             Self::AttachedLand { basic_only, .. }
-            | Self::AttachedChosenColor { basic_only, .. } => *basic_only,
+            | Self::AttachedChosenColor { basic_only, .. }
+            | Self::TriggeredManaChoice { basic_only, .. } => *basic_only,
         }
     }
 
@@ -185,6 +229,11 @@ impl ImmediateManaRider {
             Self::AttachedChosenColor {
                 include_colorless, ..
             } => *include_colorless,
+            Self::TriggeredManaChoice {
+                output: TriggeredManaOutput::FixedBundle { bundle },
+                ..
+            } => bundle[ManaColor::Colorless.index()] > 0,
+            Self::TriggeredManaChoice { .. } => false,
         }
     }
 
@@ -219,6 +268,7 @@ impl ImmediateManaRider {
                 bundle[color.index()] = *amount;
                 Some(bundle)
             }
+            Self::TriggeredManaChoice { .. } => None,
         }
     }
 
@@ -245,8 +295,24 @@ impl ImmediateManaRider {
         snow: bool,
         basic: bool,
     ) -> bool {
-        self.subject()
-            .matches_permanent(types, subtypes, snow, basic, self.basic_only())
+        match self {
+            Self::TriggeredManaChoice {
+                subtypes_any,
+                basic_only,
+                ..
+            } => {
+                if !types.contains(&CardType::Land) || (*basic_only && !basic) {
+                    return false;
+                }
+                subtypes_any.is_empty()
+                    || subtypes_any
+                        .iter()
+                        .any(|target| subtypes.iter().any(|s| s.eq_ignore_ascii_case(target)))
+            }
+            _ => self
+                .subject()
+                .matches_permanent(types, subtypes, snow, basic, self.basic_only()),
+        }
     }
 
     pub const fn requires_v6(&self) -> bool {
@@ -257,7 +323,7 @@ impl ImmediateManaRider {
                 basic_only,
                 ..
             } => *snow_amount > 0 || *basic_only || subject.requires_v6(),
-            Self::AttachedChosenColor { .. } => true,
+            Self::AttachedChosenColor { .. } | Self::TriggeredManaChoice { .. } => true,
         }
     }
 
@@ -295,6 +361,22 @@ impl ImmediateManaRider {
                     "immediate mana rider output overflow",
                 )
             })?,
+            Self::TriggeredManaChoice {
+                output: TriggeredManaOutput::FixedBundle { bundle },
+                ..
+            } => {
+                let mut sum = 0u32;
+                for &amount in bundle {
+                    sum = sum.checked_add(amount).ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::InvalidArtifact,
+                            "immediate mana rider output overflow",
+                        )
+                    })?;
+                }
+                sum
+            }
+            Self::TriggeredManaChoice { output, .. } => output.amount(),
         };
         if total > MAX_MANA_AMOUNT {
             return Err(Error::new(
@@ -314,6 +396,24 @@ impl ImmediateManaRider {
         match self {
             Self::AttachedLand { .. } if total > 0 => Ok(()),
             Self::AttachedChosenColor { amount, .. } if *amount > 0 => Ok(()),
+            Self::TriggeredManaChoice {
+                output,
+                subtypes_any,
+                ..
+            } if output.amount() > 0 => {
+                for subtype in subtypes_any {
+                    if !matches!(
+                        subtype.as_str(),
+                        "plains" | "island" | "swamp" | "mountain" | "forest"
+                    ) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidArtifact,
+                            "triggered mana choice subtype must be a lowercase basic land type",
+                        ));
+                    }
+                }
+                Ok(())
+            }
             _ => Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "immediate mana rider requires positive output",
@@ -455,5 +555,160 @@ mod tests {
             basic_only: false,
         };
         assert!(bad_chosen_zero.validate().is_err());
+    }
+
+    #[test]
+    fn triggered_mana_choice_serde_validation_and_matching() {
+        let rider = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Any,
+            output: TriggeredManaOutput::ProducedType { amount: 1 },
+            subtypes_any: vec![
+                "forest".to_string(),
+                "mountain".to_string(),
+                "plains".to_string(),
+            ],
+            basic_only: true,
+        };
+        assert!(rider.validate().is_ok());
+        assert!(rider.requires_v6());
+        assert_eq!(rider.total_output().unwrap(), 1);
+        assert!(rider.matches_subject(&[CardType::Land], &["Forest".to_string()], false, true));
+        assert!(!rider.matches_subject(&[CardType::Land], &["Forest".to_string()], false, false));
+        assert!(!rider.matches_subject(&[CardType::Land], &["Island".to_string()], false, true));
+
+        let encoded = serde_json::to_string(&rider).expect("serialize triggered mana choice");
+        let decoded: ImmediateManaRider =
+            serde_json::from_str(&encoded).expect("deserialize triggered mana choice");
+        assert_eq!(decoded, rider);
+
+        let any_color = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Attached,
+            output: TriggeredManaOutput::AnyColor { amount: 2 },
+            subtypes_any: Vec::new(),
+            basic_only: false,
+        };
+        assert!(any_color.validate().is_ok());
+        assert!(any_color.is_multi_mana());
+        assert!(any_color.matches_subject(&[CardType::Land], &["Island".to_string()], false, false));
+
+        let zero_amount = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Controller,
+            output: TriggeredManaOutput::ProducedType { amount: 0 },
+            subtypes_any: Vec::new(),
+            basic_only: false,
+        };
+        assert!(zero_amount.validate().is_err());
+
+        let bad_subtype = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Any,
+            output: TriggeredManaOutput::ProducedType { amount: 1 },
+            subtypes_any: vec!["urzas".to_string()],
+            basic_only: false,
+        };
+        assert!(bad_subtype.validate().is_err());
+    }
+
+    #[test]
+    fn triggered_mana_output_fixed_bundle_serde_validation_and_totals() {
+        let crypt_ghast = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Controller,
+            output: TriggeredManaOutput::FixedBundle {
+                bundle: [0, 0, 1, 0, 0, 0],
+            },
+            subtypes_any: vec!["swamp".to_string()],
+            basic_only: false,
+        };
+        assert!(crypt_ghast.validate().is_ok());
+        assert!(crypt_ghast.requires_v6());
+        assert!(!crypt_ghast.produces_colorless());
+        assert!(!crypt_ghast.is_multi_mana());
+        assert_eq!(crypt_ghast.total_output().unwrap(), 1);
+        assert!(crypt_ghast.matches_subject(&[CardType::Land], &["Swamp".to_string()], false, false));
+        assert!(!crypt_ghast.matches_subject(&[CardType::Land], &["Forest".to_string()], false, true));
+
+        let encoded = serde_json::to_string(&crypt_ghast).expect("serialize fixed bundle choice");
+        let decoded: ImmediateManaRider =
+            serde_json::from_str(&encoded).expect("deserialize fixed bundle choice");
+        assert_eq!(decoded, crypt_ghast);
+
+        let colorless_multi = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Any,
+            output: TriggeredManaOutput::FixedBundle {
+                bundle: [0, 0, 0, 0, 1, 1],
+            },
+            subtypes_any: Vec::new(),
+            basic_only: true,
+        };
+        assert!(colorless_multi.validate().is_ok());
+        assert!(colorless_multi.produces_colorless());
+        assert!(colorless_multi.is_multi_mana());
+        assert_eq!(colorless_multi.total_output().unwrap(), 2);
+
+        let zero_bundle = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Controller,
+            output: TriggeredManaOutput::FixedBundle { bundle: [0; 6] },
+            subtypes_any: Vec::new(),
+            basic_only: false,
+        };
+        assert!(zero_bundle.validate().is_err());
+
+        let overflow_bundle = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Controller,
+            output: TriggeredManaOutput::FixedBundle {
+                bundle: [u32::MAX, 1, 0, 0, 0, 0],
+            },
+            subtypes_any: Vec::new(),
+            basic_only: false,
+        };
+        assert!(overflow_bundle.validate().is_err());
+    }
+
+    #[test]
+    fn triggered_mana_output_chosen_color_serde_and_validation() {
+        let caged_sun = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Controller,
+            output: TriggeredManaOutput::ChosenColor { amount: 1 },
+            subtypes_any: Vec::new(),
+            basic_only: false,
+        };
+        assert!(caged_sun.validate().is_ok());
+        assert!(caged_sun.requires_v6());
+        assert!(!caged_sun.produces_colorless());
+        assert!(!caged_sun.is_multi_mana());
+        assert_eq!(caged_sun.total_output().unwrap(), 1);
+        assert!(caged_sun.matches_subject(&[CardType::Land], &["Island".to_string()], false, false));
+
+        let encoded = serde_json::to_string(&caged_sun).expect("serialize chosen color choice");
+        let decoded: ImmediateManaRider =
+            serde_json::from_str(&encoded).expect("deserialize chosen color choice");
+        assert_eq!(decoded, caged_sun);
+
+        let gauntlet_of_power = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Any,
+            output: TriggeredManaOutput::ChosenColor { amount: 1 },
+            subtypes_any: Vec::new(),
+            basic_only: true,
+        };
+        assert!(gauntlet_of_power.validate().is_ok());
+        assert!(gauntlet_of_power.matches_subject(
+            &[CardType::Land],
+            &["Mountain".to_string()],
+            false,
+            true
+        ));
+        assert!(!gauntlet_of_power.matches_subject(
+            &[CardType::Land],
+            &["Mountain".to_string()],
+            false,
+            false
+        ));
+
+        let zero_chosen = ImmediateManaRider::TriggeredManaChoice {
+            scope: ManaRiderScope::Controller,
+            output: TriggeredManaOutput::ChosenColor { amount: 0 },
+            subtypes_any: Vec::new(),
+            basic_only: false,
+        };
+        assert!(zero_chosen.validate().is_err());
     }
 }

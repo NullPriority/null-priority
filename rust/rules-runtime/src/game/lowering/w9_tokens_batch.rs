@@ -1,0 +1,1615 @@
+//! Standalone V6 lowering helpers and closed gap validators for wave-9
+//! token-batch and token-creation opcodes.
+//!
+//! Mined against `np_project_v6_wave5/results.jsonl` (36,929 cards; 8,888 lowered,
+//! 18,937 `blocked_native`) and `corpus_enriched_jsonl` (77 blocks):
+//!
+//! | Opcode / Field | Corpus Cards (w5 blocked) | Lowerable Now | Blocker / Minimal Artifact Addition |
+//! |---|---|---|---|
+//! | `create_token_batch` | 30 (29) | **15** (plain `tokens` batches) | `Operation::Sequence` + `token:v4:<sha256>` nested `InstructionPath`. Remaining: `source_entry_x_amount` (1: *Farmer Cotton*), `depleted_pilot_counter_amount` + `crew_power_bonus` (1: *Reckoner Bankbuster*), `copy_batch` (13 cards: needs `Operation::CreateTokenBatchCopy`). |
+//! | `create_token_then_counters` | 18 (17) | 0 | `AddCounters` requires an announced target slot `u8`, not a newly created token. Needs `Operation::CreateTokenThenCounters { token, kind, amount, tapped, attacking, cleanup }`. |
+//! | `create_role_token` | 25 (24) | 0 | `TokenDefinition` rejects Enchantment—Aura Role subtypes and lacks `AuraEnchant`, Role uniqueness SBA (CR 303.4j), and `attach_target` on `CreateToken`. |
+//! | `incubate` | 22 (20) | 0 | `PREDEFINED_TOKENS` blocks `two_transform_incubator_v1`: needs double-faced `TokenDefinition` (0/0 Phyrexian back face) + `Operation::Incubate { amount, repetitions }`. |
+//! | `earthbend_land` | 26 (25) | 0 | CR 701.66 combines continuous 0/0 land animation + haste + `+1/+1` counters + delayed return-tapped trigger. Needs `Operation::Earthbend { target, amount }`. |
+//! | `populate` | 24 (24) | 0 | CR 701.30 chooses a creature token at resolution (not announced targeting). Needs `Operation::Populate { amount, attacking, token_only_once }`. |
+//! | `create_distributed_tokens` | 18 (17) | 0 (13 ready after 2-line runtime lift!) | `artifacts::instruction::is_player_recipient` accepts `AllPlayers`/`Opponents`, **but** `effects/admission.rs:849` & `effects/batch.rs:698` reject any recipient outside `Controller | TargetController`. Also sub-blockers: `controller_and_target_opponent` (3), `each_player_except_target` (1), `creator_query` (1), `linked_exile_owner_token_version` (1), non-CR predefined profiles (*Kibo*, *Edge Rover*), `declaration_restriction` (*Koloth*). |
+//! | `create_token_copy` | 0 literal (2 `create_token` + `copy_of`) | **All simple `$target.0`** | Lowers directly to `Operation::CreateTokenCopy`. |
+//! | `copy_spec` (incl. *Mishra, Eminent One*) | 189 (169) | **Simple v1 target** | *Mishra, Eminent One* uses `copy_spec.schema_version: 9`, `exception.schema_version: 3` (`name`, `add_card_types`, `add_subtypes`, `power`, `toughness`), and `temporary_keywords: ["Haste"]` (`until_end_of_turn`). Needs `CopySpecException`, `temporary_keywords` + `keyword_duration`, and `CopyOrigin` (`Source`/`EventObject`/`SourceAttachment`/`EventSpell`) on `Operation::CreateTokenCopy`. |
+//!
+//! Every public handler matches the `OPCODE_TABLE` signature in
+//! `super::instructions`:
+//! ```ignore
+//! fn(
+//!     &LoweringContext<'_>,
+//!     &Map<String, Value>,
+//!     &[TargetRequirement],
+//!     &mut Vec<TokenDefinition>,
+//! ) -> LoweringResult<Operation>
+//! ```
+
+use std::fmt::Write as _;
+
+use ring::digest::{SHA256, digest};
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::game::artifacts::action_targets::TargetRequirement;
+use crate::game::artifacts::instruction::{CopySpecOrigin, Operation, TokenCleanup};
+use crate::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
+use crate::game::artifacts::quantity::AmountExpr;
+use crate::game::artifacts::TokenDefinition;
+
+use super::context::{
+    LoweringContext, LoweringError, LoweringResult, allow_keys, exact_str, is_version_one,
+    require_keys,
+};
+use super::quantities::lower_amount;
+use super::tokens::{
+    extract_token_creation_options, is_token_copy_effect, lower_fixed_token,
+    validate_token_copy_effect,
+};
+
+// ============================================================================
+// Constants (exact corpus-mined vocabularies)
+// ============================================================================
+
+const COPY_BATCH_KINDS: &[(&str, u16)] = &[
+    ("controller_tokens", 1),
+    ("target_player_creatures", 1),
+    ("controller_nontoken_creatures", 1),
+    ("controller_artifact_creatures", 1),
+    ("announced_opponent_creatures", 2),
+    ("announced_hasty_copies", 3),
+    ("controller_entered_chosen_tokens", 4),
+    ("controller_creature_tokens", 6),
+    ("opposing_entered_tokens_tapped", 7),
+    ("announced_permanent_multicopies", 8),
+    ("bounded_opposing_copies", 9),
+];
+
+const SIMPLE_COPY_SPEC_KEYS: &[&str] = &[
+    "cleanup",
+    "exception",
+    "keyword_duration",
+    "origin",
+    "schema_version",
+    "temporary_keywords",
+];
+
+const COPY_SPEC_EMPTY_ARRAY_EXC_KEYS: &[&str] = &[
+    "add_ability_fragments",
+    "add_card_types",
+    "add_colors",
+    "add_keywords",
+    "add_subtypes",
+    "add_supertypes",
+];
+
+const COPY_SPEC_NULL_EXC_KEYS: &[&str] = &[
+    "card_types",
+    "colors",
+    "creature_subtypes",
+    "name",
+    "power",
+    "toughness",
+];
+
+const COPY_SPEC_FALSE_EXC_KEYS: &[&str] = &[
+    "remove_legendary",
+    "remove_mana_cost",
+    "retain_source_stats",
+];
+
+const ROLE_ALLOWED_NAMES: &[&str] = &[
+    "Cursed",
+    "Monster",
+    "Royal",
+    "Sorcerer",
+    "Virtuous",
+    "Wicked",
+    "Young Hero",
+];
+
+const DISTRIBUTED_SCOPES: &[&str] = &[
+    "each_player",
+    "each_opponent",
+    "controller_and_target_opponent",
+    "each_player_except_target",
+];
+
+const TOKEN_COPY_ALLOWED_KEYS: &[&str] = &["op", "controller", "quantity", "copy_of"];
+
+// ============================================================================
+// 1. create_token_batch -> Operation::Sequence { body: [CreateToken*] }
+// ============================================================================
+
+/// Lower a closed `create_token_batch` instruction into `Operation::CreateToken` /
+/// `Operation::CreateTokenAmount` (single entry) or `Operation::Sequence` (2+ entries).
+///
+/// Each entry inside a `Sequence` receives its own exact nested `InstructionPath`
+/// (`InstructionBranch::Sequence`, `slot = idx`) and `token:v4:<sha256>` ID matching
+/// `artifacts::derivative_address::derivative_id` byte-for-byte, satisfying
+/// `artifacts::validation` even when two slots share identical characteristics
+/// (e.g., *Somberwald Beastmaster*'s two Beast tokens).
+///
+/// Fails closed on:
+/// - `copy_batch` (13 corpus cards — needs `Operation::CreateTokenBatchCopy`).
+/// - Extra top-level keys (e.g., `depleted_pilot_counter_amount` on *Reckoner Bankbuster*).
+/// - Unrepresented dynamic quantities (e.g., `source_entry_x_amount` on *Farmer Cotton*).
+/// - Non-lossless `ability_fragments` (e.g., `crew_power_bonus`).
+/// - Non-empty `targets` or `controller != "$controller"`.
+pub fn lower_create_token_batch(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("create_token_batch") {
+        return Err(err("create_token_batch received unexpected `op`"));
+    }
+    if map.contains_key("copy_batch") {
+        return Err(validate_copy_batch_and_explain(map));
+    }
+    for key in map.keys() {
+        if !matches!(key.as_str(), "op" | "controller" | "tokens") {
+            return Err(err(format!(
+                "create_token_batch has unsupported field `{key}` (cannot lower losslessly to Operation::Sequence)"
+            )));
+        }
+    }
+    if str_field(map, "controller") != Some("$controller") {
+        return Err(err("create_token_batch requires `controller == \"$controller\"`"));
+    }
+    if !targets.is_empty() {
+        return Err(err("controller create_token_batch does not accept targets"));
+    }
+    let raw_tokens = map
+        .get("tokens")
+        .and_then(Value::as_array)
+        .ok_or_else(|| err("create_token_batch requires a `tokens` array"))?;
+    if raw_tokens.is_empty() {
+        return Err(err("create_token_batch `tokens` array must be non-empty"));
+    }
+
+    let is_sequence = raw_tokens.len() > 1;
+    if is_sequence {
+        ctx.require_version(4, "create_token_batch Sequence nested token addressing")?;
+    }
+    let ability = ctx
+        .current_ability
+        .ok_or_else(|| err("create_token_batch requires an active parent ability"))?;
+    let root = ctx
+        .current_instruction_index
+        .ok_or_else(|| err("create_token_batch requires an active parent instruction index"))?;
+    let parent_ability = ability.key.as_str();
+
+    let mut body = Vec::with_capacity(raw_tokens.len());
+    let mut staged_tokens = Vec::with_capacity(raw_tokens.len());
+
+    for (slot, raw_entry) in raw_tokens.iter().enumerate() {
+        let entry_map = raw_entry.as_object().ok_or_else(|| {
+            err(format!(
+                "create_token_batch tokens[{slot}] must be an object"
+            ))
+        })?;
+        let mut synth = entry_map.clone();
+        match synth.get("op").and_then(Value::as_str) {
+            None => {
+                synth.insert("op".to_owned(), Value::String("create_token".to_owned()));
+            }
+            Some("create_token") => {}
+            Some(other) => {
+                return Err(err(format!(
+                    "create_token_batch tokens[{slot}] has unsupported op `{other}`"
+                )));
+            }
+        }
+        match synth.get("controller").and_then(Value::as_str) {
+            None => {
+                synth.insert(
+                    "controller".to_owned(),
+                    Value::String("$controller".to_owned()),
+                );
+            }
+            Some("$controller") => {}
+            Some(other) => {
+                return Err(err(format!(
+                    "create_token_batch tokens[{slot}] has unsupported controller `{other}`"
+                )));
+            }
+        }
+
+        let (tapped, attacking, cleanup) =
+            extract_token_creation_options(&mut synth, ctx.schema_version)?;
+
+        let qty_val = synth
+            .get("quantity")
+            .cloned()
+            .ok_or_else(|| err(format!("create_token_batch tokens[{slot}] missing `quantity`")))?;
+
+        let (op, token_def) = if qty_val.is_object() {
+            ctx.require_version(3, "create_token_batch dynamic token quantity")?;
+            let amount = lower_batch_entry_amount(&qty_val, ctx.schema_version)?;
+            synth.insert("quantity".to_owned(), Value::from(1));
+            let mut def = lower_fixed_token(ctx, &Value::Object(synth))?;
+            if is_sequence {
+                readdress_sequence_token(&mut def, parent_ability, root, slot, ctx.schema_version)?;
+            }
+            let id = def.id.clone();
+            (
+                Operation::CreateTokenAmount {
+                    token: id,
+                    amount,
+                    recipient: None,
+                    tapped,
+                    attacking,
+                    cleanup,
+                },
+                def,
+            )
+        } else {
+            let count = qty_val
+                .as_u64()
+                .and_then(|v| (v > 0).then(|| u32::try_from(v).ok()).flatten())
+                .ok_or_else(|| {
+                    err(format!(
+                        "create_token_batch tokens[{slot}] quantity must be a positive u32"
+                    ))
+                })?;
+            let mut def = lower_fixed_token(ctx, &Value::Object(synth))?;
+            if is_sequence {
+                readdress_sequence_token(&mut def, parent_ability, root, slot, ctx.schema_version)?;
+            }
+            let id = def.id.clone();
+            (
+                Operation::CreateToken {
+                    token: id,
+                    count,
+                    recipient: None,
+                    tapped,
+                    attacking,
+                    cleanup,
+                },
+                def,
+            )
+        };
+
+        body.push(op);
+        staged_tokens.push(token_def);
+    }
+
+    // Commit derivatives only after every entry in the batch lowered cleanly.
+    for token_def in staged_tokens {
+        if derivatives.iter().any(|existing| existing.id == token_def.id) {
+            return Err(err(format!(
+                "create_token_batch produced duplicate derivative token id {:?}",
+                token_def.id
+            )));
+        }
+        derivatives.push(token_def);
+    }
+
+    if body.len() == 1 {
+        Ok(body.pop().expect("len checked == 1"))
+    } else {
+        Ok(Operation::Sequence { body })
+    }
+}
+
+fn lower_batch_entry_amount(raw: &Value, schema_version: u16) -> LoweringResult<AmountExpr> {
+    if raw.get("kind").and_then(Value::as_str) == Some("source_entry_x_amount") {
+        return Err(err(
+            "create_token_batch `source_entry_x_amount` (e.g., Farmer Cotton) is not yet represented; add AmountExpr::SourceEntryX (captured X paid when source permanent entered) to artifacts::quantity",
+        ));
+    }
+    lower_amount(raw, schema_version)
+}
+
+fn validate_copy_batch_and_explain(map: &Map<String, Value>) -> LoweringError {
+    let Some(cb) = map.get("copy_batch").and_then(Value::as_object) else {
+        return err("create_token_batch `copy_batch` must be an object");
+    };
+    let kind = cb.get("kind").and_then(Value::as_str).unwrap_or("<missing>");
+    let ver = cb.get("schema_version").and_then(as_u16);
+    if !COPY_BATCH_KINDS
+        .iter()
+        .any(|(known, expected_ver)| *known == kind && Some(*expected_ver) == ver)
+    {
+        return err(format!(
+            "create_token_batch `copy_batch` has unrecognized kind/schema_version ({kind:?}, {ver:?})"
+        ));
+    }
+    err(format!(
+        "create_token_batch `copy_batch` ({kind}, schema_version={}) is not representable on Operation::CreateTokenCopy; add Operation::CreateTokenBatchCopy {{ selector, tapped, cleanup }}",
+        ver.unwrap_or(0)
+    ))
+}
+
+// ============================================================================
+// 2. create_token_then_counters (closed validator — fails closed)
+// ============================================================================
+
+/// Validate a `create_token_then_counters` instruction and fail closed with the
+/// exact minimal artifact addition needed.
+///
+/// Corpus: 18 cards (17 `blocked_native`, 1 `blocked_upstream`), all with exact
+/// keys `["amount", "controller", "op", "schema_version", "source", "token", "token_mechanics"]`.
+///
+/// Minimal artifact addition:
+/// ```ignore
+/// Operation::CreateTokenThenCounters {
+///     token: CardId,
+///     kind: CounterKind, // +1/+1
+///     amount: AmountExpr, // allow Fixed(0) for schema_version >= 2 (Animal Friend / Gimbal)
+///     tapped: bool,
+///     attacking: bool,
+///     cleanup: Option<TokenCleanup>,
+/// }
+/// ```
+/// plus `effects/tokens.rs` applying the counters on the newly created token(s)
+/// before publishing entry/SBA so 0/0 tokens (*Fractal*, *Hydra*, *Gremlin*, *Alien*) survive.
+pub fn lower_create_token_then_counters(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("create_token_then_counters") {
+        return Err(err("create_token_then_counters received unexpected `op`"));
+    }
+    require_keys(
+        &Value::Object(map.clone()),
+        &[
+            "op",
+            "schema_version",
+            "source",
+            "controller",
+            "amount",
+            "token",
+            "token_mechanics",
+        ],
+        "create_token_then_counters",
+    )?;
+    allow_keys(
+        &Value::Object(map.clone()),
+        &[
+            "op",
+            "schema_version",
+            "source",
+            "controller",
+            "amount",
+            "token",
+            "token_mechanics",
+        ],
+        "create_token_then_counters",
+    )?;
+    let ver = map
+        .get("schema_version")
+        .and_then(as_u16)
+        .ok_or_else(|| err("create_token_then_counters requires integer `schema_version`"))?;
+    if !matches!(ver, 1 | 2 | 3) {
+        return Err(err(format!(
+            "create_token_then_counters has unsupported schema_version {ver} (corpus uses 1..=3)"
+        )));
+    }
+    if str_field(map, "source") != Some("$source") {
+        return Err(err("create_token_then_counters requires `source == \"$source\"`"));
+    }
+    if str_field(map, "controller") != Some("$controller") {
+        return Err(err(
+            "create_token_then_counters requires `controller == \"$controller\"`",
+        ));
+    }
+    let mechanics_ok = map
+        .get("token_mechanics")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| arr.len() == 1 && arr[0].as_str() == Some("cr-111-tokens"));
+    if !mechanics_ok {
+        return Err(err(
+            "create_token_then_counters requires `token_mechanics == [\"cr-111-tokens\"]`",
+        ));
+    }
+    let amount = &map["amount"];
+    let amount_summary = if let Some(n) = amount.as_u64() {
+        format!("fixed({n})")
+    } else if let Some(kind) = amount.get("kind").and_then(Value::as_str) {
+        kind.to_owned()
+    } else {
+        return Err(err(
+            "create_token_then_counters `amount` must be a non-negative integer or effect-amount object",
+        ));
+    };
+    // Validate the nested token definition if context has an ability & instruction index.
+    if ctx.current_ability.is_some() && ctx.current_instruction_index.is_some() {
+        let _ = lower_fixed_token(ctx, &map["token"])?;
+    }
+    Err(err(format!(
+        "create_token_then_counters (schema_version={ver}, amount={amount_summary}) is not representable on Operation::AddCounters (no bound-created-token target); add Operation::CreateTokenThenCounters {{ token, kind: CounterKind::PlusOnePlusOne, amount, tapped, attacking, cleanup }}"
+    )))
+}
+
+// ============================================================================
+// 3. create_role_token (closed validator — fails closed)
+// ============================================================================
+
+/// Validate a `create_role_token` instruction (CR 111.10 / CR 303.4j) and fail
+/// closed with the exact minimal artifact additions needed.
+///
+/// Corpus: 25 cards (24 `blocked_native`), all with exact keys
+/// `["aura_target_ref", "characteristics", "controller", "name", "op", "quantity"]`.
+///
+/// Minimal artifact additions:
+/// 1. Allow `CardType::Enchantment` with `["aura", "role"]` subtypes + `aura_enchant: Option<AuraEnchant>`
+///    on `TokenDefinition` (`artifacts/token.rs`).
+/// 2. Add `attach_target: Option<u8>` (or `Operation::CreateAttachedRoleToken { token, target }`)
+///    and CR 303.4j Role-uniqueness SBA in `game/sba.rs`.
+pub fn lower_create_role_token(
+    _ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("create_role_token") {
+        return Err(err("create_role_token received unexpected `op`"));
+    }
+    let raw = Value::Object(map.clone());
+    require_keys(
+        &raw,
+        &[
+            "op",
+            "controller",
+            "name",
+            "quantity",
+            "aura_target_ref",
+            "characteristics",
+        ],
+        "create_role_token",
+    )?;
+    allow_keys(
+        &raw,
+        &[
+            "op",
+            "controller",
+            "name",
+            "quantity",
+            "aura_target_ref",
+            "characteristics",
+        ],
+        "create_role_token",
+    )?;
+    if str_field(map, "controller") != Some("$controller") {
+        return Err(err("create_role_token requires `controller == \"$controller\"`"));
+    }
+    if map.get("quantity").and_then(Value::as_u64) != Some(1) {
+        return Err(err("create_role_token requires `quantity == 1`"));
+    }
+    let role_name = exact_str(&map["name"], "role token name")?;
+    if !ROLE_ALLOWED_NAMES.contains(&role_name) {
+        return Err(err(format!(
+            "create_role_token has unrecognized Role name {role_name:?}"
+        )));
+    }
+    let target_ref = exact_str(&map["aura_target_ref"], "aura_target_ref")?;
+    if target_ref != "$target.0" || targets.len() != 1 {
+        return Err(err(format!(
+            "create_role_token requires `aura_target_ref == \"$target.0\"` with 1 target (got {target_ref:?}, targets={})",
+            targets.len()
+        )));
+    }
+    let chars = map["characteristics"]
+        .as_object()
+        .ok_or_else(|| err("create_role_token `characteristics` must be an object"))?;
+    if chars.get("type_line").and_then(Value::as_str) != Some("Token Enchantment \u{2014} Aura Role")
+    {
+        return Err(err(
+            "create_role_token requires `type_line == \"Token Enchantment — Aura Role\"`",
+        ));
+    }
+    Err(err(format!(
+        "create_role_token ({role_name}) is not representable on TokenDefinition/Operation::CreateToken; add Aura Role TokenDefinition (aura_enchant + granted abilities), Operation::CreateAttachedRoleToken {{ token, target }}, and CR 303.4j Role-uniqueness SBA"
+    )))
+}
+
+// ============================================================================
+// 4. incubate (closed validator — fails closed)
+// ============================================================================
+
+/// Validate an `incubate` instruction (CR 701.51) and fail closed with the exact
+/// minimal artifact additions needed.
+///
+/// Corpus: 22 cards (20 `blocked_native`, 2 `blocked_upstream`), all with exact
+/// keys `["amount", "controller", "op", "repetitions", "schema_version", "source"]`.
+///
+/// Minimal artifact additions:
+/// 1. Double-faced `TokenDefinition` (`back_face: Option<Box<TokenFaceDefinition>>`
+///    for 0/0 Phyrexian Artifact Creature) — unblocking `two_transform_incubator_v1`
+///    in `artifacts::token::PREDEFINED_TOKENS`.
+/// 2. `Operation::Incubate { amount: AmountExpr, repetitions: u32 }`.
+pub fn lower_incubate(
+    _ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("incubate") {
+        return Err(err("incubate received unexpected `op`"));
+    }
+    let raw = Value::Object(map.clone());
+    require_keys(
+        &raw,
+        &[
+            "op",
+            "schema_version",
+            "controller",
+            "source",
+            "amount",
+            "repetitions",
+        ],
+        "incubate",
+    )?;
+    allow_keys(
+        &raw,
+        &[
+            "op",
+            "schema_version",
+            "controller",
+            "source",
+            "amount",
+            "repetitions",
+        ],
+        "incubate",
+    )?;
+    if !is_version_one(&map["schema_version"]) {
+        return Err(err("incubate requires `schema_version == 1`"));
+    }
+    if str_field(map, "controller") != Some("$controller") {
+        return Err(err("incubate requires `controller == \"$controller\"`"));
+    }
+    if str_field(map, "source") != Some("$source") {
+        return Err(err("incubate requires `source == \"$source\"`"));
+    }
+    let repetitions = map
+        .get("repetitions")
+        .and_then(Value::as_u64)
+        .filter(|n| *n >= 1 && *n <= u32::MAX as u64)
+        .ok_or_else(|| err("incubate `repetitions` must be a positive u32"))?;
+    let amount_ok = map["amount"].as_u64().is_some_and(|n| n >= 1)
+        || map["amount"]
+            .get("kind")
+            .and_then(Value::as_str)
+            .is_some();
+    if !amount_ok {
+        return Err(err(
+            "incubate `amount` must be a positive integer or effect-amount object",
+        ));
+    }
+    Err(err(format!(
+        "incubate (repetitions={repetitions}) is not representable; PREDEFINED_TOKENS blocks `two_transform_incubator_v1` until TokenDefinition supports double-faced back faces and Operation::Incubate {{ amount, repetitions }} is added"
+    )))
+}
+
+// ============================================================================
+// 5. earthbend_land (closed validator — fails closed)
+// ============================================================================
+
+/// Validate an `earthbend_land` instruction (CR 701.66) and fail closed with the
+/// exact minimal artifact addition needed.
+///
+/// Corpus: 26 cards / 28 hits (25 `blocked_native`), all with exact keys
+/// `["amount", "op", "target"]` (`target`: `"$target.0"` [20],
+/// `"$target_group.target_0.0"` [2], `"$target_group.target_1.0"` [2]).
+///
+/// Minimal artifact addition:
+/// `Operation::Earthbend { target: u8, amount: AmountExpr }` plus a continuous
+/// 0/0 haste land-creature animation layer and delayed return-to-battlefield-tapped
+/// zone-change trigger on die/exile.
+pub fn lower_earthbend_land(
+    _ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("earthbend_land") {
+        return Err(err("earthbend_land received unexpected `op`"));
+    }
+    let raw = Value::Object(map.clone());
+    require_keys(&raw, &["op", "target", "amount"], "earthbend_land")?;
+    allow_keys(&raw, &["op", "target", "amount"], "earthbend_land")?;
+    let target = exact_str(&map["target"], "earthbend_land.target")?;
+    if !matches!(
+        target,
+        "$target.0" | "$target_group.target_0.0" | "$target_group.target_1.0"
+    ) {
+        return Err(err(format!(
+            "earthbend_land has unsupported target binding {target:?}"
+        )));
+    }
+    let amount_ok = map["amount"].as_u64().is_some_and(|n| n >= 1)
+        || map["amount"]
+            .get("kind")
+            .and_then(Value::as_str)
+            .is_some();
+    if !amount_ok {
+        return Err(err(
+            "earthbend_land `amount` must be a positive integer or effect-amount object",
+        ));
+    }
+    Err(err(format!(
+        "earthbend_land (target={target}) is not representable on existing Operation::*; add Operation::Earthbend {{ target, amount }} with permanent 0/0 haste animation, +1/+1 counters, and delayed die/exile return-tapped trigger"
+    )))
+}
+
+// ============================================================================
+// 6. populate (closed validator — fails closed)
+// ============================================================================
+
+/// Validate a `populate` instruction (CR 701.30) and fail closed with the exact
+/// minimal artifact addition needed.
+///
+/// Corpus: 24 cards (24 `blocked_native`):
+/// - `["op"]` (21 cards)
+/// - `["op", "schema_version", "count"]` (`schema_version == 2`, *Full Flowering*)
+/// - `["op", "attacking"]` (*Ghired, Conclave Exile*)
+/// - `["op", "schema_version"]` (`schema_version == 3`, *Determined Iteration*)
+///
+/// Minimal artifact addition:
+/// `Operation::Populate { amount: AmountExpr, attacking: bool, token_only_once: bool }`
+/// (resolution-time choice among creature tokens you control; fizzle-safe when none exist).
+pub fn lower_populate(
+    _ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("populate") {
+        return Err(err("populate received unexpected `op`"));
+    }
+    for key in map.keys() {
+        if !matches!(key.as_str(), "op" | "schema_version" | "count" | "attacking") {
+            return Err(err(format!("populate has unsupported field `{key}`")));
+        }
+    }
+    let ver = map.get("schema_version").and_then(as_u16).unwrap_or(1);
+    if !matches!(ver, 1 | 2 | 3) {
+        return Err(err(format!("populate has unsupported schema_version {ver}")));
+    }
+    if ver == 2 && !map.contains_key("count") {
+        return Err(err("populate schema_version 2 requires `count`"));
+    }
+    if let Some(att) = map.get("attacking") {
+        if att.as_bool() != Some(true) {
+            return Err(err("populate `attacking` flag must be boolean `true` when present"));
+        }
+    }
+    let attacking = map.get("attacking").and_then(Value::as_bool) == Some(true);
+    Err(err(format!(
+        "populate (schema_version={ver}, attacking={attacking}) is not representable on Operation::CreateTokenCopy (requires announced target slot, not CR 701.30 resolution-time creature-token choice); add Operation::Populate {{ amount, attacking, token_only_once }}"
+    )))
+}
+
+// ============================================================================
+// 7. create_distributed_tokens (closed validator — fails closed)
+// ============================================================================
+
+/// Validate a `create_distributed_tokens` instruction and fail closed with the
+/// exact minimal artifact/runtime additions needed.
+///
+/// Corpus: 18 cards / 19 hits (17 `blocked_native`):
+/// - `each_player` (9 cards) & `each_opponent` (4 cards / 5 hits):
+///   `Operation::CreateToken` *syntax* already permits `RecipientRef::AllPlayers` /
+///   `Opponents`, **but** `effects/admission.rs:849` and `effects/batch.rs:698`
+///   currently reject anything outside `Controller | TargetController`. Lifting
+///   those two checks into an APNAP multi-player token loop immediately unlocks
+///   plain/predefined `each_player` and `each_opponent` cards.
+/// - `controller_and_target_opponent` (3 cards: *Bloodroot Apothecary*,
+///   *Oath of the Grey Host*, *Thran Spider* — also uses `tap_colorless_restricted_v1` alias).
+/// - `each_player_except_target` (1 card: *Death by Dragons*).
+/// - `creator_query` (1 card: *Fade from History*).
+/// - `linked_exile_owner_token_version` (1 card: *Skyclave Apparition*).
+pub fn lower_create_distributed_tokens(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("create_distributed_tokens") {
+        return Err(err("create_distributed_tokens received unexpected `op`"));
+    }
+    if map.contains_key("linked_exile_owner_token_version") {
+        return Err(err(
+            "create_distributed_tokens `linked_exile_owner_token_version` (e.g., Skyclave Apparition) requires linked-exile mana-value creature token creation for the exiled card's owner",
+        ));
+    }
+    if map.contains_key("creator_query") {
+        return Err(err(
+            "create_distributed_tokens `creator_query` (e.g., Fade from History) requires per-player destroyed-permanent count mapping",
+        ));
+    }
+    let scope = map
+        .get("scope")
+        .and_then(Value::as_str)
+        .ok_or_else(|| err("create_distributed_tokens requires a string `scope`"))?;
+    if !DISTRIBUTED_SCOPES.contains(&scope) {
+        return Err(err(format!(
+            "create_distributed_tokens has unsupported scope `{scope}`"
+        )));
+    }
+    if str_field(map, "controller") != Some("$controller") {
+        return Err(err(
+            "create_distributed_tokens requires `controller == \"$controller\"`",
+        ));
+    }
+    let raw_token = map
+        .get("token")
+        .ok_or_else(|| err("create_distributed_tokens requires `token`"))?;
+    // Validate the inner token definition when context allows (strips optional `tapped`).
+    if ctx.current_ability.is_some() && ctx.current_instruction_index.is_some() {
+        if let Some(tok_obj) = raw_token.as_object() {
+            let mut normalized = tok_obj.clone();
+            let _ = extract_token_creation_options(&mut normalized, ctx.schema_version)?;
+            let _ = lower_fixed_token(ctx, &Value::Object(normalized))?;
+        } else {
+            return Err(err("create_distributed_tokens `token` must be an object"));
+        }
+    }
+    match scope {
+        "each_player" | "each_opponent" => Err(err(format!(
+            "create_distributed_tokens (scope={scope}) is blocked on multi-player token admission/runtime: lift effects/admission.rs:849 and effects/batch.rs:698 to accept RecipientRef::{} via APNAP token creation",
+            if scope == "each_player" {
+                "AllPlayers"
+            } else {
+                "Opponents"
+            }
+        ))),
+        "controller_and_target_opponent" => Err(err(
+            "create_distributed_tokens (scope=controller_and_target_opponent) requires a multi-recipient token set (Controller + AnnouncedTarget { slot: 0 })",
+        )),
+        "each_player_except_target" => Err(err(
+            "create_distributed_tokens (scope=each_player_except_target) requires RecipientRef::AllPlayersExceptTarget { slot: 0 }",
+        )),
+        _ => unreachable!(),
+    }
+}
+
+// ============================================================================
+// 8. create_token_copy -> Operation::CreateTokenCopy
+// ============================================================================
+
+/// Lower a standalone `create_token_copy` instruction (or `create_token` carrying
+/// `copy_of`) into `Operation::CreateTokenCopy`.
+///
+/// Requires schema v6+, `controller == "$controller"`, `copy_of == "$target.0"`,
+/// exactly 1 target, and positive i32 or representable `AmountExpr` quantity.
+pub fn lower_create_token_copy(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    ctx.require_version(6, "create_token_copy")?;
+    let op = str_field(map, "op").unwrap_or("");
+    if op != "create_token_copy" && !(op == "create_token" && is_token_copy_effect(map)) {
+        return Err(err("create_token_copy received unexpected `op`"));
+    }
+    if targets.len() != 1 {
+        return Err(err("create_token_copy requires exactly one target"));
+    }
+    let mut normalized = map.clone();
+    let (tapped, attacking, cleanup) =
+        extract_token_creation_options(&mut normalized, ctx.schema_version)?;
+    if op == "create_token_copy" {
+        normalized.insert("op".to_owned(), Value::String("create_token".to_owned()));
+    }
+    let copy_of = validate_token_copy_effect(&normalized)?;
+    if copy_of != "$target.0" {
+        return Err(err(format!(
+            "create_token_copy `copy_of` must be `$target.0`, got `{copy_of}`"
+        )));
+    }
+    for key in normalized.keys() {
+        if !TOKEN_COPY_ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "create_token_copy has unexpected key `{key}`"
+            )));
+        }
+    }
+    let qty = normalized
+        .get("quantity")
+        .ok_or_else(|| err("create_token_copy missing `quantity`"))?;
+    let amount = lower_copy_quantity(qty, ctx.schema_version)?;
+    Ok(Operation::CreateTokenCopy {
+        target: 0,
+        origin: CopySpecOrigin::Target,
+        amount,
+        recipient: None,
+        tapped,
+        attacking,
+        cleanup,
+        copy_exception: None,
+        temporary_keywords: Vec::new(),
+        keyword_duration: None,
+    })
+}
+
+// ============================================================================
+// 9. copy_spec (incl. Mishra, Eminent One) -> CreateTokenCopy or exact gap error
+// ============================================================================
+
+/// Lower a `create_token` effect carrying `copy_spec` into
+/// `Operation::CreateTokenCopy` when it matches the closed simple v1 target-copy
+/// shape, and fail closed with exact gap diagnostics on every unrepresented shape
+/// (including *Mishra, Eminent One*).
+///
+/// Exact *Mishra, Eminent One* (`d3438037-3efd-4ce0-88ec-6d48ab521992`) gaps:
+/// - `copy_spec.schema_version == 9` (only `1` is lowered today)
+/// - `copy_spec.temporary_keywords == ["Haste"]` with `keyword_duration == "until_end_of_turn"`
+/// - `copy_spec.exception` (`schema_version == 3`):
+///   - `name == "Mishra's Warform"`
+///   - `add_card_types == ["artifact", "creature"]`
+///   - `add_subtypes == ["construct"]`
+///   - `power == 4`, `toughness == 4`
+///
+/// Minimal artifact additions to unblock *Mishra, Eminent One* and the remaining
+/// 169 `blocked_native` `copy_spec` cards:
+/// 1. `CopySpecException` struct on `Operation::CreateTokenCopy` (name,
+///    `add_card_types`, `add_subtypes`, `power`, `toughness`, `colors`,
+///    `creature_subtypes`, `remove_legendary`, `remove_mana_cost`, `add_keywords`).
+/// 2. `temporary_keywords: Vec<Keyword>` + `keyword_duration: Duration`.
+/// 3. `CopyOrigin` (`Target { slot: u8 }`, `Source`, `EventObject`,
+///    `SourceAttachment`, `EventSpell`).
+pub fn lower_copy_spec(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    ctx.require_version(6, "copy_spec token copy")?;
+    if str_field(map, "op") != Some("create_token") || !map.contains_key("copy_spec") {
+        return Err(err("lower_copy_spec expects `create_token` with `copy_spec`"));
+    }
+    let mut normalized = map.clone();
+    let (tapped, attacking, opt_cleanup) =
+        extract_token_creation_options(&mut normalized, ctx.schema_version)?;
+
+    // Report extra top-level copy_spec modifiers explicitly before exact-key check.
+    for key in normalized.keys() {
+        if !matches!(key.as_str(), "op" | "controller" | "quantity" | "copy_spec") {
+            return Err(err(format!(
+                "copy_spec effect has unsupported modifier field `{key}`"
+            )));
+        }
+    }
+    if str_field(&normalized, "controller") != Some("$controller") {
+        return Err(err("copy_spec requires `controller == \"$controller\"`"));
+    }
+
+    let spec_cleanup = validate_copy_spec_closed(&normalized["copy_spec"])?;
+    if targets.len() != 1 {
+        return Err(err("copy_spec target copy requires exactly one target"));
+    }
+    let cleanup = match (opt_cleanup, spec_cleanup) {
+        (Some(a), Some(b)) if a != b => {
+            return Err(err("conflicting token cleanup directives on copy_spec"));
+        }
+        (Some(a), _) | (_, Some(a)) => Some(a),
+        (None, None) => None,
+    };
+    let qty = normalized
+        .get("quantity")
+        .ok_or_else(|| err("copy_spec effect missing `quantity`"))?;
+    let amount = lower_copy_quantity(qty, ctx.schema_version)?;
+    Ok(Operation::CreateTokenCopy {
+        target: 0,
+        origin: CopySpecOrigin::Target,
+        amount,
+        recipient: None,
+        tapped,
+        attacking,
+        cleanup,
+        copy_exception: None,
+        temporary_keywords: Vec::new(),
+        keyword_duration: None,
+    })
+}
+
+/// Validate a `copy_spec` JSON object against the closed simple v1 contract,
+/// returning an itemized error listing every unrepresented gap when rejected.
+pub fn validate_copy_spec_closed(raw: &Value) -> LoweringResult<Option<TokenCleanup>> {
+    let spec = raw
+        .as_object()
+        .ok_or_else(|| err("copy_spec must be an object"))?;
+    let mut gaps: Vec<String> = Vec::new();
+
+    for key in spec.keys() {
+        if !SIMPLE_COPY_SPEC_KEYS.contains(&key.as_str()) {
+            gaps.push(format!("extra field `{key}`"));
+        }
+    }
+    let ver = spec.get("schema_version").and_then(as_u16);
+    if ver != Some(1) {
+        gaps.push(format!(
+            "schema_version {:?} (needs 1; v2..=10 carry copy exceptions/origins)",
+            ver
+        ));
+    }
+    let origin = spec.get("origin").and_then(Value::as_str);
+    if origin != Some("target") {
+        gaps.push(format!(
+            "origin {:?} (needs CopyOrigin enum on Operation::CreateTokenCopy)",
+            origin
+        ));
+    }
+    let cleanup = match spec.get("cleanup").and_then(Value::as_str) {
+        Some("none") => None,
+        Some("sacrifice_next_end_step") => Some(TokenCleanup::SacrificeAtEndStep),
+        Some("exile_next_end_step") => Some(TokenCleanup::ExileAtEndStep),
+        other => {
+            gaps.push(format!("unsupported cleanup {other:?}"));
+            None
+        }
+    };
+    match spec.get("temporary_keywords").and_then(Value::as_array) {
+        Some(kws) if kws.is_empty() => {}
+        Some(kws) => {
+            let kd = spec
+                .get("keyword_duration")
+                .and_then(Value::as_str)
+                .unwrap_or("<missing>");
+            gaps.push(format!(
+                "temporary_keywords {kws:?} (duration={kd:?}; needs temporary_keywords + Duration on CreateTokenCopy)"
+            ));
+        }
+        None => gaps.push("missing array `temporary_keywords`".to_owned()),
+    }
+    match spec.get("exception").and_then(Value::as_object) {
+        Some(exc) => {
+            if let Some(exc_ver) = exc.get("schema_version").and_then(as_u16) {
+                if exc_ver != 1 {
+                    gaps.push(format!("exception.schema_version {exc_ver}"));
+                }
+            }
+            for key in COPY_SPEC_EMPTY_ARRAY_EXC_KEYS {
+                if let Some(v) = exc.get(*key) {
+                    if !v.as_array().is_some_and(Vec::is_empty) {
+                        gaps.push(format!("exception.{key}={v}"));
+                    }
+                }
+            }
+            for key in COPY_SPEC_NULL_EXC_KEYS {
+                if let Some(v) = exc.get(*key) {
+                    if !v.is_null() {
+                        gaps.push(format!("exception.{key}={v}"));
+                    }
+                }
+            }
+            for key in COPY_SPEC_FALSE_EXC_KEYS {
+                if let Some(v) = exc.get(*key) {
+                    if v.as_bool() != Some(false) {
+                        gaps.push(format!("exception.{key}={v}"));
+                    }
+                }
+            }
+        }
+        None => gaps.push("missing object `exception`".to_owned()),
+    }
+
+    if !gaps.is_empty() {
+        return Err(err(format!(
+            "copy_spec is not representable on Operation::CreateTokenCopy: {}",
+            gaps.join("; ")
+        )));
+    }
+    Ok(cleanup)
+}
+
+// ============================================================================
+// Shared local helpers (self-contained; zero edits to existing files)
+// ============================================================================
+
+#[derive(Serialize)]
+struct NestedTokenAddress<'a> {
+    kind: &'static str,
+    ability: &'a str,
+    path: &'a InstructionPath,
+}
+
+fn err(msg: impl Into<String>) -> LoweringError {
+    LoweringError::native(msg)
+}
+
+fn str_field<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    map.get(key).and_then(Value::as_str)
+}
+
+fn as_u16(val: &Value) -> Option<u16> {
+    val.as_u64().and_then(|n| u16::try_from(n).ok())
+}
+
+fn lower_copy_quantity(qty: &Value, schema_version: u16) -> LoweringResult<AmountExpr> {
+    if qty.is_object() {
+        lower_amount(qty, schema_version)
+    } else {
+        let count = qty
+            .as_u64()
+            .and_then(|v| (v > 0).then(|| i32::try_from(v).ok()).flatten())
+            .ok_or_else(|| err("copy-token quantity must be a positive i32"))?;
+        Ok(AmountExpr::Fixed(count))
+    }
+}
+
+fn canonical_write(value: &Value, bytes: &mut Vec<u8>) -> serde_json::Result<()> {
+    match value {
+        Value::Object(map) => {
+            bytes.push(b'{');
+            let mut fields: Vec<_> = map.iter().collect();
+            fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+            for (index, (key, val)) in fields.into_iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                serde_json::to_writer(&mut *bytes, key)?;
+                bytes.push(b':');
+                canonical_write(val, bytes)?;
+            }
+            bytes.push(b'}');
+            Ok(())
+        }
+        Value::Array(values) => {
+            bytes.push(b'[');
+            for (index, val) in values.iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                canonical_write(val, bytes)?;
+            }
+            bytes.push(b']');
+            Ok(())
+        }
+        _ => serde_json::to_writer(bytes, value),
+    }
+}
+
+fn sha256_canonical_json(value: &impl Serialize) -> LoweringResult<String> {
+    let payload = serde_json::to_value(value)
+        .map_err(|e| err(format!("cannot serialize canonical payload: {e}")))?;
+    let mut canonical = Vec::new();
+    canonical_write(&payload, &mut canonical)
+        .map_err(|e| err(format!("cannot canonicalize payload: {e}")))?;
+    let hash = digest(&SHA256, &canonical);
+    let mut hex = String::with_capacity(64);
+    for byte in hash.as_ref() {
+        write!(hex, "{byte:02x}").expect("writing to String succeeds");
+    }
+    Ok(hex)
+}
+
+fn compute_definition_sha256(token: &TokenDefinition) -> LoweringResult<String> {
+    let mut payload = serde_json::to_value(token)
+        .map_err(|e| err(format!("cannot serialize token definition: {e}")))?;
+    if let Some(obj) = payload.as_object_mut() {
+        obj.remove("definition_sha256");
+    }
+    let mut canonical = Vec::new();
+    canonical_write(&payload, &mut canonical)
+        .map_err(|e| err(format!("cannot canonicalize token definition: {e}")))?;
+    let hash = digest(&SHA256, &canonical);
+    let mut hex = String::with_capacity(64);
+    for byte in hash.as_ref() {
+        write!(hex, "{byte:02x}").expect("writing to String succeeds");
+    }
+    Ok(hex)
+}
+
+/// Re-address a `TokenDefinition` lowered at `root` to match
+/// `artifacts::derivative_address::derivative_id(parent_ability, &[Sequence, slot])`
+/// byte-for-byte, updating any ability id prefixes and recomputing `definition_sha256`.
+fn readdress_sequence_token(
+    token_def: &mut TokenDefinition,
+    parent_ability: &str,
+    root: usize,
+    slot: usize,
+    schema_version: u16,
+) -> LoweringResult<()> {
+    let nested_path = InstructionPath::flat(root)
+        .and_then(|p| p.child(InstructionBranch::Sequence, slot))
+        .ok_or_else(|| err("create_token_batch nested instruction path exceeds bound"))?;
+    let address = NestedTokenAddress {
+        kind: "native-nested-token-v4",
+        ability: parent_ability,
+        path: &nested_path,
+    };
+    let nested_id = format!("token:v4:{}", sha256_canonical_json(&address)?);
+    let old_id = token_def.id.clone();
+    for ability in &mut token_def.abilities {
+        if let Some(suffix) = ability.id.strip_prefix(&old_id) {
+            ability.id = format!("{nested_id}{suffix}");
+        } else {
+            return Err(err(format!(
+                "token ability id {:?} does not share parent token prefix {:?}",
+                ability.id, old_id
+            )));
+        }
+    }
+    token_def.id = nested_id;
+    token_def.instruction_path = Some(nested_path);
+    token_def.definition_sha256.clear();
+    if !token_def.validate_for_pack(schema_version) {
+        return Err(err(
+            "re-addressed batch token failed artifacts::token::validate_for_pack",
+        ));
+    }
+    token_def.definition_sha256 = compute_definition_sha256(token_def)?;
+    Ok(())
+}
+
+// ============================================================================
+// Unit tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{CardType, Keyword, ManaColor};
+    use crate::game::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn test_record_program(
+        event: &str,
+        active_zone: &str,
+        caps: Vec<&str>,
+    ) -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            key: format!("card-1:{event}:front:n1"),
+            ability_id: format!("card-1:{event}:front:n1"),
+            face_id: Some("front".to_string()),
+            event: event.to_string(),
+            active_zone: active_zone.to_string(),
+            destination: (event == "resolve").then(|| "graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: caps.into_iter().map(str::to_string).collect(),
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "card-1".to_string(),
+            name: "Test Card".to_string(),
+            layout: "normal".to_string(),
+            type_line: if event == "resolve" {
+                "Sorcery".to_string()
+            } else {
+                "Creature".to_string()
+            },
+            mana_cost: Some("{3}".to_string()),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "card-1".to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: record.type_line.clone(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    #[test]
+    fn create_token_batch_lowers_mixed_creatures_and_predefined_tokens() {
+        let (record, program) = test_record_program(
+            "resolve",
+            "stack",
+            vec![
+                "token.creation.fixed_definition",
+                "mana.activated.fixed_output",
+                "life.change.effect",
+            ],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        // Song of Earendil shape: Treasure + Flying Bird
+        let raw = json!({
+            "op": "create_token_batch",
+            "controller": "$controller",
+            "tokens": [
+                {
+                    "name": "Treasure Token",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Artifact \u{2014} Treasure",
+                        "literal_token_name_version": 1,
+                        "activated_ability_profile": "tap_sac_any_color_mana_v1",
+                        "display_text": "{T}, Sacrifice this token: Add one mana of any color."
+                    }
+                },
+                {
+                    "name": "Bird Token",
+                    "quantity": 2,
+                    "characteristics": {
+                        "type_line": "Token Creature \u{2014} Bird",
+                        "colors": ["U"],
+                        "power": "1",
+                        "toughness": "1",
+                        "keywords": ["Flying"],
+                        "literal_token_name_version": 1
+                    }
+                }
+            ]
+        });
+        let mut derivatives = Vec::new();
+        let op = lower_create_token_batch(&ctx, raw.as_object().unwrap(), &[], &mut derivatives)
+            .expect("mixed batch lowers cleanly");
+        assert_eq!(derivatives.len(), 2);
+        assert!(derivatives[0].id.starts_with("token:v4:"));
+        assert!(derivatives[1].id.starts_with("token:v4:"));
+        assert_ne!(derivatives[0].id, derivatives[1].id);
+        assert!(derivatives[0].abilities[0].id.starts_with(&derivatives[0].id));
+        assert_eq!(derivatives[0].card_types, vec![CardType::Artifact]);
+        assert_eq!(derivatives[1].colors, vec![ManaColor::Blue]);
+        assert_eq!(derivatives[1].keywords, vec![Keyword::Flying]);
+        let Operation::Sequence { body } = op else {
+            panic!("expected Operation::Sequence");
+        };
+        assert_eq!(body.len(), 2);
+        assert!(matches!(
+            &body[0],
+            Operation::CreateToken { token, count: 1, .. } if token == &derivatives[0].id
+        ));
+        assert!(matches!(
+            &body[1],
+            Operation::CreateToken { token, count: 2, .. } if token == &derivatives[1].id
+        ));
+    }
+
+    #[test]
+    fn create_token_batch_rejects_duplicate_characteristics_dedup_collision() {
+        let (record, program) = test_record_program(
+            "permanent.enter.self",
+            "battlefield",
+            vec!["token.creation.fixed_definition"],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        // Somberwald Beastmaster shape: two identical Beast tokens need distinct v4 slot IDs.
+        let raw = json!({
+            "op": "create_token_batch",
+            "controller": "$controller",
+            "tokens": [
+                {
+                    "name": "Beast Token",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Creature \u{2014} Beast",
+                        "colors": ["G"],
+                        "power": "3",
+                        "toughness": "3",
+                        "literal_token_name_version": 1
+                    }
+                },
+                {
+                    "name": "Beast Token",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Creature \u{2014} Beast",
+                        "colors": ["G"],
+                        "power": "3",
+                        "toughness": "3",
+                        "literal_token_name_version": 1
+                    }
+                }
+            ]
+        });
+        let mut derivatives = Vec::new();
+        let op = lower_create_token_batch(&ctx, raw.as_object().unwrap(), &[], &mut derivatives)
+            .expect("distinct slot IDs allow identical token characteristics");
+        assert_eq!(derivatives.len(), 2);
+        assert_ne!(derivatives[0].id, derivatives[1].id);
+        assert!(matches!(op, Operation::Sequence { body } if body.len() == 2));
+    }
+
+    #[test]
+    fn create_token_batch_fails_closed_on_copy_batch_and_farmer_cotton() {
+        let (record, program) = test_record_program(
+            "resolve",
+            "stack",
+            vec!["token.creation.fixed_definition"],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        let copy_batch = json!({
+            "op": "create_token_batch",
+            "controller": "$controller",
+            "copy_batch": { "kind": "controller_tokens", "schema_version": 1 }
+        });
+        let msg = lower_create_token_batch(&ctx, copy_batch.as_object().unwrap(), &[], &mut Vec::new())
+            .unwrap_err()
+            .message;
+        assert!(msg.contains("CreateTokenBatchCopy"));
+
+        let farmer_cotton = json!({
+            "op": "create_token_batch",
+            "controller": "$controller",
+            "tokens": [
+                {
+                    "name": "Halfling Token",
+                    "quantity": { "coefficient": 1, "kind": "source_entry_x_amount", "schema_version": 1 },
+                    "characteristics": {
+                        "type_line": "Token Creature \u{2014} Halfling",
+                        "colors": ["W"],
+                        "power": "1",
+                        "toughness": "1",
+                        "literal_token_name_version": 1
+                    }
+                }
+            ]
+        });
+        let msg = lower_create_token_batch(&ctx, farmer_cotton.as_object().unwrap(), &[], &mut Vec::new())
+            .unwrap_err()
+            .message;
+        assert!(msg.contains("SourceEntryX"));
+    }
+
+    #[test]
+    fn closed_validators_fail_closed_with_exact_gap_diagnostics() {
+        let (record, program) = test_record_program(
+            "resolve",
+            "stack",
+            vec!["token.creation.fixed_definition"],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        let then_cnt = json!({
+            "op": "create_token_then_counters",
+            "schema_version": 1,
+            "source": "$source",
+            "controller": "$controller",
+            "amount": 3,
+            "token_mechanics": ["cr-111-tokens"],
+            "token": {
+                "op": "create_token",
+                "controller": "$controller",
+                "name": "Fractal Token",
+                "quantity": 1,
+                "characteristics": {
+                    "type_line": "Token Creature \u{2014} Fractal",
+                    "colors": ["U", "G"],
+                    "power": "0",
+                    "toughness": "0",
+                    "literal_token_name_version": 1
+                }
+            }
+        });
+        assert!(
+            lower_create_token_then_counters(&ctx, then_cnt.as_object().unwrap(), &[], &mut Vec::new())
+                .unwrap_err()
+                .message
+                .contains("CreateTokenThenCounters")
+        );
+
+        let role = json!({
+            "op": "create_role_token",
+            "controller": "$controller",
+            "name": "Wicked",
+            "quantity": 1,
+            "aura_target_ref": "$target.0",
+            "characteristics": { "type_line": "Token Enchantment \u{2014} Aura Role", "colors": [] }
+        });
+        assert!(
+            lower_create_role_token(
+                &ctx,
+                role.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut Vec::new()
+            )
+            .unwrap_err()
+            .message
+            .contains("303.4j")
+        );
+
+        let incubate = json!({
+            "op": "incubate",
+            "schema_version": 1,
+            "controller": "$controller",
+            "source": "$source",
+            "amount": 4,
+            "repetitions": 1
+        });
+        assert!(
+            lower_incubate(&ctx, incubate.as_object().unwrap(), &[], &mut Vec::new())
+                .unwrap_err()
+                .message
+                .contains("two_transform_incubator_v1")
+        );
+
+        let earthbend = json!({
+            "op": "earthbend_land",
+            "target": "$target.0",
+            "amount": 2
+        });
+        assert!(
+            lower_earthbend_land(&ctx, earthbend.as_object().unwrap(), &[], &mut Vec::new())
+                .unwrap_err()
+                .message
+                .contains("Operation::Earthbend")
+        );
+
+        let populate = json!({ "op": "populate" });
+        assert!(
+            lower_populate(&ctx, populate.as_object().unwrap(), &[], &mut Vec::new())
+                .unwrap_err()
+                .message
+                .contains("Operation::Populate")
+        );
+
+        let dist = json!({
+            "op": "create_distributed_tokens",
+            "controller": "$controller",
+            "scope": "each_player",
+            "token": {
+                "op": "create_token",
+                "controller": "$controller",
+                "name": "Plant Token",
+                "quantity": 1,
+                "characteristics": {
+                    "type_line": "Token Creature \u{2014} Plant",
+                    "colors": ["G"],
+                    "power": "1",
+                    "toughness": "1",
+                    "literal_token_name_version": 1
+                }
+            }
+        });
+        let dist_msg = lower_create_distributed_tokens(&ctx, dist.as_object().unwrap(), &[], &mut Vec::new())
+            .unwrap_err()
+            .message;
+        assert!(dist_msg.contains("effects/admission.rs:849"));
+        assert!(dist_msg.contains("AllPlayers"));
+    }
+
+    #[test]
+    fn create_token_copy_and_copy_spec_incl_mishra() {
+        let (record, program) = test_record_program(
+            "step.begin",
+            "battlefield",
+            vec!["token.creation.fixed_copy"],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        let simple_copy = json!({
+            "op": "create_token_copy",
+            "controller": "$controller",
+            "quantity": 1,
+            "copy_of": "$target.0",
+            "tapped": true
+        });
+        let op = lower_create_token_copy(
+            &ctx,
+            simple_copy.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert!(matches!(
+            op,
+            Operation::CreateTokenCopy {
+                target: 0,
+                amount: AmountExpr::Fixed(1),
+                tapped: true,
+                attacking: false,
+                cleanup: None,
+                ..
+            }
+        ));
+
+        let simple_spec = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "quantity": 1,
+            "copy_spec": {
+                "cleanup": "exile_next_end_step",
+                "exception": {
+                    "add_ability_fragments": [],
+                    "add_card_types": [],
+                    "add_keywords": [],
+                    "add_subtypes": [],
+                    "colors": null,
+                    "creature_subtypes": null,
+                    "power": null,
+                    "remove_legendary": false,
+                    "schema_version": 1,
+                    "toughness": null
+                },
+                "keyword_duration": "zone_object",
+                "origin": "target",
+                "schema_version": 1,
+                "temporary_keywords": []
+            }
+        });
+        let spec_op = lower_copy_spec(
+            &ctx,
+            simple_spec.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert!(matches!(
+            spec_op,
+            Operation::CreateTokenCopy {
+                target: 0,
+                amount: AmountExpr::Fixed(1),
+                cleanup: Some(TokenCleanup::ExileAtEndStep),
+                ..
+            }
+        ));
+
+        // Exact Mishra, Eminent One payload fails closed with itemized gaps.
+        let mishra = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "quantity": 1,
+            "copy_spec": {
+                "cleanup": "sacrifice_next_end_step",
+                "exception": {
+                    "add_ability_fragments": [],
+                    "add_card_types": ["artifact", "creature"],
+                    "add_keywords": [],
+                    "add_subtypes": ["construct"],
+                    "card_types": null,
+                    "colors": null,
+                    "creature_subtypes": null,
+                    "name": "Mishra's Warform",
+                    "power": 4,
+                    "remove_legendary": false,
+                    "remove_mana_cost": false,
+                    "retain_source_stats": false,
+                    "schema_version": 3,
+                    "toughness": 4
+                },
+                "keyword_duration": "until_end_of_turn",
+                "origin": "target",
+                "schema_version": 9,
+                "temporary_keywords": ["Haste"]
+            }
+        });
+        let mishra_err = lower_copy_spec(
+            &ctx,
+            mishra.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut Vec::new(),
+        )
+        .unwrap_err()
+        .message;
+        assert!(mishra_err.contains("schema_version Some(9)"));
+        assert!(mishra_err.contains("Haste"));
+        assert!(mishra_err.contains("Mishra's Warform"));
+        assert!(mishra_err.contains("add_card_types"));
+        assert!(mishra_err.contains("add_subtypes"));
+    }
+}

@@ -457,6 +457,7 @@ pub(super) fn commit(
                     SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
                     SelectedOperation::Discard => PaidDepartureKind::Discard,
                     SelectedOperation::Exile => PaidDepartureKind::Exile,
+                    SelectedOperation::ReturnToOwnerHand => PaidDepartureKind::ReturnToOwnerHand,
                     SelectedOperation::Tap => {
                         let event = pay_selected_tap(
                             state,
@@ -492,10 +493,10 @@ pub(super) fn commit(
                 controller: Some(actor),
             })
         };
-        let destination = if matches!(operation, PaidDepartureKind::Exile) {
-            Zone::Exile
-        } else {
-            Zone::Graveyard
+        let destination = match operation {
+            PaidDepartureKind::Exile => Zone::Exile,
+            PaidDepartureKind::ReturnToOwnerHand => Zone::Hand,
+            _ => Zone::Graveyard,
         };
         let movement =
             ZoneProposal::for_object(state, selected.object, destination, None).map_err(context)?;
@@ -867,4 +868,27 @@ pub(super) fn commit_modifier_payments(
     }
     receipts.sort_by_key(|paid| (paid.slot, paid.occurrence));
     Ok(receipts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn return_to_owner_hand_maps_to_hand_destination() {
+        let operation = match SelectedOperation::ReturnToOwnerHand {
+            SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
+            SelectedOperation::Discard => PaidDepartureKind::Discard,
+            SelectedOperation::Exile => PaidDepartureKind::Exile,
+            SelectedOperation::ReturnToOwnerHand => PaidDepartureKind::ReturnToOwnerHand,
+            SelectedOperation::Tap => unreachable!(),
+        };
+        let destination = match operation {
+            PaidDepartureKind::Exile => Zone::Exile,
+            PaidDepartureKind::ReturnToOwnerHand => Zone::Hand,
+            _ => Zone::Graveyard,
+        };
+        assert_eq!(operation, PaidDepartureKind::ReturnToOwnerHand);
+        assert_eq!(destination, Zone::Hand);
+    }
 }

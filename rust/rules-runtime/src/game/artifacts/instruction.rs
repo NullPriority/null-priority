@@ -10,12 +10,16 @@ pub use super::recipient::RecipientRef;
 use super::recipient::{
     CompanionGain, DamageBatch, DestructionBatch, LifeBatch, OptionalControlled,
 };
-use super::{CardId, CardType, Keyword, ManaCost, ObjectPredicate};
+use super::{
+    AbilityId, CardId, CardType, Keyword, ManaColor, ManaCost, ManaSpendRestriction,
+    ObjectPredicate,
+};
 use crate::game::combat::creature_damage::CreatureDamageMode;
-use crate::game::layers::Modifier;
-use crate::game::state::ExileLinkLifetime;
+use crate::game::layers::{Duration, Modifier};
+use crate::game::state::{ExileLinkLifetime, LibraryPosition, PlayerCounterName, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 pub(super) fn invalid_artifact(detail: &'static str) -> Error {
     Error::new(ErrorCode::InvalidArtifact, detail)
@@ -103,6 +107,32 @@ pub enum CounterKind {
     Spore,
     Level,
     Defense,
+    Intervention,
+    Hour,
+    Doom,
+    Resonance,
+    Omen,
+    Ore,
+    Task,
+    Reprieve,
+    Soul,
+    Mining,
+    Film,
+    Javelin,
+    Growth,
+    Polyp,
+    Brick,
+    Arrowhead,
+    Sleight,
+    Shell,
+    Credit,
+    Net,
+    Cage,
+    Dream,
+    Wish,
+    Healing,
+    Tide,
+    Fade,
     Keyword(CounterKeyword),
 }
 
@@ -130,6 +160,32 @@ impl CounterKind {
             Self::Spore => "spore",
             Self::Level => "level",
             Self::Defense => "defense",
+            Self::Intervention => "intervention",
+            Self::Hour => "hour",
+            Self::Doom => "doom",
+            Self::Resonance => "resonance",
+            Self::Omen => "omen",
+            Self::Ore => "ore",
+            Self::Task => "task",
+            Self::Reprieve => "reprieve",
+            Self::Soul => "soul",
+            Self::Mining => "mining",
+            Self::Film => "film",
+            Self::Javelin => "javelin",
+            Self::Growth => "growth",
+            Self::Polyp => "polyp",
+            Self::Brick => "brick",
+            Self::Arrowhead => "arrowhead",
+            Self::Sleight => "sleight",
+            Self::Shell => "shell",
+            Self::Credit => "credit",
+            Self::Net => "net",
+            Self::Cage => "cage",
+            Self::Dream => "dream",
+            Self::Wish => "wish",
+            Self::Healing => "healing",
+            Self::Tide => "tide",
+            Self::Fade => "fade",
             Self::Keyword(keyword) => keyword.name(),
         }
     }
@@ -157,6 +213,32 @@ impl CounterKind {
             "spore" => Some(Self::Spore),
             "level" => Some(Self::Level),
             "defense" => Some(Self::Defense),
+            "intervention" => Some(Self::Intervention),
+            "hour" => Some(Self::Hour),
+            "doom" => Some(Self::Doom),
+            "resonance" => Some(Self::Resonance),
+            "omen" => Some(Self::Omen),
+            "ore" => Some(Self::Ore),
+            "task" => Some(Self::Task),
+            "reprieve" => Some(Self::Reprieve),
+            "soul" => Some(Self::Soul),
+            "mining" => Some(Self::Mining),
+            "film" => Some(Self::Film),
+            "javelin" => Some(Self::Javelin),
+            "growth" => Some(Self::Growth),
+            "polyp" => Some(Self::Polyp),
+            "brick" => Some(Self::Brick),
+            "arrowhead" => Some(Self::Arrowhead),
+            "sleight" => Some(Self::Sleight),
+            "shell" => Some(Self::Shell),
+            "credit" => Some(Self::Credit),
+            "net" => Some(Self::Net),
+            "cage" => Some(Self::Cage),
+            "dream" => Some(Self::Dream),
+            "wish" => Some(Self::Wish),
+            "healing" => Some(Self::Healing),
+            "tide" => Some(Self::Tide),
+            "fade" => Some(Self::Fade),
             _ => CounterKeyword::from_name(name).map(Self::Keyword),
         }
     }
@@ -259,6 +341,150 @@ pub struct TokenCreationOptions {
     pub cleanup: Option<TokenCleanup>,
 }
 
+/// Source object origin for `copy_spec` token creation (CR 707.2).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopySpecOrigin {
+    #[default]
+    Target,
+    GraveyardTarget,
+}
+
+/// Duration for `copy_spec.temporary_keywords`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenKeywordDuration {
+    #[default]
+    ZoneObject,
+    UntilEndOfTurn,
+}
+
+/// Closed CR 707.9a/b/d copy-exception overlay for `Operation::CreateTokenCopy`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenCopyException {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_card_types: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_subtypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_keywords: Vec<Keyword>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_colors: Vec<ManaColor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_colors: Option<Vec<ManaColor>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_creature_subtypes: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toughness: Option<i32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub remove_legendary: bool,
+}
+
+impl TokenCopyException {
+    /// Returns `true` when no copy-exception field is active.
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none()
+            && self.add_card_types.is_empty()
+            && self.add_subtypes.is_empty()
+            && self.add_keywords.is_empty()
+            && self.add_colors.is_empty()
+            && self.set_colors.is_none()
+            && self.set_creature_subtypes.is_none()
+            && self.power.is_none()
+            && self.toughness.is_none()
+            && !self.remove_legendary
+    }
+
+    /// Returns `Some(self)` when non-empty, or `None` when no exception applies.
+    pub fn into_option(self) -> Option<Self> {
+        (!self.is_empty()).then_some(self)
+    }
+
+    /// Validates all fields of a constructed `TokenCopyException`.
+    pub fn validate(&self) -> Result<(), Error> {
+        if let Some(name) = &self.name {
+            if name.trim().is_empty() {
+                return Err(invalid_artifact("copy_spec exception name must be non-empty"));
+            }
+        }
+        validate_unique_card_types(&self.add_card_types)?;
+        validate_unique_subtypes(&self.add_subtypes)?;
+        validate_unique_keywords(&self.add_keywords)?;
+        validate_unique_colors(&self.add_colors)?;
+        if let Some(colors) = &self.set_colors {
+            validate_unique_colors(colors)?;
+        }
+        if let Some(subtypes) = &self.set_creature_subtypes {
+            validate_unique_subtypes(subtypes)?;
+        }
+        Ok(())
+    }
+}
+
+fn validate_unique_card_types(types: &[CardType]) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    for card_type in types {
+        if !seen.insert(*card_type) {
+            return Err(invalid_artifact(
+                "copy_spec exception contains duplicate card type",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_unique_keywords(keywords: &[Keyword]) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    for keyword in keywords {
+        if !seen.insert(*keyword) {
+            return Err(invalid_artifact(
+                "copy_spec exception contains duplicate keyword",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_unique_colors(colors: &[ManaColor]) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    for color in colors {
+        if *color == ManaColor::Colorless {
+            return Err(invalid_artifact(
+                "copy_spec exception colors cannot contain colorless",
+            ));
+        }
+        if !seen.insert(*color) {
+            return Err(invalid_artifact(
+                "copy_spec exception contains duplicate color",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_unique_subtypes(subtypes: &[String]) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    for subtype in subtypes {
+        if subtype.trim().is_empty() {
+            return Err(invalid_artifact(
+                "copy_spec exception contains an empty subtype",
+            ));
+        }
+        let normalized = subtype.trim().to_ascii_lowercase();
+        if !seen.insert(normalized) {
+            return Err(invalid_artifact(
+                "copy_spec exception contains duplicate subtype",
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl TokenCreationOptions {
     pub const fn is_default(self) -> bool {
         !self.tapped && !self.attacking && self.cleanup.is_none()
@@ -302,6 +528,143 @@ impl LinkedReturnDestination {
     }
 }
 
+/// Cost offered in `Operation::OfferOptionalPayment`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OptionalPaymentCost {
+    Discard {
+        predicate: ObjectPredicate,
+        amount: u16,
+    },
+    Sacrifice {
+        predicate: ObjectPredicate,
+        amount: u16,
+    },
+    ExileFromGraveyard {
+        predicate: ObjectPredicate,
+        amount: u16,
+    },
+    Tap {
+        predicate: ObjectPredicate,
+        amount: u16,
+    },
+    Blight {
+        predicate: ObjectPredicate,
+        amount: u16,
+    },
+    ReturnToOwnerHand {
+        predicate: ObjectPredicate,
+        amount: u16,
+    },
+    SacrificeSource,
+    RemoveSourceCounter {
+        counter: CounterKind,
+        amount: u16,
+    },
+    PayLife {
+        amount: u16,
+    },
+}
+
+impl OptionalPaymentCost {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::Discard { predicate, amount }
+            | Self::Sacrifice { predicate, amount }
+            | Self::ExileFromGraveyard { predicate, amount }
+            | Self::Tap { predicate, amount }
+            | Self::Blight { predicate, amount }
+            | Self::ReturnToOwnerHand { predicate, amount } => {
+                predicate.validate()?;
+                if *amount == 0 {
+                    return Err(invalid_artifact(
+                        "optional payment cost amount must be positive",
+                    ));
+                }
+                Ok(())
+            }
+            Self::SacrificeSource => Ok(()),
+            Self::RemoveSourceCounter { amount, .. } | Self::PayLife { amount } => {
+                if *amount == 0 {
+                    return Err(invalid_artifact(
+                        "optional payment cost amount must be positive",
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Recipient scope for `Operation::CreateDamagePreventionShield`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DamagePreventionSubject {
+    Any,
+    Controller,
+    Source,
+    Target { slot: u8 },
+}
+
+/// Amount mode for `Operation::CreateDamagePreventionShield`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DamagePreventionMode {
+    All,
+    Amount { amount: AmountExpr },
+}
+
+/// Damage filter for `Operation::CreateDamagePreventionShield`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DamagePreventionKind {
+    Any,
+    Combat,
+}
+
+/// Subject exiled and linked to the source in `Operation::LinkedExileSetup`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LinkedExileSubject {
+    Targets { slots: Vec<u8> },
+    SourceObject,
+}
+
+/// Timing window for `Operation::ScheduleDelayedTrigger`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelayedScheduleTiming {
+    NextAnyUpkeep,
+    NextEndStep,
+}
+
+/// Expiration boundary for mana produced by `Operation::AddMana`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManaRetention {
+    EndOfStep,
+    EndOfCombat,
+    EndOfTurn,
+}
+
+/// Seat filter for `PublicZoneSelection::Filtered`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum PublicZoneSeatScope {
+    Any,
+    Actor,
+    Opponents,
+    TargetPlayer { slot: u8 },
+}
+
+/// Ownership/control axis for `PublicZoneSelection::Filtered`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicZoneRelationAxis {
+    Controller,
+    Owner,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
@@ -328,6 +691,9 @@ pub enum Operation {
     },
     Draw {
         amount: u32,
+    },
+    DrawAmount {
+        amount: AmountExpr,
     },
     DrawFor {
         amount: u32,
@@ -368,6 +734,8 @@ pub enum Operation {
         destination: LinkedReturnDestination,
         #[serde(default, skip_serializing_if = "is_false")]
         tapped: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        delayed_next_end_step: bool,
     },
     Transform {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -439,6 +807,14 @@ pub enum Operation {
         attacking: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cleanup: Option<TokenCleanup>,
+        #[serde(default)]
+        origin: CopySpecOrigin,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy_exception: Option<TokenCopyException>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        temporary_keywords: Vec<Keyword>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keyword_duration: Option<TokenKeywordDuration>,
     },
     Explore,
     RemoveAllCounters {
@@ -448,6 +824,9 @@ pub enum Operation {
     },
     DrawEachPlayer {
         amount: u32,
+    },
+    DrawEachPlayerAmount {
+        amount: AmountExpr,
     },
     CreateTokenAmount {
         token: CardId,
@@ -546,13 +925,147 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keywords: Vec<Keyword>,
     },
+    SacrificeSource,
+    ReturnSourceToHand,
+    ModifyBoundAttacker {
+        modifier: Modifier,
+    },
+    ModifyOtherDeclaredAttackers {
+        modifier: Modifier,
+    },
+    ModifySourcePerDistinctDefendingPlayer,
+    ModifySourcePerExtraBlocker {
+        amount: u32,
+    },
+    OfferOptionalPayment {
+        payer: RecipientRef,
+        cost: OptionalPaymentCost,
+        then_body: Vec<Operation>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        else_body: Vec<Operation>,
+    },
+    SetPublicTapState {
+        predicate: ObjectPredicate,
+        tapped: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        exclude_source: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_player: Option<u8>,
+    },
+    CreateDamagePreventionShield {
+        subject: DamagePreventionSubject,
+        mode: DamagePreventionMode,
+        damage_kind: DamagePreventionKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        application_group: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<super::prevention_scope::DamagePreventionScope>,
+    },
+    MoveToOwnerLibrary {
+        target: u8,
+        position: LibraryPosition,
+    },
+    MoveSourceToOwnerZone {
+        destination: Zone,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<LibraryPosition>,
+    },
+    LinkedExileSetup {
+        lifetime: ExileLinkLifetime,
+        subject: LinkedExileSubject,
+    },
+    ExileTargets {
+        targets: Vec<u8>,
+    },
+    Bolster {
+        amount: u32,
+    },
+    ChooseMana {
+        amount: u32,
+        #[serde(default, skip_serializing_if = "is_false")]
+        combination: bool,
+        colors: [bool; 5],
+    },
+    DiscardHands {
+        players: RecipientRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        random_count: Option<u8>,
+    },
+    SearchNamedLibraryOrGraveyard {
+        name: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        optional: bool,
+    },
+    ProhibitNextUntap {
+        target: u8,
+        steps: u8,
+    },
+    Exploit,
+    TemptWithTheRing,
+    AcquireMonarch {
+        recipient: RecipientRef,
+    },
+    CumulativeUpkeep {
+        cost_per_counter: ManaCost,
+    },
+    ScheduleDelayedTrigger {
+        timing: DelayedScheduleTiming,
+        ability_id: AbilityId,
+        #[serde(default, skip_serializing_if = "is_false")]
+        bind_source: bool,
+    },
+    CounterStackFollowup {
+        target: u8,
+        body: Vec<Operation>,
+    },
+    PlacePlayerCounters {
+        recipient: RecipientRef,
+        counter: PlayerCounterName,
+        amount: u32,
+    },
+    PlaceCountersOnSet {
+        predicate: ObjectPredicate,
+        kind: CounterKind,
+        count: u32,
+    },
+    Proliferate,
+    GainControl {
+        target: u8,
+        duration: Duration,
+        #[serde(default, skip_serializing_if = "is_false")]
+        source_bound: bool,
+    },
+    AddMana {
+        color: ManaColor,
+        amount: AmountExpr,
+        retain_until: ManaRetention,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spend_restriction: Option<ManaSpendRestriction>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recipient: Option<RecipientRef>,
+    },
+    ChooseOption {
+        player: RecipientRef,
+        options: Vec<Vec<Operation>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<u8>,
+    },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PublicZoneSelection {
     BattlefieldCreaturesToHand,
     OpponentsGraveyardsToExile,
+    Filtered {
+        origin: Zone,
+        destination: Zone,
+        axis: PublicZoneRelationAxis,
+        scope: PublicZoneSeatScope,
+        #[serde(default, skip_serializing_if = "is_false")]
+        exclude_source: bool,
+        predicate: ObjectPredicate,
+    },
 }
 
 impl Operation {
@@ -573,6 +1086,9 @@ impl Operation {
             Self::Draw { amount } | Self::DrawEachPlayer { amount } => {
                 validate_positive_u32(*amount, "draw count must be positive")
                     .map_err(invalid_artifact)
+            }
+            Self::DrawAmount { amount } | Self::DrawEachPlayerAmount { amount } => {
+                validate_positive_amount_expr(amount, "draw count must be positive")
             }
             Self::DrawFor { amount, recipient } => {
                 validate_positive_u32(*amount, "draw count must be positive")
@@ -623,13 +1139,22 @@ impl Operation {
                 Ok(())
             }
             Self::ReturnLinkedExiled {
+                lifetime,
                 destination,
                 tapped,
-                ..
+                delayed_next_end_step,
             } => {
                 if *tapped && *destination == LinkedReturnDestination::Hand {
                     return Err(invalid_artifact(
                         "linked exile returned to hand cannot enter tapped",
+                    ));
+                }
+                if *delayed_next_end_step
+                    && (*lifetime == ExileLinkLifetime::ReturnOnSourceDeparture
+                        || *destination == LinkedReturnDestination::Hand)
+                {
+                    return Err(invalid_artifact(
+                        "delayed next-end-step linked exile return requires linked-source-effect lifetime and battlefield destination",
                     ));
                 }
                 Ok(())
@@ -673,10 +1198,15 @@ impl Operation {
                 amount,
                 recipient,
                 attacking,
+                copy_exception,
                 ..
             } => {
                 validate_positive_amount_expr(amount, "token copy amount must be positive")?;
-                validate_token_recipient_and_flags(recipient.as_ref(), *attacking)
+                validate_token_recipient_and_flags(recipient.as_ref(), *attacking)?;
+                if let Some(exception) = copy_exception {
+                    exception.validate()?;
+                }
+                Ok(())
             }
             Self::RemoveAllCounters { predicate, .. } => {
                 validate_battlefield_predicate(predicate).map_err(invalid_artifact)
@@ -754,7 +1284,7 @@ impl Operation {
                 }
                 Ok(())
             }
-            Self::Library { instruction } => instruction.validate(),
+            Self::Library { instruction } => instruction.clone().validate(),
             Self::SelectFromHand { instruction } => instruction.validate(),
             Self::ChooseCardsApnap { selection } => selection.validate(),
             Self::RevealLibraryTopFor { recipient }
@@ -773,12 +1303,286 @@ impl Operation {
                 predicate.validate()?;
                 amount.validate()
             }
+            Self::MovePublicZoneSet { selection } => match selection {
+                PublicZoneSelection::BattlefieldCreaturesToHand
+                | PublicZoneSelection::OpponentsGraveyardsToExile => Ok(()),
+                PublicZoneSelection::Filtered {
+                    origin,
+                    destination,
+                    exclude_source,
+                    predicate,
+                    ..
+                } => {
+                    if !matches!(origin, Zone::Battlefield | Zone::Graveyard) {
+                        return Err(invalid_artifact(
+                            "filtered public zone move origin must be battlefield or graveyard",
+                        ));
+                    }
+                    if !matches!(destination, Zone::Hand | Zone::Exile | Zone::Command) {
+                        return Err(invalid_artifact(
+                            "filtered public zone move destination must be hand, exile, or command",
+                        ));
+                    }
+                    if *exclude_source && *origin != Zone::Battlefield {
+                        return Err(invalid_artifact(
+                            "exclude_source requires a battlefield origin",
+                        ));
+                    }
+                    predicate.validate()
+                }
+            },
+            Self::ModifySourcePerExtraBlocker { amount } => {
+                validate_positive_u32(*amount, "extra blocker modifier amount must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::OfferOptionalPayment {
+                payer,
+                cost,
+                then_body,
+                else_body,
+            } => {
+                payer.validate()?;
+                if !is_player_recipient(payer) {
+                    return Err(invalid_artifact(
+                        "optional payment payer must be a player recipient",
+                    ));
+                }
+                cost.validate()?;
+                if then_body.is_empty() {
+                    return Err(invalid_artifact(
+                        "optional payment requires a non-empty then body",
+                    ));
+                }
+                for op in then_body.iter().chain(else_body) {
+                    op.validate()?;
+                }
+                Ok(())
+            }
+            Self::SetPublicTapState { predicate, .. } => predicate.validate(),
+            Self::CreateDamagePreventionShield {
+                subject,
+                mode,
+                application_group,
+                scope,
+                ..
+            } => {
+                if let Some(scope) = scope {
+                    scope.validate()?;
+                }
+                if application_group
+                    .as_deref()
+                    .is_some_and(|group| group.trim().is_empty())
+                {
+                    return Err(invalid_artifact(
+                        "damage prevention application group must be non-empty",
+                    ));
+                }
+                match mode {
+                    DamagePreventionMode::All => Ok(()),
+                    DamagePreventionMode::Amount { amount } => {
+                        if *subject == DamagePreventionSubject::Any {
+                            return Err(invalid_artifact(
+                                "finite damage prevention shield requires a single recipient",
+                            ));
+                        }
+                        validate_positive_amount_expr(
+                            amount,
+                            "damage prevention shield amount must be positive",
+                        )
+                    }
+                }
+            }
+            Self::MoveToOwnerLibrary { position, .. } => {
+                position.validate().map_err(invalid_artifact)
+            }
+            Self::MoveSourceToOwnerZone {
+                destination,
+                position,
+            } => match (destination, position) {
+                (Zone::Hand | Zone::Exile | Zone::Graveyard, None) => Ok(()),
+                (Zone::Library, Some(position)) => position.validate().map_err(invalid_artifact),
+                _ => Err(invalid_artifact(
+                    "source owner-zone move requires hand/exile/graveyard without position or library with position",
+                )),
+            },
+            Self::LinkedExileSetup { subject, .. } => match subject {
+                LinkedExileSubject::SourceObject => Ok(()),
+                LinkedExileSubject::Targets { slots } => {
+                    if slots.is_empty() {
+                        return Err(invalid_artifact(
+                            "linked exile setup requires at least one target slot",
+                        ));
+                    }
+                    for (index, slot) in slots.iter().enumerate() {
+                        if slots[..index].contains(slot) {
+                            return Err(invalid_artifact(
+                                "linked exile setup cannot repeat a target slot",
+                            ));
+                        }
+                    }
+                    Ok(())
+                }
+            },
+            Self::ExileTargets { targets } => {
+                if targets.is_empty() {
+                    return Err(invalid_artifact(
+                        "multi-target exile requires at least one target slot",
+                    ));
+                }
+                for (index, slot) in targets.iter().enumerate() {
+                    if targets[..index].contains(slot) {
+                        return Err(invalid_artifact(
+                            "multi-target exile cannot repeat a target slot",
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            Self::Bolster { amount } => {
+                validate_positive_u32(*amount, "bolster amount must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::ChooseMana { amount, colors, .. } => {
+                validate_positive_u32(*amount, "chosen mana amount must be positive")
+                    .map_err(invalid_artifact)?;
+                if !colors.iter().any(|allowed| *allowed) {
+                    return Err(invalid_artifact(
+                        "chosen mana must permit at least one color",
+                    ));
+                }
+                Ok(())
+            }
+            Self::DiscardHands {
+                players,
+                random_count,
+            } => {
+                players.validate()?;
+                if !is_player_recipient(players) {
+                    return Err(invalid_artifact(
+                        "discard hands recipient must be a player recipient",
+                    ));
+                }
+                if matches!(random_count, Some(0)) {
+                    return Err(invalid_artifact("random discard count must be positive"));
+                }
+                Ok(())
+            }
+            Self::SearchNamedLibraryOrGraveyard { name, .. } => {
+                if name.trim().is_empty() {
+                    return Err(invalid_artifact(
+                        "named library or graveyard search requires a non-empty card name",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ProhibitNextUntap { steps, .. } => {
+                if *steps == 0 {
+                    return Err(invalid_artifact(
+                        "prohibit next untap steps must be positive",
+                    ));
+                }
+                Ok(())
+            }
+            Self::AcquireMonarch { recipient } => {
+                recipient.validate()?;
+                if !is_player_recipient(recipient) {
+                    return Err(invalid_artifact(
+                        "acquire monarch recipient must be a player recipient",
+                    ));
+                }
+                Ok(())
+            }
+            Self::CumulativeUpkeep { cost_per_counter } => validate_nonzero_mana_cost(
+                *cost_per_counter,
+                "cumulative upkeep cost per counter must be non-zero",
+            ),
+            Self::ScheduleDelayedTrigger { ability_id, .. } => {
+                if ability_id.trim().is_empty() {
+                    return Err(invalid_artifact(
+                        "delayed trigger ability id must be non-empty",
+                    ));
+                }
+                Ok(())
+            }
+            Self::CounterStackFollowup { body, .. } => {
+                if body.is_empty() {
+                    return Err(invalid_artifact(
+                        "counter stack followup requires a non-empty body",
+                    ));
+                }
+                for op in body {
+                    op.validate()?;
+                }
+                Ok(())
+            }
+            Self::PlacePlayerCounters {
+                recipient, amount, ..
+            } => {
+                recipient.validate()?;
+                if !is_player_recipient(recipient) {
+                    return Err(invalid_artifact(
+                        "player counter recipient must be a player recipient",
+                    ));
+                }
+                validate_positive_u32(*amount, "player counter amount must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::PlaceCountersOnSet {
+                predicate, count, ..
+            } => {
+                validate_battlefield_predicate(predicate).map_err(invalid_artifact)?;
+                validate_positive_u32(*count, "counter count must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::AddMana {
+                amount, recipient, ..
+            } => {
+                validate_positive_amount_expr(amount, "mana amount must be positive")?;
+                match recipient {
+                    None | Some(RecipientRef::Controller) => Ok(()),
+                    Some(_) => Err(invalid_artifact(
+                        "add mana recipient must be controller or context_player",
+                    )),
+                }
+            }
+            Self::ChooseOption {
+                player, options, ..
+            } => {
+                player.validate()?;
+                if !is_player_recipient(player) {
+                    return Err(invalid_artifact(
+                        "choose option player must be a player recipient",
+                    ));
+                }
+                if options.is_empty() {
+                    return Err(invalid_artifact(
+                        "choose option requires at least one option",
+                    ));
+                }
+                for body in options {
+                    for op in body {
+                        op.validate()?;
+                    }
+                }
+                Ok(())
+            }
+            Self::GainControl {
+                duration,
+                source_bound,
+                ..
+            } => {
+                if *source_bound != duration.source_bound() {
+                    return Err(invalid_artifact(
+                        "gain_control source_bound flag does not match duration",
+                    ));
+                }
+                Ok(())
+            }
             Self::SoulbondChoice
             | Self::UntapTarget { .. }
             | Self::UntapSource
             | Self::AdditionalLandPlay
             | Self::AddOneMana
-            | Self::MovePublicZoneSet { .. }
             | Self::ReturnToHand { .. }
             | Self::Destroy { .. }
             | Self::Exile { .. }
@@ -797,7 +1601,15 @@ impl Operation {
             | Self::AttachSource { .. }
             | Self::UnattachSource
             | Self::ControlledAttachmentSet { .. }
-            | Self::ModifySource { .. } => Ok(()),
+            | Self::ModifySource { .. }
+            | Self::SacrificeSource
+            | Self::ReturnSourceToHand
+            | Self::ModifyBoundAttacker { .. }
+            | Self::ModifyOtherDeclaredAttackers { .. }
+            | Self::ModifySourcePerDistinctDefendingPlayer
+            | Self::Exploit
+            | Self::TemptWithTheRing
+            | Self::Proliferate => Ok(()),
         }
     }
 
@@ -829,8 +1641,40 @@ impl Operation {
             | Self::MadnessCastChoice { .. }
             | Self::Explore
             | Self::RemoveAllCounters { .. }
+            | Self::DrawAmount { .. }
             | Self::DrawEachPlayer { .. }
-            | Self::ModifySelectionDynamic { .. } => true,
+            | Self::DrawEachPlayerAmount { .. }
+            | Self::ModifySelectionDynamic { .. }
+            | Self::SacrificeSource
+            | Self::ReturnSourceToHand
+            | Self::ModifyBoundAttacker { .. }
+            | Self::ModifyOtherDeclaredAttackers { .. }
+            | Self::ModifySourcePerDistinctDefendingPlayer
+            | Self::ModifySourcePerExtraBlocker { .. }
+            | Self::OfferOptionalPayment { .. }
+            | Self::SetPublicTapState { .. }
+            | Self::CreateDamagePreventionShield { .. }
+            | Self::MoveToOwnerLibrary { .. }
+            | Self::MoveSourceToOwnerZone { .. }
+            | Self::LinkedExileSetup { .. }
+            | Self::ExileTargets { .. }
+            | Self::Bolster { .. }
+            | Self::ChooseMana { .. }
+            | Self::DiscardHands { .. }
+            | Self::SearchNamedLibraryOrGraveyard { .. }
+            | Self::ProhibitNextUntap { .. }
+            | Self::Exploit
+            | Self::TemptWithTheRing
+            | Self::AcquireMonarch { .. }
+            | Self::CumulativeUpkeep { .. }
+            | Self::ScheduleDelayedTrigger { .. }
+            | Self::CounterStackFollowup { .. }
+            | Self::PlacePlayerCounters { .. }
+            | Self::PlaceCountersOnSet { .. }
+            | Self::Proliferate
+            | Self::GainControl { .. }
+            | Self::AddMana { .. }
+            | Self::ChooseOption { .. } => true,
             Self::CreateToken {
                 recipient,
                 tapped,
@@ -882,7 +1726,7 @@ impl Operation {
             Self::SelectFromHand { instruction } => {
                 *instruction == HandSelection::PutLandTapped || instruction.requires_v6()
             }
-            Self::Library { instruction } => instruction.requires_v6(),
+            Self::Library { instruction } => instruction.clone().requires_v6(),
             Self::Sequence { body } => body.iter().any(Self::requires_v6),
             Self::Conditional {
                 condition,
@@ -1010,14 +1854,43 @@ impl Operation {
             | Self::AttachSource { target }
             | Self::ControlledAttachmentSet { target }
             | Self::CreateTokenCopy { target, .. }
-            | Self::ModifyTarget { target, .. } => Some(usize::from(*target)),
-            Self::ReanimateTargets { targets, .. } => targets.first().copied().map(usize::from),
+            | Self::ModifyTarget { target, .. }
+            | Self::MoveToOwnerLibrary { target, .. }
+            | Self::ProhibitNextUntap { target, .. }
+            | Self::CounterStackFollowup { target, .. }
+            | Self::GainControl { target, .. } => Some(usize::from(*target)),
+            Self::ReanimateTargets { targets, .. } | Self::ExileTargets { targets } => {
+                targets.first().copied().map(usize::from)
+            }
+            Self::LinkedExileSetup {
+                subject: LinkedExileSubject::Targets { slots },
+                ..
+            } => slots.first().copied().map(usize::from),
+            Self::SetPublicTapState { target_player, .. } => target_player.map(usize::from),
+            Self::CreateDamagePreventionShield { subject, scope, .. } => match subject {
+                DamagePreventionSubject::Target { slot } => Some(usize::from(*slot)),
+                _ => scope
+                    .as_ref()
+                    .and_then(super::prevention_scope::DamagePreventionScope::target_slot),
+            },
+            Self::MovePublicZoneSet {
+                selection:
+                    PublicZoneSelection::Filtered {
+                        scope: PublicZoneSeatScope::TargetPlayer { slot },
+                        ..
+                    },
+            } => Some(usize::from(*slot)),
             Self::Transform { target, .. } => target.map(usize::from),
             Self::Library {
                 instruction: super::library::LibraryInstruction::Explore { target },
             } => target.map(usize::from),
             Self::ChooseCardsApnap { selection } => selection.players.announced_slot(),
-            Self::OfferOptionalManaPayment { payer, .. } => payer.announced_slot(),
+            Self::OfferOptionalManaPayment { payer, .. }
+            | Self::OfferOptionalPayment { payer, .. } => payer.announced_slot(),
+            Self::DiscardHands { players, .. } => players.announced_slot(),
+            Self::ChooseOption { player, target, .. } => {
+                target.map(usize::from).or_else(|| player.announced_slot())
+            }
             Self::CreateToken { recipient, .. } | Self::CreateTokenAmount { recipient, .. } => {
                 recipient.as_ref().and_then(RecipientRef::announced_slot)
             }
@@ -1030,7 +1903,9 @@ impl Operation {
             | Self::DrawFor { recipient, .. }
             | Self::RevealLibraryTopFor { recipient }
             | Self::ExtraTurn { recipient }
-            | Self::SkipNextTurn { recipient } => recipient.announced_slot(),
+            | Self::SkipNextTurn { recipient }
+            | Self::AcquireMonarch { recipient }
+            | Self::PlacePlayerCounters { recipient, .. } => recipient.announced_slot(),
             Self::OptionalControlled { optional } => {
                 optional.body.first().and_then(Self::target_slot)
             }
@@ -1062,11 +1937,21 @@ impl Operation {
                 then_body,
                 else_body,
                 ..
+            }
+            | Self::OfferOptionalPayment {
+                then_body,
+                else_body,
+                ..
             } => then_body
                 .iter()
                 .chain(else_body)
                 .any(Self::uses_damage_source),
-            Self::Sequence { body } => body.iter().any(Self::uses_damage_source),
+            Self::Sequence { body } | Self::CounterStackFollowup { body, .. } => {
+                body.iter().any(Self::uses_damage_source)
+            }
+            Self::ChooseOption { options, .. } => {
+                options.iter().flatten().any(Self::uses_damage_source)
+            }
             Self::Conditional {
                 then_body,
                 else_body,
@@ -1082,10 +1967,17 @@ impl Operation {
     pub fn amount_operands(&self) -> impl Iterator<Item = &AmountExpr> {
         let (first, second) = match self {
             Self::DamageAmount { amount, .. }
+            | Self::DrawAmount { amount }
+            | Self::DrawEachPlayerAmount { amount }
             | Self::CreateTokenAmount { amount, .. }
             | Self::CreateTokenCopy { amount, .. }
             | Self::GainLifeAmount { amount, .. }
-            | Self::ModifySelectionDynamic { amount, .. } => (Some(amount), None),
+            | Self::ModifySelectionDynamic { amount, .. }
+            | Self::CreateDamagePreventionShield {
+                mode: DamagePreventionMode::Amount { amount },
+                ..
+            }
+            | Self::AddMana { amount, .. } => (Some(amount), None),
             Self::AllocatedDamage { allocation }
                 if !matches!(allocation, AllocatedDamage::MultiKickerEach { .. }) =>
             {
@@ -1128,6 +2020,25 @@ impl Operation {
             | Self::OfferOptionalManaPayment {
                 payer: RecipientRef::TargetController { slot },
                 ..
+            }
+            | Self::OfferOptionalPayment {
+                payer: RecipientRef::TargetController { slot },
+                ..
+            }
+            | Self::DiscardHands {
+                players: RecipientRef::TargetController { slot },
+                ..
+            }
+            | Self::AcquireMonarch {
+                recipient: RecipientRef::TargetController { slot },
+            }
+            | Self::PlacePlayerCounters {
+                recipient: RecipientRef::TargetController { slot },
+                ..
+            }
+            | Self::ChooseOption {
+                player: RecipientRef::TargetController { slot },
+                ..
             } => Some(usize::from(*slot)),
             _ => None,
         }
@@ -1135,9 +2046,13 @@ impl Operation {
 
     pub fn target_slots(&self) -> Vec<usize> {
         match self {
-            Self::ReanimateTargets { targets, .. } => {
+            Self::ReanimateTargets { targets, .. } | Self::ExileTargets { targets } => {
                 targets.iter().copied().map(usize::from).collect()
             }
+            Self::LinkedExileSetup {
+                subject: LinkedExileSubject::Targets { slots },
+                ..
+            } => slots.iter().copied().map(usize::from).collect(),
             _ => self.target_slot().into_iter().collect(),
         }
     }
@@ -1329,6 +2244,10 @@ mod tests {
             tapped: false,
             attacking: false,
             cleanup: Some(TokenCleanup::ExileAtEndStep),
+            origin: CopySpecOrigin::Target,
+            copy_exception: None,
+            temporary_keywords: Vec::new(),
+            keyword_duration: None,
         };
         assert!(copy.requires_v6());
         assert_eq!(copy.target_slot(), Some(0));
@@ -1366,6 +2285,7 @@ mod tests {
             lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
             destination: LinkedReturnDestination::BattlefieldOwner,
             tapped: false,
+            delayed_next_end_step: false,
         };
         assert!(linked_return.requires_v6());
         assert!(linked_return.validate().is_ok());
@@ -1373,9 +2293,34 @@ mod tests {
             lifetime: ExileLinkLifetime::LinkedSourceEffect,
             destination: LinkedReturnDestination::Hand,
             tapped: true,
+            delayed_next_end_step: false,
         }
         .validate()
         .is_err());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+            destination: LinkedReturnDestination::BattlefieldOwner,
+            tapped: false,
+            delayed_next_end_step: true,
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::Hand,
+            tapped: false,
+            delayed_next_end_step: true,
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldOwner,
+            tapped: false,
+            delayed_next_end_step: true,
+        }
+        .validate()
+        .is_ok());
 
         let transform = Operation::Transform { target: Some(1) };
         assert!(transform.requires_v6());
@@ -1547,5 +2492,313 @@ mod tests {
             "extra": true
         }))
         .is_ok());
+    }
+
+    #[test]
+    fn v6_named_counter_kinds_roundtrip_name_and_for_name() {
+        let cases = [
+            (CounterKind::Intervention, "intervention"),
+            (CounterKind::Hour, "hour"),
+            (CounterKind::Doom, "doom"),
+            (CounterKind::Resonance, "resonance"),
+            (CounterKind::Omen, "omen"),
+            (CounterKind::Ore, "ore"),
+            (CounterKind::Task, "task"),
+            (CounterKind::Reprieve, "reprieve"),
+            (CounterKind::Soul, "soul"),
+            (CounterKind::Mining, "mining"),
+            (CounterKind::Film, "film"),
+            (CounterKind::Javelin, "javelin"),
+            (CounterKind::Growth, "growth"),
+            (CounterKind::Polyp, "polyp"),
+            (CounterKind::Brick, "brick"),
+            (CounterKind::Arrowhead, "arrowhead"),
+            (CounterKind::Sleight, "sleight"),
+            (CounterKind::Shell, "shell"),
+            (CounterKind::Credit, "credit"),
+            (CounterKind::Net, "net"),
+            (CounterKind::Cage, "cage"),
+            (CounterKind::Dream, "dream"),
+            (CounterKind::Wish, "wish"),
+            (CounterKind::Healing, "healing"),
+            (CounterKind::Tide, "tide"),
+            (CounterKind::Fade, "fade"),
+        ];
+        assert_eq!(cases.len(), 26);
+        for (kind, name) in cases {
+            assert_eq!(kind.name(), name);
+            assert_eq!(CounterKind::for_name(name), Some(kind));
+            assert!(crate::game::artifacts::quantity::counter_requires_v6(kind));
+        }
+    }
+
+    #[test]
+    fn wave4_operations_serde_v6_and_validation() {
+        let roundtrip = |op: Operation| {
+            assert!(op.requires_v6());
+            assert!(op.validate().is_ok(), "expected valid op: {op:?}");
+            let json = serde_json::to_value(&op).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), op);
+        };
+
+        let modifier = Modifier {
+            power: 1,
+            toughness: 1,
+            keywords: Vec::new(),
+        };
+        let one_mana = ManaCost {
+            generic: 1,
+            colored: [0; 6],
+        };
+        let battlefield_predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+
+        for op in [
+            Operation::SacrificeSource,
+            Operation::ReturnSourceToHand,
+            Operation::ModifyBoundAttacker {
+                modifier: modifier.clone(),
+            },
+            Operation::ModifyOtherDeclaredAttackers { modifier },
+            Operation::ModifySourcePerDistinctDefendingPlayer,
+            Operation::ModifySourcePerExtraBlocker { amount: 2 },
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::TargetController { slot: 1 },
+                cost: OptionalPaymentCost::PayLife { amount: 2 },
+                then_body: vec![Operation::Draw { amount: 1 }],
+                else_body: Vec::new(),
+            },
+            Operation::SetPublicTapState {
+                predicate: battlefield_predicate.clone(),
+                tapped: true,
+                exclude_source: true,
+                target_player: Some(0),
+            },
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Target { slot: 0 },
+                mode: DamagePreventionMode::Amount {
+                    amount: AmountExpr::Fixed(3),
+                },
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: Some("stack:1".into()),
+                scope: None,
+            },
+            Operation::MoveToOwnerLibrary {
+                target: 0,
+                position: LibraryPosition::FromTop(2),
+            },
+            Operation::MoveSourceToOwnerZone {
+                destination: Zone::Library,
+                position: Some(LibraryPosition::Top),
+            },
+            Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+                subject: LinkedExileSubject::Targets { slots: vec![0, 1] },
+            },
+            Operation::ExileTargets {
+                targets: vec![0, 1],
+            },
+            Operation::Bolster { amount: 2 },
+            Operation::ChooseMana {
+                amount: 1,
+                combination: false,
+                colors: [true, true, false, false, false],
+            },
+            Operation::DiscardHands {
+                players: RecipientRef::AllPlayers,
+                random_count: Some(2),
+            },
+            Operation::SearchNamedLibraryOrGraveyard {
+                name: "Example".into(),
+                optional: true,
+            },
+            Operation::ProhibitNextUntap {
+                target: 0,
+                steps: 1,
+            },
+            Operation::Exploit,
+            Operation::TemptWithTheRing,
+            Operation::AcquireMonarch {
+                recipient: RecipientRef::Controller,
+            },
+            Operation::CumulativeUpkeep {
+                cost_per_counter: one_mana,
+            },
+            Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::NextEndStep,
+                ability_id: "delayed_1".into(),
+                bind_source: true,
+            },
+            Operation::CounterStackFollowup {
+                target: 0,
+                body: vec![Operation::Damage {
+                    amount: 2,
+                    target: 0,
+                }],
+            },
+            Operation::PlacePlayerCounters {
+                recipient: RecipientRef::Opponents,
+                counter: PlayerCounterName::poison(),
+                amount: 1,
+            },
+            Operation::PlaceCountersOnSet {
+                predicate: battlefield_predicate.clone(),
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            },
+            Operation::Proliferate,
+            Operation::DrawAmount {
+                amount: AmountExpr::Fixed(2),
+            },
+            Operation::DrawEachPlayerAmount {
+                amount: AmountExpr::Fixed(1),
+            },
+            Operation::GainControl {
+                target: 0,
+                duration: Duration::UntilEndOfTurn,
+                source_bound: false,
+            },
+            Operation::AddMana {
+                color: ManaColor::Green,
+                amount: AmountExpr::Fixed(2),
+                retain_until: ManaRetention::EndOfTurn,
+                spend_restriction: Some(ManaSpendRestriction::NonartifactSpellProhibited),
+                recipient: None,
+            },
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::Filtered {
+                    origin: Zone::Battlefield,
+                    destination: Zone::Hand,
+                    axis: PublicZoneRelationAxis::Controller,
+                    scope: PublicZoneSeatScope::TargetPlayer { slot: 0 },
+                    exclude_source: true,
+                    predicate: battlefield_predicate.clone(),
+                },
+            },
+            Operation::ChooseOption {
+                player: RecipientRef::Controller,
+                options: vec![vec![Operation::Draw { amount: 1 }]],
+                target: Some(0),
+            },
+        ] {
+            roundtrip(op);
+        }
+
+        // Key negative validations and helper dispatch checks.
+        assert!(Operation::CreateDamagePreventionShield {
+            subject: DamagePreventionSubject::Any,
+            mode: DamagePreventionMode::Amount {
+                amount: AmountExpr::Fixed(1),
+            },
+            damage_kind: DamagePreventionKind::Any,
+            application_group: None,
+            scope: None,
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::MoveSourceToOwnerZone {
+            destination: Zone::Hand,
+            position: Some(LibraryPosition::Top),
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::MoveSourceToOwnerZone {
+            destination: Zone::Exile,
+            position: None,
+        }
+        .validate()
+        .is_ok());
+        assert!(Operation::MoveSourceToOwnerZone {
+            destination: Zone::Graveyard,
+            position: None,
+        }
+        .validate()
+        .is_ok());
+        assert!(Operation::MoveSourceToOwnerZone {
+            destination: Zone::Exile,
+            position: Some(LibraryPosition::Top),
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::DrawAmount {
+            amount: AmountExpr::Fixed(0),
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::DrawEachPlayerAmount {
+            amount: AmountExpr::Fixed(0),
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::GainControl {
+            target: 0,
+            duration: Duration::UntilEndOfTurn,
+            source_bound: true,
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::Filtered {
+                origin: Zone::Graveyard,
+                destination: Zone::Exile,
+                axis: PublicZoneRelationAxis::Owner,
+                scope: PublicZoneSeatScope::Any,
+                exclude_source: true,
+                predicate: ObjectPredicate::default(),
+            },
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::CounterStackFollowup {
+            target: 0,
+            body: vec![Operation::Damage {
+                amount: 1,
+                target: 0,
+            }],
+        }
+        .uses_damage_source());
+        assert_eq!(
+            Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                subject: LinkedExileSubject::Targets { slots: vec![0, 2] },
+            }
+            .target_slots(),
+            vec![0, 2]
+        );
+        assert_eq!(
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::TargetController { slot: 1 },
+                cost: OptionalPaymentCost::SacrificeSource,
+                then_body: vec![Operation::Draw { amount: 1 }],
+                else_body: Vec::new(),
+            }
+            .target_controller_slot(),
+            Some(1)
+        );
+        assert_eq!(
+            Operation::AddMana {
+                color: ManaColor::Green,
+                amount: AmountExpr::Fixed(2),
+                retain_until: ManaRetention::EndOfStep,
+                spend_restriction: None,
+                recipient: None,
+            }
+            .amount_operands()
+            .count(),
+            1
+        );
+        let legacy_public: Operation = serde_json::from_value(serde_json::json!({
+            "op": "move_public_zone_set",
+            "selection": "battlefield_creatures_to_hand"
+        }))
+        .unwrap();
+        assert_eq!(
+            legacy_public,
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::BattlefieldCreaturesToHand,
+            }
+        );
     }
 }

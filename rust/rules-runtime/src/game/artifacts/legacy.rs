@@ -244,6 +244,7 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
         aura_enchant: None,
         abilities,
         source: card.source,
+        saga_final_chapter: None,
     })
 }
 

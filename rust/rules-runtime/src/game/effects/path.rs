@@ -58,7 +58,7 @@ pub(super) fn select_branch(
     let branch = match operation {
         Operation::Sequence { .. } => InstructionBranch::Sequence,
         Operation::Conditional { condition, .. } => {
-            conditional_branch(state, catalog, entry, *condition)?
+            conditional_branch(state, catalog, entry, condition)?
         }
         _ => {
             return Err(invalid_state(
@@ -73,7 +73,7 @@ fn conditional_branch(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
-    condition: EffectCondition,
+    condition: &EffectCondition,
 ) -> Result<InstructionBranch, Error> {
     let matches = match condition {
         EffectCondition::PaidKicker => return paid_kicker_branch(catalog, entry),
@@ -85,19 +85,29 @@ fn conditional_branch(
             state,
             catalog,
             entry,
-            usize::from(slot),
-            origin,
-            card_type,
+            usize::from(*slot),
+            *origin,
+            *card_type,
         )?,
         EffectCondition::PriorZonePermanentCard { slot, origin } => {
             super::zone_results::prior_zone_is_permanent_card(
                 state,
                 catalog,
                 entry,
-                usize::from(slot),
-                origin,
+                usize::from(*slot),
+                *origin,
             )?
         }
+        EffectCondition::PublicCondition(cond) => crate::game::layers::public_condition_holds(
+            state,
+            catalog,
+            cond,
+            crate::game::layers::MatchContext {
+                controller: entry.object.controller,
+                source: entry.object.source,
+            },
+            None,
+        )?,
     };
     Ok(if matches {
         InstructionBranch::Then
@@ -116,7 +126,8 @@ pub(super) fn validate_held_conditions(
         .ok_or_else(|| invalid_state("invalid held instruction root"))?;
     for step in active.children() {
         if let Operation::Conditional { condition, .. } = operation_at(catalog, entry, &parent)?
-            && conditional_branch(state, catalog, entry, *condition)? != step.branch
+            && !matches!(condition, EffectCondition::PublicCondition(_))
+            && conditional_branch(state, catalog, entry, condition)? != step.branch
         {
             return Err(invalid_state(
                 "held branch contradicts its authenticated condition",
@@ -205,4 +216,192 @@ pub(super) fn after_child_commit(
         current = parent;
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::quantity::PublicCondition;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, CounterKind,
+        ManaColor, ManaCost, TriggerEvent, fixture_catalog_v6,
+    };
+    use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+    use crate::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, StackId, Zone,
+    };
+
+    const SOURCE_ID: &str = "50000000-0000-0000-0000-000000000001";
+
+    fn conditional_op() -> Operation {
+        Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::SourceCounterAtLeast {
+                counter: CounterKind::PlusOnePlusOne,
+                minimum: 1,
+            }),
+            then_body: vec![Operation::GainLife { amount: 2 }],
+            else_body: vec![Operation::GainLife { amount: 1 }],
+        }
+    }
+
+    fn test_catalog() -> Catalog {
+        let pin = "1".repeat(64);
+        fixture_catalog_v6(vec![CardDefinition {
+            snow: false,
+            world: false,
+            id: SOURCE_ID.into(),
+            name: "Counter Probe".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{SOURCE_ID}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: vec![],
+                    instructions: vec![],
+                    costs: None,
+                    modes: vec![],
+                    mode_count: None,
+                    target_groups: vec![],
+                },
+                AbilityDefinition {
+                    id: format!("{SOURCE_ID}:trigger"),
+                    kind: AbilityKind::Triggered {
+                        event: TriggerEvent::SelfEnteredBattlefield,
+                    },
+                    targets: vec![],
+                    instructions: vec![conditional_op()],
+                    costs: None,
+                    modes: vec![],
+                    mode_count: None,
+                    target_groups: vec![],
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        }])
+        .unwrap()
+    }
+
+    fn test_state(catalog: &Catalog, owner: SeatId) -> (State, ObjectRef) {
+        let state = State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: "path-public-condition-test".into(),
+                seed: 7,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: SOURCE_ID.into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let source_id = state.objects_in(owner, Zone::Battlefield)[0];
+        let source = state.card(source_id).unwrap().reference();
+        (state, source)
+    }
+
+    fn test_entry(controller: SeatId, source: Option<ObjectRef>) -> StackEntry {
+        StackEntry {
+            id: StackId(1),
+            counter_target_snapshot: None,
+            ward_payment: None,
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller,
+                kind: StackKind::TriggeredAbility,
+                source,
+                program: ProgramRef {
+                    card: SOURCE_ID.into(),
+                    ability: Some(format!("{SOURCE_ID}:trigger")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+        }
+    }
+
+    #[test]
+    fn public_condition_selects_then_or_else_from_live_state() {
+        let catalog = test_catalog();
+        let owner = SeatId(0);
+        let (mut state, source) = test_state(&catalog, owner);
+        let entry = test_entry(owner, Some(source));
+        let root = InstructionPath::flat(0).unwrap();
+        let op = conditional_op();
+
+        assert_eq!(
+            select_branch(&state, &catalog, &entry, &op, &root).unwrap(),
+            root.child(InstructionBranch::Else, 0)
+        );
+
+        state.add_counters(source, "+1/+1", 1).unwrap();
+        assert_eq!(
+            select_branch(&state, &catalog, &entry, &op, &root).unwrap(),
+            root.child(InstructionBranch::Then, 0)
+        );
+    }
+
+    #[test]
+    fn validate_held_conditions_skips_public_condition_after_board_mutation() {
+        let catalog = test_catalog();
+        let owner = SeatId(0);
+        let (mut state, source) = test_state(&catalog, owner);
+        let entry = test_entry(owner, Some(source));
+        let root = InstructionPath::flat(0).unwrap();
+        let held_then = root.child(InstructionBranch::Then, 0).unwrap();
+        let held_else = root.child(InstructionBranch::Else, 0).unwrap();
+
+        // Live counter is absent, yet a held `Then` path must remain valid on resume.
+        validate_held_conditions(&state, &catalog, &entry, &held_then).unwrap();
+
+        // Live counter is present, yet a held `Else` path must remain valid on resume.
+        state.add_counters(source, "+1/+1", 1).unwrap();
+        validate_held_conditions(&state, &catalog, &entry, &held_else).unwrap();
+    }
 }

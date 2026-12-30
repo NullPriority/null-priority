@@ -165,7 +165,7 @@ pub(super) fn private_selection(
         .iter()
         .map(|row| {
             let land = row.card_types.contains(&CardType::Land);
-            let value = match operand {
+            let value = match &operand {
                 PrivateOperand::Hand(HandSelection::Discard { .. }) => {
                     -draw_card_value(row, hand_lands, board_lands, false)
                 }
@@ -180,7 +180,9 @@ pub(super) fn private_selection(
                 PrivateOperand::Library(
                     LibrarySelection::OrderTop { .. }
                         | LibrarySelection::TopToHand { .. }
-                        | LibrarySelection::TopToHandAndRest { .. },
+                        | LibrarySelection::TopToHandAndRest { .. }
+                        | LibrarySelection::TopFilteredToHandAndRest { .. }
+                        | LibrarySelection::SearchLibrary { .. },
                 ) => draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::Hand(
                     HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
@@ -192,7 +194,7 @@ pub(super) fn private_selection(
 
     // A stable tie keeps the engine's present choice order.
     ranked.sort_by_key(|(value, _)| std::cmp::Reverse(*value));
-    let desired = match operand {
+    let desired = match &operand {
         PrivateOperand::Library(
             LibrarySelection::OrderTop { .. } | LibrarySelection::TopToHand { look: 3 },
         ) => {
@@ -202,7 +204,8 @@ pub(super) fn private_selection(
             ranked.len()
         }
         PrivateOperand::Library(LibrarySelection::TopToHand { .. })
-        | PrivateOperand::Library(LibrarySelection::TopToHandAndRest { .. }) => {
+        | PrivateOperand::Library(LibrarySelection::TopToHandAndRest { .. })
+        | PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest { .. }) => {
             usize::from(slot.min)
         }
         PrivateOperand::Hand(HandSelection::Discard { .. })
@@ -219,6 +222,12 @@ pub(super) fn private_selection(
                     1
                 };
             useful.min(ranked.len())
+        }
+        PrivateOperand::Library(LibrarySelection::SearchLibrary { max_count, .. }) => {
+            usize::from(*max_count)
+                .min(usize::from(slot.max))
+                .min(ranked.len())
+                .max(usize::from(slot.min))
         }
     };
     if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&desired) || desired > ranked.len()

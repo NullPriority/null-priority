@@ -8,10 +8,11 @@ mod influence;
 mod keyword_order;
 mod modifiers;
 mod phasing;
-mod predicates;
+pub(crate) mod predicates;
 mod quantities;
 mod soulbond;
 mod state_marks;
+pub mod w9_conditional_groups;
 #[cfg(test)]
 mod tests;
 
@@ -48,6 +49,7 @@ pub use facts::{
 };
 pub(crate) use facts::{CharacteristicRead, activation_available, active_source_abilities};
 pub(crate) use hand_limit::{HandLimit, hand_limit};
+pub(crate) use modifiers::add_zone_object_keywords;
 pub use modifiers::{
     Duration, LayerOperation, LayerStep, LinkedExileModifierScope, Modifier,
     RecipientQuantityKind, RecipientQuantityOperand, TimedModifier,

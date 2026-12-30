@@ -1,0 +1,750 @@
+//! Execute `Operation::CounterStackFollowup { target, body }` with pre-counter
+//! LKI snapshots, CR 701.5a uncounterable handling, and optional destination
+//! replacements that always route physical cards to their owner's zone.
+
+use super::{EffectProgress, InstructionOutcome, bindings, completed, invalid_state};
+use crate::game::actions;
+use crate::game::artifacts::instruction_path::InstructionPath;
+use crate::game::artifacts::{Catalog, Operation};
+use crate::game::events::{
+    self, EventKind, LibraryPlacement, ZoneArrival, ZoneOptions, ZoneProgress, ZoneProposal,
+};
+use crate::game::layers;
+use crate::game::scheduler::types::CounterTargetSnapshot;
+use crate::game::scheduler::{
+    self, SchedulerEvent, StackConclusion, StackEntry, StackKind, stack,
+};
+use crate::game::state::{LibraryPosition, SeatId, StackId, State, Zone};
+use crate::game::wire::{Error, ErrorCode, Target};
+
+/// Replacement destination for a countered physical spell card (CR 701.5a).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum CounterDestination {
+    /// Standard CR 701.5a destination: owner's graveyard.
+    #[default]
+    Graveyard,
+    /// Exile instead of graveyard (e.g. Dissipate / Void Shatter).
+    Exile,
+    /// Return to owner's hand instead of graveyard (e.g. Remand).
+    OwnerHand,
+    /// Put on top of owner's library (e.g. Hinder top).
+    OwnerLibraryTop,
+    /// Put on bottom of owner's library (e.g. Hinder bottom).
+    OwnerLibraryBottom,
+}
+
+impl CounterDestination {
+    fn zone(self) -> Zone {
+        match self {
+            Self::Graveyard => Zone::Graveyard,
+            Self::Exile => Zone::Exile,
+            Self::OwnerHand => Zone::Hand,
+            Self::OwnerLibraryTop | Self::OwnerLibraryBottom => Zone::Library,
+        }
+    }
+
+    fn library_position(self) -> Option<LibraryPosition> {
+        match self {
+            Self::OwnerLibraryTop => Some(LibraryPosition::Top),
+            Self::OwnerLibraryBottom => Some(LibraryPosition::Bottom),
+            Self::Graveyard | Self::Exile | Self::OwnerHand => None,
+        }
+    }
+}
+
+/// Controls whether follow-up instructions run when the target cannot be countered.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum CounterFollowupPolicy {
+    /// Run follow-ups only when the target was actually countered
+    /// ("if it is countered this way" / replacement-only clauses).
+    #[default]
+    OnlyIfCountered,
+    /// Run follow-ups whenever the target was legally present on the stack,
+    /// even if a counter prohibition prevented countering (CR 608.2h; e.g.
+    /// An Offer You Can't Refuse, Ionize, Dream Fracture, Mana Drain).
+    AlwaysIfTargeted,
+}
+
+/// Structured outcome of attempting to counter a bound stack object.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum CounterOutcome {
+    /// The target was no longer on the stack (fizzle — no counter, no follow-up).
+    Missing,
+    /// The target was present on the stack, but a sealed counter prohibition
+    /// prevented it from being countered (CR 701.5a). It remains on the stack.
+    Uncounterable { snapshot: CounterTargetSnapshot },
+    /// The target was actually countered and removed from the stack.
+    Countered {
+        snapshot: CounterTargetSnapshot,
+        destination: CounterDestination,
+        owner: Option<SeatId>,
+        arrival: Option<ZoneArrival>,
+    },
+}
+
+/// Validate the resolving stack context and capture the target's controller and
+/// mana value *before* it is removed from the stack.
+pub(super) fn snapshot_stack_target(
+    state: &State,
+    catalog: &Catalog,
+    resolving: &StackEntry,
+    target: StackId,
+) -> Result<Option<CounterTargetSnapshot>, Error> {
+    if !resolving.targets_checked || stack(state).last() != Some(resolving) {
+        return Err(invalid_state(
+            "Counter followup instruction is outside its resolving stack item",
+        ));
+    }
+    if target == resolving.id
+        || !resolving
+            .object
+            .targets
+            .contains(&Target::Stack { stack: target })
+    {
+        return Err(Error::new(
+            ErrorCode::IllegalAction,
+            "Counter target is outside the announced binding",
+        ));
+    }
+    let Some(target_entry) = stack(state).iter().find(|item| item.id == target) else {
+        return Ok(None);
+    };
+    let mana_value = match (target_entry.object.kind, target_entry.object.source) {
+        (StackKind::Spell, Some(source)) => {
+            layers::predicates::mana_value_of(state, catalog, source)?.unwrap_or(0)
+        }
+        _ => 0,
+    };
+    Ok(Some(CounterTargetSnapshot {
+        stack: target,
+        controller: target_entry.object.controller,
+        mana_value,
+        countered: false,
+    }))
+}
+
+/// Persist `snapshot` on the live resolving `StackEntry` so follow-up
+/// operations using `RecipientRef::TargetController` resolve cleanly.
+pub(super) fn record_snapshot(
+    state: &mut State,
+    resolving_id: StackId,
+    snapshot: CounterTargetSnapshot,
+) -> Result<(), Error> {
+    let entry = state
+        .scheduler
+        .stack
+        .iter_mut()
+        .find(|item| item.id == resolving_id)
+        .ok_or_else(|| invalid_state("resolving stack item disappeared before snapshot write"))?;
+    entry.counter_target_snapshot = Some(snapshot);
+    Ok(())
+}
+
+/// Attempt to counter `target` using `destination` for physical spell cards.
+///
+/// Always routes moved physical spell cards to their **owner's** zone
+/// (`controller: None` on `ZoneProposal`), matching CR 701.5a and replacement
+/// effects such as Dissipate, Remand, and Hinder.
+pub(super) fn counter_target_with_destination(
+    catalog: &Catalog,
+    state: &mut State,
+    resolving: &StackEntry,
+    target: StackId,
+    destination: CounterDestination,
+) -> Result<CounterOutcome, Error> {
+    let Some(mut snapshot) = snapshot_stack_target(state, catalog, resolving, target)? else {
+        return Ok(CounterOutcome::Missing);
+    };
+    let Some((index, target_entry)) = stack(state)
+        .iter()
+        .enumerate()
+        .find(|(_, item)| item.id == target)
+        .map(|(index, item)| (index, item.clone()))
+    else {
+        return Ok(CounterOutcome::Missing);
+    };
+
+    if target_entry.object.kind == StackKind::Spell
+        && actions::sealed_counter_prohibition(&target_entry)
+    {
+        return Ok(CounterOutcome::Uncounterable { snapshot });
+    }
+
+    let owner = match target_entry.object.source {
+        Some(source) if target_entry.object.kind == StackKind::Spell => {
+            Some(state.object(source).map_err(invalid_state)?.owner)
+        }
+        _ => None,
+    };
+
+    // Reuse `scheduler::counter_stack` verbatim for standard graveyard counters.
+    if destination == CounterDestination::Graveyard {
+        let countered = scheduler::counter_stack(catalog, state, resolving, target)?;
+        if !countered {
+            return Ok(CounterOutcome::Uncounterable { snapshot });
+        }
+        snapshot.countered = true;
+        return Ok(CounterOutcome::Countered {
+            snapshot,
+            destination,
+            owner,
+            arrival: None,
+        });
+    }
+
+    // Replacement destination (Exile / OwnerHand / OwnerLibraryTop / OwnerLibraryBottom).
+    let arrival = match target_entry.object.kind {
+        StackKind::Spell => {
+            let source = target_entry
+                .object
+                .source
+                .ok_or_else(|| invalid_state("Spell has no source card"))?;
+            let proposal = ZoneProposal::for_object(state, source, destination.zone(), None)?;
+            if proposal.origin != Zone::Stack {
+                return Err(invalid_state("Spell source is no longer on the stack"));
+            }
+            let library_positions = match destination.library_position() {
+                Some(position) => vec![LibraryPlacement {
+                    object: source,
+                    position,
+                }],
+                None => Vec::new(),
+            };
+            let cause = if catalog.schema_version() >= 5 {
+                target_entry.action_announcement
+            } else {
+                None
+            };
+            let ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+                state,
+                catalog,
+                vec![proposal],
+                ZoneOptions {
+                    cause,
+                    library_positions,
+                    ..ZoneOptions::default()
+                },
+            )?
+            else {
+                return Err(Error::unsupported(
+                    "resolution.counter_followup.zone_choice",
+                    "counter_followup",
+                    "counter replacement destination still requires a zone choice",
+                ));
+            };
+            let arrival = events::commit_stack_spell_zone(state, catalog, &target_entry, draft)?
+                .pop()
+                .ok_or_else(|| invalid_state("counter replacement move produced no arrival"))?;
+            Some(arrival)
+        }
+        StackKind::ActivatedAbility | StackKind::TriggeredAbility => None,
+    };
+
+    state.scheduler.stack.remove(index);
+    let terminal = events::emit(
+        state,
+        EventKind::Scheduler(SchedulerEvent::StackCountered {
+            stack: target,
+            by: resolving.id,
+        }),
+    )?;
+    if catalog.schema_version() >= 5 {
+        let conclusion = StackConclusion {
+            stack: target_entry.id,
+            controller: target_entry.object.controller,
+            kind: target_entry.object.kind,
+            announcement: target_entry.public_announcement,
+            source: target_entry.object.source,
+            arrival: arrival.as_ref().map(|a| a.event),
+            effect_cause: super::cause(&target_entry),
+        };
+        events::emit_caused(
+            state,
+            terminal,
+            EventKind::Scheduler(SchedulerEvent::StackConcluded { conclusion }),
+        )?;
+    }
+
+    snapshot.countered = true;
+    Ok(CounterOutcome::Countered {
+        snapshot,
+        destination,
+        owner,
+        arrival,
+    })
+}
+
+/// Default entry point for `Operation::CounterStackFollowup { target, body }`:
+/// counters to owner's graveyard and executes `body` only when actually countered.
+///
+/// Use [`execute_with_options`] when a card specifies a replacement destination
+/// (e.g. Exile / OwnerHand / OwnerLibraryTop / OwnerLibraryBottom) or
+/// [`CounterFollowupPolicy::AlwaysIfTargeted`].
+#[allow(dead_code)]
+pub(super) fn execute(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target_slot: usize,
+    body: &[Operation],
+    path: &InstructionPath,
+) -> Result<EffectProgress, Error> {
+    execute_with_options(
+        state,
+        catalog,
+        entry,
+        target_slot,
+        body,
+        path,
+        CounterDestination::Graveyard,
+        CounterFollowupPolicy::OnlyIfCountered,
+    )
+}
+
+/// Execute `Operation::CounterStackFollowup` with an explicit destination
+/// replacement and uncounterable follow-up policy.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn execute_with_options(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target_slot: usize,
+    body: &[Operation],
+    path: &InstructionPath,
+    destination: CounterDestination,
+    policy: CounterFollowupPolicy,
+) -> Result<EffectProgress, Error> {
+    let Some(target) = bindings::current_bound_target(state, entry, target_slot)? else {
+        return Ok(completed(false));
+    };
+    let Target::Stack { stack: target_id } = target else {
+        return Err(invalid_state(
+            "counter followup operation requires a stack target",
+        ));
+    };
+
+    let outcome = counter_target_with_destination(catalog, state, entry, target_id, destination)?;
+    let (snapshot, run_followup) = match outcome {
+        CounterOutcome::Missing => return Ok(completed(false)),
+        CounterOutcome::Uncounterable { snapshot } => {
+            (snapshot, policy == CounterFollowupPolicy::AlwaysIfTargeted)
+        }
+        CounterOutcome::Countered { snapshot, .. } => (snapshot, true),
+    };
+
+    record_snapshot(state, entry.id, snapshot)?;
+    if !run_followup {
+        return Ok(completed(false));
+    }
+
+    let updated_entry = state
+        .scheduler
+        .stack
+        .iter()
+        .find(|item| item.id == entry.id)
+        .cloned()
+        .ok_or_else(|| invalid_state("resolving stack item disappeared during followup"))?;
+
+    let mut applied = false;
+    for operation in body {
+        match super::execute_instruction(state, catalog, &updated_entry, operation, path)? {
+            EffectProgress::Complete(InstructionOutcome::Applied) => {
+                applied = true;
+            }
+            EffectProgress::Complete(
+                InstructionOutcome::Skipped | InstructionOutcome::Exhausted,
+            ) => {}
+            EffectProgress::CompleteWithReceipt { outcome, .. } => {
+                if outcome == InstructionOutcome::Applied {
+                    applied = true;
+                }
+            }
+            pending @ EffectProgress::Pending(_) => return Ok(pending),
+        }
+    }
+    Ok(completed(applied))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::cost::{CostDeclaration, PaidCostReceipt};
+    use crate::game::artifacts::quantity::AmountExpr;
+    use crate::game::artifacts::recipient::{CompanionGain, LifeBatch};
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
+        ManaCost, Operation, RecipientRef, TargetRequirement, fixture_catalog_with_tokens,
+    };
+    use crate::game::scheduler::{ProgramRef, StackObject};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    const CASTER: SeatId = SeatId(0);
+    const OPPONENT: SeatId = SeatId(1);
+    const COUNTER_CARD: &str = "20000000-0000-0000-0000-000000000001";
+    const TARGET_SPELL: &str = "20000000-0000-0000-0000-000000000002";
+
+    fn spell_def(
+        id: &str,
+        targets: Vec<TargetRequirement>,
+        instructions: Vec<Operation>,
+    ) -> CardDefinition {
+        let pin = "2".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: format!("Spell {id}"),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets,
+                instructions,
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+                saga_final_chapter: None,
+        }
+    }
+
+    fn setup_stack(
+        followup_body: Vec<Operation>,
+        target_owner: SeatId,
+        target_controller: SeatId,
+        uncounterable: bool,
+    ) -> (Catalog, State, StackEntry, StackId) {
+        let counter_def = spell_def(
+            COUNTER_CARD,
+            vec![TargetRequirement::StackSpell {
+                exclude_self: true,
+                predicate: None,
+            }],
+            vec![Operation::CounterStackFollowup {
+                target: 0,
+                body: followup_body,
+            }],
+        );
+        let target_def = spell_def(TARGET_SPELL, vec![], vec![Operation::Draw { amount: 1 }]);
+        let catalog = fixture_catalog_with_tokens(vec![counter_def, target_def], vec![]).unwrap();
+        let fixture = Fixture {
+            game_id: "counter-followup-test".into(),
+            seed: 11,
+            first_player: CASTER,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer {
+                    label: "Caster".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "Opponent".into(),
+                    life: 40,
+                },
+            ],
+            cards: vec![
+                FixtureCard {
+                    definition: TARGET_SPELL.into(),
+                    owner: target_owner,
+                    controller: target_controller,
+                    zone: Zone::Stack,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: COUNTER_CARD.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Stack,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        };
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let stack_ids = state.objects_in(target_controller, Zone::Stack);
+        let target_source = state.card(stack_ids[0]).unwrap().reference();
+        let counter_source = state
+            .objects_in(CASTER, Zone::Stack)
+            .iter()
+            .copied()
+            .find(|&id| id != stack_ids[0])
+            .map(|id| state.card(id).unwrap().reference())
+            .unwrap();
+
+        let target_id = StackId(1);
+        let paid_cost = uncounterable.then(|| PaidCostReceipt {
+            payer: target_controller,
+            announced_source: target_source,
+            ability: format!("{TARGET_SPELL}:spell"),
+            declaration: CostDeclaration::default(),
+            mana_spent: [0; 6],
+            spent_sources: Vec::new(),
+            default_destination: None,
+            intrinsic_counter_prohibition: true,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        });
+        let target_entry = StackEntry {
+            id: target_id,
+            note: None,
+            public_announcement: None,
+            paid_cost,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: target_controller,
+                kind: StackKind::Spell,
+                source: Some(target_source),
+                program: ProgramRef {
+                    card: TARGET_SPELL.into(),
+                    ability: Some(format!("{TARGET_SPELL}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+        let counter_entry = StackEntry {
+            id: StackId(2),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(counter_source),
+                program: ProgramRef {
+                    card: COUNTER_CARD.into(),
+                    ability: Some(format!("{COUNTER_CARD}:spell")),
+                },
+                targets: vec![Target::Stack { stack: target_id }],
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+        state.scheduler.stack.push(target_entry);
+        state.scheduler.stack.push(counter_entry.clone());
+        (catalog, state, counter_entry, target_id)
+    }
+
+    fn lose_life_followup(amount: i32) -> Vec<Operation> {
+        vec![Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(amount),
+                losers: RecipientRef::TargetController { slot: 0 },
+                gain: CompanionGain::None,
+            },
+        }]
+    }
+
+    #[test]
+    fn countered_spell_triggers_followup() {
+        let body = lose_life_followup(3);
+        let (catalog, mut state, entry, target_id) =
+            setup_stack(body.clone(), OPPONENT, OPPONENT, false);
+        let path = InstructionPath::flat(0).unwrap();
+
+        let progress = execute(&mut state, &catalog, &entry, 0, &body, &path).unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert!(!state.scheduler.stack.iter().any(|item| item.id == target_id));
+        assert_eq!(state.objects_in(OPPONENT, Zone::Graveyard).len(), 1);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 37);
+        assert_eq!(
+            state.scheduler.stack.last().unwrap().counter_target_snapshot,
+            Some(CounterTargetSnapshot {
+                stack: target_id,
+                controller: OPPONENT,
+                mana_value: 2,
+                countered: true,
+            })
+        );
+    }
+
+    #[test]
+    fn uncounterable_spell_skips_followup() {
+        let body = lose_life_followup(3);
+        let (catalog, mut state, entry, target_id) =
+            setup_stack(body.clone(), OPPONENT, OPPONENT, true);
+        let path = InstructionPath::flat(0).unwrap();
+
+        let progress = execute(&mut state, &catalog, &entry, 0, &body, &path).unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert!(state.scheduler.stack.iter().any(|item| item.id == target_id));
+        assert!(state.objects_in(OPPONENT, Zone::Graveyard).is_empty());
+        assert_eq!(state.player(OPPONENT).unwrap().life, 40);
+        assert_eq!(
+            state.scheduler.stack.last().unwrap().counter_target_snapshot,
+            Some(CounterTargetSnapshot {
+                stack: target_id,
+                controller: OPPONENT,
+                mana_value: 2,
+                countered: false,
+            })
+        );
+    }
+
+    #[test]
+    fn uncounterable_spell_runs_followup_under_always_policy() {
+        let body = lose_life_followup(2);
+        let (catalog, mut state, entry, target_id) =
+            setup_stack(body.clone(), OPPONENT, OPPONENT, true);
+        let path = InstructionPath::flat(0).unwrap();
+
+        let progress = execute_with_options(
+            &mut state,
+            &catalog,
+            &entry,
+            0,
+            &body,
+            &path,
+            CounterDestination::Graveyard,
+            CounterFollowupPolicy::AlwaysIfTargeted,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert!(state.scheduler.stack.iter().any(|item| item.id == target_id));
+        assert!(state.objects_in(OPPONENT, Zone::Graveyard).is_empty());
+        assert_eq!(state.player(OPPONENT).unwrap().life, 38);
+    }
+
+    #[test]
+    fn exiled_replacement_moves_spell_to_exile_instead_of_graveyard() {
+        let (catalog, mut state, entry, target_id) =
+            setup_stack(vec![Operation::Draw { amount: 1 }], OPPONENT, OPPONENT, false);
+
+        let outcome = counter_target_with_destination(
+            &catalog,
+            &mut state,
+            &entry,
+            target_id,
+            CounterDestination::Exile,
+        )
+        .unwrap();
+        assert!(matches!(
+            outcome,
+            CounterOutcome::Countered {
+                destination: CounterDestination::Exile,
+                owner: Some(OPPONENT),
+                snapshot: CounterTargetSnapshot {
+                    countered: true,
+                    ..
+                },
+                ..
+            }
+        ));
+        assert!(!state.scheduler.stack.iter().any(|item| item.id == target_id));
+        assert!(state.objects_in(OPPONENT, Zone::Graveyard).is_empty());
+        assert_eq!(state.objects_in(OPPONENT, Zone::Exile).len(), 1);
+    }
+
+    #[test]
+    fn owner_not_equal_controller_routes_to_owners_zone() {
+        for (destination, expected_zone) in [
+            (CounterDestination::Graveyard, Zone::Graveyard),
+            (CounterDestination::Exile, Zone::Exile),
+            (CounterDestination::OwnerHand, Zone::Hand),
+            (CounterDestination::OwnerLibraryTop, Zone::Library),
+            (CounterDestination::OwnerLibraryBottom, Zone::Library),
+        ] {
+            // Opponent owns the spell, but CASTER controls it.
+            let (catalog, mut state, entry, target_id) =
+                setup_stack(vec![Operation::Draw { amount: 1 }], OPPONENT, CASTER, false);
+            let outcome = counter_target_with_destination(
+                &catalog,
+                &mut state,
+                &entry,
+                target_id,
+                destination,
+            )
+            .unwrap();
+            assert!(matches!(
+                outcome,
+                CounterOutcome::Countered {
+                    owner: Some(OPPONENT),
+                    ..
+                }
+            ));
+            assert_eq!(
+                state.objects_in(OPPONENT, expected_zone).len(),
+                1,
+                "expected {destination:?} to route spell to owner's {expected_zone:?}"
+            );
+            assert!(
+                state.objects_in(CASTER, expected_zone).is_empty(),
+                "expected {destination:?} NOT to route spell to controller's {expected_zone:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_target_fizzles_without_followup() {
+        let body = lose_life_followup(3);
+        let (catalog, mut state, entry, target_id) =
+            setup_stack(body.clone(), OPPONENT, OPPONENT, false);
+        state.scheduler.stack.retain(|item| item.id != target_id);
+        let path = InstructionPath::flat(0).unwrap();
+
+        let progress = execute(&mut state, &catalog, &entry, 0, &body, &path).unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert_eq!(state.player(OPPONENT).unwrap().life, 40);
+    }
+}

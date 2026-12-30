@@ -747,6 +747,7 @@ mod v6_sba_witnesses {
             aura_enchant: None,
             abilities: vec![spell_ability(id)],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -773,6 +774,7 @@ mod v6_sba_witnesses {
             aura_enchant: None,
             abilities: vec![spell_ability(id)],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 
@@ -817,6 +819,7 @@ mod v6_sba_witnesses {
                 },
             ],
             source: provenance(),
+            saga_final_chapter: None,
         }
     }
 

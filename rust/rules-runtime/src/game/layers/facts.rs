@@ -26,7 +26,11 @@ pub struct CharacteristicFacts {
     pub name: String,
     pub types: Vec<CardType>,
     pub subtypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_creature_types: bool,
     pub legendary: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub basic: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub snow: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -106,10 +110,12 @@ fn assemble_characteristics(
         controller,
         name: early.name().to_owned(),
         legendary: early.legendary,
+        basic: early.basic,
         snow: early.snow,
         world: early.world,
         types: early.types.into_owned(),
         subtypes: early.subtypes.into_owned(),
+        all_creature_types: early.all_creature_types,
         colors: early.colors.into_owned(),
         mana_value,
         power: values.power,
