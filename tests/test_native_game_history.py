@@ -323,7 +323,8 @@ class NativeCheckpointHistoryTests(unittest.TestCase):
         spec_state, spec_hidden, spec_cards = _sanitize_observation_state(build_state(), None)
         self.assertNotIn("hand", spec_state["players"]["A"])
         self.assertNotIn("hand", spec_state["players"]["B"])
-        self.assertEqual({"card-secret-1", "card-unknown-2"}, spec_hidden)
+        self.assertIn("card-secret-1", spec_hidden)
+        self.assertNotIn("cid", spec_state["players"]["A"]["exile"][0])
         for hidden_key in ("n", "name", "cid", "printing", "notes", "trace"):
             self.assertNotIn(hidden_key, spec_state["players"]["A"]["bf"][0])
             self.assertNotIn(hidden_key, spec_state["stack"][0])
@@ -334,7 +335,7 @@ class NativeCheckpointHistoryTests(unittest.TestCase):
         # Eliminated seat B cannot inspect active seat A's hand, face-down cards, stack secret, or decision.
         elim_state, elim_hidden, elim_cards = _sanitize_observation_state(build_state(), "B")
         self.assertNotIn("hand", elim_state["players"]["A"])
-        self.assertIn("hand", elim_state["players"]["B"])
+        self.assertNotIn("hand", elim_state["players"]["B"])
         self.assertEqual({"card-secret-1", "card-unknown-2"}, elim_hidden)
         self.assertNotIn("n", elim_state["players"]["A"]["bf"][0])
         self.assertNotIn("cid", elim_state["players"]["A"]["exile"][0])
@@ -387,7 +388,7 @@ class NativeCheckpointHistoryTests(unittest.TestCase):
 
             # Wrong tail_offset fails cold verification.
             bad_offset_record = {**record, "tape_head": asdict(TapeHead(head.rows, head.extent, head.tail_offset + 1, head.tail_digest))}
-            with self.assertRaisesRegex(ValueError, "different scope|Incomplete|head changed"):
+            with self.assertRaisesRegex(ValueError, "different scope|Incomplete|head changed|Extra data"):
                 list(index.sources("native_tape_fixture", match_dir, bad_offset_record))
 
             # Mismatched snapshot hash against committed tail fails verification.

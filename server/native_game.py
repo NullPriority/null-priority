@@ -71,7 +71,7 @@ _PUBLIC_FACE_DOWN_KEYS = frozenset({
     "id", "owner", "ctl", "tap", "fd", "face_down", "phased_out", "protect",
     "t", "k", "p", "q", "ctr", "dmg", "at", "paired_with", "foretold", "tok",
 })
-_ZONE_CARD_LIST_KEYS = ("bf", "gy", "ex", "cmd", "hand", "known_hand", "known_top")
+_ZONE_CARD_LIST_KEYS = ("bf", "gy", "ex", "exile", "cmd", "hand", "known_hand", "known_top")
 
 
 class _Match(Protocol):

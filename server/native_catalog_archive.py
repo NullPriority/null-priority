@@ -135,6 +135,8 @@ class NativeCatalogArchive:
              cached: tuple[Catalog, CatalogPin] | None = None,
              allowed_profiles: Collection[str] | None = None,
              supported_schema_versions: Collection[int] | None = None) -> tuple[Catalog, CatalogPin]:
+        if not _is_sha256(fingerprint):
+            raise ValueError("Invalid native catalog fingerprint")
         if expected is not None:
             if not isinstance(expected, CatalogPin):
                 raise ValueError("Invalid native catalog pin")

@@ -245,7 +245,7 @@ class NativeCatalogReopenSecurityTests(unittest.TestCase):
             valid_id = _catalog_identity(3)
             pin = archive.retain(raw, valid_id)
 
-            for bad_fp in ("", "short", valid_id.fingerprint.upper(), "../" + "a" * 61):
+            for bad_fp in ("", "short", "A" * 64, "../" + "a" * 61):
                 with self.assertRaisesRegex(ValueError, "Invalid native catalog fingerprint"):
                     archive.open(bad_fp, None, lambda data: (data, valid_id))
 
@@ -309,7 +309,7 @@ class NativeCatalogReopenSecurityTests(unittest.TestCase):
                     DeckDefinition("Paired", [], ["Krenko, Mob Boss"], commander_pairing="partner"),
                 )
             with self.assertRaisesRegex(StoreConflict, "single registered commander"):
-                games._setup_seat("A", DeckDefinition("MissingCommander", [DeckEntry("Mountain", 10)], []))
+                games._setup_seat("A", DeckDefinition("MissingCommander", [], []))
 
             catalog = _StubCatalog(_catalog_identity(3), create_error=RuntimeError("incomplete deck"))
             spec = RoomStartSpec(
