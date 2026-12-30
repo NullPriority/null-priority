@@ -1244,28 +1244,7 @@ fn lower_intrinsic_mana(ability: &AbilityIR, subtypes: &[String]) -> LoweringRes
             "unsupported or unbound intrinsic mana form",
         ));
     }
-    Ok(AbilityKind::Activated {
-        activation: ActivationSpec {
-            access: ActivationAccess::BattlefieldController,
-            timing: ActivationTiming::Priority,
-            cost: ActivationCost {
-                mana: ManaCost {
-                    generic: 0,
-                    colored: [0; 6],
-                },
-                tap_source: true,
-                sacrifice_source: false,
-                life_payment: 0,
-                loyalty_delta: None,
-                crew_power: None,
-            },
-            result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
-                vec![color],
-            ))),
-            spend_restriction: None,
-            requirements: Default::default(),
-        },
-    })
+    Ok(activations::fixed_one_mana(color))
 }
 
 fn lower_printed_keywords(

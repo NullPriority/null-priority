@@ -405,6 +405,29 @@ pub fn decode_capture_value(
 
     let mut program_value = program_value;
     normalize_corpus_program_abilities(&mut program_value);
+    // Extract unique name -> face_id mappings from program.faces before consuming it.
+    let program_face_ids: std::collections::BTreeMap<String, String> = {
+        let mut counts: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        let mut ids: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        if let Some(faces) = program_value.get("faces").and_then(Value::as_array) {
+            for face in faces {
+                if let (Some(name), Some(fid)) = (
+                    face.get("name").and_then(Value::as_str).map(str::trim),
+                    face.get("face_id").and_then(Value::as_str).map(str::trim),
+                ) && !name.is_empty()
+                    && !fid.is_empty()
+                {
+                    *counts.entry(name.to_owned()).or_insert(0) += 1;
+                    ids.insert(name.to_owned(), fid.to_owned());
+                }
+            }
+        }
+        ids.into_iter()
+            .filter(|(name, _)| counts.get(name) == Some(&1))
+            .collect()
+    };
     let program: CardProgram = serde_json::from_value(program_value).map_err(|error| {
         format!(
             "invalid CardProgram on line {line_number} of {}: {error}",
@@ -415,8 +438,31 @@ pub fn decode_capture_value(
     record_map.remove("program");
     // corpus/full/block-*.json.gz nests printed metadata (`type_line`, `mana_cost`,
     // `colors`, `keywords`, `power`, `toughness`, `faces`, ...) under `printed`.
+    // Some multi-face rows omit `face_id` inside `printed.faces` while carrying the
+    // exact face identifier in `program.faces` keyed uniquely by `name`.
     if let Some(Value::Object(printed)) = record_map.remove("printed") {
-        for (key, val) in printed {
+        for (key, mut val) in printed {
+            if key == "faces"
+                && let Value::Array(ref mut faces) = val
+            {
+                for face in faces {
+                    if let Value::Object(obj) = face {
+                        let missing_fid = obj
+                            .get("face_id")
+                            .and_then(Value::as_str)
+                            .is_none_or(|s| s.trim().is_empty());
+                        if missing_fid
+                            && let Some(fid) = obj
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .and_then(|name| program_face_ids.get(name))
+                        {
+                            obj.insert("face_id".to_owned(), Value::String(fid.clone()));
+                        }
+                    }
+                }
+            }
             record_map.entry(key).or_insert(val);
         }
     }

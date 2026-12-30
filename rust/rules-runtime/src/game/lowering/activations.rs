@@ -333,7 +333,11 @@ fn expected_catalog_map(
             .cloned()
             .unwrap_or(Value::Null),
     );
-    expected.insert("source_counter_removal_cost".into(), Value::Null);
+    // Older schema-v1 catalogs include `source_counter_removal_cost: null` explicitly;
+    // oracle-ir-v1301 omits it when absent (keeping it on `costs` instead).
+    if raw.contains_key("source_counter_removal_cost") {
+        expected.insert("source_counter_removal_cost".into(), Value::Null);
+    }
     expected.insert("schema_version".into(), json!(1));
     expected.insert("zones".into(), json!(["battlefield"]));
     expected.insert(
